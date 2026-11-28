@@ -1,0 +1,90 @@
+import { useMemo } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from './index';
+import type { Folder, Setlist, Song } from './schema';
+
+export function useFolders(): Folder[] {
+  const folders = useLiveQuery(async () => {
+    const all = await db.folders.toArray();
+    return all
+      .filter((f) => f.deletedAt === null)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  }, []);
+
+  return folders ?? [];
+}
+
+export function useSongs(): Song[] | undefined {
+  return useLiveQuery(async () => {
+    const all = await db.songs.toArray();
+    return all.filter((s) => s.deletedAt === null);
+  }, []);
+}
+
+/**
+ * Returns:
+ * - undefined while loading
+ * - null if not found or soft-deleted
+ * - Song when active
+ */
+export function useSong(id: string | undefined): Song | null | undefined {
+  return useLiveQuery(async () => {
+    if (!id) return null;
+    const song = await db.songs.get(id);
+    if (!song || song.deletedAt !== null) return null;
+    return song;
+  }, [id]);
+}
+
+export function useSetlists(): Setlist[] | undefined {
+  return useLiveQuery(async () => {
+    const all = await db.setlists.toArray();
+    return all
+      .filter((s) => s.deletedAt === null)
+      .sort(
+        (a, b) =>
+          b.updatedAt - a.updatedAt ||
+          a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+      );
+  }, []);
+}
+
+export function useSetlist(id: string | undefined): Setlist | null | undefined {
+  return useLiveQuery(async () => {
+    if (!id) return null;
+    const setlist = await db.setlists.get(id);
+    if (!setlist || setlist.deletedAt !== null) return null;
+    return setlist;
+  }, [id]);
+}
+
+export interface TagSummary {
+  label: string; // Preserved display casing (first seen)
+  key: string;   // Lowercase canonical key
+  count: number;
+}
+
+export function useAllTags(songs: Song[] | undefined): TagSummary[] {
+  return useMemo(() => {
+    if (!songs) return [];
+    const map = new Map<string, TagSummary>();
+
+    for (const song of songs) {
+      for (const rawTag of song.tags) {
+        const trimmed = rawTag.trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLowerCase();
+        const existing = map.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          map.set(key, { label: trimmed, key, count: 1 });
+        }
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) =>
+      a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }),
+    );
+  }, [songs]);
+}
