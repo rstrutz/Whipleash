@@ -168,8 +168,13 @@ export function SortableSetlistRow({
         <div className="flex min-w-0 flex-1 items-center gap-2 text-zinc-400">
           <AlertCircle className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
           <span className="truncate text-[13px] italic">
-            {item.titleSnapshot ? `${item.titleSnapshot} (Deleted)` : '[Deleted Song]'}
+            {item.titleSnapshot || '[Deleted Song]'}
           </span>
+          {item.titleSnapshot && (
+            <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
+              Deleted
+            </span>
+          )}
         </div>
 
         <button

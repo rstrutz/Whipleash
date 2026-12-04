@@ -7,13 +7,17 @@ import {
   ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import { useAllTags, useFolders, useSetlist, useSong, useSongs } from '../db/hooks';
-import { isPdfBlock, type PdfBlock, type Song } from '../db/schema';
-import { deleteSong, updateSongTitle } from '../db/mutations';
+import { isPdfBlock, type PdfBlock, type Setlist, type Song } from '../db/schema';
+import {
+  deleteSong,
+  findActiveSetlistsReferencingSong,
+  updateSongTitle,
+} from '../db/mutations';
 import { useLibraryFilter } from '../context/LibraryFilterContext';
-import { useRegisterBlockingModal } from '../context/OverlayContext';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useSidebarState } from '../hooks/useSidebarState';
 import { useShortcuts } from '../hooks/useShortcuts';
@@ -25,6 +29,9 @@ import {
   computeSetlistTraversal,
   type TraversalNeighbor,
 } from '../utils/traversal';
+import { DeleteSongInSetlistModal } from '../components/DeleteSongInSetlistModal';
+import { ShareModal } from '../components/ShareModal';
+import { Modal } from '../components/ui/Modal';
 import { ResizableSongSidebar } from '../components/song/ResizableSongSidebar';
 import { SongMetadataStrip } from '../components/song/SongMetadataStrip';
 import { BlockStack } from '../components/blocks/BlockStack';
@@ -63,6 +70,8 @@ export function SongPage() {
   } = useLibraryFilter();
 
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteAffectedSetlists, setDeleteAffectedSetlists] = useState<Setlist[] | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [pageError, setPageError] = useState<string | null>(null);
@@ -75,10 +84,6 @@ export function SongPage() {
   const titleDraftRef = useRef('');
   const titleSavedRef = useRef('');
   const titleTimerRef = useRef<number | null>(null);
-
-  useRegisterBlockingModal('delete-song-modal', confirmDeleteOpen, () =>
-    setConfirmDeleteOpen(false),
-  );
 
   const flushTitle = useCallback(() => {
     if (titleTimerRef.current !== null) {
@@ -303,6 +308,21 @@ export function SongPage() {
     }, 400);
   };
 
+  const handleRequestDeleteSong = async () => {
+    if (!song) return;
+    setPageError(null);
+    try {
+      const referencing = await findActiveSetlistsReferencingSong(song.id);
+      if (referencing.length > 0) {
+        setDeleteAffectedSetlists(referencing);
+      } else {
+        setConfirmDeleteOpen(true);
+      }
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to check setlist references.'));
+    }
+  };
+
   const handleDeleteSong = async () => {
     if (!song || deleting) return;
     setDeleting(true);
@@ -484,11 +504,22 @@ export function SongPage() {
                   </div>
                 )}
 
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setConfirmDeleteOpen(true)}
-                    title="Delete song"
+                    data-testid="song-share-btn"
+                    onClick={() => setShareOpen(true)}
+                    title="Share song"
+                    aria-label="Share song"
+                    className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
+                  >
+                    <Share2 className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="song-delete-btn"
+                    onClick={() => void handleRequestDeleteSong()}
+                    title="Move song to Bin"
                     aria-label="Delete song"
                     className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-rose-400"
                   >
@@ -578,35 +609,19 @@ export function SongPage() {
             </div>
 
             {confirmDeleteOpen && (
-              <div
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-                onClick={() => setConfirmDeleteOpen(false)}
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="delete-song-title"
-              >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-sm rounded-xl border border-zinc-800 bg-[#111113] p-5 shadow-2xl"
-                >
-                  <div className="flex items-start gap-3">
-                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
-                      <AlertTriangle className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <h2 id="delete-song-title" className="text-sm font-semibold text-zinc-100">
-                        Delete “{song.title}”?
-                      </h2>
-                      <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-                        This song will be removed from your active songbook.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-5 flex items-center justify-end gap-2">
+              <Modal
+                open
+                onClose={() => setConfirmDeleteOpen(false)}
+                title={`Move “${song.title}” to Bin?`}
+                size="sm"
+                mobileSheet
+                modalId="delete-song-modal"
+                footer={
+                  <div className="flex items-center justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteOpen(false)}
-                      className="rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                      className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 md:min-h-[34px]"
                     >
                       Cancel
                     </button>
@@ -614,13 +629,46 @@ export function SongPage() {
                       type="button"
                       disabled={deleting}
                       onClick={() => void handleDeleteSong()}
-                      className="rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                      className="min-h-[44px] rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50 md:min-h-[34px]"
                     >
-                      {deleting ? 'Deleting…' : 'Delete Song'}
+                      {deleting ? 'Moving to Bin…' : 'Move to Bin'}
                     </button>
                   </div>
+                }
+              >
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
+                    <AlertTriangle className="h-4 w-4" />
+                  </span>
+                  <p className="text-xs leading-relaxed text-zinc-400">
+                    This song will be moved to the Bin where it can be restored anytime (Bin holds
+                    up to 30 deleted songs &amp; folders).
+                  </p>
                 </div>
-              </div>
+              </Modal>
+            )}
+
+            {deleteAffectedSetlists && (
+              <DeleteSongInSetlistModal
+                open
+                song={song}
+                affectedSetlists={deleteAffectedSetlists}
+                onClose={() => setDeleteAffectedSetlists(null)}
+                onDeleted={() => {
+                  audioCoordinator.pauseAll();
+                  setPoppedOutPdfBlockId(null);
+                  setAutoCollapsedByPdf(false);
+                  navigate(traversal?.backTo ?? '/', { replace: true });
+                }}
+              />
+            )}
+
+            {shareOpen && (
+              <ShareModal
+                open
+                target={{ kind: 'song', songId: song.id }}
+                onClose={() => setShareOpen(false)}
+              />
             )}
           </>
         )}

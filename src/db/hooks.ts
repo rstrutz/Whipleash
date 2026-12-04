@@ -7,7 +7,7 @@ export function useFolders(): Folder[] {
   const folders = useLiveQuery(async () => {
     const all = await db.folders.toArray();
     return all
-      .filter((f) => f.deletedAt === null)
+      .filter((f) => f.deletedAt === null && f.purgedAt == null)
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
   }, []);
 
@@ -17,8 +17,22 @@ export function useFolders(): Folder[] {
 export function useSongs(): Song[] | undefined {
   return useLiveQuery(async () => {
     const all = await db.songs.toArray();
-    return all.filter((s) => s.deletedAt === null);
+    return all.filter((s) => s.deletedAt === null && s.purgedAt == null);
   }, []);
+}
+
+export function useBinCount(): number {
+  return (
+    useLiveQuery(async () => {
+      const [songs, folders] = await Promise.all([
+        db.songs.toArray(),
+        db.folders.toArray(),
+      ]);
+      const binnedSongs = songs.filter((s) => s.deletedAt !== null && s.purgedAt == null).length;
+      const binnedFolders = folders.filter((f) => f.deletedAt !== null && f.purgedAt == null).length;
+      return binnedSongs + binnedFolders;
+    }, []) ?? 0
+  );
 }
 
 /**
@@ -31,7 +45,7 @@ export function useSong(id: string | undefined): Song | null | undefined {
   return useLiveQuery(async () => {
     if (!id) return null;
     const song = await db.songs.get(id);
-    if (!song || song.deletedAt !== null) return null;
+    if (!song || song.deletedAt !== null || song.purgedAt != null) return null;
     return song;
   }, [id]);
 }

@@ -1,6 +1,7 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
 import type { Folder } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
+import { enforceBinCap } from './bin';
 
 export async function createFolder(
   input: {
@@ -74,8 +75,9 @@ export async function updateFolder(
 }
 
 /**
- * Soft-deletes a folder and atomically moves all songs in that folder
- * to Unfiled (folderId = null), marking every affected song dirty.
+ * Soft-deletes a folder (moves to Bin) and atomically moves all active songs in
+ * that folder to Unfiled (`folderId: null`, recording `previousFolderId: id`) so
+ * restoring the folder from Bin automatically re-attaches them.
  * Songs are NEVER deleted when a folder is deleted.
  */
 export async function deleteFolder(
@@ -94,8 +96,10 @@ export async function deleteFolder(
     await database.songs
       .where('folderId')
       .equals(id)
+      .filter((s) => s.deletedAt === null && s.purgedAt == null)
       .modify({
         folderId: null,
+        previousFolderId: id,
         updatedAt: now,
         localDirty: 1,
       });
@@ -105,4 +109,6 @@ export async function deleteFolder(
       value: serializeSyncKVValue<'hasUserEdited'>(true),
     });
   });
+
+  await enforceBinCap(database, now);
 }

@@ -21,6 +21,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import { useSetlist, useSongs } from '../db/hooks';
@@ -32,6 +33,7 @@ import {
   reorderSetlistItems,
 } from '../db/mutations';
 import { formatUserError } from '../utils/errors';
+import { ShareModal } from '../components/ShareModal';
 import { SortableSetlistRow } from '../components/setlists/SortableSetlistRow';
 import { AddSongsToSetlistModal } from '../components/setlists/AddSongsToSetlistModal';
 import { DeleteSetlistModal, SetlistModal } from '../components/setlists/SetlistModal';
@@ -46,6 +48,7 @@ export function SetlistDetailPage() {
   const [addSongsOpen, setAddSongsOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
 
@@ -199,6 +202,16 @@ export function SetlistDetailPage() {
             <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
+                data-testid="setlist-share-btn"
+                onClick={() => setShareOpen(true)}
+                aria-label="Share setlist"
+                title="Share setlist"
+                className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => setEditOpen(true)}
                 aria-label="Edit setlist details"
                 title="Rename setlist"
@@ -326,24 +339,38 @@ export function SetlistDetailPage() {
         </div>
       </div>
 
-      <AddSongsToSetlistModal
-        open={addSongsOpen}
-        setlist={setlist}
-        songs={songs ?? []}
-        onClose={() => setAddSongsOpen(false)}
-      />
+      {addSongsOpen && (
+        <AddSongsToSetlistModal
+          open
+          setlist={setlist}
+          songs={songs ?? []}
+          onClose={() => setAddSongsOpen(false)}
+        />
+      )}
 
-      <SetlistModal
-        open={editOpen}
-        setlist={setlist}
-        onClose={() => setEditOpen(false)}
-      />
+      {editOpen && (
+        <SetlistModal
+          open
+          setlist={setlist}
+          onClose={() => setEditOpen(false)}
+        />
+      )}
 
-      <DeleteSetlistModal
-        setlist={deleteOpen ? setlist : null}
-        onClose={() => setDeleteOpen(false)}
-        onDeleted={() => navigate('/setlists', { replace: true })}
-      />
+      {deleteOpen && (
+        <DeleteSetlistModal
+          setlist={setlist}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => navigate('/setlists', { replace: true })}
+        />
+      )}
+
+      {shareOpen && (
+        <ShareModal
+          open
+          target={{ kind: 'setlist', setlistId: setlist.id }}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
     </div>
   );
 }

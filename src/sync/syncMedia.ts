@@ -1,9 +1,16 @@
 import { db as defaultDb, type WhipleashDB } from '../db';
-import { extractLowerExtension, normalizeMimeByExtension } from '../db/media';
+import {
+  cleanupUnusedLocalMedia,
+  extractLowerExtension,
+  normalizeMimeByExtension,
+  type OrphanCleanupResult,
+} from '../db/media';
 import { isMediaBlock, type MediaMeta } from '../db/schema';
 import { getSyncKV, type MediaCacheMode } from '../db/syncKV';
 import { SyncAuthError, SyncConflictError } from './errors';
 import { getSyncProvider, type RemoteFileMeta, type SyncProvider } from './providers';
+
+export { cleanupUnusedLocalMedia, type OrphanCleanupResult };
 
 export const LARGE_MEDIA_THRESHOLD_BYTES = 26_214_400; // 25 MB
 export const COVER_ART_MAX_AUTO_CACHE_BYTES = 30_720; // 30 KB
@@ -32,11 +39,6 @@ export interface MediaCacheResult {
 
 export interface RemoteOrphanCleanupResult {
   deletedPaths: string[];
-}
-
-export interface OrphanCleanupResult {
-  removedCount: number;
-  reclaimedBytes: number;
 }
 
 export function remoteMediaFileName(mediaId: string, ext: string): string {
@@ -429,49 +431,4 @@ export async function downloadSingleMediaOnDemand(
       message: err instanceof Error ? err.message : 'Download failed.',
     };
   }
-}
-
-// ---------------------------------------------------------------------------
-// Zero-OOM Reference-Counted Local Orphan Media Cleanup
-// Uses primaryKeys() + mediaMeta.bulkGet() — NEVER calls mediaBlobs.toArray().
-// ---------------------------------------------------------------------------
-
-export async function cleanupUnusedLocalMedia(
-  database: WhipleashDB = defaultDb,
-): Promise<OrphanCleanupResult> {
-  const activeSongs = (await database.songs.toArray()).filter(
-    (s) => s.deletedAt === null && s.purgedAt == null,
-  );
-  const referencedMediaIds = new Set<string>();
-
-  for (const song of activeSongs) {
-    if (song.coverMediaId) {
-      referencedMediaIds.add(song.coverMediaId);
-    }
-    for (const block of song.blocks) {
-      if (isMediaBlock(block)) {
-        referencedMediaIds.add(block.mediaId);
-      }
-    }
-  }
-
-  const allBlobKeys = (await database.mediaBlobs.toCollection().primaryKeys()) as string[];
-  const orphanIds = allBlobKeys.filter((mediaId) => !referencedMediaIds.has(mediaId));
-
-  if (orphanIds.length === 0) {
-    return { removedCount: 0, reclaimedBytes: 0 };
-  }
-
-  const orphanMetas = await database.mediaMeta.bulkGet(orphanIds);
-  let reclaimedBytes = 0;
-  for (const meta of orphanMetas) {
-    reclaimedBytes += meta?.size ?? 0;
-  }
-
-  await database.transaction('rw', database.mediaBlobs, database.mediaMeta, async () => {
-    await database.mediaBlobs.bulkDelete(orphanIds);
-    await database.mediaMeta.bulkDelete(orphanIds);
-  });
-
-  return { removedCount: orphanIds.length, reclaimedBytes };
 }

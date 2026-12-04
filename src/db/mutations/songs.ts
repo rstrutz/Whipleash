@@ -1,6 +1,9 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
-import type { EpochMs, Song, SongMetadata } from '../schema';
+import { cleanupUnusedLocalMedia } from '../media';
+import type { EpochMs, MediaMeta, Setlist, Song, SongMetadata } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
+import { processSongCoverImage, type CoverImagePipelineDeps } from '../../utils/coverImage';
+import { enforceBinCap } from './bin';
 import {
   clearPendingFlush,
   nextWalTimestamp,
@@ -121,6 +124,8 @@ export async function updateSong(
   }
   if (patch.folderId !== undefined) {
     updates.folderId = patch.folderId;
+    // Manually moving a song to any folder (or explicitly to Unfiled) clears prior folder provenance
+    updates.previousFolderId = null;
   }
   if (patch.tags !== undefined) {
     updates.tags = normalizeTags(patch.tags);
@@ -201,6 +206,82 @@ export async function updateSongMetadata(
   clearPendingFlush(walKey, updatedAt);
 }
 
+export async function findActiveSetlistsReferencingSong(
+  songId: string,
+  database: WhipleashDB = defaultDb,
+): Promise<Setlist[]> {
+  const allSetlists = await database.setlists.toArray();
+  return allSetlists.filter(
+    (setlist) =>
+      setlist.deletedAt === null &&
+      setlist.items.some((item) => item.type === 'song' && item.songId === songId),
+  );
+}
+
+export type DeleteSongSetlistMode = 'keep-placeholder' | 'remove-from-setlists';
+
+/**
+ * Soft-deletes a song (moves to Bin) while applying the user's chosen setlist
+ * handling across every active setlist referencing the song, then enforces the
+ * 30-item combined Bin cap.
+ */
+export async function deleteSongWithSetlistChoice(
+  songId: string,
+  mode: DeleteSongSetlistMode,
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  removeSongPendingFlushes(songId);
+  const now = Date.now();
+
+  await database.transaction(
+    'rw',
+    database.songs,
+    database.setlists,
+    database.syncKV,
+    async () => {
+      const song = await database.songs.get(songId);
+      if (!song) return;
+
+      const allSetlists = await database.setlists.toArray();
+      const affectedSetlists = allSetlists.filter(
+        (sl) =>
+          sl.deletedAt === null &&
+          sl.items.some((item) => item.type === 'song' && item.songId === songId),
+      );
+
+      for (const sl of affectedSetlists) {
+        const nextItems =
+          mode === 'keep-placeholder'
+            ? sl.items.map((item) =>
+                item.type === 'song' && item.songId === songId
+                  ? { ...item, titleSnapshot: song.title }
+                  : item,
+              )
+            : sl.items.filter((item) => !(item.type === 'song' && item.songId === songId));
+
+        await database.setlists.update(sl.id, {
+          items: nextItems,
+          updatedAt: now,
+          localDirty: 1,
+        });
+      }
+
+      await database.songs.update(songId, {
+        deletedAt: now,
+        updatedAt: now,
+        localDirty: 1,
+      });
+
+      await database.syncKV.put({
+        key: 'hasUserEdited',
+        value: serializeSyncKVValue<'hasUserEdited'>(true),
+      });
+    },
+  );
+
+  await enforceBinCap(database, now);
+}
+
 export async function deleteSong(
   id: string,
   database: WhipleashDB = defaultDb,
@@ -219,4 +300,91 @@ export async function deleteSong(
       value: serializeSyncKVValue<'hasUserEdited'>(true),
     });
   });
+
+  await enforceBinCap(database, now);
+}
+
+/**
+ * Downscales & encodes a cover image via the mandatory <= 30 KB Safari-safe
+ * pipeline, stores an immutable local-only media blob + metadata, links
+ * `song.coverMediaId`, and reaps any unreferenced previous cover blob.
+ */
+export async function setSongCover(
+  songId: string,
+  file: File,
+  database: WhipleashDB = defaultDb,
+  pipelineDeps?: CoverImagePipelineDeps,
+): Promise<MediaMeta> {
+  const processed = await processSongCoverImage(file, pipelineDeps);
+  const mediaId = crypto.randomUUID();
+  const now = nextWalTimestamp();
+
+  const meta: MediaMeta = {
+    mediaId,
+    name: processed.fileName,
+    mimeType: processed.mimeType,
+    size: processed.size,
+    syncStatus: 'local-only',
+  };
+
+  let hadPreviousCover = false;
+
+  await database.transaction(
+    'rw',
+    [database.songs, database.mediaMeta, database.mediaBlobs, database.syncKV],
+    async () => {
+      const song = await database.songs.get(songId);
+      if (!song || song.deletedAt !== null || song.purgedAt != null) {
+        throw new Error('Song not found.');
+      }
+      hadPreviousCover = Boolean(song.coverMediaId);
+
+      await database.mediaMeta.add(meta);
+      await database.mediaBlobs.add({ mediaId, data: processed.data });
+      await database.songs.update(songId, {
+        coverMediaId: mediaId,
+        updatedAt: now,
+        localDirty: 1,
+      });
+      await database.syncKV.put({
+        key: 'hasUserEdited',
+        value: serializeSyncKVValue<'hasUserEdited'>(true),
+      });
+    },
+  );
+
+  if (hadPreviousCover) {
+    await cleanupUnusedLocalMedia(database);
+  }
+
+  return meta;
+}
+
+export async function removeSongCover(
+  songId: string,
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  const now = nextWalTimestamp();
+  let hadCover = false;
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(songId);
+    if (!song || song.deletedAt !== null || song.purgedAt != null || !song.coverMediaId) {
+      return;
+    }
+    hadCover = true;
+    await database.songs.update(songId, {
+      coverMediaId: undefined,
+      updatedAt: now,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+
+  if (hadCover) {
+    await cleanupUnusedLocalMedia(database);
+  }
 }

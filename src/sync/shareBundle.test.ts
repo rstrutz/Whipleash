@@ -1,0 +1,259 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import JSZip from 'jszip';
+import { WhipleashDB } from '../db';
+import type { Setlist, Song } from '../db/schema';
+import {
+  buildShareBundleZip,
+  importShareBundle,
+  inspectShareBundle,
+  preflightShareBundle,
+  RAW_FILE_BOUNDARY_TIP,
+} from './shareBundle';
+
+function makeSongWithAllMedia(id: string): Song {
+  return {
+    id,
+    folderId: null,
+    title: 'Neon Highway',
+    metadata: { artist: 'The Echoes', bpm: 128, key: 'Em' },
+    tags: ['live'],
+    coverMediaId: 'media-cover-1',
+    blocks: [
+      { id: 'blk-lyrics', type: 'lyrics', title: 'Verse', content: 'Driving through the night' },
+      { id: 'blk-score', type: 'score', title: 'Lead GP', mediaId: 'media-score-1', fileName: 'lead.gp', defaultTrackIndex: 0 },
+      { id: 'blk-pdf', type: 'pdf', title: 'Chart', mediaId: 'media-pdf-1', fileName: 'chart.pdf' },
+      { id: 'blk-audio', type: 'audio', title: 'Backing', mediaId: 'media-audio-1', fileName: 'backing.mp3', mimeType: 'audio/mpeg' },
+      { id: 'blk-file', type: 'file', title: 'Pedals', mediaId: 'media-file-1', fileName: 'pedals.png', mimeType: 'image/png' },
+    ],
+    localDirty: 0,
+    updatedAt: 5000,
+    deletedAt: null,
+  };
+}
+
+async function seedMedia(db: WhipleashDB, mediaId: string, name: string, mimeType: string, byteSize = 64) {
+  const bytes = new Uint8Array(byteSize);
+  bytes.fill(42);
+  await db.mediaMeta.add({
+    mediaId,
+    name,
+    mimeType,
+    size: byteSize,
+    syncStatus: 'synced',
+  });
+  await db.mediaBlobs.add({
+    mediaId,
+    data: bytes.buffer,
+  });
+}
+
+describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () => {
+  let testDb: WhipleashDB;
+
+  beforeEach(async () => {
+    testDb = new WhipleashDB(`whipleash-share-test-${crypto.randomUUID()}`);
+    await testDb.open();
+  });
+
+  afterEach(async () => {
+    await testDb.delete();
+  });
+
+  it('packs media with compression: STORE, omits ONLY audio when skipAudio: true (retaining score, pdf, file, coverMediaId), and remaps fresh UUIDs + mediaIds on duplicate imports', async () => {
+    const song = makeSongWithAllMedia('song-orig');
+    await testDb.songs.add(song);
+    await seedMedia(testDb, 'media-cover-1', 'cover.jpg', 'image/jpeg', 1024);
+    await seedMedia(testDb, 'media-score-1', 'lead.gp', 'application/octet-stream', 2048);
+    await seedMedia(testDb, 'media-pdf-1', 'chart.pdf', 'application/pdf', 4096);
+    await seedMedia(testDb, 'media-audio-1', 'backing.mp3', 'audio/mpeg', 50_000);
+    await seedMedia(testDb, 'media-file-1', 'pedals.png', 'image/png', 1500);
+
+    // 1. Build with skipAudio: true
+    const builtNoAudio = await buildShareBundleZip(
+      { kind: 'song', songId: 'song-orig' },
+      { skipAudio: true, database: testDb },
+    );
+
+    expect(builtNoAudio.manifest.format).toBe('whipleash-share');
+    expect(builtNoAudio.manifest.schemaVersion).toBe(2);
+    expect(builtNoAudio.manifest.skippedAudio).toBe(true);
+    expect(builtNoAudio.fileName).toBe('neon-highway.whipleash.zip');
+
+    // Verify STORE compression on every media/ file entry (ignoring JSZip folder stub) and that audio was omitted while score/pdf/file/cover stayed!
+    const mediaEntries = Object.keys(builtNoAudio.zip.files).filter(
+      (p) => p.startsWith('media/') && !builtNoAudio.zip.files[p].dir,
+    );
+    expect(mediaEntries.sort()).toEqual([
+      'media/media-cover-1.jpg',
+      'media/media-file-1.png',
+      'media/media-pdf-1.pdf',
+      'media/media-score-1.gp',
+    ]);
+    for (const path of mediaEntries) {
+      const zipObj = builtNoAudio.zip.files[path] as unknown as {
+        options?: { compression?: string };
+      };
+      expect(zipObj.options?.compression).toBe('STORE');
+    }
+
+    // 2. Round-trip inspect & import TWICE into a fresh DB -> zero ID or mediaId collisions!
+    const bundleFile = new File(
+      [await builtNoAudio.zip.generateAsync({ type: 'arraybuffer' })],
+      builtNoAudio.fileName,
+      { type: 'application/zip' },
+    );
+
+    const inspected1 = await inspectShareBundle(bundleFile);
+    expect(inspected1.ok).toBe(true);
+    if (!inspected1.ok) throw new Error('Expected valid share bundle');
+
+    const imported1 = await importShareBundle(inspected1.bundle, { database: testDb });
+    const inspected2 = await inspectShareBundle(bundleFile);
+    expect(inspected2.ok).toBe(true);
+    if (!inspected2.ok) throw new Error('Expected valid share bundle on 2nd import');
+
+    const imported2 = await importShareBundle(inspected2.bundle, { database: testDb });
+
+    expect(imported1.importedSongIds).toHaveLength(1);
+    expect(imported2.importedSongIds).toHaveLength(1);
+    const id1 = imported1.importedSongIds[0];
+    const id2 = imported2.importedSongIds[0];
+
+    // Brand-new distinct Song IDs (neither equals original or each other)
+    expect(id1).not.toBe('song-orig');
+    expect(id2).not.toBe('song-orig');
+    expect(id1).not.toBe(id2);
+
+    const s1 = (await testDb.songs.get(id1))!;
+    const s2 = (await testDb.songs.get(id2))!;
+    expect(s1.localDirty).toBe(1);
+    expect(s2.localDirty).toBe(1);
+
+    // Audio omitted; lyrics + score + pdf + file + coverMediaId preserved!
+    expect(s1.blocks.map((b) => b.type)).toEqual(['lyrics', 'score', 'pdf', 'file']);
+    expect(s1.coverMediaId).toBeDefined();
+    expect(s1.coverMediaId).not.toBe('media-cover-1');
+    expect(s2.coverMediaId).not.toBe('media-cover-1');
+    expect(s1.coverMediaId).not.toBe(s2.coverMediaId);
+
+    // Every remapped mediaId exists in mediaMeta ('local-only') & mediaBlobs and never collides
+    const s1MediaIds = [
+      s1.coverMediaId!,
+      ...s1.blocks.filter((b) => 'mediaId' in b).map((b) => (b as { mediaId: string }).mediaId),
+    ];
+    const s2MediaIds = [
+      s2.coverMediaId!,
+      ...s2.blocks.filter((b) => 'mediaId' in b).map((b) => (b as { mediaId: string }).mediaId),
+    ];
+    for (const mid of [...s1MediaIds, ...s2MediaIds]) {
+      expect(mid).not.toMatch(/^media-/);
+      expect((await testDb.mediaMeta.get(mid))?.syncStatus).toBe('local-only');
+      expect(await testDb.mediaBlobs.get(mid)).toBeDefined();
+    }
+    const intersection = s1MediaIds.filter((id) => s2MediaIds.includes(id));
+    expect(intersection).toHaveLength(0);
+  });
+
+  it('omits binned songs cleanly from shared Setlists and reports omittedBinnedSongs count', async () => {
+    await testDb.songs.bulkAdd([
+      {
+        id: 's-live',
+        folderId: null,
+        title: 'Live Opener',
+        metadata: {},
+        blocks: [],
+        tags: [],
+        localDirty: 0,
+        updatedAt: 1000,
+        deletedAt: null,
+      },
+      {
+        id: 's-binned',
+        folderId: null,
+        title: 'Binned Track',
+        metadata: {},
+        blocks: [],
+        tags: [],
+        localDirty: 0,
+        updatedAt: 1000,
+        deletedAt: 2000,
+      },
+    ]);
+
+    const setlist: Setlist = {
+      id: 'sl-gig',
+      name: 'Saturday Gig',
+      items: [
+        { type: 'divider', id: 'd1', label: 'Set 1' },
+        { type: 'song', id: 'i1', songId: 's-live' },
+        { type: 'song', id: 'i2', songId: 's-binned', titleSnapshot: 'Binned Track' },
+      ],
+      localDirty: 0,
+      updatedAt: 3000,
+      deletedAt: null,
+    };
+    await testDb.setlists.add(setlist);
+
+    const pre = await preflightShareBundle(
+      { kind: 'setlist', setlistId: 'sl-gig' },
+      { skipAudio: false, isMobile: false, database: testDb },
+    );
+    expect(pre.songCount).toBe(1);
+    expect(pre.omittedBinnedSongs).toBe(1);
+
+    const built = await buildShareBundleZip(
+      { kind: 'setlist', setlistId: 'sl-gig' },
+      { skipAudio: false, database: testDb },
+    );
+    expect(built.manifest.omittedBinnedSongs).toBe(1);
+    expect(built.manifest.counts.songs).toBe(1);
+
+    const bundleFile = new File(
+      [await built.zip.generateAsync({ type: 'arraybuffer' })],
+      built.fileName,
+      { type: 'application/zip' },
+    );
+    const inspected = await inspectShareBundle(bundleFile);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) throw new Error('Expected valid setlist bundle');
+    expect(inspected.bundle.songs.map((s) => s.id)).toEqual(['s-live']);
+    expect(inspected.bundle.setlists[0].items).toHaveLength(2); // divider + 1 live song
+  });
+
+  it('rejects raw non-bundle files with the attach-inside-song tip and rejects schemaVersion: 3', async () => {
+    const rawPdf = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'lead-sheet.pdf', {
+      type: 'application/pdf',
+    });
+    const rawRes = await inspectShareBundle(rawPdf);
+    expect(rawRes).toEqual({
+      ok: false,
+      reason: 'raw-file',
+      message: RAW_FILE_BOUNDARY_TIP,
+    });
+
+    const futureZip = new JSZip();
+    futureZip.file(
+      'manifest.json',
+      JSON.stringify({
+        format: 'whipleash-share',
+        schemaVersion: 3,
+        kind: 'song',
+        exportedAt: 1000,
+      }),
+    );
+    const futureFile = new File(
+      [await futureZip.generateAsync({ type: 'arraybuffer' })],
+      'future.whipleash.zip',
+      { type: 'application/zip' },
+    );
+    const futureRes = await inspectShareBundle(futureFile);
+    expect(futureRes.ok).toBe(false);
+    if (!futureRes.ok) {
+      expect(futureRes.reason).toBe('schema-too-new');
+      if (futureRes.reason === 'schema-too-new') {
+        expect(futureRes.foundVersion).toBe(3);
+      }
+    }
+  });
+});

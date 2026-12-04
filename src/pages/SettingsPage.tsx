@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -20,13 +20,14 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
-  X,
+  Upload,
 } from 'lucide-react';
 import { db } from '../db';
-import { formatFileSize } from '../db/media';
+import { useBinCount } from '../db/hooks';
+import { cleanupUnusedLocalMedia, formatFileSize } from '../db/media';
 import { isMediaBlock } from '../db/schema';
 import type { MediaCacheMode } from '../db/syncKV';
-import { useRegisterBlockingModal } from '../context/OverlayContext';
+import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useSync } from '../context/SyncContext';
 import {
   clearOAuthOverrides,
@@ -38,9 +39,16 @@ import {
   saveOAuthOverrides,
   type SyncProviderId,
 } from '../sync/providers';
-import { cleanupUnusedLocalMedia } from '../sync/syncMedia';
-import { exportLocalBackupZip } from '../sync/backupZip';
+import {
+  exportLocalBackupZip,
+  preflightBackupZip,
+  type BackupPreflightResult,
+} from '../sync/backupZip';
 import { formatUserError } from '../utils/errors';
+import { BinModal } from '../components/BinModal';
+import { ImportPreviewModal } from '../components/ImportPreviewModal';
+import { RestoreBackupModal } from '../components/RestoreBackupModal';
+import { Modal } from '../components/ui/Modal';
 
 interface StorageQuotaInfo {
   usageBytes: number;
@@ -97,6 +105,11 @@ export function SettingsPage() {
   } = useSync();
 
   const envDefaults = getEnvOAuthDefaults();
+  const isDesktop = useIsDesktop();
+  const binCount = useBinCount();
+
+  const restoreInputRef = useRef<HTMLInputElement>(null);
+  const importShareInputRef = useRef<HTMLInputElement>(null);
 
   // Collapsed by default — explicit Save Override / Clear Override ONLY (ZERO onBlur writes)
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -114,6 +127,11 @@ export function SettingsPage() {
   const [switchingAccount, setSwitchingAccount] = useState<'keep' | 'clear' | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
 
+  // Phase 3 Modals: Bin, Restore Backup, Import Share Bundle
+  const [binModalOpen, setBinModalOpen] = useState(false);
+  const [restoreFile, setRestoreFile] = useState<File | null>(null);
+  const [importShareFile, setImportShareFile] = useState<File | null>(null);
+
   const [quota, setQuota] = useState<StorageQuotaInfo>({
     usageBytes: 0,
     quotaBytes: 0,
@@ -123,6 +141,7 @@ export function SettingsPage() {
   const [cleaningUp, setCleaningUp] = useState(false);
   const [cleanupNotice, setCleanupNotice] = useState<ActionNotice | null>(null);
 
+  const [backupPreflight, setBackupPreflight] = useState<BackupPreflightResult | null>(null);
   const [exportingZip, setExportingZip] = useState(false);
   const [zipNotice, setZipNotice] = useState<ActionNotice | null>(null);
 
@@ -131,8 +150,6 @@ export function SettingsPage() {
     setSwitchModalOpen(false);
     setSwitchError(null);
   }, [switchingAccount]);
-
-  useRegisterBlockingModal('account-switcher-modal', switchModalOpen, closeSwitchModal);
 
   // Lazy-preload Google GSI ONLY when the user visits /settings (never on / or /library)
   useEffect(() => {
@@ -188,18 +205,19 @@ export function SettingsPage() {
       }
     }
 
-    const activeRefs = new Set<string>();
+    const liveRefs = new Set<string>();
     for (const s of songs) {
-      if (s.deletedAt !== null || s.purgedAt != null) continue;
-      if (s.coverMediaId) activeRefs.add(s.coverMediaId);
+      // Protect BOTH active AND recoverable binned songs (!s.purgedAt)
+      if (s.purgedAt != null) continue;
+      if (s.coverMediaId) liveRefs.add(s.coverMediaId);
       for (const blk of s.blocks) {
-        if (isMediaBlock(blk)) activeRefs.add(blk.mediaId);
+        if (isMediaBlock(blk)) liveRefs.add(blk.mediaId);
       }
     }
 
     let unusedBlobCount = 0;
     for (const mediaId of blobKeys) {
-      if (!activeRefs.has(mediaId)) {
+      if (!liveRefs.has(mediaId)) {
         unusedBlobCount += 1;
       }
     }
@@ -215,7 +233,10 @@ export function SettingsPage() {
 
   useEffect(() => {
     void refreshQuota();
-  }, [mediaStats?.cachedCount, refreshQuota]);
+    void preflightBackupZip(!isDesktop, db)
+      .then(setBackupPreflight)
+      .catch(() => setBackupPreflight(null));
+  }, [mediaStats?.cachedCount, mediaStats?.activeSongCount, isDesktop, refreshQuota]);
 
   const handleSaveOverrides = async () => {
     if (savingOverrides) return;
@@ -388,12 +409,12 @@ export function SettingsPage() {
     }
   };
 
-  const handleExportZip = async () => {
+  const handleExportZip = async (skipLargeAudio = false) => {
     if (exportingZip) return;
     setExportingZip(true);
     setZipNotice(null);
     try {
-      const res = await exportLocalBackupZip(db);
+      const res = await exportLocalBackupZip({ database: db, skipLargeAudio });
       setZipNotice({
         kind: 'success',
         message: `Exported ${res.fileName} (${formatFileSize(res.sizeBytes)} · ${res.songCount} ${res.songCount === 1 ? 'song' : 'songs'}, ${res.mediaCount} cached media ${res.mediaCount === 1 ? 'file' : 'files'}).`,
@@ -406,6 +427,22 @@ export function SettingsPage() {
     } finally {
       setExportingZip(false);
     }
+  };
+
+  const handleRestoreFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setZipNotice(null);
+    setRestoreFile(file);
+  };
+
+  const handleImportShareFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setZipNotice(null);
+    setImportShareFile(file);
   };
 
   const quotaPct =
@@ -992,6 +1029,21 @@ export function SettingsPage() {
                 <span>Clean Up Unused Local Media</span>
               </button>
 
+              <button
+                type="button"
+                data-testid="settings-bin-btn"
+                onClick={() => setBinModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800"
+              >
+                <Trash2 className="h-3.5 w-3.5 text-amber-400" />
+                <span>Open Bin</span>
+                {binCount > 0 && (
+                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 tabular-nums">
+                    {binCount}
+                  </span>
+                )}
+              </button>
+
               {persistentStorage === 'denied' && (
                 <button
                   type="button"
@@ -1009,7 +1061,7 @@ export function SettingsPage() {
                 data-testid="orphan-cleanup-result"
                 role={cleanupNotice.kind === 'error' ? 'alert' : 'status'}
                 className={`mt-2.5 text-xs ${
-                  cleanupNotice.kind === 'error' ? 'text-rose-400' : 'text-emerald-400'
+                  cleanupNotice.kind === 'error' ? 'text-red-400' : 'text-emerald-400'
                 }`}
               >
                 {cleanupNotice.message}
@@ -1017,30 +1069,70 @@ export function SettingsPage() {
             )}
           </section>
 
-          {/* 3. Local Backup (.zip) Card */}
+          {/* 3. Local Backup & Dual-Mode Restore (.zip) Card */}
           <section
             aria-labelledby="settings-backup-heading"
             className="rounded-xl border border-zinc-800/90 bg-[#111113] p-4 sm:p-5"
           >
+            <input
+              ref={restoreInputRef}
+              type="file"
+              accept=".zip,.whipleash,application/zip"
+              onChange={handleRestoreFileChange}
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+            />
+            <input
+              ref={importShareInputRef}
+              type="file"
+              accept=".zip,.whipleash,application/zip"
+              onChange={handleImportShareFileChange}
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+            />
+
             <div className="flex items-center gap-2.5">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-[#18181b] text-sky-400">
                 <Archive className="h-4.5 w-4.5" />
               </span>
               <div>
                 <h2 id="settings-backup-heading" className="text-sm font-semibold text-zinc-100">
-                  Local Backup
+                  Local Backup &amp; Restore
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  Export your entire songbook and cached media as a portable{' '}
+                  Export or restore your entire V2 songbook and cached media as a portable{' '}
                   <code className="text-zinc-300">.zip</code> archive.
                 </p>
               </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-3">
+            {backupPreflight?.exceedsWarning && (
+              <div
+                role="alert"
+                data-testid="backup-size-warning"
+                className="mt-3.5 flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-200"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                <div>
+                  <p className="font-semibold text-amber-100">
+                    Large backup (~{formatFileSize(backupPreflight.totalBytes)})
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] text-amber-200/90">
+                    Exceeds the recommended {formatFileSize(backupPreflight.warnBytes)} browser ZIP
+                    guideline. You can export the full archive or skip large audio files (~
+                    {formatFileSize(backupPreflight.nonAudioBytes)} without audio).
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => void handleExportZip()}
+                data-testid="export-full-backup-btn"
+                onClick={() => void handleExportZip(false)}
                 disabled={exportingZip}
                 className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3.5 py-2 text-xs font-semibold text-zinc-100 ring-1 ring-zinc-700/90 transition-colors hover:bg-zinc-800 disabled:opacity-50"
               >
@@ -1052,24 +1144,59 @@ export function SettingsPage() {
                 ) : (
                   <>
                     <Archive className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Export Local Backup (.zip)</span>
+                    <span>Export Full Backup (.zip)</span>
                   </>
                 )}
               </button>
 
-              <span className="text-[11px] text-zinc-400">
-                Includes <code className="text-zinc-300">meta/</code>,{' '}
-                <code className="text-zinc-300">songs/</code>, and{' '}
-                <code className="text-zinc-300">media/</code>
-              </span>
+              {backupPreflight && backupPreflight.audioMediaCount > 0 && (
+                <button
+                  type="button"
+                  data-testid="export-no-audio-backup-btn"
+                  onClick={() => void handleExportZip(true)}
+                  disabled={exportingZip}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-2 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 disabled:opacity-50"
+                >
+                  <span>Export Library, PDFs &amp; Tabs Only (Skip Large Audio)</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                data-testid="restore-backup-btn"
+                onClick={() => restoreInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-300 ring-1 ring-amber-500/40 transition-colors hover:bg-amber-500/25"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>Restore Backup (.zip)</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="settings-import-share-btn"
+                onClick={() => importShareInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-2 text-xs font-medium text-zinc-300 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+              >
+                <Upload className="h-3.5 w-3.5 text-zinc-400" />
+                <span>Import Shared Bundle (.whipleash.zip)</span>
+              </button>
             </div>
+
+            <p className="mt-2.5 text-[11px] text-zinc-400">
+              Includes <code className="text-zinc-300">manifest.json</code>,{' '}
+              <code className="text-zinc-300">meta/</code> (with{' '}
+              <code className="text-zinc-300">mediaMeta.json</code>),{' '}
+              <code className="text-zinc-300">songs/</code>, and{' '}
+              <code className="text-zinc-300">media/</code>. Excludes purged stubs &amp; orphan
+              files.
+            </p>
 
             {zipNotice && (
               <p
                 data-testid="zip-export-result"
                 role={zipNotice.kind === 'error' ? 'alert' : 'status'}
                 className={`mt-2.5 text-xs ${
-                  zipNotice.kind === 'error' ? 'text-rose-400' : 'text-emerald-400'
+                  zipNotice.kind === 'error' ? 'text-red-400' : 'text-emerald-400'
                 }`}
               >
                 {zipNotice.message}
@@ -1116,132 +1243,157 @@ export function SettingsPage() {
         </div>
       </div>
 
-      {/* 2-Option Account / Provider Switcher Dialog */}
+      {/* 2-Option Account / Provider Switcher Dialog (Migrated onto Shared Accessible <Modal>) */}
       {switchModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-          onClick={closeSwitchModal}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="account-switcher-title"
-          data-testid="account-switcher-dialog"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#111113] p-5 shadow-2xl"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 id="account-switcher-title" className="text-sm font-semibold text-zinc-100">
-                  Disconnect or Switch Cloud Account
-                </h2>
-                <p className="mt-1 text-xs text-zinc-400">
-                  Currently connected to{' '}
-                  <strong className="text-zinc-200">{activeProviderLabel}</strong>
-                  {activeConnection?.accountEmail ? ` (${activeConnection.accountEmail})` : ''}.
-                  Choose how to handle your local songbook on this device:
-                </p>
-              </div>
+        <Modal
+          open
+          onClose={closeSwitchModal}
+          title="Disconnect or Switch Cloud Account"
+          description={`Currently connected to ${activeProviderLabel ?? 'Cloud Sync'}${
+            activeConnection?.accountEmail ? ` (${activeConnection.accountEmail})` : ''
+          }. Choose how to handle your local songbook on this device:`}
+          size="md"
+          mobileSheet
+          closeOnBackdrop={switchingAccount === null}
+          modalId="account-switcher-modal"
+          testId="account-switcher-dialog"
+          footer={
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={closeSwitchModal}
                 disabled={switchingAccount !== null}
-                aria-label="Close account switcher"
-                className="rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-40"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-3">
-              {/* Option 1: Keep Local Library */}
-              <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3.5">
-                <h3 className="text-xs font-semibold text-zinc-100">
-                  Option 1 — Keep local library &amp; sync to new account
-                </h3>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-                  Disconnects {activeProviderLabel} and clears cloud sync mappings while keeping
-                  all local songs, folders, setlists, and cached media on this device so they can
-                  upload to the next account you connect.
-                </p>
-                <button
-                  type="button"
-                  data-testid="switch-option-keep-btn"
-                  onClick={() => void handleSwitchKeepLocal()}
-                  disabled={switchingAccount !== null}
-                  className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
-                >
-                  {switchingAccount === 'keep' ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Disconnecting…</span>
-                    </>
-                  ) : (
-                    <span>Keep Local Library &amp; Disconnect</span>
-                  )}
-                </button>
-              </div>
-
-              {/* Option 2: Clear Local Data */}
-              <div className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3.5">
-                <h3 className="text-xs font-semibold text-rose-200">
-                  Option 2 — Clear local data &amp; start fresh on new account
-                </h3>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-300">
-                  Disconnects {activeProviderLabel} and permanently wipes all local songs, folders,
-                  setlists, and cached media from this browser across all open tabs.
-                </p>
-
-                <div className="mt-2.5 flex items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-[#09090b] px-2.5 py-2 text-[11px] text-zinc-300">
-                  <span>Want a safety copy first?</span>
-                  <button
-                    type="button"
-                    onClick={() => void handleExportZip()}
-                    disabled={exportingZip || switchingAccount !== null}
-                    className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-400 hover:text-amber-300 disabled:opacity-50"
-                  >
-                    <Archive className="h-3 w-3" />
-                    <span>{exportingZip ? 'Exporting…' : 'Export .zip Backup'}</span>
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  data-testid="switch-option-clear-btn"
-                  onClick={() => void handleSwitchClearLocal()}
-                  disabled={switchingAccount !== null}
-                  className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50"
-                >
-                  {switchingAccount === 'clear' ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Clearing Local Data…</span>
-                    </>
-                  ) : (
-                    <span>Clear Local Data &amp; Disconnect</span>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {switchError && (
-              <p role="alert" className="mt-3 text-xs text-rose-400">
-                {switchError}
-              </p>
-            )}
-
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                onClick={closeSwitchModal}
-                disabled={switchingAccount !== null}
-                className="rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
+                className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40 md:min-h-[34px]"
               >
                 Cancel
               </button>
             </div>
+          }
+        >
+          <div className="space-y-3">
+            {/* Option 1: Keep Local Library */}
+            <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3.5">
+              <h3 className="text-xs font-semibold text-zinc-100">
+                Option 1 — Keep local library &amp; sync to new account
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                Disconnects {activeProviderLabel} and clears cloud sync mappings while keeping all
+                local songs, folders, setlists, and cached media on this device so they can upload
+                to the next account you connect.
+              </p>
+              <button
+                type="button"
+                data-testid="switch-option-keep-btn"
+                onClick={() => void handleSwitchKeepLocal()}
+                disabled={switchingAccount !== null}
+                className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-50 md:min-h-[36px]"
+              >
+                {switchingAccount === 'keep' ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Disconnecting…</span>
+                  </>
+                ) : (
+                  <span>Keep Local Library &amp; Disconnect</span>
+                )}
+              </button>
+            </div>
+
+            {/* Option 2: Clear Local Data */}
+            <div className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3.5">
+              <h3 className="text-xs font-semibold text-rose-200">
+                Option 2 — Clear local data &amp; start fresh on new account
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+                Disconnects {activeProviderLabel} and permanently wipes all local songs, folders,
+                setlists, and cached media from this browser across all open tabs.
+              </p>
+
+              <div className="mt-2.5 flex items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-[#09090b] px-2.5 py-2 text-[11px] text-zinc-300">
+                <span>Want a safety copy first?</span>
+                <button
+                  type="button"
+                  onClick={() => void handleExportZip(false)}
+                  disabled={exportingZip || switchingAccount !== null}
+                  className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-400 hover:text-amber-300 disabled:opacity-50"
+                >
+                  <Archive className="h-3 w-3" />
+                  <span>{exportingZip ? 'Exporting…' : 'Export .zip Backup'}</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                data-testid="switch-option-clear-btn"
+                onClick={() => void handleSwitchClearLocal()}
+                disabled={switchingAccount !== null}
+                className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50 md:min-h-[36px]"
+              >
+                {switchingAccount === 'clear' ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Clearing Local Data…</span>
+                  </>
+                ) : (
+                  <span>Clear Local Data &amp; Disconnect</span>
+                )}
+              </button>
+            </div>
+
+            {switchError && (
+              <p role="alert" className="text-xs text-red-400">
+                {switchError}
+              </p>
+            )}
           </div>
-        </div>
+        </Modal>
+      )}
+
+      {binModalOpen && (
+        <BinModal open onClose={() => setBinModalOpen(false)} />
+      )}
+
+      {restoreFile && (
+        <RestoreBackupModal
+          open
+          file={restoreFile}
+          onClose={() => setRestoreFile(null)}
+          onHandoffToShareBundle={(shareFile) => {
+            setRestoreFile(null);
+            setImportShareFile(shareFile);
+          }}
+          onRestored={(res) => {
+            void refreshQuota();
+            setZipNotice({
+              kind: 'success',
+              message:
+                res.mode === 'merge'
+                  ? `Merged backup: ${res.restoredSongs} songs, ${res.restoredFolders} folders, ${res.restoredSetlists} setlists, ${res.restoredMedia} media files (${res.createdCopies} restored copies, ${res.skippedIdentical} identical skipped).`
+                  : `Replaced library with ${res.restoredSongs} songs, ${res.restoredFolders} folders, ${res.restoredSetlists} setlists, and ${res.restoredMedia} media files.`,
+            });
+          }}
+        />
+      )}
+
+      {importShareFile && (
+        <ImportPreviewModal
+          open
+          file={importShareFile}
+          onClose={() => setImportShareFile(null)}
+          onHandoffToBackup={(backupFile) => {
+            setImportShareFile(null);
+            setRestoreFile(backupFile);
+          }}
+          onImported={(res) => {
+            void refreshQuota();
+            setZipNotice({
+              kind: 'success',
+              message: `Imported ${res.importedSongIds.length} ${
+                res.importedSongIds.length === 1 ? 'song' : 'songs'
+              } and ${res.importedMediaCount} media files from shared bundle.`,
+            });
+          }}
+        />
       )}
     </div>
   );

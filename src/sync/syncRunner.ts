@@ -1,5 +1,7 @@
 import { db as defaultDb, type WhipleashDB } from '../db';
+import { enforceBinCap } from '../db/mutations/bin';
 import { isMediaBlock, type EpochMs, type Song } from '../db/schema';
+import { pruneCollapsedBlockIds } from '../hooks/useCollapsedBlocks';
 import {
   getSyncKV,
   setSyncKV,
@@ -649,6 +651,13 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           });
 
           if (decision.localToPut.length > 0) {
+            // If a local song was replaced by a remote purgedAt stub, prune its collapsedBlocks entries
+            if (currentLocal && currentLocal.blocks.length > 0) {
+              const nextOriginal = decision.localToPut.find((s) => s.id === currentLocal.id);
+              if (nextOriginal?.purgedAt != null) {
+                pruneCollapsedBlockIds(currentLocal.blocks.map((b) => b.id));
+              }
+            }
             await database.songs.bulkPut(decision.localToPut);
           }
 
@@ -744,6 +753,9 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
         });
 
         await persistRemoteIndex();
+
+        // Enforce 30-item combined Song + Folder Bin cap deterministically post-merge
+        await enforceBinCap(database, nowFn());
 
         // 7. Sequential Media Caching Pass (honors mediaCacheMode + always caches <= 30 KB covers)
         const cacheRes = await cacheRemoteMedia(activeProvider, database, remoteMediaFiles, {

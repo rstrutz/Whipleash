@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Folder as FolderIcon, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Folder as FolderIcon,
+  ImagePlus,
+  Loader2,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
 import {
   SONG_STATUS_OPTIONS,
   TUNING_PRESETS,
@@ -8,7 +16,8 @@ import {
   type SongMetadata,
   type SongStatus,
 } from '../../db/schema';
-import { updateSong, updateSongMetadata } from '../../db/mutations';
+import { removeSongCover, setSongCover, updateSong, updateSongMetadata } from '../../db/mutations';
+import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
 import { formatUserError } from '../../utils/errors';
 import { TagInput } from '../library/TagInput';
 
@@ -97,6 +106,10 @@ export function SongMetadataStrip({
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState<MetadataDraft>(() => toDraft(song.metadata));
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [coverBusy, setCoverBusy] = useState(false);
+
+  const coverInputRef = useRef<HTMLInputElement>(null);
+  const { url: coverUrl } = useMediaObjectUrl(song.coverMediaId);
 
   const songIdRef = useRef(song.id);
   const draftRef = useRef(draft);
@@ -197,6 +210,35 @@ export function SongMetadataStrip({
     setExpanded((v) => !v);
   };
 
+  const handleCoverFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || coverBusy) return;
+
+    setCoverBusy(true);
+    setSaveError(null);
+    try {
+      await setSongCover(song.id, file);
+    } catch (err) {
+      setSaveError(formatUserError(err, 'Failed to set song cover image.'));
+    } finally {
+      setCoverBusy(false);
+    }
+  };
+
+  const handleRemoveCover = async () => {
+    if (coverBusy || !song.coverMediaId) return;
+    setCoverBusy(true);
+    setSaveError(null);
+    try {
+      await removeSongCover(song.id);
+    } catch (err) {
+      setSaveError(formatUserError(err, 'Failed to remove song cover image.'));
+    } finally {
+      setCoverBusy(false);
+    }
+  };
+
   return (
     <section
       aria-label="Song metadata"
@@ -204,6 +246,14 @@ export function SongMetadataStrip({
     >
       <div className="flex items-start justify-between gap-3 px-4 py-2.5 md:px-6">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          {coverUrl && (
+            <img
+              src={coverUrl}
+              alt={`${song.title} cover`}
+              data-testid="song-cover-thumbnail"
+              className="mr-1 h-8 w-8 shrink-0 rounded-md border border-zinc-700/80 object-cover"
+            />
+          )}
           {currentFolder ? (
             <span className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2 py-0.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800">
               <FolderIcon className="h-3 w-3 text-amber-400" />
@@ -319,6 +369,68 @@ export function SongMetadataStrip({
 
       {expanded && (
         <div className="border-t border-zinc-800/70 bg-[#0d0d10] px-4 py-4 md:px-6">
+          {/* Song Cover Art Control (<= 30 KB Safari-Safe Pipeline) */}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800/80 bg-[#111113] p-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-zinc-800 bg-[#09090b] text-zinc-500">
+                {coverUrl ? (
+                  <img
+                    src={coverUrl}
+                    alt={`${song.title} cover preview`}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <ImagePlus className="h-5 w-5" />
+                )}
+              </div>
+              <div>
+                <p className="text-xs font-medium text-zinc-200">Cover Art</p>
+                <p className="text-[11px] text-zinc-400">
+                  Auto-cropped square thumbnail (≤ 30 KB, syncs offline).
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={(e) => void handleCoverFileChange(e)}
+                className="hidden"
+                aria-hidden="true"
+                tabIndex={-1}
+              />
+              <button
+                type="button"
+                data-testid="song-cover-upload-btn"
+                disabled={coverBusy}
+                onClick={() => coverInputRef.current?.click()}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700 transition-colors hover:bg-zinc-800 disabled:opacity-50"
+              >
+                {coverBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                ) : (
+                  <ImagePlus className="h-3.5 w-3.5 text-amber-400" />
+                )}
+                <span>{song.coverMediaId ? 'Change Cover' : 'Set Cover'}</span>
+              </button>
+
+              {song.coverMediaId && (
+                <button
+                  type="button"
+                  data-testid="song-cover-remove-btn"
+                  disabled={coverBusy}
+                  onClick={() => void handleRemoveCover()}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-400 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-rose-300 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Remove</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <label

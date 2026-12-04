@@ -198,19 +198,23 @@ export function SetlistsPage() {
         </div>
       </div>
 
-      <SetlistModal
-        open={modalOpen}
-        setlist={editingSetlist}
-        onClose={() => setModalOpen(false)}
-        onSaved={(id) => {
-          if (!editingSetlist) navigate(`/setlists/${id}`);
-        }}
-      />
+      {modalOpen && (
+        <SetlistModal
+          open
+          setlist={editingSetlist}
+          onClose={() => setModalOpen(false)}
+          onSaved={(id) => {
+            if (!editingSetlist) navigate(`/setlists/${id}`);
+          }}
+        />
+      )}
 
-      <DeleteSetlistModal
-        setlist={deletingSetlist}
-        onClose={() => setDeletingSetlist(null)}
-      />
+      {deletingSetlist && (
+        <DeleteSetlistModal
+          setlist={deletingSetlist}
+          onClose={() => setDeletingSetlist(null)}
+        />
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react';
-import { Folder as FolderIcon } from 'lucide-react';
+import { Folder as FolderIcon, Share2, Trash2 } from 'lucide-react';
 import type { Folder, Song, SongStatus } from '../../db/schema';
 
 interface SongRowProps {
@@ -10,6 +10,8 @@ interface SongRowProps {
   isTagSelected: (tag: string) => boolean;
   onSelectSong: (songId: string) => void;
   onToggleTag: (tag: string) => void;
+  onShareSong?: (song: Song) => void;
+  onDeleteSong?: (song: Song) => void;
   compact?: boolean;
 }
 
@@ -36,6 +38,8 @@ export function SongRow({
   isTagSelected,
   onSelectSong,
   onToggleTag,
+  onShareSong,
+  onDeleteSong,
   compact = false,
 }: SongRowProps) {
   const statusInfo = song.metadata.status ? STATUS_STYLE[song.metadata.status] : null;
@@ -118,6 +122,36 @@ export function SongRow({
                 <span className="text-zinc-400">Unfiled</span>
               )}
             </span>
+          )}
+
+          {!compact && (onShareSong || onDeleteSong) && (
+            <div
+              className="ml-1 flex items-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {onShareSong && (
+                <button
+                  type="button"
+                  onClick={() => onShareSong(song)}
+                  aria-label={`Share ${song.title}`}
+                  title="Share song"
+                  className="rounded p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+              {onDeleteSong && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteSong(song)}
+                  aria-label={`Delete ${song.title}`}
+                  title="Move song to Bin"
+                  className="rounded p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-rose-400"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
