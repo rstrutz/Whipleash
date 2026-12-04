@@ -1,31 +1,98 @@
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CloudDownload, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, CloudDownload, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { useSync } from '../../context/SyncContext';
+import { getProviderLabel } from '../../sync/providers';
 
 export function SyncBanners() {
   const {
+    activeConnection,
     reconnectNeeded,
     pausedMediaRemaining,
     conflicts,
     isSyncing,
     progress,
     syncError,
-    connectGoogleDrive,
+    oauthError,
+    schemaTooNewVersion,
+    mediaErrors,
+    reconnectActiveProvider,
     dismissConflicts,
     dismissReconnectBanner,
     clearSyncError,
+    clearOAuthError,
+    clearMediaErrors,
   } = useSync();
 
-  const showCachingBar = isSyncing && progress?.phase === 'caching-media';
+  const providerLabel = activeConnection
+    ? getProviderLabel(activeConnection.provider)
+    : 'Cloud Sync';
 
-  if (!reconnectNeeded && conflicts.length === 0 && !showCachingBar && !syncError) {
+  const showTransferBar =
+    isSyncing &&
+    (progress?.phase === 'caching-media' || progress?.phase === 'uploading-media');
+
+  if (
+    schemaTooNewVersion === null &&
+    !oauthError &&
+    !reconnectNeeded &&
+    conflicts.length === 0 &&
+    !showTransferBar &&
+    !syncError &&
+    mediaErrors.length === 0
+  ) {
     return null;
   }
 
   return (
     <div className="shrink-0 divide-y divide-zinc-800/80 border-b border-zinc-800/80">
-      {/* Live Sequential Media Caching Progress */}
-      {showCachingBar && progress && (
+      {/* Forward-Compat Refuse-Overwrite Banner */}
+      {schemaTooNewVersion !== null && (
+        <div
+          role="alert"
+          data-testid="sync-schema-too-new-banner"
+          className="flex flex-wrap items-center justify-between gap-2 bg-rose-500/15 px-3 py-2 text-xs text-rose-100 md:px-4"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
+            <span>
+              Cloud library uses a newer Whipleash format (v{schemaTooNewVersion}). Sync is paused
+              to avoid overwriting newer cloud data — reload or update Whipleash first.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="shrink-0 rounded-md bg-rose-500 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-rose-400"
+          >
+            Reload App
+          </button>
+        </div>
+      )}
+
+      {/* OAuth Callback / Launch Failure Banner (Audit A2) */}
+      {oauthError && (
+        <div
+          role="alert"
+          data-testid="sync-oauth-error-banner"
+          className="flex items-center justify-between gap-2 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 md:px-4"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span className="min-w-0 break-words">{oauthError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={clearOAuthError}
+            aria-label="Dismiss sign-in error"
+            className="shrink-0 rounded p-1 text-amber-300/70 hover:bg-amber-500/20 hover:text-amber-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Live Sequential Media Transfer Progress */}
+      {showTransferBar && progress && (
         <div
           role="status"
           aria-live="polite"
@@ -51,7 +118,7 @@ export function SyncBanners() {
         </div>
       )}
 
-      {/* One-Tap Reconnect Banner on Mid-Batch 401 / Token Expiry */}
+      {/* One-Tap Provider-Aware Reconnect Banner on Mid-Batch 401 / Token Expiry */}
       {reconnectNeeded && (
         <div
           role="alert"
@@ -61,7 +128,7 @@ export function SyncBanners() {
           <div className="flex min-w-0 items-center gap-2">
             <RefreshCw className="h-3.5 w-3.5 shrink-0 text-amber-400" />
             <span>
-              Google Drive session expired.
+              {providerLabel} session expired.
               {pausedMediaRemaining > 0
                 ? ` Already downloaded files are saved — ${pausedMediaRemaining} remaining.`
                 : ' Reconnect to resume syncing.'}
@@ -70,10 +137,10 @@ export function SyncBanners() {
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => connectGoogleDrive()}
+              onClick={() => void reconnectActiveProvider()}
               className="rounded-md bg-amber-500 px-2.5 py-1 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
             >
-              Reconnect Google Drive to Resume
+              Reconnect {providerLabel} to Resume
             </button>
             <button
               type="button"
@@ -102,19 +169,28 @@ export function SyncBanners() {
                 {conflicts.length === 1 ? 'copy' : 'copies'} created):
               </p>
               <div className="flex flex-wrap gap-1.5">
-                {conflicts.map((c) => (
-                  <Link
-                    key={c.conflictId}
-                    to={
-                      c.kind === 'song'
-                        ? `/songs/${c.conflictId}`
-                        : `/setlists/${c.conflictId}`
-                    }
-                    className="inline-flex items-center rounded bg-rose-500/20 px-2 py-0.5 text-[11px] font-medium text-rose-100 ring-1 ring-rose-500/40 hover:bg-rose-500/30"
-                  >
-                    {c.conflictTitle}
-                  </Link>
-                ))}
+                {conflicts.map((c) =>
+                  c.kind === 'folder' ? (
+                    <span
+                      key={c.conflictId}
+                      className="inline-flex items-center rounded bg-rose-500/20 px-2 py-0.5 text-[11px] font-medium text-rose-100 ring-1 ring-rose-500/40"
+                    >
+                      Folder: {c.conflictTitle}
+                    </span>
+                  ) : (
+                    <Link
+                      key={c.conflictId}
+                      to={
+                        c.kind === 'song'
+                          ? `/songs/${c.conflictId}`
+                          : `/setlists/${c.conflictId}`
+                      }
+                      className="inline-flex items-center rounded bg-rose-500/20 px-2 py-0.5 text-[11px] font-medium text-rose-100 ring-1 ring-rose-500/40 hover:bg-rose-500/30"
+                    >
+                      {c.conflictTitle}
+                    </Link>
+                  ),
+                )}
               </div>
             </div>
           </div>
@@ -130,8 +206,32 @@ export function SyncBanners() {
         </div>
       )}
 
+      {/* Isolated Per-Media Non-401 Error Summary */}
+      {mediaErrors.length > 0 && !reconnectNeeded && (
+        <div
+          role="alert"
+          data-testid="sync-media-errors-banner"
+          className="flex items-center justify-between gap-2 bg-zinc-900 px-3 py-1.5 text-xs text-amber-300 md:px-4"
+        >
+          <span className="truncate">
+            Library synced, but {mediaErrors.length}{' '}
+            {mediaErrors.length === 1 ? 'media file' : 'media files'} failed to transfer (
+            {mediaErrors.map((m) => m.name).slice(0, 2).join(', ')}
+            {mediaErrors.length > 2 ? '…' : ''}). Tap any file to retry.
+          </span>
+          <button
+            type="button"
+            onClick={clearMediaErrors}
+            aria-label="Dismiss media transfer warning"
+            className="shrink-0 rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Non-401 Sync Error Banner */}
-      {syncError && !reconnectNeeded && (
+      {syncError && !reconnectNeeded && schemaTooNewVersion === null && (
         <div
           role="alert"
           className="flex items-center justify-between gap-2 bg-zinc-900 px-3 py-1.5 text-xs text-rose-300 md:px-4"

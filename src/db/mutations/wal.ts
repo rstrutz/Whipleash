@@ -129,6 +129,10 @@ export function removeSongPendingFlushes(songId: string): void {
   }
 }
 
+export function clearAllPendingFlushes(): void {
+  writePendingFlushMap({});
+}
+
 /**
  * Replays any transient unload-interrupted block content (Lyrics, Notes, Tab),
  * song title, or song metadata writes into Dexie on startup in deterministic

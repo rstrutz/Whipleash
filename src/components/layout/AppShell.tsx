@@ -15,6 +15,7 @@ import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { useLibraryFilter } from '../../context/LibraryFilterContext';
 import { useOverlay } from '../../context/OverlayContext';
 import { useSync } from '../../context/SyncContext';
+import { getProviderLabel } from '../../sync/providers';
 import { SyncBanners } from '../sync/SyncBanners';
 
 interface AppShellProps {
@@ -28,13 +29,16 @@ export function AppShell({ children }: AppShellProps) {
   const { openQuickSearch, openShortcuts } = useOverlay();
   const {
     statusPill,
+    activeConnection,
     isSyncing,
     isOnline,
     isConnected,
     progress,
     syncNow,
-    connectGoogleDrive,
+    reconnectActiveProvider,
   } = useSync();
+
+  const providerLabel = activeConnection ? getProviderLabel(activeConnection.provider) : 'Cloud Sync';
 
   const isSongRoute = location.pathname.startsWith('/songs/');
   const hasFromSetlist = new URLSearchParams(location.search).has('fromSetlist');
@@ -166,9 +170,9 @@ export function AppShell({ children }: AppShellProps) {
               {statusPill === 'reconnect' ? (
                 <button
                   type="button"
-                  onClick={() => connectGoogleDrive()}
+                  onClick={() => void reconnectActiveProvider()}
                   data-testid="sync-status-pill"
-                  title="Reconnect Google Drive"
+                  title={`Reconnect ${providerLabel}`}
                   className={`hidden items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors hover:bg-amber-500/20 lg:inline-flex ${pillConfig.pillClass}`}
                 >
                   <span className={`h-1.5 w-1.5 rounded-full ${pillConfig.dotClass}`} />
@@ -209,7 +213,7 @@ export function AppShell({ children }: AppShellProps) {
               {!isConnected && (
                 <Link
                   to="/settings"
-                  title={`Google Drive Sync: ${pillConfig.label}`}
+                  title={`Cloud Sync: ${pillConfig.label}`}
                   aria-label={`Sync status: ${pillConfig.label}`}
                   className="hidden h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#18181b] text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-100 sm:inline-flex lg:hidden"
                 >

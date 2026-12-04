@@ -11,17 +11,30 @@ export interface ActiveConnectionState {
 export interface SyncRemoteIndexState {
   folders?: Record<string, EpochMs>;
   setlists?: Record<string, EpochMs>;
-  songs?: Record<string, { updatedAt: EpochMs; remoteRev?: string }>;
+  songs?: Record<string, { updatedAt: EpochMs; remoteRev?: string; remoteModifiedTime?: string }>;
+}
+
+export interface DropboxAdapterState {
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt: EpochMs;
+  account?: {
+    provider: 'dropbox';
+    accountId: string;
+    email?: string;
+    displayName?: string;
+  };
+}
+
+export interface GDriveAdapterState {
+  rootId?: string;
+  dirIds?: Partial<Record<'meta' | 'songs' | 'media', string>>;
+  pathMap?: Record<string, string>;
 }
 
 export interface SyncAdapterState {
-  driveRootFolderId?: string;
-  driveMetaFolderId?: string;
-  driveSongsFolderId?: string;
-  driveMediaFolderId?: string;
-  driveSongFileIds?: Record<string, string>;
-  driveMediaFileIds?: Record<string, string>;
-  [key: string]: unknown;
+  dropbox?: DropboxAdapterState;
+  gdrive?: GDriveAdapterState;
 }
 
 export interface OAuthOverridesState {
@@ -29,7 +42,7 @@ export interface OAuthOverridesState {
   dropboxAppKey?: string;
 }
 
-export type MediaCacheMode = 'auto' | 'wifi-only' | 'on-demand';
+export type MediaCacheMode = 'auto' | 'on-demand';
 
 export interface SyncKVMap {
   activeConnection: ActiveConnectionState | null;

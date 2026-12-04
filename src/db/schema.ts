@@ -75,10 +75,13 @@ export interface SyncKV {
   value: string;
 }
 
-export type CanonicalPitch =
-  | 'C' | 'C#' | 'Db' | 'D' | 'D#' | 'Eb'
-  | 'E' | 'F' | 'F#' | 'Gb' | 'G' | 'G#'
-  | 'Ab' | 'A' | 'A#' | 'Bb' | 'B';
+export const CANONICAL_PITCHES = [
+  'C', 'C#', 'Db', 'D', 'D#', 'Eb',
+  'E', 'F', 'F#', 'Gb', 'G', 'G#',
+  'Ab', 'A', 'A#', 'Bb', 'B',
+] as const;
+
+export type CanonicalPitch = (typeof CANONICAL_PITCHES)[number];
 
 export type ChordItem =
   | { kind: 'chord'; id: string; root: CanonicalPitch; suffix: string; bass?: CanonicalPitch }
@@ -333,6 +336,31 @@ export const TUNING_PRESETS = [
   'DADGAD',
   'Open G',
 ] as const;
+
+export const ALLOWED_FOLDER_ICONS = [
+  'folder',
+  'music',
+  'guitar',
+  'mic',
+  'mic-2',
+  'drum',
+  'piano',
+  'disc',
+  'disc-3',
+  'headphones',
+  'radio',
+  'speaker',
+  'volume-2',
+  'list-music',
+  'star',
+  'flame',
+  'sparkles',
+  'heart',
+  'bookmark',
+  'archive',
+] as const;
+
+export type AllowedFolderIcon = (typeof ALLOWED_FOLDER_ICONS)[number];
 
 export const FOLDER_ICON_OPTIONS = [
   { id: 'folder', label: 'Folder' },

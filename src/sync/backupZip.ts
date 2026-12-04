@@ -1,16 +1,12 @@
 import type JSZip from 'jszip';
 import { db as defaultDb, type WhipleashDB } from '../db';
 import { extractLowerExtension } from '../db/media';
+import { remoteMediaFileName } from './syncMedia';
 import {
-  remoteMediaFileName,
-  SYNC_SCHEMA_VERSION,
-  toFolderDTO,
-  toSetlistDTO,
-  toSongDTO,
-  type FoldersFileEnvelope,
-  type SetlistsFileEnvelope,
-  type SongFileEnvelope,
-} from './syncEngine';
+  serializeFoldersEnvelope,
+  serializeSetlistsEnvelope,
+  serializeSongEnvelope,
+} from './validators';
 
 export interface BackupZipResult {
   zip: JSZip;
@@ -40,23 +36,15 @@ export async function buildLocalBackupZip(
 
   const zip = new JSZipCtor();
 
-  const foldersEnvelope: FoldersFileEnvelope = {
-    schemaVersion: SYNC_SCHEMA_VERSION,
-    items: folders.map(toFolderDTO),
-  };
-  const setlistsEnvelope: SetlistsFileEnvelope = {
-    schemaVersion: SYNC_SCHEMA_VERSION,
-    items: setlists.map(toSetlistDTO),
-  };
+  const exportedAt = Date.now();
+  const foldersEnvelope = serializeFoldersEnvelope(folders, exportedAt);
+  const setlistsEnvelope = serializeSetlistsEnvelope(setlists, exportedAt);
 
   zip.file('meta/folders.json', JSON.stringify(foldersEnvelope, null, 2));
   zip.file('meta/setlists.json', JSON.stringify(setlistsEnvelope, null, 2));
 
   for (const song of songs) {
-    const songEnvelope: SongFileEnvelope = {
-      schemaVersion: SYNC_SCHEMA_VERSION,
-      song: toSongDTO(song),
-    };
+    const songEnvelope = serializeSongEnvelope(song);
     zip.file(`songs/${song.id}.json`, JSON.stringify(songEnvelope, null, 2));
   }
 

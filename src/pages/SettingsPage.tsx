@@ -2,11 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  AlertTriangle,
   Archive,
   Check,
+  ChevronDown,
+  ChevronRight,
   Cloud,
   CloudDownload,
   CloudOff,
+  FolderSync,
   HardDrive,
   Info,
   Loader2,
@@ -14,19 +18,27 @@ import {
   RefreshCw,
   Scale,
   ShieldCheck,
+  Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { db } from '../db';
 import { formatFileSize } from '../db/media';
 import { isMediaBlock } from '../db/schema';
+import type { MediaCacheMode } from '../db/syncKV';
+import { useRegisterBlockingModal } from '../context/OverlayContext';
 import { useSync } from '../context/SyncContext';
 import {
-  getCachedOAuthClientId,
-  getEnvDefaultClientId,
-  loadOAuthClientId,
-  saveOAuthClientId,
-} from '../sync/auth';
-import { cleanupUnusedLocalMedia } from '../sync/syncEngine';
+  clearOAuthOverrides,
+  getEnvOAuthDefaults,
+  getProviderLabel,
+  getProviderRootPath,
+  loadOAuthOverrides,
+  preloadGoogleGsiIfOnline,
+  saveOAuthOverrides,
+  type SyncProviderId,
+} from '../sync/providers';
+import { cleanupUnusedLocalMedia } from '../sync/syncMedia';
 import { exportLocalBackupZip } from '../sync/backupZip';
 import { formatUserError } from '../utils/errors';
 
@@ -65,22 +77,42 @@ function formatTimestamp(ms: number | null): string {
 export function SettingsPage() {
   const {
     isOnline,
+    activeConnection,
     isConnected,
     reconnectNeeded,
     isSyncing,
     progress,
     lastSyncAt,
     pendingDirtyCount,
+    oauthError,
+    mediaCacheMode,
+    setMediaCacheMode,
     persistentStorage,
     requestPersistentStorage,
-    connectGoogleDrive,
-    disconnectGoogleDrive,
+    connectProvider,
+    reconnectActiveProvider,
+    disconnectAndKeepLocal,
+    disconnectAndClearLocal,
     syncNow,
   } = useSync();
 
-  const [clientIdInput, setClientIdInput] = useState<string>(() => getCachedOAuthClientId());
-  const [clientIdSavedNotice, setClientIdSavedNotice] = useState(false);
+  const envDefaults = getEnvOAuthDefaults();
+
+  // Collapsed by default — explicit Save Override / Clear Override ONLY (ZERO onBlur writes)
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [dropboxAppKeyInput, setDropboxAppKeyInput] = useState('');
+  const [googleClientIdInput, setGoogleClientIdInput] = useState('');
+  const [overrideNotice, setOverrideNotice] = useState<ActionNotice | null>(null);
+  const [savingOverrides, setSavingOverrides] = useState(false);
+
+  const [connectingProvider, setConnectingProvider] = useState<SyncProviderId | null>(null);
   const [connectMessage, setConnectMessage] = useState<string | null>(null);
+  const [switchSuccessNotice, setSwitchSuccessNotice] = useState<string | null>(null);
+
+  // 2-Option Account Switcher dialog state
+  const [switchModalOpen, setSwitchModalOpen] = useState(false);
+  const [switchingAccount, setSwitchingAccount] = useState<'keep' | 'clear' | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
 
   const [quota, setQuota] = useState<StorageQuotaInfo>({
     usageBytes: 0,
@@ -94,11 +126,23 @@ export function SettingsPage() {
   const [exportingZip, setExportingZip] = useState(false);
   const [zipNotice, setZipNotice] = useState<ActionNotice | null>(null);
 
-  const envDefaultClientId = getEnvDefaultClientId();
+  const closeSwitchModal = useCallback(() => {
+    if (switchingAccount) return;
+    setSwitchModalOpen(false);
+    setSwitchError(null);
+  }, [switchingAccount]);
+
+  useRegisterBlockingModal('account-switcher-modal', switchModalOpen, closeSwitchModal);
+
+  // Lazy-preload Google GSI ONLY when the user visits /settings (never on / or /library)
+  useEffect(() => {
+    preloadGoogleGsiIfOnline();
+  }, []);
 
   useEffect(() => {
-    void loadOAuthClientId().then((resolved) => {
-      setClientIdInput(resolved);
+    void loadOAuthOverrides(db).then((overrides) => {
+      setDropboxAppKeyInput(overrides.dropboxAppKey ?? '');
+      setGoogleClientIdInput(overrides.googleClientId ?? '');
     });
   }, []);
 
@@ -146,7 +190,7 @@ export function SettingsPage() {
 
     const activeRefs = new Set<string>();
     for (const s of songs) {
-      if (s.deletedAt !== null) continue;
+      if (s.deletedAt !== null || s.purgedAt != null) continue;
       if (s.coverMediaId) activeRefs.add(s.coverMediaId);
       for (const blk of s.blocks) {
         if (isMediaBlock(blk)) activeRefs.add(blk.mediaId);
@@ -165,7 +209,7 @@ export function SettingsPage() {
       cachedBytes,
       pendingCloudCount,
       unusedBlobCount,
-      activeSongCount: songs.filter((s) => s.deletedAt === null).length,
+      activeSongCount: songs.filter((s) => s.deletedAt === null && s.purgedAt == null).length,
     };
   }, []);
 
@@ -173,31 +217,146 @@ export function SettingsPage() {
     void refreshQuota();
   }, [mediaStats?.cachedCount, refreshQuota]);
 
-  const handleSaveClientId = async () => {
+  const handleSaveOverrides = async () => {
+    if (savingOverrides) return;
+    setSavingOverrides(true);
+    setOverrideNotice(null);
     try {
-      const resolved = await saveOAuthClientId(clientIdInput);
-      setClientIdInput(resolved);
+      const saved = await saveOAuthOverrides(
+        {
+          dropboxAppKey: dropboxAppKeyInput,
+          googleClientId: googleClientIdInput,
+        },
+        db,
+      );
+      setDropboxAppKeyInput(saved.dropboxAppKey ?? '');
+      setGoogleClientIdInput(saved.googleClientId ?? '');
       setConnectMessage(null);
-      setClientIdSavedNotice(true);
-      window.setTimeout(() => setClientIdSavedNotice(false), 1800);
+      setOverrideNotice({
+        kind: 'success',
+        message: 'Custom OAuth overrides saved.',
+      });
     } catch (err) {
-      setConnectMessage(formatUserError(err, 'Failed to save OAuth Client ID.'));
+      setOverrideNotice({
+        kind: 'error',
+        message: formatUserError(err, 'Failed to save OAuth overrides.'),
+      });
+    } finally {
+      setSavingOverrides(false);
     }
   };
 
-  const handleConnectClick = () => {
-    setConnectMessage(null);
-    const trimmed = clientIdInput.trim();
-    if (trimmed) {
-      void saveOAuthClientId(trimmed).catch(() => {});
+  const handleClearOverrides = async () => {
+    if (savingOverrides) return;
+    setSavingOverrides(true);
+    setOverrideNotice(null);
+    try {
+      await clearOAuthOverrides(db);
+      setDropboxAppKeyInput('');
+      setGoogleClientIdInput('');
+      setConnectMessage(null);
+      setOverrideNotice({
+        kind: 'success',
+        message: 'Custom OAuth overrides cleared — using app defaults.',
+      });
+    } catch (err) {
+      setOverrideNotice({
+        kind: 'error',
+        message: formatUserError(err, 'Failed to clear OAuth overrides.'),
+      });
+    } finally {
+      setSavingOverrides(false);
     }
-    const result = connectGoogleDrive(trimmed || undefined);
-    if (!result.ok) {
-      if (result.reason === 'missing-client-id') {
-        setConnectMessage('Enter your Google OAuth Web Client ID before connecting.');
-      } else if (result.reason === 'offline') {
-        setConnectMessage('You are offline. Reconnect to the internet to sign in.');
+  };
+
+  const handleConnectProvider = async (
+    providerId: SyncProviderId,
+    promptAccountSelect = false,
+  ) => {
+    if (connectingProvider) return;
+    setConnectingProvider(providerId);
+    setConnectMessage(null);
+    setSwitchSuccessNotice(null);
+    try {
+      const result = await connectProvider(providerId, { promptAccountSelect });
+      if (
+        result.status === 'missing-client-id' ||
+        result.status === 'offline' ||
+        result.status === 'popup-blocked' ||
+        result.status === 'error'
+      ) {
+        setConnectMessage(result.message);
+        if (result.status === 'missing-client-id') {
+          setAdvancedOpen(true);
+        }
       }
+    } finally {
+      setConnectingProvider(null);
+    }
+  };
+
+  const handleReconnectActive = async () => {
+    if (!activeConnection || connectingProvider) return;
+    setConnectingProvider(activeConnection.provider);
+    setConnectMessage(null);
+    try {
+      const result = await reconnectActiveProvider();
+      if (
+        result.status === 'missing-client-id' ||
+        result.status === 'offline' ||
+        result.status === 'popup-blocked' ||
+        result.status === 'error'
+      ) {
+        setConnectMessage(result.message);
+      }
+    } finally {
+      setConnectingProvider(null);
+    }
+  };
+
+  const handleSwitchKeepLocal = async () => {
+    if (switchingAccount) return;
+    setSwitchingAccount('keep');
+    setSwitchError(null);
+    try {
+      await disconnectAndKeepLocal();
+      setSwitchModalOpen(false);
+      setSwitchSuccessNotice(
+        'Disconnected. Your local library was kept and marked ready to sync to a new cloud account.',
+      );
+    } catch (err) {
+      setSwitchError(formatUserError(err, 'Failed to disconnect and keep local library.'));
+    } finally {
+      setSwitchingAccount(null);
+    }
+  };
+
+  const handleSwitchClearLocal = async () => {
+    if (switchingAccount) return;
+    setSwitchingAccount('clear');
+    setSwitchError(null);
+    try {
+      await disconnectAndClearLocal();
+      await refreshQuota();
+      setSwitchModalOpen(false);
+      setSwitchSuccessNotice(
+        'Disconnected and cleared local data across all tabs. Choose a provider below to start fresh.',
+      );
+    } catch (err) {
+      setSwitchError(formatUserError(err, 'Failed to clear local data.'));
+    } finally {
+      setSwitchingAccount(null);
+    }
+  };
+
+  const handleMediaCacheModeChange = async (mode: MediaCacheMode) => {
+    try {
+      await setMediaCacheMode(mode);
+    } catch (err) {
+      setCleanupNotice({
+        kind: 'error',
+        message: formatUserError(err, 'Failed to save offline media cache preference.'),
+      });
     }
   };
 
@@ -254,6 +413,16 @@ export function SettingsPage() {
       ? Math.min(100, Math.max(0.5, (quota.usageBytes / quota.quotaBytes) * 100))
       : 0;
 
+  const showDriveFileCallout =
+    !activeConnection || activeConnection.provider === 'google-drive';
+
+  const activeProviderLabel = activeConnection
+    ? getProviderLabel(activeConnection.provider)
+    : null;
+  const activeRootPath = activeConnection
+    ? getProviderRootPath(activeConnection.provider)
+    : null;
+
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[#09090b]">
       {/* Page Header */}
@@ -269,7 +438,7 @@ export function SettingsPage() {
             Settings &amp; Sync
           </h1>
           <p className="text-xs text-zinc-400">
-            Cloud sync, offline storage health, and local backups.
+            Bring-your-own-cloud sync, offline media caching, storage health, and local backups.
           </p>
         </div>
       </div>
@@ -284,9 +453,9 @@ export function SettingsPage() {
         }}
       >
         <div className="mx-auto w-full max-w-3xl space-y-5">
-          {/* 1. Google Drive Sync Card */}
+          {/* 1. Cloud Sync Card (BYOC: Dropbox PKCE Recommended + Google Drive Hardened) */}
           <section
-            aria-labelledby="settings-drive-heading"
+            aria-labelledby="settings-cloud-sync-heading"
             className="rounded-xl border border-zinc-800/90 bg-[#111113] p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -299,16 +468,17 @@ export function SettingsPage() {
                   )}
                 </span>
                 <div>
-                  <h2 id="settings-drive-heading" className="text-sm font-semibold text-zinc-100">
-                    Google Drive Sync
+                  <h2 id="settings-cloud-sync-heading" className="text-sm font-semibold text-zinc-100">
+                    Cloud Sync (Zero-Server BYOC)
                   </h2>
                   <p className="text-xs text-zinc-400">
-                    Syncs directly from your browser to <code className="text-zinc-300">/Whipleash/</code>
+                    Sync directly from your browser to your own Dropbox or Google Drive.
                   </p>
                 </div>
               </div>
 
               <span
+                data-testid="settings-sync-badge"
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${
                   !isOnline
                     ? 'bg-zinc-800 text-zinc-400 ring-zinc-700'
@@ -333,126 +503,346 @@ export function SettingsPage() {
               </span>
             </div>
 
-            <div className="mt-4 space-y-1.5">
-              <label
-                htmlFor="oauth-client-id"
-                className="block text-xs font-medium text-zinc-300"
+            {switchSuccessNotice && (
+              <div
+                role="status"
+                className="mt-3.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
               >
-                Google OAuth Web Client ID
-                {envDefaultClientId && (
-                  <span className="ml-1.5 text-[11px] font-normal text-zinc-400">
-                    (pre-configured)
-                  </span>
-                )}
-              </label>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  id="oauth-client-id"
-                  type="text"
-                  value={clientIdInput}
-                  onChange={(e) => setClientIdInput(e.target.value)}
-                  placeholder="1234567890-xxxx.apps.googleusercontent.com"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="min-w-0 flex-1 rounded-md border border-zinc-800 bg-[#09090b] px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-                />
-                <button
-                  type="button"
-                  onClick={() => void handleSaveClientId()}
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800"
-                >
-                  {clientIdSavedNotice ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>Saved</span>
-                    </>
-                  ) : (
-                    <span>Save ID</span>
-                  )}
-                </button>
+                {switchSuccessNotice}
               </div>
-              {connectMessage && (
-                <p role="alert" className="text-xs text-amber-300">
-                  {connectMessage}
-                </p>
-              )}
-            </div>
+            )}
 
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              {!isConnected || reconnectNeeded ? (
-                <button
-                  type="button"
-                  onClick={handleConnectClick}
-                  disabled={!isOnline}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
+            {(connectMessage || oauthError) && (
+              <div
+                role="alert"
+                data-testid="settings-connect-error"
+                className="mt-3.5 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+              >
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <span className="break-words">{connectMessage || oauthError}</span>
+              </div>
+            )}
+
+            {/* Disconnected: Two Adaptive Provider Cards (stacked on 375px mobile, 2-col on desktop) */}
+            {!activeConnection ? (
+              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                {/* Dropbox PKCE — Default Recommended */}
+                <div
+                  data-testid="provider-card-dropbox"
+                  className="flex flex-col justify-between rounded-lg border border-amber-500/40 bg-[#09090b] p-4"
                 >
-                  <Cloud className="h-3.5 w-3.5" />
-                  <span>
-                    {reconnectNeeded ? 'Reconnect Google Drive' : 'Connect Google Drive'}
-                  </span>
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void syncNow('manual')}
-                    disabled={!isOnline || isSyncing}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                    <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
-                  </button>
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-zinc-100">Dropbox</h3>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-300 ring-1 ring-amber-500/40">
+                        <Sparkles className="h-3 w-3" />
+                        Recommended
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+                      Stays signed in · Manual folder files supported
+                    </p>
+                    <p className="mt-2 text-[11px] text-zinc-400">
+                      Folder: <code className="text-zinc-300">/Apps/Whipleash/</code>
+                    </p>
+                  </div>
 
                   <button
                     type="button"
-                    onClick={handleConnectClick}
-                    disabled={!isOnline}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-300 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-45"
+                    onClick={() => void handleConnectProvider('dropbox', false)}
+                    disabled={!isOnline || connectingProvider !== null}
+                    className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <span>Reconnect</span>
+                    {connectingProvider === 'dropbox' ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Connecting Dropbox…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Cloud className="h-3.5 w-3.5" />
+                        <span>Connect Dropbox</span>
+                      </>
+                    )}
                   </button>
+                </div>
+
+                {/* Google Drive — Secondary Hardened */}
+                <div
+                  data-testid="provider-card-google-drive"
+                  className="flex flex-col justify-between rounded-lg border border-zinc-800 bg-[#09090b] p-4"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-zinc-100">Google Drive</h3>
+                      <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10.5px] font-medium text-zinc-400 ring-1 ring-zinc-700/80">
+                        Secondary
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                      Uses Google account · Periodic reconnect required
+                    </p>
+                    <p className="mt-2 text-[11px] text-zinc-400">
+                      Folder: <code className="text-zinc-300">/Whipleash/</code>
+                    </p>
+                  </div>
 
                   <button
                     type="button"
-                    onClick={disconnectGoogleDrive}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-400 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-rose-300"
+                    onClick={() => void handleConnectProvider('google-drive', true)}
+                    disabled={!isOnline || connectingProvider !== null}
+                    className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#18181b] px-3.5 py-2 text-xs font-semibold text-zinc-100 ring-1 ring-zinc-700 transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {connectingProvider === 'google-drive' ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Connecting Google Drive…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Cloud className="h-3.5 w-3.5 text-zinc-300" />
+                        <span>Connect Google Drive</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Connected State Card */
+              <div
+                data-testid="connected-provider-card"
+                className="mt-4 rounded-lg border border-zinc-800 bg-[#09090b] p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-300 ring-1 ring-amber-500/30">
+                        <FolderSync className="h-3.5 w-3.5" />
+                        {activeProviderLabel}
+                      </span>
+                      <span className="text-[11px] text-zinc-400">
+                        Root: <code className="text-zinc-200">{activeRootPath}</code>
+                      </span>
+                    </div>
+
+                    <div className="pt-0.5">
+                      {activeConnection.displayName && (
+                        <p
+                          data-testid="connected-account-name"
+                          className="truncate text-sm font-medium text-zinc-100"
+                        >
+                          {activeConnection.displayName}
+                        </p>
+                      )}
+                      <p
+                        data-testid="connected-account-email"
+                        className="truncate text-xs text-zinc-400"
+                      >
+                        {activeConnection.accountEmail || activeConnection.accountId || 'Connected account'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {reconnectNeeded ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleReconnectActive()}
+                      disabled={!isOnline || connectingProvider !== null}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${connectingProvider ? 'animate-spin' : ''}`}
+                      />
+                      <span>Reconnect {activeProviderLabel}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void syncNow('manual')}
+                      disabled={!isOnline || isSyncing}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                      <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
+                    </button>
+                  )}
+
+                  {activeConnection.provider === 'google-drive' && !reconnectNeeded && (
+                    <button
+                      type="button"
+                      onClick={() => void handleReconnectActive()}
+                      disabled={!isOnline || connectingProvider !== null}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-300 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-45"
+                    >
+                      <span>Refresh Session</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    data-testid="open-account-switcher-btn"
+                    onClick={() => {
+                      setSwitchError(null);
+                      setSwitchModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-300 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-rose-300"
                   >
                     <LogOut className="h-3.5 w-3.5" />
-                    <span>Disconnect</span>
+                    <span>Disconnect / Switch Account</span>
                   </button>
-                </>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-[#111113] px-3 py-2 text-xs text-zinc-400">
+                  <span>
+                    Last synced:{' '}
+                    <strong className="font-medium text-zinc-200">
+                      {formatTimestamp(lastSyncAt)}
+                    </strong>
+                  </span>
+                  <span className="tabular-nums">
+                    {isSyncing && progress
+                      ? progress.label
+                      : pendingDirtyCount > 0
+                        ? `${pendingDirtyCount} local ${pendingDirtyCount === 1 ? 'change' : 'changes'} pending`
+                        : 'All local changes synced'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Promoted Readable Google Drive drive.file Scope Callout */}
+            {showDriveFileCallout && (
+              <div
+                data-testid="gdrive-scope-callout"
+                className="mt-4 flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs leading-relaxed text-zinc-300"
+              >
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                <p>
+                  <strong className="font-semibold text-zinc-100">Google Drive note:</strong>{' '}
+                  Whipleash requests only Google&apos;s privacy-restricted{' '}
+                  <code className="text-amber-200">drive.file</code> scope (it can never read
+                  unrelated Drive files). Because of this restriction, files manually dropped into{' '}
+                  <code className="text-zinc-100">/Whipleash/</code> via Google Drive&apos;s web UI
+                  are invisible to Whipleash — always add PDFs, audio, and attachments inside the
+                  app, or choose <strong className="text-zinc-100">Dropbox</strong> if you want to
+                  drop files directly into your cloud folder.
+                </p>
+              </div>
+            )}
+
+            {/* Collapsed Advanced / Self-Hosting Accordion (Explicit Save/Clear ONLY — ZERO onBlur writes) */}
+            <div className="mt-4 rounded-lg border border-zinc-800/80 bg-[#09090b]">
+              <button
+                type="button"
+                data-testid="advanced-oauth-toggle"
+                aria-expanded={advancedOpen}
+                onClick={() => setAdvancedOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-zinc-300 transition-colors hover:text-zinc-100"
+              >
+                <span>Advanced / Self-Hosting (Custom OAuth Keys)</span>
+                {advancedOpen ? (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" />
+                )}
+              </button>
+
+              {advancedOpen && (
+                <div className="space-y-3 border-t border-zinc-800/80 px-3.5 py-3.5">
+                  <p className="text-[11.5px] leading-relaxed text-zinc-400">
+                    Optional overrides for self-hosted builds. Keys are saved locally only when you
+                    click <strong className="text-zinc-200">Save Override</strong>.
+                  </p>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="override-dropbox-app-key"
+                      className="block text-xs font-medium text-zinc-300"
+                    >
+                      Dropbox App Key
+                      {envDefaults.dropboxAppKey && (
+                        <span className="ml-1.5 text-[11px] font-normal text-zinc-400">
+                          (env default pre-configured)
+                        </span>
+                      )}
+                    </label>
+                    <input
+                      id="override-dropbox-app-key"
+                      type="text"
+                      value={dropboxAppKeyInput}
+                      onChange={(e) => setDropboxAppKeyInput(e.target.value)}
+                      placeholder="e.g. a1b2c3d4e5f6g7h"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="w-full rounded-md border border-zinc-800 bg-[#111113] px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="override-google-client-id"
+                      className="block text-xs font-medium text-zinc-300"
+                    >
+                      Google OAuth Web Client ID
+                      {envDefaults.googleClientId && (
+                        <span className="ml-1.5 text-[11px] font-normal text-zinc-400">
+                          (env default pre-configured)
+                        </span>
+                      )}
+                    </label>
+                    <input
+                      id="override-google-client-id"
+                      type="text"
+                      value={googleClientIdInput}
+                      onChange={(e) => setGoogleClientIdInput(e.target.value)}
+                      placeholder="1234567890-xxxx.apps.googleusercontent.com"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="w-full rounded-md border border-zinc-800 bg-[#111113] px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      data-testid="save-oauth-override-btn"
+                      onClick={() => void handleSaveOverrides()}
+                      disabled={savingOverrides}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Save Override</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="clear-oauth-override-btn"
+                      onClick={() => void handleClearOverrides()}
+                      disabled={savingOverrides}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-300 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
+                    >
+                      <span>Clear Override</span>
+                    </button>
+                  </div>
+
+                  {overrideNotice && (
+                    <p
+                      role={overrideNotice.kind === 'error' ? 'alert' : 'status'}
+                      className={`text-xs ${
+                        overrideNotice.kind === 'error' ? 'text-rose-400' : 'text-emerald-400'
+                      }`}
+                    >
+                      {overrideNotice.message}
+                    </p>
+                  )}
+                </div>
               )}
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-[#09090b] px-3 py-2 text-xs text-zinc-400">
-              <span>
-                Last synced:{' '}
-                <strong className="font-medium text-zinc-200">
-                  {formatTimestamp(lastSyncAt)}
-                </strong>
-              </span>
-              <span className="tabular-nums">
-                {isSyncing && progress
-                  ? progress.label
-                  : pendingDirtyCount > 0
-                    ? `${pendingDirtyCount} local ${pendingDirtyCount === 1 ? 'change' : 'changes'} pending`
-                    : 'All local changes synced'}
-              </span>
-            </div>
-
-            <div className="mt-3.5 flex items-start gap-2 rounded-lg border border-zinc-800/70 bg-[#18181b]/50 p-3 text-xs leading-relaxed text-zinc-400">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-400/90" />
-              <p>
-                Whipleash requests only Google&apos;s privacy-restricted{' '}
-                <code className="text-zinc-200">drive.file</code> scope (it can never read
-                unrelated Drive files). Because of this restriction, files manually dropped into{' '}
-                <code className="text-zinc-200">/Whipleash/</code> via Google Drive&apos;s web UI
-                are invisible to the app—always add PDFs, audio, and attachments inside Whipleash.
-              </p>
             </div>
           </section>
 
-          {/* 2. Storage & Offline Health Card */}
+          {/* 2. Storage & Offline Health Card (includes Offline Media Cache Toggle) */}
           <section
             aria-labelledby="settings-storage-heading"
             className="rounded-xl border border-zinc-800/90 bg-[#111113] p-4 sm:p-5"
@@ -488,7 +878,50 @@ export function SettingsPage() {
               </span>
             </div>
 
-            <div className="mt-4 space-y-1.5 rounded-lg border border-zinc-800/80 bg-[#09090b] p-3">
+            {/* Tucked Offline Media Cache Toggle */}
+            <div className="mt-4 flex flex-col gap-2.5 rounded-lg border border-zinc-800/80 bg-[#09090b] p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-zinc-200">Offline Media Cache</p>
+                <p className="mt-0.5 text-[11px] text-zinc-400">
+                  Cover thumbnails (≤ 30 KB) always auto-cache in both modes.
+                </p>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Offline Media Cache mode"
+                data-testid="media-cache-mode-toggle"
+                className="inline-flex shrink-0 rounded-md border border-zinc-800 bg-[#111113] p-0.5"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={mediaCacheMode === 'auto'}
+                  onClick={() => void handleMediaCacheModeChange('auto')}
+                  className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                    mediaCacheMode === 'auto'
+                      ? 'bg-amber-500 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Auto-cache (≤ 25 MB)
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={mediaCacheMode === 'on-demand'}
+                  onClick={() => void handleMediaCacheModeChange('on-demand')}
+                  className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                    mediaCacheMode === 'on-demand'
+                      ? 'bg-amber-500 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  On-Demand Only
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3 space-y-1.5 rounded-lg border border-zinc-800/80 bg-[#09090b] p-3">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="text-zinc-400">Browser Storage Quota</span>
                 <span className="font-mono text-zinc-200 tabular-nums">
@@ -682,6 +1115,134 @@ export function SettingsPage() {
           </section>
         </div>
       </div>
+
+      {/* 2-Option Account / Provider Switcher Dialog */}
+      {switchModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={closeSwitchModal}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="account-switcher-title"
+          data-testid="account-switcher-dialog"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#111113] p-5 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="account-switcher-title" className="text-sm font-semibold text-zinc-100">
+                  Disconnect or Switch Cloud Account
+                </h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Currently connected to{' '}
+                  <strong className="text-zinc-200">{activeProviderLabel}</strong>
+                  {activeConnection?.accountEmail ? ` (${activeConnection.accountEmail})` : ''}.
+                  Choose how to handle your local songbook on this device:
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeSwitchModal}
+                disabled={switchingAccount !== null}
+                aria-label="Close account switcher"
+                className="rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-40"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              {/* Option 1: Keep Local Library */}
+              <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3.5">
+                <h3 className="text-xs font-semibold text-zinc-100">
+                  Option 1 — Keep local library &amp; sync to new account
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                  Disconnects {activeProviderLabel} and clears cloud sync mappings while keeping
+                  all local songs, folders, setlists, and cached media on this device so they can
+                  upload to the next account you connect.
+                </p>
+                <button
+                  type="button"
+                  data-testid="switch-option-keep-btn"
+                  onClick={() => void handleSwitchKeepLocal()}
+                  disabled={switchingAccount !== null}
+                  className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {switchingAccount === 'keep' ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Disconnecting…</span>
+                    </>
+                  ) : (
+                    <span>Keep Local Library &amp; Disconnect</span>
+                  )}
+                </button>
+              </div>
+
+              {/* Option 2: Clear Local Data */}
+              <div className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3.5">
+                <h3 className="text-xs font-semibold text-rose-200">
+                  Option 2 — Clear local data &amp; start fresh on new account
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+                  Disconnects {activeProviderLabel} and permanently wipes all local songs, folders,
+                  setlists, and cached media from this browser across all open tabs.
+                </p>
+
+                <div className="mt-2.5 flex items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-[#09090b] px-2.5 py-2 text-[11px] text-zinc-300">
+                  <span>Want a safety copy first?</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportZip()}
+                    disabled={exportingZip || switchingAccount !== null}
+                    className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-400 hover:text-amber-300 disabled:opacity-50"
+                  >
+                    <Archive className="h-3 w-3" />
+                    <span>{exportingZip ? 'Exporting…' : 'Export .zip Backup'}</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="switch-option-clear-btn"
+                  onClick={() => void handleSwitchClearLocal()}
+                  disabled={switchingAccount !== null}
+                  className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50"
+                >
+                  {switchingAccount === 'clear' ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Clearing Local Data…</span>
+                    </>
+                  ) : (
+                    <span>Clear Local Data &amp; Disconnect</span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {switchError && (
+              <p role="alert" className="mt-3 text-xs text-rose-400">
+                {switchError}
+              </p>
+            )}
+
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={closeSwitchModal}
+                disabled={switchingAccount !== null}
+                className="rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
