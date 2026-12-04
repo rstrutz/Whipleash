@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Archive,
@@ -11,11 +12,13 @@ import {
   Loader2,
   LogOut,
   RefreshCw,
+  Scale,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { db } from '../db';
 import { formatFileSize } from '../db/media';
+import { isMediaBlock } from '../db/schema';
 import { useSync } from '../context/SyncContext';
 import {
   getCachedOAuthClientId,
@@ -25,11 +28,17 @@ import {
 } from '../sync/auth';
 import { cleanupUnusedLocalMedia } from '../sync/syncEngine';
 import { exportLocalBackupZip } from '../sync/backupZip';
+import { formatUserError } from '../utils/errors';
 
 interface StorageQuotaInfo {
   usageBytes: number;
   quotaBytes: number;
   supported: boolean;
+}
+
+interface ActionNotice {
+  kind: 'success' | 'error';
+  message: string;
 }
 
 function formatMegabytes(bytes: number): string {
@@ -80,10 +89,10 @@ export function SettingsPage() {
   });
 
   const [cleaningUp, setCleaningUp] = useState(false);
-  const [cleanupResult, setCleanupResult] = useState<string | null>(null);
+  const [cleanupNotice, setCleanupNotice] = useState<ActionNotice | null>(null);
 
   const [exportingZip, setExportingZip] = useState(false);
-  const [zipResult, setZipResult] = useState<string | null>(null);
+  const [zipNotice, setZipNotice] = useState<ActionNotice | null>(null);
 
   const envDefaultClientId = getEnvDefaultClientId();
 
@@ -114,37 +123,47 @@ export function SettingsPage() {
     void refreshQuota();
   }, [refreshQuota]);
 
-  // Live IndexedDB storage stats for cached media & pending items
+  // Zero-OOM live storage telemetry: uses primaryKeys() + mediaMeta.size (NEVER mediaBlobs.toArray())
   const mediaStats = useLiveQuery(async () => {
-    const [metas, blobs, songs] = await Promise.all([
+    const [metas, blobKeys, songs] = await Promise.all([
       db.mediaMeta.toArray(),
-      db.mediaBlobs.toArray(),
+      db.mediaBlobs.toCollection().primaryKeys() as Promise<string[]>,
       db.songs.toArray(),
     ]);
-    let cachedBytes = 0;
-    for (const b of blobs) cachedBytes += b.data?.byteLength ?? 0;
 
-    let remoteOnlyCount = 0;
-    let skippedLargeCount = 0;
+    const cachedKeySet = new Set(blobKeys);
+    let cachedBytes = 0;
+    let pendingCloudCount = 0;
+
     for (const m of metas) {
-      if (m.syncStatus === 'remote-only') remoteOnlyCount += 1;
-      if (m.syncStatus === 'skipped-large') skippedLargeCount += 1;
+      if (cachedKeySet.has(m.mediaId)) {
+        cachedBytes += m.size;
+      }
+      if (m.syncStatus === 'remote-only' || m.syncStatus === 'error') {
+        pendingCloudCount += 1;
+      }
     }
 
     const activeRefs = new Set<string>();
     for (const s of songs) {
       if (s.deletedAt !== null) continue;
+      if (s.coverMediaId) activeRefs.add(s.coverMediaId);
       for (const blk of s.blocks) {
-        if (blk.mediaId) activeRefs.add(blk.mediaId);
+        if (isMediaBlock(blk)) activeRefs.add(blk.mediaId);
       }
     }
-    const unusedBlobCount = blobs.filter((b) => !activeRefs.has(b.mediaId)).length;
+
+    let unusedBlobCount = 0;
+    for (const mediaId of blobKeys) {
+      if (!activeRefs.has(mediaId)) {
+        unusedBlobCount += 1;
+      }
+    }
 
     return {
-      cachedCount: blobs.length,
+      cachedCount: blobKeys.length,
       cachedBytes,
-      remoteOnlyCount,
-      skippedLargeCount,
+      pendingCloudCount,
       unusedBlobCount,
       activeSongCount: songs.filter((s) => s.deletedAt === null).length,
     };
@@ -155,22 +174,22 @@ export function SettingsPage() {
   }, [mediaStats?.cachedCount, refreshQuota]);
 
   const handleSaveClientId = async () => {
-    const resolved = await saveOAuthClientId(clientIdInput);
-    setClientIdInput(resolved);
-    setConnectMessage(null);
-    setClientIdSavedNotice(true);
-    window.setTimeout(() => setClientIdSavedNotice(false), 1800);
+    try {
+      const resolved = await saveOAuthClientId(clientIdInput);
+      setClientIdInput(resolved);
+      setConnectMessage(null);
+      setClientIdSavedNotice(true);
+      window.setTimeout(() => setClientIdSavedNotice(false), 1800);
+    } catch (err) {
+      setConnectMessage(formatUserError(err, 'Failed to save OAuth Client ID.'));
+    }
   };
 
-  /**
-   * SYNCHRONOUS onClick handler (zero await!) so iOS Safari / Chrome allow GIS popup cleanly.
-   */
   const handleConnectClick = () => {
     setConnectMessage(null);
     const trimmed = clientIdInput.trim();
     if (trimmed) {
-      // Persist asynchronously in background while launching OAuth synchronously!
-      void saveOAuthClientId(trimmed);
+      void saveOAuthClientId(trimmed).catch(() => {});
     }
     const result = connectGoogleDrive(trimmed || undefined);
     if (!result.ok) {
@@ -185,17 +204,26 @@ export function SettingsPage() {
   const handleCleanupUnused = async () => {
     if (cleaningUp) return;
     setCleaningUp(true);
-    setCleanupResult(null);
+    setCleanupNotice(null);
     try {
       const res = await cleanupUnusedLocalMedia(db);
       await refreshQuota();
       if (res.removedCount === 0) {
-        setCleanupResult('All cached local media is actively referenced — nothing to remove.');
+        setCleanupNotice({
+          kind: 'success',
+          message: 'All cached local media is actively referenced — nothing to remove.',
+        });
       } else {
-        setCleanupResult(
-          `Removed ${res.removedCount} unused ${res.removedCount === 1 ? 'file' : 'files'} (${formatFileSize(res.reclaimedBytes)} reclaimed).`,
-        );
+        setCleanupNotice({
+          kind: 'success',
+          message: `Removed ${res.removedCount} unused ${res.removedCount === 1 ? 'file' : 'files'} (${formatFileSize(res.reclaimedBytes)} reclaimed).`,
+        });
       }
+    } catch (err) {
+      setCleanupNotice({
+        kind: 'error',
+        message: formatUserError(err, 'Failed to clean up unused local media.'),
+      });
     } finally {
       setCleaningUp(false);
     }
@@ -204,16 +232,18 @@ export function SettingsPage() {
   const handleExportZip = async () => {
     if (exportingZip) return;
     setExportingZip(true);
-    setZipResult(null);
+    setZipNotice(null);
     try {
       const res = await exportLocalBackupZip(db);
-      setZipResult(
-        `Exported ${res.fileName} (${formatFileSize(res.sizeBytes)} · ${res.songCount} ${res.songCount === 1 ? 'song' : 'songs'}, ${res.mediaCount} cached media ${res.mediaCount === 1 ? 'file' : 'files'}).`,
-      );
+      setZipNotice({
+        kind: 'success',
+        message: `Exported ${res.fileName} (${formatFileSize(res.sizeBytes)} · ${res.songCount} ${res.songCount === 1 ? 'song' : 'songs'}, ${res.mediaCount} cached media ${res.mediaCount === 1 ? 'file' : 'files'}).`,
+      });
     } catch (err) {
-      setZipResult(
-        err instanceof Error ? `Export failed: ${err.message}` : 'Failed to export backup.',
-      );
+      setZipNotice({
+        kind: 'error',
+        message: `Export failed: ${formatUserError(err, 'Unable to build local backup archive.')}`,
+      });
     } finally {
       setExportingZip(false);
     }
@@ -236,10 +266,10 @@ export function SettingsPage() {
       >
         <div className="mx-auto w-full max-w-3xl">
           <h1 className="text-sm font-semibold text-zinc-100 sm:text-base">
-            Settings & Sync
+            Settings &amp; Sync
           </h1>
-          <p className="text-xs text-zinc-500">
-            Pure static Google Drive sync (/Whipleash/), offline storage health, and local ZIP backups.
+          <p className="text-xs text-zinc-400">
+            Cloud sync, offline storage health, and local backups.
           </p>
         </div>
       </div>
@@ -254,7 +284,7 @@ export function SettingsPage() {
         }}
       >
         <div className="mx-auto w-full max-w-3xl space-y-5">
-          {/* 1. Google Drive Connection Card */}
+          {/* 1. Google Drive Sync Card */}
           <section
             aria-labelledby="settings-drive-heading"
             className="rounded-xl border border-zinc-800/90 bg-[#111113] p-4 sm:p-5"
@@ -262,13 +292,17 @@ export function SettingsPage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-[#18181b] text-amber-400">
-                  {isOnline ? <Cloud className="h-4.5 w-4.5" /> : <CloudOff className="h-4.5 w-4.5 text-zinc-500" />}
+                  {isOnline ? (
+                    <Cloud className="h-4.5 w-4.5" />
+                  ) : (
+                    <CloudOff className="h-4.5 w-4.5 text-zinc-400" />
+                  )}
                 </span>
                 <div>
                   <h2 id="settings-drive-heading" className="text-sm font-semibold text-zinc-100">
                     Google Drive Sync
                   </h2>
-                  <p className="text-xs text-zinc-500">
+                  <p className="text-xs text-zinc-400">
                     Syncs directly from your browser to <code className="text-zinc-300">/Whipleash/</code>
                   </p>
                 </div>
@@ -299,7 +333,6 @@ export function SettingsPage() {
               </span>
             </div>
 
-            {/* OAuth Web Client ID */}
             <div className="mt-4 space-y-1.5">
               <label
                 htmlFor="oauth-client-id"
@@ -307,8 +340,8 @@ export function SettingsPage() {
               >
                 Google OAuth Web Client ID
                 {envDefaultClientId && (
-                  <span className="ml-1.5 text-[11px] font-normal text-zinc-500">
-                    (pre-filled from VITE_GOOGLE_CLIENT_ID)
+                  <span className="ml-1.5 text-[11px] font-normal text-zinc-400">
+                    (pre-configured)
                   </span>
                 )}
               </label>
@@ -318,7 +351,6 @@ export function SettingsPage() {
                   type="text"
                   value={clientIdInput}
                   onChange={(e) => setClientIdInput(e.target.value)}
-                  onBlur={() => void handleSaveClientId()}
                   placeholder="1234567890-xxxx.apps.googleusercontent.com"
                   autoComplete="off"
                   spellCheck={false}
@@ -340,11 +372,12 @@ export function SettingsPage() {
                 </button>
               </div>
               {connectMessage && (
-                <p className="text-xs text-amber-300">{connectMessage}</p>
+                <p role="alert" className="text-xs text-amber-300">
+                  {connectMessage}
+                </p>
               )}
             </div>
 
-            {/* Connect / Disconnect / Sync Now Controls */}
             <div className="mt-4 flex flex-wrap items-center gap-2">
               {!isConnected || reconnectNeeded ? (
                 <button
@@ -362,7 +395,7 @@ export function SettingsPage() {
                 <>
                   <button
                     type="button"
-                    onClick={() => void syncNow()}
+                    onClick={() => void syncNow('manual')}
                     disabled={!isOnline || isSyncing}
                     className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
                   >
@@ -391,7 +424,6 @@ export function SettingsPage() {
               )}
             </div>
 
-            {/* Live Progress + Last Sync Timestamp */}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-[#09090b] px-3 py-2 text-xs text-zinc-400">
               <span>
                 Last synced:{' '}
@@ -408,16 +440,14 @@ export function SettingsPage() {
               </span>
             </div>
 
-            {/* drive.file Privacy Scope Note */}
-            <div className="mt-3.5 flex items-start gap-2 rounded-lg border border-zinc-800/70 bg-[#18181b]/50 p-3 text-[11.5px] leading-relaxed text-zinc-400">
+            <div className="mt-3.5 flex items-start gap-2 rounded-lg border border-zinc-800/70 bg-[#18181b]/50 p-3 text-xs leading-relaxed text-zinc-400">
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-400/90" />
               <p>
-                Whipleash requests only Google’s privacy-restricted{' '}
+                Whipleash requests only Google&apos;s privacy-restricted{' '}
                 <code className="text-zinc-200">drive.file</code> scope (it can never read
-                unrelated Drive files). Because of this restriction, files manually dropped
-                into <code className="text-zinc-200">/Whipleash/</code> via Google Drive’s
-                web UI are invisible to the app—always add PDFs, audio, and attachments
-                inside Whipleash.
+                unrelated Drive files). Because of this restriction, files manually dropped into{' '}
+                <code className="text-zinc-200">/Whipleash/</code> via Google Drive&apos;s web UI
+                are invisible to the app—always add PDFs, audio, and attachments inside Whipleash.
               </p>
             </div>
           </section>
@@ -434,10 +464,10 @@ export function SettingsPage() {
                 </span>
                 <div>
                   <h2 id="settings-storage-heading" className="text-sm font-semibold text-zinc-100">
-                    Storage & Offline Health
+                    Storage &amp; Offline Health
                   </h2>
-                  <p className="text-xs text-zinc-500">
-                    100% offline-first IndexedDB storage & Option A media cache
+                  <p className="text-xs text-zinc-400">
+                    Local offline storage on this device and cached sheet music &amp; audio
                   </p>
                 </div>
               </div>
@@ -458,7 +488,6 @@ export function SettingsPage() {
               </span>
             </div>
 
-            {/* Quota Usage Bar */}
             <div className="mt-4 space-y-1.5 rounded-lg border border-zinc-800/80 bg-[#09090b] p-3">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="text-zinc-400">Browser Storage Quota</span>
@@ -479,25 +508,25 @@ export function SettingsPage() {
 
               <div className="grid grid-cols-2 gap-2 pt-2 text-xs sm:grid-cols-4">
                 <div className="rounded border border-zinc-800/70 bg-[#111113] px-2.5 py-1.5">
-                  <p className="text-[10.5px] text-zinc-500">Cached Media</p>
+                  <p className="text-[10.5px] text-zinc-400">Cached Media</p>
                   <p className="mt-0.5 font-medium text-zinc-100 tabular-nums">
                     {mediaStats?.cachedCount ?? 0} files
                   </p>
                 </div>
                 <div className="rounded border border-zinc-800/70 bg-[#111113] px-2.5 py-1.5">
-                  <p className="text-[10.5px] text-zinc-500">Cache Size</p>
+                  <p className="text-[10.5px] text-zinc-400">Cache Size</p>
                   <p className="mt-0.5 font-medium text-zinc-100 tabular-nums">
                     {formatFileSize(mediaStats?.cachedBytes ?? 0)}
                   </p>
                 </div>
                 <div className="rounded border border-zinc-800/70 bg-[#111113] px-2.5 py-1.5">
-                  <p className="text-[10.5px] text-zinc-500">Pending Cloud</p>
+                  <p className="text-[10.5px] text-zinc-400">Pending Cloud</p>
                   <p className="mt-0.5 font-medium text-zinc-100 tabular-nums">
-                    {(mediaStats?.remoteOnlyCount ?? 0) + (mediaStats?.skippedLargeCount ?? 0)}
+                    {mediaStats?.pendingCloudCount ?? 0}
                   </p>
                 </div>
                 <div className="rounded border border-zinc-800/70 bg-[#111113] px-2.5 py-1.5">
-                  <p className="text-[10.5px] text-zinc-500">Unused Blobs</p>
+                  <p className="text-[10.5px] text-zinc-400">Unused Media</p>
                   <p className="mt-0.5 font-medium text-zinc-100 tabular-nums">
                     {mediaStats?.unusedBlobCount ?? 0}
                   </p>
@@ -505,16 +534,15 @@ export function SettingsPage() {
               </div>
             </div>
 
-            {/* Storage Actions */}
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => void syncNow()}
+                onClick={() => void syncNow('manual')}
                 disabled={!isOnline || !isConnected || isSyncing}
                 className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <CloudDownload className="h-3.5 w-3.5 text-amber-400" />
-                <span>Re-check & Download Pending Media</span>
+                <span>Re-check &amp; Download Pending Media</span>
               </button>
 
               <button
@@ -543,12 +571,15 @@ export function SettingsPage() {
               )}
             </div>
 
-            {cleanupResult && (
+            {cleanupNotice && (
               <p
                 data-testid="orphan-cleanup-result"
-                className="mt-2.5 text-xs text-emerald-400"
+                role={cleanupNotice.kind === 'error' ? 'alert' : 'status'}
+                className={`mt-2.5 text-xs ${
+                  cleanupNotice.kind === 'error' ? 'text-rose-400' : 'text-emerald-400'
+                }`}
               >
-                {cleanupResult}
+                {cleanupNotice.message}
               </p>
             )}
           </section>
@@ -566,10 +597,9 @@ export function SettingsPage() {
                 <h2 id="settings-backup-heading" className="text-sm font-semibold text-zinc-100">
                   Local Backup
                 </h2>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-zinc-400">
                   Export your entire songbook and cached media as a portable{' '}
-                  <code className="text-zinc-300">.zip</code> archive mirroring{' '}
-                  <code className="text-zinc-300">/Whipleash/</code>.
+                  <code className="text-zinc-300">.zip</code> archive.
                 </p>
               </div>
             </div>
@@ -594,24 +624,66 @@ export function SettingsPage() {
                 )}
               </button>
 
-              <span className="text-[11px] text-zinc-500">
-                Includes <code className="text-zinc-400">meta/</code>,{' '}
-                <code className="text-zinc-400">songs/</code>, and{' '}
-                <code className="text-zinc-400">media/</code>
+              <span className="text-[11px] text-zinc-400">
+                Includes <code className="text-zinc-300">meta/</code>,{' '}
+                <code className="text-zinc-300">songs/</code>, and{' '}
+                <code className="text-zinc-300">media/</code>
               </span>
             </div>
 
-            {zipResult && (
+            {zipNotice && (
               <p
                 data-testid="zip-export-result"
-                className="mt-2.5 text-xs text-emerald-400"
+                role={zipNotice.kind === 'error' ? 'alert' : 'status'}
+                className={`mt-2.5 text-xs ${
+                  zipNotice.kind === 'error' ? 'text-rose-400' : 'text-emerald-400'
+                }`}
               >
-                {zipResult}
+                {zipNotice.message}
               </p>
             )}
+          </section>
+
+          {/* 4. Privacy & Legal Card */}
+          <section
+            aria-labelledby="settings-legal-heading"
+            className="rounded-xl border border-zinc-800/90 bg-[#111113] p-4 sm:p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-[#18181b] text-zinc-300">
+                  <Scale className="h-4.5 w-4.5" />
+                </span>
+                <div>
+                  <h2 id="settings-legal-heading" className="text-sm font-semibold text-zinc-100">
+                    Privacy &amp; Terms
+                  </h2>
+                  <p className="text-xs text-zinc-400">
+                    Zero-backend local storage disclosure and AGPLv3 open-source terms.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/privacy"
+                  className="rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800"
+                >
+                  Privacy Policy
+                </Link>
+                <Link
+                  to="/terms"
+                  className="rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800"
+                >
+                  Terms of Use
+                </Link>
+              </div>
+            </div>
           </section>
         </div>
       </div>
     </div>
   );
 }
+
+export default SettingsPage;

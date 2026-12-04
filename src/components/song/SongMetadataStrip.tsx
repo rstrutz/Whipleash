@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, ChevronUp, Folder as FolderIcon, SlidersHorizontal } from 'lucide-react';
 import {
   SONG_STATUS_OPTIONS,
   TUNING_PRESETS,
@@ -8,7 +8,8 @@ import {
   type SongMetadata,
   type SongStatus,
 } from '../../db/schema';
-import { updateSong } from '../../db/mutations';
+import { updateSong, updateSongMetadata } from '../../db/mutations';
+import { formatUserError } from '../../utils/errors';
 import { TagInput } from '../library/TagInput';
 
 interface SongMetadataStripProps {
@@ -24,9 +25,10 @@ interface MetadataDraft {
   bpm: string;
   capo: string;
   timeSignature: string;
-  instrumentRole: string;
+  instrument: string;
   status: '' | SongStatus;
   duration: string;
+  startingNote: string;
 }
 
 function toDraft(meta: SongMetadata): MetadataDraft {
@@ -37,29 +39,38 @@ function toDraft(meta: SongMetadata): MetadataDraft {
     bpm: meta.bpm !== undefined ? String(meta.bpm) : '',
     capo: meta.capo !== undefined ? String(meta.capo) : '',
     timeSignature: meta.timeSignature ?? '',
-    instrumentRole: meta.instrumentRole ?? '',
+    instrument: meta.instrument ?? '',
     status: meta.status ?? '',
     duration: meta.duration ?? '',
+    startingNote: meta.startingNote ?? '',
   };
 }
 
 function toMetadata(draft: MetadataDraft): SongMetadata {
   const bpmNum = draft.bpm.trim() === '' ? undefined : Number(draft.bpm);
   const capoNum = draft.capo.trim() === '' ? undefined : Number(draft.capo);
+  const roundedBpm =
+    bpmNum !== undefined && Number.isFinite(bpmNum) ? Math.round(bpmNum) : undefined;
+  const roundedCapo =
+    capoNum !== undefined && Number.isFinite(capoNum) ? Math.round(capoNum) : undefined;
 
   return {
     artist: draft.artist.trim() || undefined,
     tuning: draft.tuning.trim() || undefined,
     key: draft.key.trim() || undefined,
-    bpm: bpmNum !== undefined && Number.isFinite(bpmNum) && bpmNum > 0 ? Math.round(bpmNum) : undefined,
+    bpm:
+      roundedBpm !== undefined && roundedBpm >= 30 && roundedBpm <= 300
+        ? roundedBpm
+        : undefined,
     capo:
-      capoNum !== undefined && Number.isFinite(capoNum) && capoNum >= 0 && capoNum <= 15
-        ? Math.round(capoNum)
+      roundedCapo !== undefined && roundedCapo >= 0 && roundedCapo <= 15
+        ? roundedCapo
         : undefined,
     timeSignature: draft.timeSignature.trim() || undefined,
-    instrumentRole: draft.instrumentRole.trim() || undefined,
+    instrument: draft.instrument.trim() || undefined,
     status: draft.status || undefined,
     duration: draft.duration.trim() || undefined,
+    startingNote: draft.startingNote.trim() || undefined,
   };
 }
 
@@ -85,6 +96,7 @@ export function SongMetadataStrip({
 }: SongMetadataStripProps) {
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState<MetadataDraft>(() => toDraft(song.metadata));
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const songIdRef = useRef(song.id);
   const draftRef = useRef(draft);
@@ -98,10 +110,12 @@ export function SongMetadataStrip({
     }
     if (!dirtyRef.current) return;
     dirtyRef.current = false;
-    void updateSong(songIdRef.current, { metadata: toMetadata(draftRef.current) });
+    setSaveError(null);
+    void updateSongMetadata(songIdRef.current, toMetadata(draftRef.current)).catch((err) => {
+      setSaveError(formatUserError(err, 'Failed to save song details.'));
+    });
   }, []);
 
-  // Reset collapse state and sync draft whenever switching songs
   useEffect(() => {
     if (songIdRef.current !== song.id) {
       flushMetadata();
@@ -110,6 +124,7 @@ export function SongMetadataStrip({
       draftRef.current = next;
       setDraft(next);
       setExpanded(false);
+      setSaveError(null);
     } else if (!dirtyRef.current) {
       const next = toDraft(song.metadata);
       draftRef.current = next;
@@ -117,18 +132,20 @@ export function SongMetadataStrip({
     }
   }, [song.id, song.metadata, flushMetadata]);
 
-  // Flush pending edits on visibilitychange, pagehide, and unmount
   useEffect(() => {
     const onVisChange = () => {
       if (document.visibilityState === 'hidden') flushMetadata();
     };
     const onPageHide = () => flushMetadata();
+    const onBeforeUnload = () => flushMetadata();
 
     document.addEventListener('visibilitychange', onVisChange);
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
       flushMetadata();
     };
   }, [flushMetadata]);
@@ -166,9 +183,10 @@ export function SongMetadataStrip({
       meta.bpm !== undefined ||
       meta.capo !== undefined ||
       meta.timeSignature ||
-      meta.instrumentRole ||
+      meta.instrument ||
       meta.status ||
       meta.duration ||
+      meta.startingNote ||
       song.tags.length > 0,
   );
 
@@ -184,20 +202,15 @@ export function SongMetadataStrip({
       aria-label="Song metadata"
       className="border-b border-zinc-800/80 bg-[#111113]/60"
     >
-      {/* Collapsed Summary Strip + Toggle */}
       <div className="flex items-start justify-between gap-3 px-4 py-2.5 md:px-6">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          {/* Folder pill */}
           {currentFolder ? (
             <span className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2 py-0.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: currentFolder.color }}
-              />
+              <FolderIcon className="h-3 w-3 text-amber-400" />
               {currentFolder.name}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-md bg-[#18181b]/70 px-2 py-0.5 text-xs text-zinc-500 ring-1 ring-zinc-800/80">
+            <span className="inline-flex items-center rounded-md bg-[#18181b]/70 px-2 py-0.5 text-xs text-zinc-400 ring-1 ring-zinc-800/80">
               Unfiled
             </span>
           )}
@@ -238,15 +251,21 @@ export function SongMetadataStrip({
             </span>
           )}
 
-          {meta.instrumentRole && (
+          {meta.instrument && (
             <span className="inline-flex items-center rounded-md bg-[#18181b] px-2 py-0.5 text-xs text-zinc-300 ring-1 ring-zinc-800">
-              {meta.instrumentRole}
+              {meta.instrument}
             </span>
           )}
 
           {meta.duration && (
             <span className="inline-flex items-center rounded-md bg-[#18181b] px-2 py-0.5 text-xs text-zinc-300 tabular-nums ring-1 ring-zinc-800">
               {meta.duration}
+            </span>
+          )}
+
+          {meta.startingNote && (
+            <span className="inline-flex items-center rounded-md bg-[#18181b] px-2 py-0.5 text-xs text-zinc-300 ring-1 ring-zinc-800">
+              Start: {meta.startingNote}
             </span>
           )}
 
@@ -268,7 +287,7 @@ export function SongMetadataStrip({
           ))}
 
           {!hasAnyPopulatedInfo && (
-            <span className="text-xs text-zinc-500">No song details yet</span>
+            <span className="text-xs text-zinc-400">No song details yet</span>
           )}
         </div>
 
@@ -292,15 +311,19 @@ export function SongMetadataStrip({
         </button>
       </div>
 
-      {/* Expanded Compact Form Grid */}
+      {saveError && (
+        <div role="alert" className="px-4 pb-2 text-xs text-rose-400 md:px-6">
+          {saveError}
+        </div>
+      )}
+
       {expanded && (
         <div className="border-t border-zinc-800/70 bg-[#0d0d10] px-4 py-4 md:px-6">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {/* Folder */}
             <div>
               <label
                 htmlFor="meta-folder"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
               >
                 Folder
               </label>
@@ -308,7 +331,10 @@ export function SongMetadataStrip({
                 id="meta-folder"
                 value={song.folderId ?? ''}
                 onChange={(e) => {
-                  void updateSong(song.id, { folderId: e.target.value || null });
+                  setSaveError(null);
+                  void updateSong(song.id, { folderId: e.target.value || null }).catch((err) => {
+                    setSaveError(formatUserError(err, 'Failed to update folder.'));
+                  });
                 }}
                 className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
               >
@@ -321,11 +347,10 @@ export function SongMetadataStrip({
               </select>
             </div>
 
-            {/* Artist */}
             <div>
               <label
                 htmlFor="meta-artist"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
               >
                 Artist
               </label>
@@ -342,11 +367,10 @@ export function SongMetadataStrip({
               />
             </div>
 
-            {/* Status */}
             <div>
               <label
                 htmlFor="meta-status"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
               >
                 Status
               </label>
@@ -370,11 +394,10 @@ export function SongMetadataStrip({
               </select>
             </div>
 
-            {/* Tuning (Presets + Custom Input) */}
             <div className="sm:col-span-2 lg:col-span-3">
               <label
                 htmlFor="meta-tuning"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
               >
                 Tuning
               </label>
@@ -420,11 +443,10 @@ export function SongMetadataStrip({
               </div>
             </div>
 
-            {/* Key */}
             <div>
               <label
                 htmlFor="meta-key"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
               >
                 Key
               </label>
@@ -441,19 +463,18 @@ export function SongMetadataStrip({
               />
             </div>
 
-            {/* BPM */}
             <div>
               <label
                 htmlFor="meta-bpm"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
               >
-                BPM
+                BPM (30–300)
               </label>
               <input
                 id="meta-bpm"
                 type="number"
-                min={20}
-                max={350}
+                min={30}
+                max={300}
                 inputMode="numeric"
                 value={draft.bpm}
                 onChange={(e) =>
@@ -465,11 +486,10 @@ export function SongMetadataStrip({
               />
             </div>
 
-            {/* Capo (0–15) */}
             <div>
               <label
                 htmlFor="meta-capo"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
               >
                 Capo (0–15)
               </label>
@@ -489,11 +509,10 @@ export function SongMetadataStrip({
               />
             </div>
 
-            {/* Time Signature */}
             <div>
               <label
                 htmlFor="meta-time-sig"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
               >
                 Time Signature
               </label>
@@ -510,20 +529,19 @@ export function SongMetadataStrip({
               />
             </div>
 
-            {/* Instrument / Role */}
             <div>
               <label
-                htmlFor="meta-role"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                htmlFor="meta-instrument"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
               >
-                Instrument / Role
+                Instrument
               </label>
               <input
-                id="meta-role"
+                id="meta-instrument"
                 type="text"
-                value={draft.instrumentRole}
+                value={draft.instrument}
                 onChange={(e) =>
-                  schedulePatch((prev) => ({ ...prev, instrumentRole: e.target.value }))
+                  schedulePatch((prev) => ({ ...prev, instrument: e.target.value }))
                 }
                 onBlur={flushMetadata}
                 placeholder="e.g. Lead Guitar, Bass"
@@ -531,11 +549,10 @@ export function SongMetadataStrip({
               />
             </div>
 
-            {/* Duration */}
             <div>
               <label
                 htmlFor="meta-duration"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
               >
                 Duration (m:ss)
               </label>
@@ -552,11 +569,30 @@ export function SongMetadataStrip({
               />
             </div>
 
-            {/* Tag Editor */}
+            <div>
+              <label
+                htmlFor="meta-starting-note"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
+              >
+                Starting Note
+              </label>
+              <input
+                id="meta-starting-note"
+                type="text"
+                value={draft.startingNote}
+                onChange={(e) =>
+                  schedulePatch((prev) => ({ ...prev, startingNote: e.target.value }))
+                }
+                onBlur={flushMetadata}
+                placeholder="e.g. F#4 (vocal)"
+                className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
+              />
+            </div>
+
             <div className="sm:col-span-2 lg:col-span-3">
               <label
                 htmlFor="meta-tags"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-400"
               >
                 Tags
               </label>
@@ -564,7 +600,10 @@ export function SongMetadataStrip({
                 id="meta-tags"
                 value={song.tags}
                 onChange={(nextTags) => {
-                  void updateSong(song.id, { tags: nextTags });
+                  setSaveError(null);
+                  void updateSong(song.id, { tags: nextTags }).catch((err) => {
+                    setSaveError(formatUserError(err, 'Failed to update tags.'));
+                  });
                 }}
                 suggestions={allTagSuggestions}
               />

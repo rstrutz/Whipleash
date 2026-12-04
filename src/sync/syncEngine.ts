@@ -1,7 +1,19 @@
 import { db as defaultDb, type WhipleashDB } from '../db';
 import { extractLowerExtension, normalizeMimeByExtension } from '../db/media';
-import { HAS_USER_EDITED_KV_KEY } from '../db/mutations';
-import type { Folder, MediaMeta, Setlist, Song } from '../db/schema';
+import {
+  isMediaBlock,
+  SUPPORTED_SCHEMA_VERSION,
+  type Folder,
+  type MediaMeta,
+  type Setlist,
+  type Song,
+} from '../db/schema';
+import {
+  getSyncKV,
+  setSyncKV,
+  type SyncAdapterState,
+  type SyncRemoteIndexState,
+} from '../db/syncKV';
 import {
   clearAccessToken,
   getValidAccessToken,
@@ -14,50 +26,44 @@ import {
   type DriveFileRecord,
 } from './driveApi';
 
-export const SYNC_SCHEMA_VERSION = 1;
+export const SYNC_SCHEMA_VERSION = SUPPORTED_SCHEMA_VERSION;
 export const LARGE_MEDIA_THRESHOLD_BYTES = 26_214_400; // 25 MB
 
-export const LAST_SYNC_KV_KEY = 'lastSyncAt';
-const DRIVE_FOLDER_ROOT_KEY = 'driveFolder:root';
-const DRIVE_FOLDER_META_KEY = 'driveFolder:meta';
-const DRIVE_FOLDER_SONGS_KEY = 'driveFolder:songs';
-const DRIVE_FOLDER_MEDIA_KEY = 'driveFolder:media';
-
 // ---------------------------------------------------------------------------
-// Clean DTO Serialization (strips local-only sync tracking fields)
+// Clean V2 DTO Serialization (strips localDirty before remote upload)
 // ---------------------------------------------------------------------------
 
-export type FolderDTO = Omit<Folder, 'baseUpdatedAt' | 'localDirty'>;
-export type SetlistDTO = Omit<Setlist, 'baseUpdatedAt' | 'localDirty'>;
-export type SongDTO = Omit<Song, 'driveFileId' | 'baseUpdatedAt' | 'localDirty'>;
+export type FolderDTO = Omit<Folder, 'localDirty'>;
+export type SetlistDTO = Omit<Setlist, 'localDirty'>;
+export type SongDTO = Omit<Song, 'localDirty'>;
 
 export interface FoldersFileEnvelope {
-  schemaVersion: 1;
+  schemaVersion: typeof SUPPORTED_SCHEMA_VERSION;
   items: FolderDTO[];
 }
 
 export interface SetlistsFileEnvelope {
-  schemaVersion: 1;
+  schemaVersion: typeof SUPPORTED_SCHEMA_VERSION;
   items: SetlistDTO[];
 }
 
 export interface SongFileEnvelope {
-  schemaVersion: 1;
+  schemaVersion: typeof SUPPORTED_SCHEMA_VERSION;
   song: SongDTO;
 }
 
 export function toFolderDTO(folder: Folder): FolderDTO {
-  const { baseUpdatedAt: _b, localDirty: _d, ...dto } = folder;
+  const { localDirty: _d, ...dto } = folder;
   return dto;
 }
 
 export function toSetlistDTO(setlist: Setlist): SetlistDTO {
-  const { baseUpdatedAt: _b, localDirty: _d, ...dto } = setlist;
+  const { localDirty: _d, ...dto } = setlist;
   return dto;
 }
 
 export function toSongDTO(song: Song): SongDTO {
-  const { driveFileId: _f, baseUpdatedAt: _b, localDirty: _d, ...dto } = song;
+  const { localDirty: _d, ...dto } = song;
   return dto;
 }
 
@@ -154,10 +160,6 @@ function escapeQueryVal(v: string): string {
   return v.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
-/**
- * Checks whether any local record (folders, songs, setlists, or local-only media)
- * has pending unsynced edits.
- */
 export async function hasPendingDirtyRecords(
   database: WhipleashDB = defaultDb,
 ): Promise<boolean> {
@@ -183,7 +185,9 @@ export async function countPendingDirtyRecords(
 }
 
 // ---------------------------------------------------------------------------
-// Core 3-Way Sync Engine
+// Temporary V1 Drive Sync Bridge (Phase 2 replaces with SyncProvider)
+// Uses typed syncKV['adapterState'] for Drive IDs and syncKV['syncRemoteIndex']
+// for 3-way merge baselines, keeping V2 Dexie tables 100% provider-agnostic.
 // ---------------------------------------------------------------------------
 
 export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResult> {
@@ -206,7 +210,6 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
     };
   }
 
-  // Pre-flight check: require token with >= 60s remaining before starting batch
   if (!getToken(TOKEN_EXPIRY_BUFFER_MS)) {
     return {
       status: 'auth-required',
@@ -238,34 +241,55 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
         }
       };
 
+      const adapterState: SyncAdapterState = {
+        ...((await getSyncKV('adapterState', database)) ?? {}),
+      };
+      const driveSongFileIds: Record<string, string> = {
+        ...(adapterState.driveSongFileIds ?? {}),
+      };
+      const driveMediaFileIds: Record<string, string> = {
+        ...(adapterState.driveMediaFileIds ?? {}),
+      };
+      adapterState.driveSongFileIds = driveSongFileIds;
+      adapterState.driveMediaFileIds = driveMediaFileIds;
+
+      const remoteIndex: SyncRemoteIndexState = {
+        folders: { ...((await getSyncKV('syncRemoteIndex', database))?.folders ?? {}) },
+        setlists: { ...((await getSyncKV('syncRemoteIndex', database))?.setlists ?? {}) },
+        songs: { ...((await getSyncKV('syncRemoteIndex', database))?.songs ?? {}) },
+      };
+
+      const persistSyncMeta = async () => {
+        await Promise.all([
+          setSyncKV('adapterState', adapterState, database),
+          setSyncKV('syncRemoteIndex', remoteIndex, database),
+        ]);
+      };
+
       try {
-        // 1. Deterministic /Whipleash/ tree resolution (adopt oldest folder before creating)
+        // 1. Resolve /Whipleash/ tree
         onProgress?.({
           phase: 'resolving-folders',
           label: 'Connecting to /Whipleash/…',
         });
         ensureTokenHealthy();
 
-        const [cachedRoot, cachedMeta, cachedSongs, cachedMedia] = await Promise.all([
-          database.syncKV.get(DRIVE_FOLDER_ROOT_KEY),
-          database.syncKV.get(DRIVE_FOLDER_META_KEY),
-          database.syncKV.get(DRIVE_FOLDER_SONGS_KEY),
-          database.syncKV.get(DRIVE_FOLDER_MEDIA_KEY),
-        ]);
-
-        const rootId = await driveApi.ensureFolder('Whipleash', undefined, cachedRoot?.value);
+        const rootId = await driveApi.ensureFolder(
+          'Whipleash',
+          undefined,
+          adapterState.driveRootFolderId,
+        );
         const [metaFolderId, songsFolderId, mediaFolderId] = await Promise.all([
-          driveApi.ensureFolder('meta', rootId, cachedMeta?.value),
-          driveApi.ensureFolder('songs', rootId, cachedSongs?.value),
-          driveApi.ensureFolder('media', rootId, cachedMedia?.value),
+          driveApi.ensureFolder('meta', rootId, adapterState.driveMetaFolderId),
+          driveApi.ensureFolder('songs', rootId, adapterState.driveSongsFolderId),
+          driveApi.ensureFolder('media', rootId, adapterState.driveMediaFolderId),
         ]);
 
-        await database.syncKV.bulkPut([
-          { key: DRIVE_FOLDER_ROOT_KEY, value: rootId },
-          { key: DRIVE_FOLDER_META_KEY, value: metaFolderId },
-          { key: DRIVE_FOLDER_SONGS_KEY, value: songsFolderId },
-          { key: DRIVE_FOLDER_MEDIA_KEY, value: mediaFolderId },
-        ]);
+        adapterState.driveRootFolderId = rootId;
+        adapterState.driveMetaFolderId = metaFolderId;
+        adapterState.driveSongsFolderId = songsFolderId;
+        adapterState.driveMediaFolderId = mediaFolderId;
+        await setSyncKV('adapterState', adapterState, database);
 
         // 2. Paginated listings of meta/, songs/, media/
         const [metaFiles, songFiles, mediaFiles] = await Promise.all([
@@ -281,19 +305,17 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
         const remoteMediaById = new Map<string, DriveFileRecord>();
         for (const mf of mediaFiles) {
           remoteMediaByName.set(mf.name, mf);
-          remoteMediaById.set(extractMediaIdFromRemoteName(mf.name), mf);
+          const id = extractMediaIdFromRemoteName(mf.name);
+          remoteMediaById.set(id, mf);
+          driveMediaFileIds[id] = mf.id;
         }
 
-        // 3. FIRST-SYNC UNTOUCHED-SEED GUARD (Integration Guard #1)
-        // On a fresh second device where the user has NOT edited anything yet,
-        // drop the untouched initial sample folders/songs before importing Drive data
-        // so we never upload duplicate "Band / Personal / Covers" or sample songs.
-        const [lastSyncKV, hasUserEditedKV] = await Promise.all([
-          database.syncKV.get(LAST_SYNC_KV_KEY),
-          database.syncKV.get(HAS_USER_EDITED_KV_KEY),
+        // 3. First-sync untouched-seed guard
+        const [lastSyncAt, hasUserEdited] = await Promise.all([
+          getSyncKV('lastSyncAt', database),
+          getSyncKV('hasUserEdited', database),
         ]);
-        const isFirstSync = !lastSyncKV?.value;
-        const hasUserEdited = hasUserEditedKV?.value === '1';
+        const isFirstSync = lastSyncAt === undefined;
 
         if (isFirstSync && !hasUserEdited && remoteFoldersFile) {
           await database.transaction('rw', database.folders, database.songs, async () => {
@@ -302,8 +324,7 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           });
         }
 
-        // 4. UPLOAD LOCAL MEDIA BEFORE SONG JSONs (Integration Guard #2)
-        // Guarantees an interrupted sync never leaves a Drive song pointing to missing media.
+        // 4. Upload local media before song JSONs
         const localOnlyMedia = await database.mediaMeta
           .where('syncStatus')
           .equals('local-only')
@@ -320,23 +341,19 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
               total: localOnlyMedia.length,
             });
 
-            const remoteName = remoteMediaFileName(meta.mediaId, meta.ext);
+            const ext = extractLowerExtension(meta.name);
+            const remoteName = remoteMediaFileName(meta.mediaId, ext);
             const existingRemote =
               remoteMediaByName.get(remoteName) ?? remoteMediaById.get(meta.mediaId);
 
             if (existingRemote) {
-              // Immutable write-once file already exists on Drive — adopt driveFileId
-              await database.mediaMeta.update(meta.mediaId, {
-                driveFileId: existingRemote.id,
-                syncStatus: 'synced',
-              });
+              driveMediaFileIds[meta.mediaId] = existingRemote.id;
+              await database.mediaMeta.update(meta.mediaId, { syncStatus: 'synced' });
               continue;
             }
 
             const blobRecord = await database.mediaBlobs.get(meta.mediaId);
-            if (!blobRecord) {
-              continue;
-            }
+            if (!blobRecord) continue;
 
             const uploaded = await driveApi.uploadMediaBinary(
               remoteName,
@@ -346,16 +363,14 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
             );
             remoteMediaByName.set(remoteName, uploaded);
             remoteMediaById.set(meta.mediaId, uploaded);
+            driveMediaFileIds[meta.mediaId] = uploaded.id;
 
-            await database.mediaMeta.update(meta.mediaId, {
-              driveFileId: uploaded.id,
-              syncStatus: 'synced',
-            });
+            await database.mediaMeta.update(meta.mediaId, { syncStatus: 'synced' });
             uploadedMedia += 1;
           }
         }
 
-        // 5. MERGE FOLDERS (meta/folders.json) — union by ID, resolve by newest updatedAt
+        // 5. Merge folders
         onProgress?.({ phase: 'merging-meta', label: 'Syncing folders & setlists…' });
         ensureTokenHealthy();
 
@@ -380,36 +395,24 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           const remote = remoteFolderMap.get(folderId);
 
           if (remote && !local) {
-            mergedFoldersToPut.push({
-              ...remote,
-              baseUpdatedAt: remote.updatedAt,
-              localDirty: 0,
-            });
+            mergedFoldersToPut.push({ ...remote, localDirty: 0 });
             mergedFolderDTOs.push(remote);
+            remoteIndex.folders![folderId] = remote.updatedAt;
           } else if (local && !remote) {
-            mergedFoldersToPut.push({
-              ...local,
-              baseUpdatedAt: local.updatedAt,
-              localDirty: 0,
-            });
+            mergedFoldersToPut.push({ ...local, localDirty: 0 });
             mergedFolderDTOs.push(toFolderDTO(local));
+            remoteIndex.folders![folderId] = local.updatedAt;
             foldersNeedUpload = true;
           } else if (local && remote) {
             if (local.updatedAt > remote.updatedAt) {
-              mergedFoldersToPut.push({
-                ...local,
-                baseUpdatedAt: local.updatedAt,
-                localDirty: 0,
-              });
+              mergedFoldersToPut.push({ ...local, localDirty: 0 });
               mergedFolderDTOs.push(toFolderDTO(local));
+              remoteIndex.folders![folderId] = local.updatedAt;
               foldersNeedUpload = true;
             } else {
-              mergedFoldersToPut.push({
-                ...remote,
-                baseUpdatedAt: remote.updatedAt,
-                localDirty: 0,
-              });
+              mergedFoldersToPut.push({ ...remote, localDirty: 0 });
               mergedFolderDTOs.push(remote);
+              remoteIndex.folders![folderId] = remote.updatedAt;
             }
           }
         }
@@ -426,7 +429,7 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           await database.folders.bulkPut(mergedFoldersToPut);
         }
 
-        // 6. MERGE SETLISTS (meta/setlists.json) — 3-way merge with Conflict Copy preservation
+        // 6. Merge setlists (3-way with Conflict Copy)
         ensureTokenHealthy();
 
         const localSetlists = await database.setlists.toArray();
@@ -448,49 +451,30 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
         for (const setlistId of allSetlistIds) {
           const local = localSetlistMap.get(setlistId);
           const remote = remoteSetlistMap.get(setlistId);
+          const baseUpdatedAt = remoteIndex.setlists![setlistId] ?? null;
 
           if (remote && !local) {
-            mergedSetlistsToPut.push({
-              ...remote,
-              baseUpdatedAt: remote.updatedAt,
-              localDirty: 0,
-            });
+            mergedSetlistsToPut.push({ ...remote, localDirty: 0 });
             mergedSetlistDTOs.push(remote);
+            remoteIndex.setlists![setlistId] = remote.updatedAt;
           } else if (local && !remote) {
-            mergedSetlistsToPut.push({
-              ...local,
-              baseUpdatedAt: local.updatedAt,
-              localDirty: 0,
-            });
+            mergedSetlistsToPut.push({ ...local, localDirty: 0 });
             mergedSetlistDTOs.push(toSetlistDTO(local));
+            remoteIndex.setlists![setlistId] = local.updatedAt;
             setlistsNeedUpload = true;
           } else if (local && remote) {
             if (local.localDirty === 0) {
               if (remote.updatedAt > local.updatedAt) {
-                mergedSetlistsToPut.push({
-                  ...remote,
-                  baseUpdatedAt: remote.updatedAt,
-                  localDirty: 0,
-                });
-              } else if (local.baseUpdatedAt !== remote.updatedAt) {
-                mergedSetlistsToPut.push({
-                  ...local,
-                  baseUpdatedAt: remote.updatedAt,
-                  localDirty: 0,
-                });
+                mergedSetlistsToPut.push({ ...remote, localDirty: 0 });
               }
+              remoteIndex.setlists![setlistId] = remote.updatedAt;
               mergedSetlistDTOs.push(remote);
-            } else if (remote.updatedAt === local.baseUpdatedAt) {
-              // Clean local edit on top of same remote base -> local wins
-              mergedSetlistsToPut.push({
-                ...local,
-                baseUpdatedAt: local.updatedAt,
-                localDirty: 0,
-              });
+            } else if (remote.updatedAt === baseUpdatedAt) {
+              mergedSetlistsToPut.push({ ...local, localDirty: 0 });
               mergedSetlistDTOs.push(toSetlistDTO(local));
+              remoteIndex.setlists![setlistId] = local.updatedAt;
               setlistsNeedUpload = true;
             } else {
-              // TRUE SETLIST CONFLICT: preserve local as Conflict Copy, accept remote in original ID
               const now = Date.now();
               const conflictId = crypto.randomUUID();
               const conflictTitle = `${local.name} (Conflict Copy)`;
@@ -502,22 +486,18 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
                   ...item,
                   id: crypto.randomUUID(),
                 })),
-                createdAt: now,
                 updatedAt: now,
                 deletedAt: null,
-                baseUpdatedAt: now,
                 localDirty: 0,
               };
 
-              mergedSetlistsToPut.push({
-                ...remote,
-                baseUpdatedAt: remote.updatedAt,
-                localDirty: 0,
-              });
+              mergedSetlistsToPut.push({ ...remote, localDirty: 0 });
               mergedSetlistsToPut.push(conflictCopy);
-
               mergedSetlistDTOs.push(remote);
               mergedSetlistDTOs.push(toSetlistDTO(conflictCopy));
+
+              remoteIndex.setlists![setlistId] = remote.updatedAt;
+              remoteIndex.setlists![conflictId] = now;
 
               conflicts.push({
                 kind: 'setlist',
@@ -543,7 +523,7 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           await database.setlists.bulkPut(mergedSetlistsToPut);
         }
 
-        // 7. 3-WAY MERGE SONGS (songs/<songId>.json)
+        // 7. 3-way merge songs
         onProgress?.({ phase: 'merging-songs', label: 'Syncing songs…' });
         ensureTokenHealthy();
 
@@ -555,6 +535,7 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           if (sf.name.endsWith('.json')) {
             const songId = sf.name.slice(0, -'.json'.length);
             remoteSongFileMap.set(songId, sf);
+            driveSongFileIds[songId] = sf.id;
           }
         }
 
@@ -564,34 +545,27 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           ensureTokenHealthy();
           const local = localSongMap.get(songId);
           const remoteFile = remoteSongFileMap.get(songId);
+          const baseUpdatedAt = remoteIndex.songs![songId]?.updatedAt ?? null;
 
           if (remoteFile && !local) {
-            // Remote exists, local missing -> insert locally
             const env = await driveApi.downloadJson<SongFileEnvelope>(remoteFile.id);
             if (!env?.song) continue;
-            const remoteSong = env.song;
-            await database.songs.put({
-              ...remoteSong,
-              driveFileId: remoteFile.id,
-              baseUpdatedAt: remoteSong.updatedAt,
-              localDirty: 0,
-            });
+            await database.songs.put({ ...env.song, localDirty: 0 });
+            driveSongFileIds[songId] = remoteFile.id;
+            remoteIndex.songs![songId] = { updatedAt: env.song.updatedAt };
             continue;
           }
 
           if (local && !remoteFile) {
-            // Local exists, no remote -> upload local
             const uploaded = await driveApi.uploadJson(
               `${local.id}.json`,
               songsFolderId,
               { schemaVersion: SYNC_SCHEMA_VERSION, song: toSongDTO(local) } satisfies SongFileEnvelope,
               null,
             );
-            await database.songs.update(local.id, {
-              driveFileId: uploaded.id,
-              baseUpdatedAt: local.updatedAt,
-              localDirty: 0,
-            });
+            driveSongFileIds[local.id] = uploaded.id;
+            remoteIndex.songs![local.id] = { updatedAt: local.updatedAt };
+            await database.songs.update(local.id, { localDirty: 0 });
             continue;
           }
 
@@ -602,37 +576,21 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
 
             if (local.localDirty === 0) {
               if (remote.updatedAt > local.updatedAt) {
-                await database.songs.put({
-                  ...remote,
-                  driveFileId: remoteFile.id,
-                  baseUpdatedAt: remote.updatedAt,
-                  localDirty: 0,
-                });
-              } else if (
-                local.driveFileId !== remoteFile.id ||
-                local.baseUpdatedAt !== remote.updatedAt
-              ) {
-                await database.songs.update(local.id, {
-                  driveFileId: remoteFile.id,
-                  baseUpdatedAt: remote.updatedAt,
-                  localDirty: 0,
-                });
+                await database.songs.put({ ...remote, localDirty: 0 });
               }
-            } else if (remote.updatedAt === local.baseUpdatedAt) {
-              // Clean local update on same base -> push to Drive
+              driveSongFileIds[local.id] = remoteFile.id;
+              remoteIndex.songs![local.id] = { updatedAt: remote.updatedAt };
+            } else if (remote.updatedAt === baseUpdatedAt) {
               const uploaded = await driveApi.uploadJson(
                 `${local.id}.json`,
                 songsFolderId,
                 { schemaVersion: SYNC_SCHEMA_VERSION, song: toSongDTO(local) } satisfies SongFileEnvelope,
                 remoteFile.id,
               );
-              await database.songs.update(local.id, {
-                driveFileId: uploaded.id,
-                baseUpdatedAt: local.updatedAt,
-                localDirty: 0,
-              });
+              driveSongFileIds[local.id] = uploaded.id;
+              remoteIndex.songs![local.id] = { updatedAt: local.updatedAt };
+              await database.songs.update(local.id, { localDirty: 0 });
             } else {
-              // TRUE SONG CONFLICT: clone local under new UUID + accept remote into original songId
               const now = Date.now();
               const conflictId = crypto.randomUUID();
               const conflictTitle = `${local.title} (Conflict Copy)`;
@@ -641,18 +599,13 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
                 ...local,
                 id: conflictId,
                 title: conflictTitle,
-                createdAt: now,
                 updatedAt: now,
                 deletedAt: null,
-                driveFileId: null,
-                baseUpdatedAt: null,
                 localDirty: 1,
               };
 
               const acceptedRemote: Song = {
                 ...remote,
-                driveFileId: remoteFile.id,
-                baseUpdatedAt: remote.updatedAt,
                 localDirty: 0,
               };
 
@@ -661,7 +614,6 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
                 await database.songs.put(conflictCopy);
               });
 
-              // Immediately upload the Conflict Copy to Drive
               const uploadedCopy = await driveApi.uploadJson(
                 `${conflictCopy.id}.json`,
                 songsFolderId,
@@ -672,11 +624,12 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
                 null,
               );
 
-              await database.songs.update(conflictCopy.id, {
-                driveFileId: uploadedCopy.id,
-                baseUpdatedAt: conflictCopy.updatedAt,
-                localDirty: 0,
-              });
+              driveSongFileIds[songId] = remoteFile.id;
+              remoteIndex.songs![songId] = { updatedAt: remote.updatedAt };
+              driveSongFileIds[conflictCopy.id] = uploadedCopy.id;
+              remoteIndex.songs![conflictCopy.id] = { updatedAt: conflictCopy.updatedAt };
+
+              await database.songs.update(conflictCopy.id, { localDirty: 0 });
 
               conflicts.push({
                 kind: 'song',
@@ -689,22 +642,24 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           }
         }
 
-        // 8. OPTION A SEQUENTIAL AUTO-DOWNLOAD OF REFERENCED MEDIA
+        // 8. Sequential media caching (uses primaryKeys(), never mediaBlobs.toArray())
         const allMergedSongs = await database.songs.toArray();
-        const referencedMedia = new Map<
-          string,
-          { fileName: string; mimeType?: string; fileSize?: number }
-        >();
+        const referencedMedia = new Map<string, { fileName: string; mimeType?: string }>();
 
         for (const song of allMergedSongs) {
           if (song.deletedAt !== null) continue;
+          if (song.coverMediaId && !referencedMedia.has(song.coverMediaId)) {
+            referencedMedia.set(song.coverMediaId, {
+              fileName: `${song.coverMediaId}.jpg`,
+              mimeType: 'image/jpeg',
+            });
+          }
           for (const block of song.blocks) {
-            if (!block.mediaId) continue;
+            if (!isMediaBlock(block)) continue;
             if (!referencedMedia.has(block.mediaId)) {
               referencedMedia.set(block.mediaId, {
                 fileName: block.fileName || block.title || block.mediaId,
-                mimeType: block.mimeType,
-                fileSize: block.fileSize,
+                mimeType: 'mimeType' in block ? block.mimeType : undefined,
               });
             }
           }
@@ -714,53 +669,51 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           (await database.mediaBlobs.toCollection().primaryKeys()) as string[],
         );
 
-        const downloadQueue: MediaMeta[] = [];
+        const downloadQueue: Array<{ meta: MediaMeta; driveFileId: string }> = [];
 
         for (const [mediaId, refInfo] of referencedMedia.entries()) {
-          if (existingBlobKeys.has(mediaId)) {
-            continue;
-          }
+          if (existingBlobKeys.has(mediaId)) continue;
 
           const remoteFile = remoteMediaById.get(mediaId);
           const existingMeta = await database.mediaMeta.get(mediaId);
-          const fileName = existingMeta?.fileName || refInfo.fileName || remoteFile?.name || mediaId;
+          const name = existingMeta?.name || refInfo.fileName || remoteFile?.name || mediaId;
           const inferredExt =
-            existingMeta?.ext ||
-            extractLowerExtension(fileName) ||
+            extractLowerExtension(name) ||
             (remoteFile ? extractLowerExtension(remoteFile.name) : '');
           const { mimeType: normalizedMime } = normalizeMimeByExtension(
-            inferredExt ? `file.${inferredExt}` : fileName,
+            inferredExt ? `file.${inferredExt}` : name,
             existingMeta?.mimeType || refInfo.mimeType || remoteFile?.mimeType,
           );
           const remoteSize = remoteFile?.size ? Number(remoteFile.size) : undefined;
-          const fileSize =
+          const size =
             (remoteSize && Number.isFinite(remoteSize) ? remoteSize : undefined) ??
             existingMeta?.size ??
-            refInfo.fileSize ??
             0;
 
-          const isLarge = fileSize > LARGE_MEDIA_THRESHOLD_BYTES;
+          const isLarge = size > LARGE_MEDIA_THRESHOLD_BYTES;
           const nextMeta: MediaMeta = {
             mediaId,
-            driveFileId: remoteFile?.id ?? existingMeta?.driveFileId ?? null,
-            fileName,
-            ext: inferredExt,
+            name,
             mimeType: normalizedMime,
-            size: fileSize,
-            syncStatus: isLarge ? 'skipped-large' : 'remote-only',
-            createdAt: existingMeta?.createdAt ?? Date.now(),
+            size,
+            syncStatus: 'remote-only',
           };
 
           await database.mediaMeta.put(nextMeta);
+          const driveFileId = remoteFile?.id ?? driveMediaFileIds[mediaId];
+          if (driveFileId) {
+            driveMediaFileIds[mediaId] = driveFileId;
+          }
 
           if (isLarge) {
             skippedLargeMedia += 1;
-          } else if (nextMeta.driveFileId) {
-            downloadQueue.push(nextMeta);
+          } else if (driveFileId) {
+            downloadQueue.push({ meta: nextMeta, driveFileId });
           }
         }
 
-        // Sequential 1-by-1 download into mediaBlobs with live progress & pre-file 401 guard
+        await persistSyncMeta();
+
         for (let i = 0; i < downloadQueue.length; i++) {
           const item = downloadQueue[i];
           if (!getToken(TOKEN_EXPIRY_BUFFER_MS)) {
@@ -784,10 +737,10 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           });
 
           try {
-            const data = await driveApi.downloadBinary(item.driveFileId!);
+            const data = await driveApi.downloadBinary(item.driveFileId);
             await database.transaction('rw', database.mediaBlobs, database.mediaMeta, async () => {
-              await database.mediaBlobs.put({ mediaId: item.mediaId, data });
-              await database.mediaMeta.update(item.mediaId, {
+              await database.mediaBlobs.put({ mediaId: item.meta.mediaId, data });
+              await database.mediaMeta.update(item.meta.mediaId, {
                 size: data.byteLength,
                 syncStatus: 'synced',
               });
@@ -806,12 +759,13 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
                 pausedMediaRemaining,
               };
             }
+            await database.mediaMeta.update(item.meta.mediaId, { syncStatus: 'error' });
             throw err;
           }
         }
 
         const completedAt = Date.now();
-        await database.syncKV.put({ key: LAST_SYNC_KV_KEY, value: String(completedAt) });
+        await setSyncKV('lastSyncAt', completedAt, database);
 
         return {
           status: 'synced',
@@ -823,6 +777,7 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           completedAt,
         };
       } catch (err) {
+        await persistSyncMeta().catch(() => {});
         if (err instanceof DriveAuthError) {
           onAuthExpired();
           return {
@@ -857,13 +812,18 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
 }
 
 // ---------------------------------------------------------------------------
-// On-Demand Single Large Media Download (> 25 MB skipped-large or remote-only)
+// On-Demand Single Remote Media Download
 // ---------------------------------------------------------------------------
+
+export type DownloadMediaFailureReason = 'auth-required' | 'not-found' | 'error';
 
 export async function downloadSingleMediaOnDemand(
   mediaId: string,
   options: Pick<RunSyncOptions, 'database' | 'driveApi' | 'getToken' | 'onAuthExpired'> = {},
-): Promise<{ ok: true; size: number } | { ok: false; reason: 'auth-required' | 'not-found' | 'error'; message?: string }> {
+): Promise<
+  | { ok: true; size: number }
+  | { ok: false; reason: DownloadMediaFailureReason; message?: string }
+> {
   const database = options.database ?? defaultDb;
   const getToken = options.getToken ?? getValidAccessToken;
   const onAuthExpired = options.onAuthExpired ?? clearAccessToken;
@@ -884,17 +844,27 @@ export async function downloadSingleMediaOnDemand(
     });
 
   try {
-    let driveFileId = meta.driveFileId;
+    const adapterState = (await getSyncKV('adapterState', database)) ?? {};
+    let driveFileId = adapterState.driveMediaFileIds?.[mediaId];
 
-    // Resolve driveFileId from /Whipleash/media/ if not cached yet
-    if (!driveFileId) {
-      const cachedMediaFolder = await database.syncKV.get(DRIVE_FOLDER_MEDIA_KEY);
-      if (cachedMediaFolder?.value) {
-        const files = await driveApi.listFiles(
-          `'${escapeQueryVal(cachedMediaFolder.value)}' in parents and trashed=false`,
+    if (!driveFileId && adapterState.driveMediaFolderId) {
+      const files = await driveApi.listFiles(
+        `'${escapeQueryVal(adapterState.driveMediaFolderId)}' in parents and trashed=false`,
+      );
+      const match = files.find((f) => extractMediaIdFromRemoteName(f.name) === mediaId);
+      if (match) {
+        driveFileId = match.id;
+        await setSyncKV(
+          'adapterState',
+          {
+            ...adapterState,
+            driveMediaFileIds: {
+              ...(adapterState.driveMediaFileIds ?? {}),
+              [mediaId]: match.id,
+            },
+          },
+          database,
         );
-        const match = files.find((f) => extractMediaIdFromRemoteName(f.name) === mediaId);
-        if (match) driveFileId = match.id;
       }
     }
 
@@ -902,7 +872,7 @@ export async function downloadSingleMediaOnDemand(
       return {
         ok: false,
         reason: 'not-found',
-        message: 'File has not been uploaded to Google Drive yet.',
+        message: 'File has not been uploaded to cloud storage yet.',
       };
     }
 
@@ -910,7 +880,6 @@ export async function downloadSingleMediaOnDemand(
     await database.transaction('rw', database.mediaBlobs, database.mediaMeta, async () => {
       await database.mediaBlobs.put({ mediaId, data });
       await database.mediaMeta.update(mediaId, {
-        driveFileId,
         size: data.byteLength,
         syncStatus: 'synced',
       });
@@ -931,8 +900,8 @@ export async function downloadSingleMediaOnDemand(
 }
 
 // ---------------------------------------------------------------------------
-// Reference-Counted Orphan Media Cleanup
-// ONLY deletes a local mediaBlob when ZERO non-deleted songs (including Conflict Copies) reference it.
+// Zero-OOM Reference-Counted Orphan Media Cleanup
+// Uses primaryKeys() + mediaMeta.bulkGet() — NEVER calls mediaBlobs.toArray().
 // ---------------------------------------------------------------------------
 
 export interface OrphanCleanupResult {
@@ -947,26 +916,27 @@ export async function cleanupUnusedLocalMedia(
   const referencedMediaIds = new Set<string>();
 
   for (const song of activeSongs) {
+    if (song.coverMediaId) {
+      referencedMediaIds.add(song.coverMediaId);
+    }
     for (const block of song.blocks) {
-      if (block.mediaId) {
+      if (isMediaBlock(block)) {
         referencedMediaIds.add(block.mediaId);
       }
     }
   }
 
-  const allBlobs = await database.mediaBlobs.toArray();
-  const orphanIds: string[] = [];
-  let reclaimedBytes = 0;
-
-  for (const blob of allBlobs) {
-    if (!referencedMediaIds.has(blob.mediaId)) {
-      orphanIds.push(blob.mediaId);
-      reclaimedBytes += blob.data?.byteLength ?? 0;
-    }
-  }
+  const allBlobKeys = (await database.mediaBlobs.toCollection().primaryKeys()) as string[];
+  const orphanIds = allBlobKeys.filter((mediaId) => !referencedMediaIds.has(mediaId));
 
   if (orphanIds.length === 0) {
     return { removedCount: 0, reclaimedBytes: 0 };
+  }
+
+  const orphanMetas = await database.mediaMeta.bulkGet(orphanIds);
+  let reclaimedBytes = 0;
+  for (const meta of orphanMetas) {
+    reclaimedBytes += meta?.size ?? 0;
   }
 
   await database.transaction('rw', database.mediaBlobs, database.mediaMeta, async () => {

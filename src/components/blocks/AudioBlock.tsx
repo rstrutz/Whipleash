@@ -1,18 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { Pause, Play, Repeat, RotateCcw } from 'lucide-react';
-import { db } from '../../db';
-import type { SongBlock } from '../../db/schema';
-import {
-  formatFileSize,
-  getMediaObjectUrl,
-  type MediaObjectUrlHandle,
-} from '../../db/media';
+import { AlertCircle, Download, Pause, Play, Repeat, RotateCcw } from 'lucide-react';
+import type { AudioBlock as AudioBlockType } from '../../db/schema';
+import { extractLowerExtension, formatFileSize } from '../../db/media';
+import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
 import { audioCoordinator } from '../../utils/audioCoordinator';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
 interface AudioBlockProps {
-  block: SongBlock;
+  block: AudioBlockType;
 }
 
 const SPEED_PRESETS = [0.5, 0.6, 0.75, 0.85, 1.0, 1.1, 1.25] as const;
@@ -52,12 +47,7 @@ function applyPitchPreservingRate(audio: HTMLAudioElement, rate: number): void {
   ).mozPreservesPitch = true;
 }
 
-/**
- * Normalizes A-B loop bounds:
- * - Auto-swaps if B < A
- * - Enforces >= 0.5s minimum span whenever track duration permits
- */
-export function normalizeLoopRange(
+function normalizeLoopRange(
   rawA: number,
   rawB: number,
   maxDuration: number,
@@ -89,24 +79,14 @@ export function normalizeLoopRange(
 }
 
 export function AudioBlock({ block }: AudioBlockProps) {
-  const mediaMeta = useLiveQuery(
-    () => (block.mediaId ? db.mediaMeta.get(block.mediaId) : undefined),
-    [block.mediaId],
-  );
-  const isRemoteOnly = Boolean(
-    mediaMeta &&
-      (mediaMeta.syncStatus === 'skipped-large' || mediaMeta.syncStatus === 'remote-only'),
-  );
-
-  const [mediaHandle, setMediaHandle] = useState<MediaObjectUrlHandle | null>(null);
-  const [loading, setLoading] = useState(Boolean(block.mediaId));
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { url, meta, mediaMeta, blobExists, loading, error } = useMediaObjectUrl(block.mediaId);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [metadataLoaded, setMetadataLoaded] = useState(false);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
+  const [codecError, setCodecError] = useState(false);
 
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
@@ -124,13 +104,8 @@ export function AudioBlock({ block }: AudioBlockProps) {
   loopBRef.current = loopB;
   loopEnabledRef.current = loopEnabled;
 
-  // Load media Object URL from Dexie and revoke strictly on unmount / mediaId change
+  // Reset player state STRICTLY when mediaId changes (never when syncStatus updates)
   useEffect(() => {
-    let active = true;
-    let currentHandle: MediaObjectUrlHandle | null = null;
-
-    setLoading(true);
-    setErrorMsg(null);
     setIsPlaying(false);
     setMetadataLoaded(false);
     setDuration(0);
@@ -138,38 +113,12 @@ export function AudioBlock({ block }: AudioBlockProps) {
     setLoopA(null);
     setLoopB(null);
     setLoopEnabled(false);
-
-    if (!block.mediaId || isRemoteOnly) {
-      setMediaHandle(null);
-      setLoading(false);
-      setErrorMsg(block.mediaId ? null : 'No audio file attached.');
-      return;
-    }
-
-    void getMediaObjectUrl(block.mediaId).then((handle) => {
-      if (!active) {
-        handle?.revoke();
-        return;
-      }
-      if (!handle) {
-        setMediaHandle(null);
-        setErrorMsg('Audio data not found in local IndexedDB storage.');
-        setLoading(false);
-        return;
-      }
-      currentHandle = handle;
-      setMediaHandle(handle);
-      setLoading(false);
-    });
-
-    return () => {
-      active = false;
-      currentHandle?.revoke();
-    };
-  }, [block.mediaId, isRemoteOnly, mediaMeta?.syncStatus]);
+    setCodecError(false);
+  }, [block.mediaId]);
 
   // Register with app-wide AudioCoordinator so only one track plays at a time
   useEffect(() => {
+    const audioEl = audioRef.current;
     const unregister = audioCoordinator.register(block.id, () => {
       const audio = audioRef.current;
       if (audio && !audio.paused) {
@@ -179,15 +128,14 @@ export function AudioBlock({ block }: AudioBlockProps) {
     });
 
     return () => {
-      const audio = audioRef.current;
-      if (audio && !audio.paused) {
-        audio.pause();
+      if (audioEl && !audioEl.paused) {
+        audioEl.pause();
       }
       unregister();
     };
-  }, [block.id]);
+  }, [block.id, url]);
 
-  // MANDATORY rAF tight polling loop for accurate A-B looping (no 250ms timeupdate overshoot)
+  // rAF tight polling loop for accurate A-B looping
   useEffect(() => {
     if (rafIdRef.current !== null) {
       window.cancelAnimationFrame(rafIdRef.current);
@@ -230,7 +178,7 @@ export function AudioBlock({ block }: AudioBlockProps) {
 
   const togglePlay = useCallback(async () => {
     const audio = audioRef.current;
-    if (!audio || !mediaHandle) return;
+    if (!audio || !url) return;
 
     if (!audio.paused) {
       audio.pause();
@@ -257,7 +205,7 @@ export function AudioBlock({ block }: AudioBlockProps) {
     } catch {
       setIsPlaying(false);
     }
-  }, [block.id, mediaHandle]);
+  }, [block.id, url]);
 
   const handleSpeedSelect = (rate: number) => {
     setPlaybackRate(rate);
@@ -320,8 +268,9 @@ export function AudioBlock({ block }: AudioBlockProps) {
     setLoopEnabled(false);
   };
 
-  const fileName = mediaHandle?.meta.fileName ?? block.fileName ?? 'Audio Track';
-  const fileSize = mediaHandle?.meta.size ?? block.fileSize;
+  const fileName = meta?.name ?? block.fileName ?? 'Audio Track';
+  const fileSize = meta?.size;
+  const ext = extractLowerExtension(fileName) || 'audio';
   const safeDuration = duration > 0 && Number.isFinite(duration) ? duration : 0;
   const progressPct =
     safeDuration > 0 ? Math.min(100, Math.max(0, (currentTime / safeDuration) * 100)) : 0;
@@ -343,38 +292,76 @@ export function AudioBlock({ block }: AudioBlockProps) {
       ? Math.min(100, Math.max(0, (loopB / safeDuration) * 100))
       : null;
 
-  if (isRemoteOnly && mediaMeta) {
+  if (
+    blobExists === false &&
+    mediaMeta &&
+    (mediaMeta.syncStatus === 'remote-only' || mediaMeta.syncStatus === 'error')
+  ) {
     return <LargeMediaDownloadCard mediaMeta={mediaMeta} />;
   }
 
   if (loading) {
     return (
-      <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-5 text-xs text-zinc-500">
-        Loading audio from IndexedDB…
+      <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-5 text-xs text-zinc-400">
+        Loading audio from local storage…
       </div>
     );
   }
 
-  if (errorMsg || !mediaHandle) {
+  if (error || !url) {
     return (
       <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-4 text-xs text-zinc-400">
-        {errorMsg ?? 'Unable to load audio track.'}
+        {error ?? 'Audio data not found in local IndexedDB storage.'}
+      </div>
+    );
+  }
+
+  if (codecError) {
+    return (
+      <div
+        role="alert"
+        data-testid="audio-codec-error-card"
+        className="flex flex-col gap-3 rounded-lg border border-amber-500/30 bg-[#09090b] p-4 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400">
+            <AlertCircle className="h-4.5 w-4.5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-zinc-100">
+              Unsupported audio format on this device
+            </p>
+            <p className="mt-0.5 truncate text-xs text-zinc-400">
+              {fileName}
+              {fileSize !== undefined ? ` · ${formatFileSize(fileSize)}` : ''}
+            </p>
+          </div>
+        </div>
+
+        <a
+          href={url}
+          download={fileName}
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md bg-[#18181b] px-3 py-2 text-xs font-medium text-zinc-100 ring-1 ring-zinc-700 transition-colors hover:bg-zinc-800"
+        >
+          <Download className="h-3.5 w-3.5 text-emerald-400" />
+          <span>Download Raw File</span>
+        </a>
       </div>
     );
   }
 
   return (
     <div className="space-y-3 rounded-lg border border-zinc-800/90 bg-[#09090b] p-3.5">
-      {/* Hidden native audio element wired strictly to MediaBlob ObjectURL */}
       <audio
         ref={audioRef}
-        src={mediaHandle.url}
+        src={url}
         preload="metadata"
         onLoadedMetadata={(e) => {
           const audio = e.currentTarget;
           const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
           setDuration(dur);
           setMetadataLoaded(dur > 0);
+          setCodecError(false);
           applyPitchPreservingRate(audio, playbackRateRef.current);
         }}
         onDurationChange={(e) => {
@@ -392,8 +379,12 @@ export function AudioBlock({ block }: AudioBlockProps) {
           audioCoordinator.notifyPause(block.id);
           setIsPlaying(false);
         }}
+        onError={() => {
+          audioCoordinator.notifyPause(block.id);
+          setIsPlaying(false);
+          setCodecError(true);
+        }}
         onTimeUpdate={(e) => {
-          // Background-tab fallback for A-B loop & standard playback time readout
           const audio = e.currentTarget;
           const t = safeTime(audio.currentTime);
           if (
@@ -426,7 +417,7 @@ export function AudioBlock({ block }: AudioBlockProps) {
         }}
       />
 
-      {/* Top Transport Row: Play/Pause + Track Name + Time Readout */}
+      {/* Top Transport Row */}
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -452,8 +443,8 @@ export function AudioBlock({ block }: AudioBlockProps) {
               {formatAudioTime(currentTime)} / {formatAudioTime(safeDuration)}
             </span>
           </div>
-          <div className="mt-0.5 flex items-center gap-2 text-[10.5px] text-zinc-500">
-            <span className="uppercase">{mediaHandle.meta.ext || 'audio'}</span>
+          <div className="mt-0.5 flex items-center gap-2 text-[10.5px] text-zinc-400">
+            <span className="uppercase">{ext}</span>
             {fileSize !== undefined && (
               <span className="tabular-nums">{formatFileSize(fileSize)}</span>
             )}
@@ -463,16 +454,13 @@ export function AudioBlock({ block }: AudioBlockProps) {
         </div>
       </div>
 
-      {/* Scrubbable Timeline Slider with Highlighted [A–B] Range Overlay */}
+      {/* Scrubbable Timeline Slider */}
       <div className="relative flex h-7 items-center">
-        {/* Track Background */}
         <div className="pointer-events-none relative h-2 w-full overflow-hidden rounded-full bg-zinc-800">
-          {/* Played Fill */}
           <div
             className="absolute inset-y-0 left-0 bg-emerald-500/70"
             style={{ width: `${progressPct}%` }}
           />
-          {/* Highlighted [A–B] Loop Range Overlay */}
           {loopRangeStyle && (
             <div
               data-testid="audio-ab-range-overlay"
@@ -482,7 +470,6 @@ export function AudioBlock({ block }: AudioBlockProps) {
               style={loopRangeStyle}
             />
           )}
-          {/* Single A or B Marker Ticks */}
           {markerAPct !== null && (
             <div
               className="absolute inset-y-0 w-0.5 bg-amber-300"
@@ -506,12 +493,11 @@ export function AudioBlock({ block }: AudioBlockProps) {
           disabled={!metadataLoaded}
           onChange={(e) => handleScrub(Number(e.target.value))}
           aria-label="Audio timeline scrubber"
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed max-md:text-base"
+          className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed max-md:text-base"
         />
 
-        {/* Visual Thumb */}
         <div
-          className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-zinc-950 bg-zinc-100 shadow"
+          className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-zinc-950 bg-zinc-100 shadow peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400"
           style={{ left: `${progressPct}%` }}
         />
       </div>
@@ -519,7 +505,7 @@ export function AudioBlock({ block }: AudioBlockProps) {
       {/* Speed Control Presets */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2.5">
         <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
+          <span className="mr-1 text-[10.5px] font-medium uppercase tracking-wider text-zinc-400">
             Speed
           </span>
           {SPEED_PRESETS.map((rate) => {
@@ -546,7 +532,7 @@ export function AudioBlock({ block }: AudioBlockProps) {
       {/* A-B Looping Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-0.5 text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
+          <span className="mr-0.5 text-[10.5px] font-medium uppercase tracking-wider text-zinc-400">
             A-B Loop
           </span>
 

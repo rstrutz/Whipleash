@@ -1,13 +1,16 @@
+import { lazy, Suspense } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Minimize2, PanelRight } from 'lucide-react';
 import { db } from '../../db';
-import type { SongBlock } from '../../db/schema';
+import type { PdfBlock as PdfBlockType } from '../../db/schema';
 import { formatFileSize } from '../../db/media';
-import { PdfViewerCore } from './PdfViewerCore';
+import { ErrorBoundary } from '../ErrorBoundary';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
+const PdfViewerCore = lazy(() => import('./PdfViewerCore'));
+
 interface PdfBlockProps {
-  block: SongBlock;
+  block: PdfBlockType;
   isPoppedOut: boolean;
   onPopOut: (blockId: string) => void;
   onDockInline: () => void;
@@ -19,23 +22,29 @@ export function PdfBlock({
   onPopOut,
   onDockInline,
 }: PdfBlockProps) {
-  const title = block.title?.trim() || block.fileName || 'PDF Chart';
+  const title = block.title.trim() || block.fileName || 'PDF Chart';
   const mediaMeta = useLiveQuery(
     () => (block.mediaId ? db.mediaMeta.get(block.mediaId) : undefined),
     [block.mediaId],
   );
+  const blobExists = useLiveQuery(async () => {
+    if (!block.mediaId) return false;
+    const keys = await db.mediaBlobs.where('mediaId').equals(block.mediaId).primaryKeys();
+    return keys.length > 0;
+  }, [block.mediaId]);
 
   if (!block.mediaId) {
     return (
-      <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-4 text-xs text-zinc-500">
+      <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-4 text-xs text-zinc-400">
         No PDF file attached to this block.
       </div>
     );
   }
 
   if (
+    blobExists === false &&
     mediaMeta &&
-    (mediaMeta.syncStatus === 'skipped-large' || mediaMeta.syncStatus === 'remote-only')
+    (mediaMeta.syncStatus === 'remote-only' || mediaMeta.syncStatus === 'error')
   ) {
     return <LargeMediaDownloadCard mediaMeta={mediaMeta} />;
   }
@@ -55,7 +64,7 @@ export function PdfBlock({
             <p className="text-xs font-medium text-zinc-100">Viewing in Side Reader</p>
             <p className="truncate text-[11px] text-zinc-400">
               {block.fileName || title}
-              {block.fileSize ? ` · ${formatFileSize(block.fileSize)}` : ''}
+              {mediaMeta?.size ? ` · ${formatFileSize(mediaMeta.size)}` : ''}
             </p>
           </div>
         </div>
@@ -73,11 +82,21 @@ export function PdfBlock({
   }
 
   return (
-    <PdfViewerCore
-      mediaId={block.mediaId}
-      title={title}
-      mode="inline"
-      onPopOut={() => onPopOut(block.id)}
-    />
+    <ErrorBoundary variant="block" blockLabel="PDF viewer">
+      <Suspense
+        fallback={
+          <div className="flex h-48 items-center justify-center rounded-lg border border-zinc-800 bg-[#09090b] text-xs text-zinc-400">
+            Loading PDF viewer…
+          </div>
+        }
+      >
+        <PdfViewerCore
+          mediaId={block.mediaId}
+          title={title}
+          mode="inline"
+          onPopOut={() => onPopOut(block.id)}
+        />
+      </Suspense>
+    </ErrorBoundary>
   );
 }

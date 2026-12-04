@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, X } from 'lucide-react';
+import { Folder as FolderIcon, Search, X } from 'lucide-react';
 import { useFolders, useSongs } from '../../db/hooks';
 import type { Folder } from '../../db/schema';
 import { filterSongs } from '../../utils/songFilter';
@@ -79,7 +79,6 @@ export function QuickSearchModal() {
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-[70dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111113] shadow-2xl"
       >
-        {/* Search Input Header */}
         <div className="flex shrink-0 items-center gap-2 border-b border-zinc-800/80 px-3.5 py-2.5">
           <Search className="h-4 w-4 shrink-0 text-amber-400" />
           <input
@@ -102,10 +101,9 @@ export function QuickSearchModal() {
           </button>
         </div>
 
-        {/* Results */}
         <div className="min-h-0 flex-1 overflow-y-auto py-1.5">
           {results.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-zinc-500">
+            <div className="px-4 py-8 text-center text-xs text-zinc-400">
               No songs match “{query}”. Search checks title, artist, and tags only.
             </div>
           ) : (
@@ -129,7 +127,7 @@ export function QuickSearchModal() {
                             {song.title}
                           </span>
                           {song.metadata.artist && (
-                            <span className="truncate text-xs text-zinc-500">
+                            <span className="truncate text-xs text-zinc-400">
                               · {song.metadata.artist}
                             </span>
                           )}
@@ -156,14 +154,11 @@ export function QuickSearchModal() {
                         )}
                         {folder ? (
                           <span className="inline-flex items-center gap-1 rounded bg-zinc-900 px-1.5 py-0.5 text-[10.5px] text-zinc-400 ring-1 ring-zinc-800">
-                            <span
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: folder.color }}
-                            />
+                            <FolderIcon className="h-2.5 w-2.5 text-amber-400" />
                             <span className="max-w-[70px] truncate">{folder.name}</span>
                           </span>
                         ) : (
-                          <span className="text-[10.5px] text-zinc-500">Unfiled</span>
+                          <span className="text-[10.5px] text-zinc-400">Unfiled</span>
                         )}
                       </div>
                     </button>
@@ -174,8 +169,7 @@ export function QuickSearchModal() {
           )}
         </div>
 
-        {/* Footer Hints */}
-        <div className="flex shrink-0 items-center justify-between border-t border-zinc-800/80 bg-[#0d0d10] px-3.5 py-1.5 text-[11px] text-zinc-500">
+        <div className="flex shrink-0 items-center justify-between border-t border-zinc-800/80 bg-[#0d0d10] px-3.5 py-1.5 text-[11px] text-zinc-400">
           <span>↑↓ Navigate · Enter Open</span>
           <span>Esc Blur / Close</span>
         </div>

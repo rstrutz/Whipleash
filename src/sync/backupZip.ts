@@ -1,5 +1,6 @@
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
 import { db as defaultDb, type WhipleashDB } from '../db';
+import { extractLowerExtension } from '../db/media';
 import {
   remoteMediaFileName,
   SYNC_SCHEMA_VERSION,
@@ -20,26 +21,25 @@ export interface BackupZipResult {
 }
 
 /**
- * Builds an in-memory JSZip archive matching the exact `/Whipleash/` Drive layout:
- * - meta/folders.json
- * - meta/setlists.json
- * - songs/<songId>.json
- * - media/<mediaId>.<ext>
+ * Builds a JSZip archive lazily (dynamic import keeps jszip out of the initial
+ * entry bundle) and streams cached media blobs strictly one-by-one by primary key
+ * (ZERO db.mediaBlobs.toArray() full-table scans).
  */
 export async function buildLocalBackupZip(
   database: WhipleashDB = defaultDb,
 ): Promise<BackupZipResult> {
-  const [folders, setlists, songs, mediaMetas, mediaBlobs] = await Promise.all([
-    database.folders.toArray(),
-    database.setlists.toArray(),
-    database.songs.toArray(),
-    database.mediaMeta.toArray(),
-    database.mediaBlobs.toArray(),
-  ]);
+  const [{ default: JSZipCtor }, folders, setlists, songs, mediaMetas, blobKeys] =
+    await Promise.all([
+      import('jszip'),
+      database.folders.toArray(),
+      database.setlists.toArray(),
+      database.songs.toArray(),
+      database.mediaMeta.toArray(),
+      database.mediaBlobs.toCollection().primaryKeys() as Promise<string[]>,
+    ]);
 
-  const zip = new JSZip();
+  const zip = new JSZipCtor();
 
-  // meta/folders.json & meta/setlists.json
   const foldersEnvelope: FoldersFileEnvelope = {
     schemaVersion: SYNC_SCHEMA_VERSION,
     items: folders.map(toFolderDTO),
@@ -52,7 +52,6 @@ export async function buildLocalBackupZip(
   zip.file('meta/folders.json', JSON.stringify(foldersEnvelope, null, 2));
   zip.file('meta/setlists.json', JSON.stringify(setlistsEnvelope, null, 2));
 
-  // songs/<songId>.json
   for (const song of songs) {
     const songEnvelope: SongFileEnvelope = {
       schemaVersion: SYNC_SCHEMA_VERSION,
@@ -61,13 +60,16 @@ export async function buildLocalBackupZip(
     zip.file(`songs/${song.id}.json`, JSON.stringify(songEnvelope, null, 2));
   }
 
-  // media/<mediaId>.<ext> (all locally cached mediaBlobs)
+  // Read cached media blobs strictly one-by-one by primary key
   const metaMap = new Map(mediaMetas.map((m) => [m.mediaId, m]));
   let mediaCount = 0;
 
-  for (const blobRecord of mediaBlobs) {
-    const meta = metaMap.get(blobRecord.mediaId);
-    const fileName = remoteMediaFileName(blobRecord.mediaId, meta?.ext ?? '');
+  for (const mediaId of blobKeys) {
+    const blobRecord = await database.mediaBlobs.get(mediaId);
+    if (!blobRecord) continue;
+    const meta = metaMap.get(mediaId);
+    const ext = meta ? extractLowerExtension(meta.name) : '';
+    const fileName = remoteMediaFileName(mediaId, ext);
     zip.file(`media/${fileName}`, blobRecord.data);
     mediaCount += 1;
   }

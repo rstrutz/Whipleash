@@ -9,12 +9,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'prompt',
-      includeAssets: [
-        'favicon.svg',
-        'apple-touch-icon.png',
-        'pwa-192x192.png',
-        'pwa-512x512.png',
-      ],
+      includeManifestIcons: false,
       manifest: {
         name: 'Whipleash',
         short_name: 'Whipleash',
@@ -46,9 +41,31 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff2}'],
-        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        globIgnores: [
+          'alphatab/**',
+          'demo-assets/**',
+          'og-banner.png',
+          '**/pdf.worker*.mjs',
+        ],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => /\/pdf\.worker[^/]*\.mjs$/i.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'whipleash-pdf-worker-v1',
+              expiration: {
+                maxEntries: 4,
+                maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+        ],
       },
     }),
   ],

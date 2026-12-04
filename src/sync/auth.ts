@@ -1,8 +1,7 @@
-import { db } from '../db';
+import { getSyncKV, setSyncKV } from '../db/syncKV';
 import type { GoogleTokenClient, GoogleTokenResponse } from '../types/google-gsi';
 
 export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
-export const OAUTH_CLIENT_ID_KV_KEY = 'oauthClientId';
 export const TOKEN_EXPIRY_BUFFER_MS = 60_000;
 
 const TOKEN_SESSION_KEY = 'whipleash:oauthToken';
@@ -133,20 +132,30 @@ export function getCachedOAuthClientId(): string {
 }
 
 export async function loadOAuthClientId(): Promise<string> {
-  const stored = await db.syncKV.get(OAUTH_CLIENT_ID_KV_KEY);
-  const resolved = stored?.value?.trim() || readEnvClientId();
-  cachedClientId = resolved;
-  ensureGisTokenClientInitialized();
-  return resolved;
+  try {
+    const overrides = await getSyncKV('oauthOverrides');
+    const resolved = overrides?.googleClientId?.trim() || readEnvClientId();
+    cachedClientId = resolved;
+    ensureGisTokenClientInitialized();
+    return resolved;
+  } catch {
+    const fallback = readEnvClientId();
+    cachedClientId = fallback;
+    return fallback;
+  }
 }
 
 export async function saveOAuthClientId(clientId: string): Promise<string> {
   const trimmed = clientId.trim();
+  const current = (await getSyncKV('oauthOverrides')) ?? {};
+  const next = { ...current };
   if (trimmed) {
-    await db.syncKV.put({ key: OAUTH_CLIENT_ID_KV_KEY, value: trimmed });
+    next.googleClientId = trimmed;
   } else {
-    await db.syncKV.delete(OAUTH_CLIENT_ID_KV_KEY);
+    delete next.googleClientId;
   }
+  await setSyncKV('oauthOverrides', next);
+
   const resolved = trimmed || readEnvClientId();
   cachedClientId = resolved;
   tokenClient = null;
@@ -197,7 +206,6 @@ export function parseOAuthRedirectHash(hash: string): {
 export function captureOAuthRedirectHash(): boolean {
   if (typeof window === 'undefined') return false;
 
-  // Hydrate any existing session token first
   activeToken = readTokenFromSession();
 
   const parsed = parseOAuthRedirectHash(window.location.hash);
@@ -214,7 +222,6 @@ export function captureOAuthRedirectHash(): boolean {
     // Ignore storage errors
   }
 
-  // Strip the sensitive hash fragment before React Router initializes
   try {
     window.history.replaceState(null, '', restoredPath || '/');
   } catch {
@@ -301,7 +308,6 @@ export function ensureGisTokenClientInitialized(): GoogleTokenClient | null {
       }
     },
     error_callback: (err) => {
-      // Automatic fallback to implicit redirect if browser blocked the popup
       if (err?.type === 'popup_failed_to_open') {
         triggerImplicitOAuthRedirect(clientIdSnapshot);
         return;
@@ -317,15 +323,14 @@ export function ensureGisTokenClientInitialized(): GoogleTokenClient | null {
 
 /**
  * Starts non-blocking background initialization of cachedClientId + GIS client.
- * Never blocks offline boot.
+ * Never blocks offline boot or throws in private-browsing environments.
  */
 export function bootAuthEagerly(): void {
   activeToken = readTokenFromSession();
-  void loadOAuthClientId();
+  void loadOAuthClientId().catch(() => '');
 
   if (typeof window === 'undefined') return;
 
-  // Poll briefly while online until async gsi/client finishes loading (max ~10s)
   let attempts = 0;
   const tryInit = () => {
     if (ensureGisTokenClientInitialized()) return;
@@ -346,10 +351,6 @@ export type ConnectLaunchResult =
   | { ok: true; method: 'gis-popup' | 'implicit-redirect' }
   | { ok: false; reason: 'missing-client-id' | 'offline' };
 
-/**
- * SYNCHRONOUS entry point called directly from the Connect/Reconnect button onClick handler.
- * Zero `await` calls beforehand so Safari/Chrome never classify the popup as blocked!
- */
 export function connectGoogleDriveSync(options?: {
   clientIdOverride?: string;
   prompt?: '' | 'consent' | 'select_account';
@@ -369,7 +370,6 @@ export function connectGoogleDriveSync(options?: {
     tokenClientForId = null;
   }
 
-  // CRITICAL iOS STANDALONE PWA FIX: use implicit redirect in iOS Home Screen standalone mode
   if (isIosStandaloneMode()) {
     triggerImplicitOAuthRedirect(clientId);
     return { ok: true, method: 'implicit-redirect' };
@@ -386,7 +386,6 @@ export function connectGoogleDriveSync(options?: {
     }
   }
 
-  // Fallback when GIS script is unavailable or blocked
   triggerImplicitOAuthRedirect(clientId);
   return { ok: true, method: 'implicit-redirect' };
 }

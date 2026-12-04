@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Check, Eye, Pencil } from 'lucide-react';
-import type { Song, SongBlock } from '../../db/schema';
+import type { Song, TabBlock as TabBlockType } from '../../db/schema';
 import { useBlockContentAutoSave } from '../../hooks/useBlockContentAutoSave';
 import { useTabFontSize } from '../../hooks/useTabFontSize';
 
 interface TabBlockProps {
   song: Song;
-  block: SongBlock;
+  block: TabBlockType;
   defaultEdit?: boolean;
 }
 
@@ -14,12 +14,12 @@ const MONOSPACE_STACK =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 
 export function TabBlock({ song, block, defaultEdit = false }: TabBlockProps) {
-  const initialContent = block.content ?? '';
+  const initialContent = block.content;
   const [isEditing, setIsEditing] = useState<boolean>(
     defaultEdit || initialContent.trim().length === 0,
   );
 
-  const { draft, handleChange, flush, saveState } = useBlockContentAutoSave(
+  const { draft, handleChange, flush, saveState, saveError } = useBlockContentAutoSave(
     song,
     block.id,
     initialContent,
@@ -31,7 +31,7 @@ export function TabBlock({ song, block, defaultEdit = false }: TabBlockProps) {
 
   const toggleMode = () => {
     if (isEditing) {
-      flush('standard');
+      flush();
       setIsEditing(false);
     } else {
       setIsEditing(true);
@@ -40,9 +40,8 @@ export function TabBlock({ song, block, defaultEdit = false }: TabBlockProps) {
 
   return (
     <div className="min-w-0 space-y-2.5">
-      {/* Compact Toolbar: Save Status + Per-Song A-/A+ Font Size + Edit/View */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+        <div className="flex items-center gap-2 text-[11px] text-zinc-400">
           <span>Monospace · No Wrap</span>
           {saveState === 'pending' && <span className="text-zinc-400">Saving…</span>}
           {saveState === 'saved' && (
@@ -51,10 +50,12 @@ export function TabBlock({ song, block, defaultEdit = false }: TabBlockProps) {
               Saved
             </span>
           )}
+          {saveState === 'error' && (
+            <span className="text-rose-400">{saveError ?? 'Save failed'}</span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
-          {/* A- / A+ font size toggle (11px–18px, persisted per song in localStorage) */}
           <div
             role="group"
             aria-label="Tab font size"
@@ -107,7 +108,7 @@ export function TabBlock({ song, block, defaultEdit = false }: TabBlockProps) {
         <textarea
           value={draft}
           onChange={(e) => handleChange(e.target.value)}
-          onBlur={() => flush('standard')}
+          onBlur={flush}
           wrap="off"
           spellCheck={false}
           autoCorrect="off"
@@ -128,7 +129,7 @@ export function TabBlock({ song, block, defaultEdit = false }: TabBlockProps) {
         <button
           type="button"
           onClick={() => setIsEditing(true)}
-          className="w-full rounded-lg border border-dashed border-zinc-800 bg-[#09090b]/60 px-4 py-6 text-center text-xs text-zinc-500 transition-colors hover:border-zinc-700 hover:text-zinc-300"
+          className="w-full rounded-lg border border-dashed border-zinc-800 bg-[#09090b]/60 px-4 py-6 text-center text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200"
         >
           Empty tab — click Edit to paste or write ASCII guitar/bass tablature.
         </button>

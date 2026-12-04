@@ -3,6 +3,7 @@ import { Check, Plus, Search, X } from 'lucide-react';
 import type { Setlist, Song } from '../../db/schema';
 import { addSongsToSetlist } from '../../db/mutations';
 import { filterSongs } from '../../utils/songFilter';
+import { formatUserError } from '../../utils/errors';
 import { useRegisterBlockingModal } from '../../context/OverlayContext';
 
 interface AddSongsToSetlistModalProps {
@@ -22,6 +23,7 @@ export function AddSongsToSetlistModal({
   const [query, setQuery] = useState('');
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
   const [sessionAddedCount, setSessionAddedCount] = useState(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useRegisterBlockingModal('add-songs-setlist-modal', open, onClose);
 
@@ -30,6 +32,7 @@ export function AddSongsToSetlistModal({
     setQuery('');
     setJustAddedId(null);
     setSessionAddedCount(0);
+    setErrorMsg(null);
     const raf = window.requestAnimationFrame(() => inputRef.current?.focus());
     return () => window.cancelAnimationFrame(raf);
   }, [open]);
@@ -44,7 +47,6 @@ export function AddSongsToSetlistModal({
     return map;
   }, [setlist.items]);
 
-  // Searches strictly Title, Artist, and Tags (via shared filterSongs)
   const matchingSongs = useMemo(
     () =>
       filterSongs(songs, {
@@ -58,13 +60,18 @@ export function AddSongsToSetlistModal({
 
   if (!open) return null;
 
-  const handleAdd = async (songId: string) => {
-    await addSongsToSetlist(setlist.id, [songId]);
-    setSessionAddedCount((c) => c + 1);
-    setJustAddedId(songId);
-    window.setTimeout(() => {
-      setJustAddedId((curr) => (curr === songId ? null : curr));
-    }, 600);
+  const handleAdd = async (song: Song) => {
+    setErrorMsg(null);
+    try {
+      await addSongsToSetlist(setlist.id, [song.id], { [song.id]: song.title });
+      setSessionAddedCount((c) => c + 1);
+      setJustAddedId(song.id);
+      window.setTimeout(() => {
+        setJustAddedId((curr) => (curr === song.id ? null : curr));
+      }, 600);
+    } catch (err) {
+      setErrorMsg(formatUserError(err, 'Failed to add song to setlist.'));
+    }
   };
 
   return (
@@ -79,13 +86,12 @@ export function AddSongsToSetlistModal({
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-[82dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111113] shadow-2xl"
       >
-        {/* Header */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800/80 px-4 py-3">
           <div className="min-w-0">
             <h2 id="add-songs-picker-title" className="text-sm font-semibold text-zinc-100">
               Add Songs to “{setlist.name}”
             </h2>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[11px] text-zinc-400">
               Tap + Add to append songs (songs can be added more than once).
             </p>
           </div>
@@ -99,7 +105,6 @@ export function AddSongsToSetlistModal({
           </button>
         </div>
 
-        {/* Scoped Search (Title / Artist / Tags) */}
         <div className="shrink-0 border-b border-zinc-800/70 px-4 py-2.5">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
@@ -117,18 +122,22 @@ export function AddSongsToSetlistModal({
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
+          {errorMsg && (
+            <p role="alert" className="mt-2 text-xs text-rose-400">
+              {errorMsg}
+            </p>
+          )}
         </div>
 
-        {/* Song List */}
         <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-zinc-800/60">
           {matchingSongs.length === 0 ? (
-            <div className="px-4 py-10 text-center text-xs text-zinc-500">
+            <div className="px-4 py-10 text-center text-xs text-zinc-400">
               No matching songs found.
             </div>
           ) : (
@@ -147,7 +156,7 @@ export function AddSongsToSetlistModal({
                         {song.title}
                       </span>
                       {song.metadata.artist && (
-                        <span className="truncate text-xs text-zinc-500">
+                        <span className="truncate text-xs text-zinc-400">
                           · {song.metadata.artist}
                         </span>
                       )}
@@ -177,7 +186,7 @@ export function AddSongsToSetlistModal({
                     )}
                     <button
                       type="button"
-                      onClick={() => void handleAdd(song.id)}
+                      onClick={() => void handleAdd(song)}
                       aria-label={`Add ${song.title} to setlist`}
                       className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
                         recentlyAdded
@@ -204,9 +213,8 @@ export function AddSongsToSetlistModal({
           )}
         </div>
 
-        {/* Footer */}
         <div className="flex shrink-0 items-center justify-between border-t border-zinc-800/80 bg-[#0d0d10] px-4 py-2.5">
-          <span className="text-xs text-zinc-500 tabular-nums">
+          <span className="text-xs text-zinc-400 tabular-nums">
             {sessionAddedCount > 0
               ? `Added ${sessionAddedCount} ${sessionAddedCount === 1 ? 'song' : 'songs'}`
               : `${matchingSongs.length} available`}

@@ -14,7 +14,7 @@ export interface SongFilterCriteria {
  * - Folder filter ('all' includes Unfiled songs where folderId === null)
  * - Multi-tag AND filter (case-insensitive)
  * - Instant local search strictly scoped to song.title, song.metadata.artist, and song.tags[]
- *   (NEVER searches song.quickNote or song.blocks)
+ *   (NEVER searches song.blocks)
  */
 export function filterSongs(songs: Song[], criteria: SongFilterCriteria): Song[] {
   const { activeFolderId, searchQuery, selectedTags, sortBy } = criteria;

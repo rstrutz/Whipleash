@@ -4,6 +4,7 @@ import { Copy, ListMusic, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useSetlists, useSongs } from '../db/hooks';
 import type { Setlist, Song } from '../db/schema';
 import { duplicateSetlist } from '../db/mutations';
+import { formatUserError } from '../utils/errors';
 import { DeleteSetlistModal, SetlistModal } from '../components/setlists/SetlistModal';
 
 export function SetlistsPage() {
@@ -14,6 +15,7 @@ export function SetlistsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingSetlist, setEditingSetlist] = useState<Setlist | null>(null);
   const [deletingSetlist, setDeletingSetlist] = useState<Setlist | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   const activeSongMap = useMemo(() => {
     const map = new Map<string, Song>();
@@ -22,13 +24,17 @@ export function SetlistsPage() {
   }, [songs]);
 
   const handleDuplicate = async (setlistId: string) => {
-    const copy = await duplicateSetlist(setlistId);
-    navigate(`/setlists/${copy.id}`);
+    setPageError(null);
+    try {
+      const copy = await duplicateSetlist(setlistId);
+      navigate(`/setlists/${copy.id}`);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to duplicate setlist.'));
+    }
   };
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[#09090b]">
-      {/* Header Bar */}
       <div
         className="shrink-0 border-b border-zinc-800/80 bg-[#111113]/80 px-4 py-3 md:px-6"
         style={{
@@ -39,7 +45,7 @@ export function SetlistsPage() {
         <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3">
           <div>
             <h1 className="text-sm font-semibold text-zinc-100">Setlists</h1>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-zinc-400">
               Parallel gig orders referencing master Library songs.
             </p>
           </div>
@@ -58,14 +64,22 @@ export function SetlistsPage() {
         </div>
       </div>
 
-      {/* Setlists Grid / List */}
       <div
         className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6"
         style={{ paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }}
       >
         <div className="mx-auto w-full max-w-4xl">
+          {pageError && (
+            <div
+              role="alert"
+              className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+            >
+              {pageError}
+            </div>
+          )}
+
           {setlists === undefined ? (
-            <div className="flex h-40 items-center justify-center text-xs text-zinc-500">
+            <div className="flex h-40 items-center justify-center text-xs text-zinc-400">
               Loading setlists…
             </div>
           ) : setlists.length === 0 ? (
@@ -74,7 +88,7 @@ export function SetlistsPage() {
                 <ListMusic className="h-5 w-5" />
               </span>
               <p className="text-sm font-medium text-zinc-200">No setlists yet</p>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-500">
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                 Create a setlist to arrange songs with set dividers and step through gigs
                 using Prev/Next shortcuts.
               </p>
@@ -139,11 +153,6 @@ export function SetlistsPage() {
                           </span>
                         )}
                       </div>
-                      {setlist.description && (
-                        <p className="mt-1 truncate text-xs text-zinc-400">
-                          {setlist.description}
-                        </p>
-                      )}
                     </div>
 
                     <div
@@ -157,7 +166,7 @@ export function SetlistsPage() {
                           setModalOpen(true);
                         }}
                         aria-label={`Edit setlist ${setlist.name}`}
-                        title="Rename / edit description"
+                        title="Rename setlist"
                         className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -176,7 +185,7 @@ export function SetlistsPage() {
                         onClick={() => setDeletingSetlist(setlist)}
                         aria-label={`Delete setlist ${setlist.name}`}
                         title="Delete setlist"
-                        className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-rose-400"
+                        className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-rose-400"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -205,3 +214,5 @@ export function SetlistsPage() {
     </div>
   );
 }
+
+export default SetlistsPage;

@@ -63,7 +63,9 @@ export function SortableSetlistRow({
     const trimmed = dividerDraft.trim() || 'Section';
     setDividerDraft(trimmed);
     if (trimmed !== item.label) {
-      void updateSetlistDividerLabel(setlistId, item.id, trimmed);
+      void updateSetlistDividerLabel(setlistId, item.id, trimmed).catch((err) => {
+        console.error('Failed to update divider label:', err);
+      });
     }
   };
 
@@ -163,9 +165,11 @@ export function SortableSetlistRow({
           <GripVertical className="h-4 w-4" />
         </button>
 
-        <div className="flex min-w-0 flex-1 items-center gap-2 text-zinc-500">
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-zinc-400">
           <AlertCircle className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-          <span className="truncate text-[13px] italic">[Deleted Song]</span>
+          <span className="truncate text-[13px] italic">
+            {item.titleSnapshot ? `${item.titleSnapshot} (Deleted)` : '[Deleted Song]'}
+          </span>
         </div>
 
         <button

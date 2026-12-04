@@ -5,6 +5,7 @@ import { useAllTags, useFolders, useSongs } from '../../db/hooks';
 import { createSong } from '../../db/mutations';
 import { useLibraryFilter } from '../../context/LibraryFilterContext';
 import { useRegisterBlockingModal } from '../../context/OverlayContext';
+import { formatUserError } from '../../utils/errors';
 import { TagInput } from './TagInput';
 
 export function NewSongModal() {
@@ -20,8 +21,11 @@ export function NewSongModal() {
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
   const [tags, setTags] = useState<string[]>([]);
-  const [folderId, setFolderId] = useState<string | null>(null);
+  const [folderId, setFolderId] = useState<string | null>(() =>
+    activeFolderId === 'all' ? null : activeFolderId,
+  );
   const [creating, setCreating] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isNewSongOpen) return;
@@ -31,7 +35,9 @@ export function NewSongModal() {
     pendingTagRef.current = '';
     setFolderId(activeFolderId === 'all' ? null : activeFolderId);
     setCreating(false);
-    window.setTimeout(() => titleInputRef.current?.focus(), 20);
+    setErrorMsg(null);
+    const timer = window.setTimeout(() => titleInputRef.current?.focus(), 20);
+    return () => window.clearTimeout(timer);
   }, [isNewSongOpen, activeFolderId]);
 
   useRegisterBlockingModal('new-song-modal', isNewSongOpen, closeNewSongModal);
@@ -46,6 +52,7 @@ export function NewSongModal() {
     if (!trimmedTitle || creating) return;
 
     setCreating(true);
+    setErrorMsg(null);
     try {
       const pendingParts = pendingTagRef.current
         .split(',')
@@ -62,6 +69,8 @@ export function NewSongModal() {
 
       closeNewSongModal();
       navigate(`/songs/${song.id}`);
+    } catch (err) {
+      setErrorMsg(formatUserError(err, 'Failed to create song.'));
     } finally {
       setCreating(false);
     }
@@ -93,8 +102,7 @@ export function NewSongModal() {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          {/* Required Title */}
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           <div>
             <label
               htmlFor="new-song-title"
@@ -114,14 +122,13 @@ export function NewSongModal() {
             />
           </div>
 
-          {/* Optional Artist + Folder row */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="new-song-artist"
                 className="mb-1 block text-xs font-medium text-zinc-400"
               >
-                Artist <span className="text-zinc-600">(optional)</span>
+                Artist <span className="text-zinc-500">(optional)</span>
               </label>
               <input
                 id="new-song-artist"
@@ -156,13 +163,12 @@ export function NewSongModal() {
             </div>
           </div>
 
-          {/* Optional Tags */}
           <div>
             <label
               htmlFor="new-song-tags"
               className="mb-1 block text-xs font-medium text-zinc-400"
             >
-              Tags <span className="text-zinc-600">(comma or Enter)</span>
+              Tags <span className="text-zinc-500">(comma or Enter)</span>
             </label>
             <TagInput
               id="new-song-tags"
@@ -175,8 +181,14 @@ export function NewSongModal() {
             />
           </div>
 
+          {errorMsg && (
+            <p role="alert" className="text-xs text-rose-400">
+              {errorMsg}
+            </p>
+          )}
+
           <div className="flex items-center justify-between gap-2 pt-2">
-            <span className="text-[11px] text-zinc-500">Press Enter to create & open</span>
+            <span className="text-[11px] text-zinc-400">Press Enter to create &amp; open</span>
             <div className="flex items-center gap-2">
               <button
                 type="button"

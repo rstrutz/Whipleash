@@ -35,7 +35,7 @@ export function LibraryPage() {
   const [editingFolder, setEditingFolder] = useState<Folder | null>(null);
   const [deletingFolder, setDeletingFolder] = useState<Folder | null>(null);
 
-  const activeSongs = songs ?? [];
+  const activeSongs = useMemo(() => songs ?? [], [songs]);
 
   const folderMap = useMemo(() => {
     const map = new Map<string, Folder>();
@@ -255,3 +255,5 @@ export function LibraryPage() {
     </div>
   );
 }
+
+export default LibraryPage;

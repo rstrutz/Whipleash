@@ -1,13 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ExternalLink, Link2, Pencil, WifiOff } from 'lucide-react';
-import type { Song, SongBlock } from '../../db/schema';
+import type { Song, YoutubeBlock as YoutubeBlockType } from '../../db/schema';
 import { updateSongBlock } from '../../db/mutations';
 import { formatSecondsClock, parseYouTubeUrl } from '../../utils/youtube';
+import { formatUserError } from '../../utils/errors';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 
 interface YouTubeBlockProps {
   song: Song;
-  block: SongBlock;
+  block: YoutubeBlockType;
   defaultEdit?: boolean;
 }
 
@@ -16,20 +17,22 @@ export function YouTubeBlock({
   block,
   defaultEdit = false,
 }: YouTubeBlockProps) {
-  const savedUrl = (block.content ?? '').trim();
+  const savedUrl = block.url.trim();
   const parsed = parseYouTubeUrl(savedUrl);
   const isOnline = useOnlineStatus();
 
   const [isEditing, setIsEditing] = useState<boolean>(defaultEdit || !parsed);
   const [urlDraft, setUrlDraft] = useState(savedUrl);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setUrlDraft((block.content ?? '').trim());
-  }, [block.content]);
+    setUrlDraft(block.url.trim());
+  }, [block.url]);
 
-  const handleSave = (e: FormEvent) => {
+  const handleSave = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const trimmed = urlDraft.trim();
     const candidate = parseYouTubeUrl(trimmed);
     if (!candidate) {
@@ -39,13 +42,23 @@ export function YouTubeBlock({
       return;
     }
     setErrorMsg(null);
-    void updateSongBlock(song.id, block.id, { content: trimmed });
-    setIsEditing(false);
+    setSaving(true);
+    try {
+      await updateSongBlock(song.id, block.id, {
+        url: trimmed,
+        startSeconds: candidate.startSeconds > 0 ? candidate.startSeconds : undefined,
+      });
+      setIsEditing(false);
+    } catch (err) {
+      setErrorMsg(formatUserError(err, 'Failed to save YouTube URL.'));
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (isEditing) {
     return (
-      <form onSubmit={handleSave} className="space-y-2.5">
+      <form onSubmit={(e) => void handleSave(e)} className="space-y-2.5">
         <label
           htmlFor={`yt-url-${block.id}`}
           className="block text-xs font-medium text-zinc-400"
@@ -70,9 +83,10 @@ export function YouTubeBlock({
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="submit"
-              className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
+              disabled={saving}
+              className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
             >
-              Save Video
+              {saving ? 'Saving…' : 'Save Video'}
             </button>
             {parsed && (
               <button
@@ -97,7 +111,7 @@ export function YouTubeBlock({
   if (!parsed) {
     return (
       <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-zinc-800 bg-[#09090b] p-4">
-        <span className="text-xs text-zinc-500">No valid YouTube URL saved.</span>
+        <span className="text-xs text-zinc-400">No valid YouTube URL saved.</span>
         <button
           type="button"
           onClick={() => setIsEditing(true)}
@@ -109,16 +123,18 @@ export function YouTubeBlock({
     );
   }
 
+  const effectiveStart = block.startSeconds ?? parsed.startSeconds;
+
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2 text-[11px] text-zinc-500">
-          {parsed.startSeconds > 0 && (
+        <div className="flex min-w-0 items-center gap-2 text-[11px] text-zinc-400">
+          {effectiveStart > 0 && (
             <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-300 tabular-nums ring-1 ring-amber-500/30">
-              Starts at {formatSecondsClock(parsed.startSeconds)}
+              Starts at {formatSecondsClock(effectiveStart)}
             </span>
           )}
-          <span className="truncate font-mono text-[11px] text-zinc-500">{savedUrl}</span>
+          <span className="truncate font-mono text-[11px] text-zinc-400">{savedUrl}</span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -151,7 +167,7 @@ export function YouTubeBlock({
             <WifiOff className="h-5 w-5" />
           </span>
           <p className="text-sm font-medium text-zinc-200">
-            {block.title?.trim() || 'YouTube Reference Video'}
+            {block.title.trim() || 'YouTube Reference Video'}
           </p>
           <p className="mt-1 text-xs text-zinc-400">
             Offline — YouTube playback requires an internet connection.
@@ -164,7 +180,7 @@ export function YouTubeBlock({
         <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-zinc-800 bg-black">
           <iframe
             src={parsed.embedUrl}
-            title={block.title?.trim() || 'YouTube video'}
+            title={block.title.trim() || 'YouTube video'}
             loading="lazy"
             referrerPolicy="strict-origin-when-cross-origin"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"

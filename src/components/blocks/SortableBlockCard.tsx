@@ -6,14 +6,23 @@ import {
   ChevronRight,
   FileAudio,
   FileCode2,
+  FileMusic,
   FileSpreadsheet,
   FileText,
   GripVertical,
+  HelpCircle,
+  Music,
   Paperclip,
+  StickyNote,
   Trash2,
   Video,
 } from 'lucide-react';
-import type { SongBlock, SongBlockType } from '../../db/schema';
+import {
+  isMediaBlock,
+  isUnknownSongBlock,
+  type KnownSongBlockType,
+  type SongBlock,
+} from '../../db/schema';
 import { updateSongBlock } from '../../db/mutations';
 
 interface SortableBlockCardProps {
@@ -26,24 +35,37 @@ interface SortableBlockCardProps {
   children: ReactNode;
 }
 
-const BLOCK_META: Record<
-  SongBlockType,
-  { label: string; badgeClass: string; Icon: typeof FileText }
-> = {
-  text: {
-    label: 'Markdown Note',
+interface BlockMetaEntry {
+  label: string;
+  badgeClass: string;
+  Icon: typeof FileText;
+}
+
+const KNOWN_BLOCK_META: Record<KnownSongBlockType, BlockMetaEntry> = {
+  lyrics: {
+    label: 'Lyrics',
     badgeClass: 'text-zinc-300 bg-zinc-800/80 ring-zinc-700/70',
     Icon: FileText,
+  },
+  notes: {
+    label: 'Notes',
+    badgeClass: 'text-amber-200 bg-amber-500/10 ring-amber-500/30',
+    Icon: StickyNote,
+  },
+  chords: {
+    label: 'Chords',
+    badgeClass: 'text-cyan-300 bg-cyan-500/15 ring-cyan-500/30',
+    Icon: Music,
   },
   tab: {
     label: 'ASCII Tab',
     badgeClass: 'text-amber-300 bg-amber-500/15 ring-amber-500/30',
     Icon: FileCode2,
   },
-  youtube: {
-    label: 'YouTube',
-    badgeClass: 'text-rose-300 bg-rose-500/15 ring-rose-500/30',
-    Icon: Video,
+  score: {
+    label: 'Score',
+    badgeClass: 'text-indigo-300 bg-indigo-500/15 ring-indigo-500/30',
+    Icon: FileMusic,
   },
   pdf: {
     label: 'PDF Chart',
@@ -55,11 +77,22 @@ const BLOCK_META: Record<
     badgeClass: 'text-emerald-300 bg-emerald-500/15 ring-emerald-500/30',
     Icon: FileAudio,
   },
+  youtube: {
+    label: 'YouTube',
+    badgeClass: 'text-rose-300 bg-rose-500/15 ring-rose-500/30',
+    Icon: Video,
+  },
   file: {
     label: 'Attachment',
     badgeClass: 'text-violet-300 bg-violet-500/15 ring-violet-500/30',
     Icon: Paperclip,
   },
+};
+
+const UNKNOWN_BLOCK_META: BlockMetaEntry = {
+  label: 'Unknown Element',
+  badgeClass: 'text-zinc-400 bg-zinc-800/80 ring-zinc-700/70',
+  Icon: HelpCircle,
 };
 
 export function SortableBlockCard({
@@ -80,28 +113,32 @@ export function SortableBlockCard({
     isDragging,
   } = useSortable({ id: block.id });
 
-  const defaultLabel = block.fileName || BLOCK_META[block.type].label;
-  const [titleDraft, setTitleDraft] = useState(block.title ?? '');
+  const isUnknown = isUnknownSongBlock(block);
+  const meta = isUnknown ? UNKNOWN_BLOCK_META : KNOWN_BLOCK_META[block.type];
+  const { Icon, label, badgeClass } = meta;
+
+  const defaultLabel = isMediaBlock(block) ? block.fileName || label : label;
+  const [titleDraft, setTitleDraft] = useState(block.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const titleDirtyRef = useRef(false);
 
   useEffect(() => {
     if (!titleDirtyRef.current) {
-      setTitleDraft(block.title ?? '');
+      setTitleDraft(block.title);
     }
   }, [block.title]);
 
   const commitTitle = () => {
-    if (!titleDirtyRef.current) return;
+    if (isUnknown || !titleDirtyRef.current) return;
     titleDirtyRef.current = false;
     const trimmed = titleDraft.trim();
-    const current = (block.title ?? '').trim();
+    const current = block.title.trim();
     if (trimmed !== current) {
-      void updateSongBlock(songId, block.id, { title: trimmed || undefined });
+      void updateSongBlock(songId, block.id, { title: trimmed }).catch((err) => {
+        console.error('Failed to update block title:', err);
+      });
     }
   };
-
-  const { Icon, label, badgeClass } = BLOCK_META[block.type];
 
   const cardStyle = {
     transform: CSS.Translate.toString(transform),
@@ -120,9 +157,7 @@ export function SortableBlockCard({
           : 'border-zinc-800/90 shadow-sm'
       }`}
     >
-      {/* Compact Block Header Bar */}
       <div className="flex min-w-0 items-center gap-1.5 border-b border-zinc-800/70 px-2 py-1.5 sm:px-2.5">
-        {/* Explicit Grip Handle — drag listeners/attributes STRICTLY attached here */}
         <button
           type="button"
           {...attributes}
@@ -139,7 +174,6 @@ export function SortableBlockCard({
           <GripVertical className="h-4 w-4" />
         </button>
 
-        {/* Block Type Icon Pill */}
         <span
           title={label}
           className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 ${badgeClass}`}
@@ -148,26 +182,30 @@ export function SortableBlockCard({
           <span className="hidden sm:inline">{label}</span>
         </span>
 
-        {/* Inline-Editable Optional Block Title */}
-        <input
-          type="text"
-          value={titleDraft}
-          onChange={(e) => {
-            titleDirtyRef.current = true;
-            setTitleDraft(e.target.value);
-          }}
-          onBlur={commitTitle}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.currentTarget.blur();
-            }
-          }}
-          placeholder={defaultLabel}
-          aria-label="Block title"
-          className="min-w-0 flex-1 truncate rounded bg-transparent px-1.5 py-0.5 text-[13px] font-medium text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-zinc-800/50 focus:bg-[#18181b] focus:outline-none focus:ring-1 focus:ring-amber-500/50 max-md:text-base"
-        />
+        {isUnknown ? (
+          <span className="min-w-0 flex-1 truncate px-1.5 py-0.5 text-[13px] font-medium text-zinc-400">
+            {block.title || defaultLabel}
+          </span>
+        ) : (
+          <input
+            type="text"
+            value={titleDraft}
+            onChange={(e) => {
+              titleDirtyRef.current = true;
+              setTitleDraft(e.target.value);
+            }}
+            onBlur={commitTitle}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              }
+            }}
+            placeholder={defaultLabel}
+            aria-label="Block title"
+            className="min-w-0 flex-1 truncate rounded bg-transparent px-1.5 py-0.5 text-[13px] font-medium text-zinc-100 placeholder:text-zinc-500 transition-colors hover:bg-zinc-800/50 focus:bg-[#18181b] focus:outline-none focus:ring-1 focus:ring-amber-500/50 max-md:text-base"
+          />
+        )}
 
-        {/* Right Controls: Optional block actions + Collapse + Inline Delete */}
         <div className="flex shrink-0 items-center gap-1">
           {headerActions}
 
@@ -217,7 +255,6 @@ export function SortableBlockCard({
         </div>
       </div>
 
-      {/* Block Body */}
       {!collapsed && <div className="min-w-0 p-3 sm:p-4">{children}</div>}
     </article>
   );

@@ -16,22 +16,36 @@ import {
 import {
   FileAudio,
   FileCode2,
+  FileMusic,
   FileSpreadsheet,
   FileText,
+  Info,
   Layers,
+  Music,
   Paperclip,
+  StickyNote,
   Video,
 } from 'lucide-react';
-import type { Song, SongBlock } from '../../db/schema';
+import {
+  isUnknownSongBlock,
+  type ChordsBlock,
+  type ScoreBlock,
+  type Song,
+  type SongBlock,
+  type UnknownSongBlock,
+} from '../../db/schema';
 import { saveMediaFile } from '../../db/media';
 import {
   addSongBlock,
   deleteSongBlock,
   reorderSongBlocks,
 } from '../../db/mutations';
+import { formatUserError } from '../../utils/errors';
 import { useCollapsedBlocks } from '../../hooks/useCollapsedBlocks';
+import { ErrorBoundary } from '../ErrorBoundary';
 import { SortableBlockCard } from './SortableBlockCard';
-import { TextBlock } from './TextBlock';
+import { LyricsBlock } from './LyricsBlock';
+import { NotesBlock } from './NotesBlock';
 import { TabBlock } from './TabBlock';
 import { YouTubeBlock } from './YouTubeBlock';
 import { PdfBlock } from './PdfBlock';
@@ -43,6 +57,59 @@ interface BlockStackProps {
   poppedOutPdfBlockId: string | null;
   onPopOutPdf: (blockId: string) => void;
   onDockInlinePdf: () => void;
+}
+
+function UnknownBlockCard({ block }: { block: UnknownSongBlock }) {
+  return (
+    <div
+      data-testid="unknown-block-card"
+      className="flex items-start gap-3 rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-4 text-xs text-zinc-400"
+    >
+      <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+      <div className="min-w-0">
+        <p className="font-medium text-zinc-200">Update Whipleash to view this element</p>
+        <p className="mt-1 text-[11px] text-zinc-400">
+          This song contains a newer block type (<code className="text-zinc-300">{block.type}</code>).
+          Its data is safely preserved and will sync untouched.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ChordsBlockPlaceholder({ block }: { block: ChordsBlock }) {
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-4 text-xs text-zinc-400">
+      <Music className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" />
+      <div className="min-w-0">
+        <p className="font-medium text-zinc-200">
+          Chord Chart ({block.sections.length}{' '}
+          {block.sections.length === 1 ? 'section' : 'sections'})
+        </p>
+        <p className="mt-1 text-[11px] text-zinc-400">
+          Interactive chord builder and transpose controls are coming in a future update.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ScoreBlockPlaceholder({ block }: { block: ScoreBlock }) {
+  return (
+    <ErrorBoundary variant="block" blockLabel="Score viewer">
+      <div className="flex items-start gap-3 rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-4 text-xs text-zinc-400">
+        <FileMusic className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+        <div className="min-w-0">
+          <p className="truncate font-medium text-zinc-200">
+            {block.fileName || 'Interactive Score'}
+          </p>
+          <p className="mt-1 text-[11px] text-zinc-400">
+            Interactive Guitar Pro / MusicXML score playback is coming in a future update.
+          </p>
+        </div>
+      </div>
+    </ErrorBoundary>
+  );
 }
 
 export function BlockStack({
@@ -59,10 +126,9 @@ export function BlockStack({
 
   const [newlyAddedBlockId, setNewlyAddedBlockId] = useState<string | null>(null);
   const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
 
-  // Clear optimistic reorder once live query reflects the committed order
   useEffect(() => {
     setOptimisticOrder(null);
   }, [song.id, song.blocks]);
@@ -90,14 +156,18 @@ export function BlockStack({
     useSensor(TouchSensor, { activationConstraint: { distance: 4 } }),
   );
 
-  const handleAddInlineBlock = async (type: 'text' | 'tab' | 'youtube') => {
-    setUploadError(null);
-    const created = await addSongBlock(song.id, {
-      type,
-      content: '',
-    });
-    setCollapsed(created.id, false);
-    setNewlyAddedBlockId(created.id);
+  const handleAddInlineBlock = async (type: 'lyrics' | 'notes' | 'tab' | 'youtube') => {
+    setActionError(null);
+    try {
+      const created =
+        type === 'youtube'
+          ? await addSongBlock(song.id, { type: 'youtube', title: '', url: '' })
+          : await addSongBlock(song.id, { type, title: '', content: '' });
+      setCollapsed(created.id, false);
+      setNewlyAddedBlockId(created.id);
+    } catch (err) {
+      setActionError(formatUserError(err, 'Failed to add block.'));
+    }
   };
 
   const handleFileUpload = async (
@@ -105,38 +175,47 @@ export function BlockStack({
     e: ChangeEvent<HTMLInputElement>,
   ) => {
     const file = e.target.files?.[0];
-    // Reset input immediately so re-selecting the same file works cleanly
     e.target.value = '';
     if (!file) return;
 
-    setUploadError(null);
+    setActionError(null);
     setUploadingLabel(`Saving ${file.name}…`);
     try {
       const meta = await saveMediaFile(file);
-      const created = await addSongBlock(song.id, {
-        type,
-        title: meta.fileName,
-        mediaId: meta.mediaId,
-        fileName: meta.fileName,
-        mimeType: meta.mimeType,
-        fileSize: meta.size,
-      });
+      const created =
+        type === 'pdf'
+          ? await addSongBlock(song.id, {
+              type: 'pdf',
+              title: meta.name,
+              mediaId: meta.mediaId,
+              fileName: meta.name,
+            })
+          : await addSongBlock(song.id, {
+              type,
+              title: meta.name,
+              mediaId: meta.mediaId,
+              fileName: meta.name,
+              mimeType: meta.mimeType,
+            });
       setCollapsed(created.id, false);
       setNewlyAddedBlockId(created.id);
     } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : 'Failed to save file to IndexedDB.',
-      );
+      setActionError(formatUserError(err, 'Failed to save file to local storage.'));
     } finally {
       setUploadingLabel(null);
     }
   };
 
   const handleDeleteBlock = async (blockId: string) => {
-    if (poppedOutPdfBlockId === blockId) {
-      onDockInlinePdf();
+    setActionError(null);
+    try {
+      if (poppedOutPdfBlockId === blockId) {
+        onDockInlinePdf();
+      }
+      await deleteSongBlock(song.id, blockId);
+    } catch (err) {
+      setActionError(formatUserError(err, 'Failed to delete block.'));
     }
-    await deleteSongBlock(song.id, blockId);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -150,7 +229,44 @@ export function BlockStack({
 
     const nextIds = arrayMove(ids, oldIndex, newIndex);
     setOptimisticOrder(nextIds);
-    void reorderSongBlocks(song.id, nextIds);
+    void reorderSongBlocks(song.id, nextIds).catch((err) => {
+      setOptimisticOrder(null);
+      setActionError(formatUserError(err, 'Failed to reorder blocks.'));
+    });
+  };
+
+  const renderBlockBody = (block: SongBlock, isNew: boolean) => {
+    if (isUnknownSongBlock(block)) {
+      return <UnknownBlockCard block={block} />;
+    }
+
+    switch (block.type) {
+      case 'lyrics':
+        return <LyricsBlock song={song} block={block} defaultEdit={isNew} />;
+      case 'notes':
+        return <NotesBlock song={song} block={block} defaultEdit={isNew} />;
+      case 'chords':
+        return <ChordsBlockPlaceholder block={block} />;
+      case 'tab':
+        return <TabBlock song={song} block={block} defaultEdit={isNew} />;
+      case 'score':
+        return <ScoreBlockPlaceholder block={block} />;
+      case 'youtube':
+        return <YouTubeBlock song={song} block={block} defaultEdit={isNew} />;
+      case 'pdf':
+        return (
+          <PdfBlock
+            block={block}
+            isPoppedOut={poppedOutPdfBlockId === block.id}
+            onPopOut={onPopOutPdf}
+            onDockInline={onDockInlinePdf}
+          />
+        );
+      case 'audio':
+        return <AudioBlock block={block} />;
+      case 'file':
+        return <FileBlock block={block} />;
+    }
   };
 
   return (
@@ -158,7 +274,7 @@ export function BlockStack({
       aria-label="Song modular block stack"
       className="mx-auto w-full max-w-4xl min-w-0 px-3 py-4 sm:px-5 sm:py-5"
     >
-      {/* Hidden File Pickers (Strictly Uploaded Files Only) */}
+      {/* Hidden File Pickers */}
       <input
         ref={pdfInputRef}
         type="file"
@@ -171,7 +287,7 @@ export function BlockStack({
       <input
         ref={audioInputRef}
         type="file"
-        accept=".m4a,.mp3,.wav,.ogg,.flac,audio/*"
+        accept=".m4a,.mp3,.wav,.ogg,.flac,.aac,audio/*"
         onChange={(e) => void handleFileUpload('audio', e)}
         className="hidden max-md:text-base"
         aria-hidden="true"
@@ -186,19 +302,28 @@ export function BlockStack({
         tabIndex={-1}
       />
 
-      {/* "+ Add Block" Toolbar — Strictly the 6 Locked Block Types */}
+      {/* "+ Add Block" Toolbar */}
       <div className="mb-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-800/80 bg-[#111113]/90 p-2">
-        <span className="px-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+        <span className="px-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
           Add Block
         </span>
 
         <button
           type="button"
-          onClick={() => void handleAddInlineBlock('text')}
+          onClick={() => void handleAddInlineBlock('lyrics')}
           className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-white"
         >
           <FileText className="h-3.5 w-3.5 text-zinc-400" />
-          <span>+ Text</span>
+          <span>+ Lyrics</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleAddInlineBlock('notes')}
+          className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-white"
+        >
+          <StickyNote className="h-3.5 w-3.5 text-amber-300" />
+          <span>+ Notes</span>
         </button>
 
         <button
@@ -256,9 +381,12 @@ export function BlockStack({
         </div>
       )}
 
-      {uploadError && (
-        <div className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-          {uploadError}
+      {actionError && (
+        <div
+          role="alert"
+          className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+        >
+          {actionError}
         </div>
       )}
 
@@ -269,10 +397,9 @@ export function BlockStack({
             <Layers className="h-5 w-5" />
           </span>
           <p className="text-sm font-medium text-zinc-200">No blocks yet</p>
-          <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-500">
-            Build your song workspace with Markdown lyrics, monospace ASCII tabs,
-            YouTube links, offline PDF sheet music, practice audio loops, or file
-            attachments.
+          <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-400">
+            Build your song workspace with Markdown lyrics, rehearsal notes, monospace ASCII tabs,
+            YouTube links, offline PDF sheet music, practice audio loops, or file attachments.
           </p>
         </div>
       ) : (
@@ -297,25 +424,7 @@ export function BlockStack({
                     onToggleCollapse={toggleCollapsed}
                     onDelete={(id) => void handleDeleteBlock(id)}
                   >
-                    {block.type === 'text' && (
-                      <TextBlock song={song} block={block} defaultEdit={isNew} />
-                    )}
-                    {block.type === 'tab' && (
-                      <TabBlock song={song} block={block} defaultEdit={isNew} />
-                    )}
-                    {block.type === 'youtube' && (
-                      <YouTubeBlock song={song} block={block} defaultEdit={isNew} />
-                    )}
-                    {block.type === 'pdf' && (
-                      <PdfBlock
-                        block={block}
-                        isPoppedOut={poppedOutPdfBlockId === block.id}
-                        onPopOut={onPopOutPdf}
-                        onDockInline={onDockInlinePdf}
-                      />
-                    )}
-                    {block.type === 'audio' && <AudioBlock block={block} />}
-                    {block.type === 'file' && <FileBlock block={block} />}
+                    {renderBlockBody(block, isNew)}
                   </SortableBlockCard>
                 );
               })}

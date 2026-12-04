@@ -3,10 +3,11 @@ import { AlertTriangle, X } from 'lucide-react';
 import type { Setlist } from '../../db/schema';
 import { createSetlist, deleteSetlist, updateSetlist } from '../../db/mutations';
 import { useRegisterBlockingModal } from '../../context/OverlayContext';
+import { formatUserError } from '../../utils/errors';
 
 interface SetlistModalProps {
   open: boolean;
-  setlist: Setlist | null; // null = create mode, Setlist = edit mode
+  setlist: Setlist | null;
   onClose: () => void;
   onSaved?: (setlistId: string) => void;
 }
@@ -19,16 +20,16 @@ export function SetlistModal({
 }: SetlistModalProps) {
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useRegisterBlockingModal('setlist-modal', open, onClose);
 
   useEffect(() => {
     if (!open) return;
     setName(setlist?.name ?? '');
-    setDescription(setlist?.description ?? '');
     setSaving(false);
+    setErrorMsg(null);
     const raf = window.requestAnimationFrame(() => nameRef.current?.focus());
     return () => window.cancelAnimationFrame(raf);
   }, [open, setlist]);
@@ -41,15 +42,18 @@ export function SetlistModal({
     if (!trimmed || saving) return;
 
     setSaving(true);
+    setErrorMsg(null);
     try {
       if (setlist) {
-        await updateSetlist(setlist.id, { name: trimmed, description });
+        await updateSetlist(setlist.id, { name: trimmed });
         onSaved?.(setlist.id);
       } else {
-        const created = await createSetlist({ name: trimmed, description });
+        const created = await createSetlist({ name: trimmed });
         onSaved?.(created.id);
       }
       onClose();
+    } catch (err) {
+      setErrorMsg(formatUserError(err, 'Failed to save setlist.'));
     } finally {
       setSaving(false);
     }
@@ -81,7 +85,7 @@ export function SetlistModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           <div>
             <label
               htmlFor="setlist-name-input"
@@ -101,22 +105,11 @@ export function SetlistModal({
             />
           </div>
 
-          <div>
-            <label
-              htmlFor="setlist-desc-input"
-              className="mb-1 block text-xs font-medium text-zinc-400"
-            >
-              Description <span className="text-zinc-600">(optional)</span>
-            </label>
-            <textarea
-              id="setlist-desc-input"
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Venue, date, tuning flow notes…"
-              className="w-full resize-none rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-            />
-          </div>
+          {errorMsg && (
+            <p role="alert" className="text-xs text-rose-400">
+              {errorMsg}
+            </p>
+          )}
 
           <div className="flex items-center justify-end gap-2 pt-2">
             <button
@@ -131,7 +124,7 @@ export function SetlistModal({
               disabled={!name.trim() || saving}
               className="rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {setlist ? 'Save Changes' : 'Create Setlist'}
+              {saving ? 'Saving…' : setlist ? 'Save Changes' : 'Create Setlist'}
             </button>
           </div>
         </form>
@@ -152,6 +145,12 @@ export function DeleteSetlistModal({
   onDeleted,
 }: DeleteSetlistModalProps) {
   const [deleting, setDeleting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDeleting(false);
+    setErrorMsg(null);
+  }, [setlist]);
 
   useRegisterBlockingModal('delete-setlist-modal', Boolean(setlist), onClose);
 
@@ -160,10 +159,13 @@ export function DeleteSetlistModal({
   const handleConfirm = async () => {
     if (deleting) return;
     setDeleting(true);
+    setErrorMsg(null);
     try {
       await deleteSetlist(setlist.id);
       onDeleted?.(setlist.id);
       onClose();
+    } catch (err) {
+      setErrorMsg(formatUserError(err, 'Failed to delete setlist.'));
     } finally {
       setDeleting(false);
     }
@@ -196,6 +198,12 @@ export function DeleteSetlistModal({
             </p>
           </div>
         </div>
+
+        {errorMsg && (
+          <p role="alert" className="mt-2 text-xs text-rose-400">
+            {errorMsg}
+          </p>
+        )}
 
         <div className="mt-5 flex items-center justify-end gap-2">
           <button

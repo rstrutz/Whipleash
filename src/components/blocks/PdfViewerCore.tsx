@@ -4,12 +4,13 @@ import {
   FileWarning,
   Maximize2,
   Minimize2,
+  WifiOff,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import '../../utils/pdfWorker';
-import { getMediaObjectUrl, type MediaObjectUrlHandle } from '../../db/media';
+import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
 
 interface PdfViewerCoreProps {
   mediaId: string;
@@ -20,7 +21,7 @@ interface PdfViewerCoreProps {
 }
 
 const ZOOM_STEPS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
-const DEFAULT_ASPECT_RATIO = 1.414; // Standard A4 / sheet music fallback
+const DEFAULT_ASPECT_RATIO = 1.414;
 const RESIZE_DEBOUNCE_MS = 180;
 
 interface PdfPageSlotProps {
@@ -43,14 +44,12 @@ function PdfPageSlot({
   onVisibilityChange,
 }: PdfPageSlotProps) {
   const slotRef = useRef<HTMLDivElement>(null);
-  // Mount page 1 immediately for instant first paint; virtualize others via IntersectionObserver
   const [shouldRender, setShouldRender] = useState(pageNumber === 1);
 
   useEffect(() => {
     const el = slotRef.current;
     if (!el || !scrollRoot) return;
 
-    // 1) Virtualization observer: mount canvases only within 400px of viewport
     const mountObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -65,7 +64,6 @@ function PdfPageSlot({
     );
     mountObserver.observe(el);
 
-    // 2) Active page counter observer: track which page occupies the viewport
     const pageObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -110,7 +108,7 @@ function PdfPageSlot({
           loading={
             <div
               style={{ width: `${width}px`, height: `${placeholderHeight}px` }}
-              className="flex items-center justify-center text-xs text-zinc-500"
+              className="flex items-center justify-center text-xs text-zinc-400"
             >
               Rendering page {pageNumber}…
             </div>
@@ -124,7 +122,7 @@ function PdfPageSlot({
       ) : (
         <div
           style={{ width: `${width}px`, height: `${placeholderHeight}px` }}
-          className="flex items-center justify-center text-xs text-zinc-600 tabular-nums"
+          className="flex items-center justify-center text-xs text-zinc-500 tabular-nums"
         >
           Page {pageNumber}
         </div>
@@ -140,13 +138,13 @@ export function PdfViewerCore({
   onPopOut,
   onDockInline,
 }: PdfViewerCoreProps) {
-  const [mediaHandle, setMediaHandle] = useState<MediaObjectUrlHandle | null>(null);
-  const [loadingBlob, setLoadingBlob] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { url, loading: loadingBlob, error: blobError } = useMediaObjectUrl(mediaId);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [offlineWorkerError, setOfflineWorkerError] = useState(false);
 
   const [numPages, setNumPages] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [zoomIndex, setZoomIndex] = useState<number>(1); // 100%
+  const [zoomIndex, setZoomIndex] = useState<number>(1);
   const [baseWidth, setBaseWidth] = useState<number>(480);
   const [defaultRatio, setDefaultRatio] = useState<number>(DEFAULT_ASPECT_RATIO);
   const [pageRatios, setPageRatios] = useState<Record<number, number>>({});
@@ -161,50 +159,21 @@ export function PdfViewerCore({
     [],
   );
 
-  // Load PDF Blob Object URL from Dexie and revoke strictly on mediaId change or unmount
+  // Reset pagination & error state only when mediaId changes
   useEffect(() => {
-    let active = true;
-    let currentHandle: MediaObjectUrlHandle | null = null;
-
-    setLoadingBlob(true);
-    setLoadError(null);
+    setParseError(null);
+    setOfflineWorkerError(false);
     setNumPages(0);
     setCurrentPage(1);
     setPageRatios({});
     visibilityMapRef.current.clear();
-
-    void getMediaObjectUrl(mediaId).then((handle) => {
-      if (!active) {
-        handle?.revoke();
-        return;
-      }
-      if (!handle) {
-        setMediaHandle(null);
-        setLoadError('PDF data was not found in local IndexedDB storage.');
-        setLoadingBlob(false);
-        return;
-      }
-      currentHandle = handle;
-      setMediaHandle(handle);
-      setLoadingBlob(false);
-    });
-
-    return () => {
-      active = false;
-      currentHandle?.revoke();
-    };
   }, [mediaId]);
 
   // 180ms debounced ResizeObserver for container width
   useEffect(() => {
     if (!scrollRoot) return;
 
-    const measure = () => {
-      const inner = Math.max(200, Math.floor(scrollRoot.clientWidth - 24));
-      return inner;
-    };
-
-    // Set initial width immediately for crisp first paint
+    const measure = () => Math.max(200, Math.floor(scrollRoot.clientWidth - 24));
     setBaseWidth(measure());
 
     const observer = new ResizeObserver(() => {
@@ -268,6 +237,8 @@ export function PdfViewerCore({
     [numPages],
   );
 
+  const loadError = blobError ?? parseError;
+
   return (
     <div
       className={
@@ -293,7 +264,6 @@ export function PdfViewerCore({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {/* Zoom 75% – 200% */}
           <div
             role="group"
             aria-label="PDF zoom controls"
@@ -361,7 +331,7 @@ export function PdfViewerCore({
         </div>
       </div>
 
-      {/* Scrollable Multi-Page Canvas Area (supports horizontal scrolling when zoomed > 100%) */}
+      {/* Scrollable Multi-Page Canvas Area */}
       <div
         ref={setScrollRoot}
         className={
@@ -371,23 +341,34 @@ export function PdfViewerCore({
         }
       >
         {loadingBlob ? (
-          <div className="flex h-48 items-center justify-center text-xs text-zinc-500">
-            Loading PDF from IndexedDB…
+          <div className="flex h-48 items-center justify-center text-xs text-zinc-400">
+            Loading PDF from local storage…
           </div>
-        ) : loadError || !mediaHandle ? (
+        ) : offlineWorkerError ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+            <WifiOff className="h-6 w-6 text-amber-400" />
+            <p className="text-sm font-medium text-zinc-200">
+              Needs a quick online load once to cache the viewer offline
+            </p>
+            <p className="max-w-xs text-xs text-zinc-400">
+              Open a PDF once while online so Whipleash can cache the PDF engine locally.
+            </p>
+          </div>
+        ) : loadError || !url ? (
           <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
             <FileWarning className="h-6 w-6 text-rose-400" />
             <p className="text-xs text-zinc-400">
-              {loadError ?? 'Unable to open PDF.'}
+              {loadError ?? 'PDF data was not found in local IndexedDB storage.'}
             </p>
           </div>
         ) : (
           <Document
-            file={mediaHandle.url}
+            file={url}
             onLoadSuccess={(pdf) => {
               setNumPages(pdf.numPages);
               setCurrentPage(1);
-              setLoadError(null);
+              setParseError(null);
+              setOfflineWorkerError(false);
               void pdf
                 .getPage(1)
                 .then((firstPage) => {
@@ -401,10 +382,18 @@ export function PdfViewerCore({
                 });
             }}
             onLoadError={(err) => {
-              setLoadError(err?.message || 'Failed to parse PDF document.');
+              const msg = err?.message || 'Failed to parse PDF document.';
+              const isOffline =
+                (typeof navigator !== 'undefined' && !navigator.onLine) ||
+                /worker|fetch|network|import/i.test(msg);
+              if (isOffline && typeof navigator !== 'undefined' && !navigator.onLine) {
+                setOfflineWorkerError(true);
+              } else {
+                setParseError(msg);
+              }
             }}
             loading={
-              <div className="flex h-48 items-center justify-center text-xs text-zinc-500">
+              <div className="flex h-48 items-center justify-center text-xs text-zinc-400">
                 Opening PDF document…
               </div>
             }
@@ -412,7 +401,7 @@ export function PdfViewerCore({
               <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
                 <FileWarning className="h-6 w-6 text-rose-400" />
                 <p className="text-xs text-zinc-400">
-                  {loadError ?? 'Failed to render PDF document.'}
+                  {parseError ?? 'Failed to render PDF document.'}
                 </p>
               </div>
             }
@@ -436,3 +425,5 @@ export function PdfViewerCore({
     </div>
   );
 }
+
+export default PdfViewerCore;

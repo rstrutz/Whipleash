@@ -31,6 +31,7 @@ import {
   removeSetlistItem,
   reorderSetlistItems,
 } from '../db/mutations';
+import { formatUserError } from '../utils/errors';
 import { SortableSetlistRow } from '../components/setlists/SortableSetlistRow';
 import { AddSongsToSetlistModal } from '../components/setlists/AddSongsToSetlistModal';
 import { DeleteSetlistModal, SetlistModal } from '../components/setlists/SetlistModal';
@@ -46,6 +47,7 @@ export function SetlistDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
 
   useEffect(() => {
     setOptimisticOrder(null);
@@ -83,7 +85,7 @@ export function SetlistDetailPage() {
 
   if (setlist === undefined) {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-[#09090b] text-xs text-zinc-500">
+      <div className="flex h-full w-full items-center justify-center bg-[#09090b] text-xs text-zinc-400">
         Loading setlist…
       </div>
     );
@@ -93,7 +95,7 @@ export function SetlistDetailPage() {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center bg-[#09090b] px-6 text-center">
         <p className="text-sm font-medium text-zinc-200">Setlist not found</p>
-        <p className="mt-1 text-xs text-zinc-500">This setlist may have been deleted.</p>
+        <p className="mt-1 text-xs text-zinc-400">This setlist may have been deleted.</p>
         <Link
           to="/setlists"
           className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 hover:bg-zinc-800"
@@ -116,18 +118,41 @@ export function SetlistDetailPage() {
 
     const nextIds = arrayMove(ids, oldIndex, newIndex);
     setOptimisticOrder(nextIds);
-    void reorderSetlistItems(setlist.id, nextIds);
+    setPageError(null);
+    void reorderSetlistItems(setlist.id, nextIds).catch((err) => {
+      setOptimisticOrder(null);
+      setPageError(formatUserError(err, 'Failed to reorder setlist items.'));
+    });
   };
 
   const handleAddDivider = async () => {
-    const existingDividers = setlist.items.filter((i) => i.type === 'divider').length;
-    const defaultLabel = existingDividers === 0 ? 'Set 1' : `Set ${existingDividers + 1}`;
-    await addDividerToSetlist(setlist.id, defaultLabel);
+    setPageError(null);
+    try {
+      const existingDividers = setlist.items.filter((i) => i.type === 'divider').length;
+      const defaultLabel = existingDividers === 0 ? 'Set 1' : `Set ${existingDividers + 1}`;
+      await addDividerToSetlist(setlist.id, defaultLabel);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to add divider.'));
+    }
   };
 
   const handleDuplicate = async () => {
-    const copy = await duplicateSetlist(setlist.id);
-    navigate(`/setlists/${copy.id}`);
+    setPageError(null);
+    try {
+      const copy = await duplicateSetlist(setlist.id);
+      navigate(`/setlists/${copy.id}`);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to duplicate setlist.'));
+    }
+  };
+
+  const handleRemoveItem = async (itemId: string) => {
+    setPageError(null);
+    try {
+      await removeSetlistItem(setlist.id, itemId);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to remove item from setlist.'));
+    }
   };
 
   const openSongFromSetlist = (songId: string, itemId: string) => {
@@ -136,7 +161,6 @@ export function SetlistDetailPage() {
     );
   };
 
-  // Pre-compute 1-based playable song numbering (skipping dividers and deleted songs)
   let runningSongNumber = 0;
   const numberedItems = orderedItems.map((item) => {
     if (item.type === 'song' && activeSongMap.has(item.songId)) {
@@ -148,7 +172,6 @@ export function SetlistDetailPage() {
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[#09090b]">
-      {/* Setlist Detail Header */}
       <div
         className="shrink-0 border-b border-zinc-800/80 bg-[#111113]/85 px-4 py-3 md:px-6"
         style={{
@@ -170,9 +193,6 @@ export function SetlistDetailPage() {
                 <h1 className="truncate text-sm font-semibold text-zinc-100 sm:text-base">
                   {setlist.name}
                 </h1>
-                {setlist.description && (
-                  <p className="truncate text-xs text-zinc-400">{setlist.description}</p>
-                )}
               </div>
             </div>
 
@@ -181,7 +201,7 @@ export function SetlistDetailPage() {
                 type="button"
                 onClick={() => setEditOpen(true)}
                 aria-label="Edit setlist details"
-                title="Rename / edit description"
+                title="Rename setlist"
                 className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -200,14 +220,13 @@ export function SetlistDetailPage() {
                 onClick={() => setDeleteOpen(true)}
                 aria-label="Delete setlist"
                 title="Delete setlist"
-                className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-rose-400"
+                className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-rose-400"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
 
-          {/* Action Toolbar: + Add Songs | + Add Divider */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <button
@@ -229,26 +248,34 @@ export function SetlistDetailPage() {
               </button>
             </div>
 
-            <span className="text-[11px] font-medium text-zinc-500 tabular-nums">
+            <span className="text-[11px] font-medium text-zinc-400 tabular-nums">
               {runningSongNumber} {runningSongNumber === 1 ? 'song' : 'songs'}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Sortable Setlist Items */}
       <div
         className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6"
         style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
       >
         <div className="mx-auto w-full max-w-4xl">
+          {pageError && (
+            <div
+              role="alert"
+              className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+            >
+              {pageError}
+            </div>
+          )}
+
           {orderedItems.length === 0 ? (
             <div className="rounded-xl border border-dashed border-zinc-800 bg-[#111113]/40 px-6 py-14 text-center">
               <span className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-800 bg-[#18181b] text-amber-400">
                 <ListMusic className="h-5 w-5" />
               </span>
               <p className="text-sm font-medium text-zinc-200">Empty setlist</p>
-              <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-500">
+              <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-400">
                 Add songs from your Library and organize them with draggable section dividers
                 like “Set 1” or “Encore”.
               </p>
@@ -289,7 +316,7 @@ export function SetlistDetailPage() {
                       song={item.type === 'song' ? activeSongMap.get(item.songId) : undefined}
                       songNumber={songNumber}
                       onOpenSong={openSongFromSetlist}
-                      onRemoveItem={(itemId) => void removeSetlistItem(setlist.id, itemId)}
+                      onRemoveItem={(itemId) => void handleRemoveItem(itemId)}
                     />
                   ))}
                 </div>
@@ -299,7 +326,6 @@ export function SetlistDetailPage() {
         </div>
       </div>
 
-      {/* Modals */}
       <AddSongsToSetlistModal
         open={addSongsOpen}
         setlist={setlist}
@@ -321,3 +347,5 @@ export function SetlistDetailPage() {
     </div>
   );
 }
+
+export default SetlistDetailPage;

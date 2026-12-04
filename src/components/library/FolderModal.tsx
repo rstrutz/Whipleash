@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
-import { FOLDER_COLORS, type Folder } from '../../db/schema';
+import { FOLDER_ICON_OPTIONS, type Folder } from '../../db/schema';
 import { createFolder, deleteFolder, updateFolder } from '../../db/mutations';
 import { useRegisterBlockingModal } from '../../context/OverlayContext';
+import { formatUserError } from '../../utils/errors';
 
 interface FolderModalProps {
   open: boolean;
-  folder: Folder | null; // null = create mode, Folder = edit mode
+  folder: Folder | null;
   onClose: () => void;
   onSaved?: (folderId: string) => void;
 }
@@ -14,14 +15,16 @@ interface FolderModalProps {
 export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
-  const [color, setColor] = useState<string>(FOLDER_COLORS[0].hex);
+  const [icon, setIcon] = useState<string>(FOLDER_ICON_OPTIONS[0].id);
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setName(folder?.name ?? '');
-    setColor(folder?.color ?? FOLDER_COLORS[0].hex);
+    setIcon(folder?.icon ?? FOLDER_ICON_OPTIONS[0].id);
     setSaving(false);
+    setErrorMsg(null);
     window.setTimeout(() => inputRef.current?.focus(), 20);
   }, [open, folder]);
 
@@ -35,15 +38,18 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
     if (!trimmed || saving) return;
 
     setSaving(true);
+    setErrorMsg(null);
     try {
       if (folder) {
-        await updateFolder(folder.id, { name: trimmed, color });
+        await updateFolder(folder.id, { name: trimmed, icon });
         onSaved?.(folder.id);
       } else {
-        const created = await createFolder({ name: trimmed, color });
+        const created = await createFolder({ name: trimmed, icon });
         onSaved?.(created.id);
       }
       onClose();
+    } catch (err) {
+      setErrorMsg(formatUserError(err, 'Failed to save folder.'));
     } finally {
       setSaving(false);
     }
@@ -75,7 +81,7 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div>
             <label
               htmlFor="folder-name-input"
@@ -96,28 +102,34 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
           </div>
 
           <div>
-            <span className="mb-2 block text-xs font-medium text-zinc-400">Color</span>
-            <div className="flex flex-wrap items-center gap-2">
-              {FOLDER_COLORS.map((swatch) => {
-                const selected = color.toLowerCase() === swatch.hex.toLowerCase();
+            <span className="mb-2 block text-xs font-medium text-zinc-400">Icon</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {FOLDER_ICON_OPTIONS.map((option) => {
+                const selected = icon === option.id;
                 return (
                   <button
-                    key={swatch.hex}
+                    key={option.id}
                     type="button"
-                    onClick={() => setColor(swatch.hex)}
-                    title={swatch.name}
-                    aria-label={`Select color ${swatch.name}`}
-                    className={`flex h-7 w-7 items-center justify-center rounded-full transition-transform ${
+                    onClick={() => setIcon(option.id)}
+                    aria-pressed={selected}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                       selected
-                        ? 'scale-110 ring-2 ring-zinc-100 ring-offset-2 ring-offset-[#111113]'
-                        : 'hover:scale-105'
+                        ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/60'
+                        : 'bg-[#18181b] text-zinc-400 ring-1 ring-zinc-800 hover:bg-zinc-800 hover:text-zinc-200'
                     }`}
-                    style={{ backgroundColor: swatch.hex }}
-                  />
+                  >
+                    {option.label}
+                  </button>
                 );
               })}
             </div>
           </div>
+
+          {errorMsg && (
+            <p role="alert" className="text-xs text-rose-400">
+              {errorMsg}
+            </p>
+          )}
 
           <div className="flex items-center justify-end gap-2 pt-2">
             <button
@@ -132,7 +144,7 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
               disabled={!name.trim() || saving}
               className="rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {folder ? 'Save Changes' : 'Create Folder'}
+              {saving ? 'Saving…' : folder ? 'Save Changes' : 'Create Folder'}
             </button>
           </div>
         </form>
@@ -155,6 +167,12 @@ export function DeleteFolderModal({
   onDeleted,
 }: DeleteFolderModalProps) {
   const [deleting, setDeleting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setErrorMsg(null);
+    setDeleting(false);
+  }, [folder]);
 
   useRegisterBlockingModal('delete-folder-modal', Boolean(folder), onClose);
 
@@ -163,10 +181,13 @@ export function DeleteFolderModal({
   const handleConfirm = async () => {
     if (deleting) return;
     setDeleting(true);
+    setErrorMsg(null);
     try {
       await deleteFolder(folder.id);
       onDeleted?.(folder.id);
       onClose();
+    } catch (err) {
+      setErrorMsg(formatUserError(err, 'Failed to delete folder.'));
     } finally {
       setDeleting(false);
     }
@@ -209,6 +230,12 @@ export function DeleteFolderModal({
           </div>
         </div>
 
+        {errorMsg && (
+          <p role="alert" className="mt-2 text-xs text-rose-400">
+            {errorMsg}
+          </p>
+        )}
+
         <div className="mt-5 flex items-center justify-end gap-2">
           <button
             type="button"
@@ -219,7 +246,7 @@ export function DeleteFolderModal({
           </button>
           <button
             type="button"
-            onClick={handleConfirm}
+            onClick={() => void handleConfirm()}
             disabled={deleting}
             className="rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50"
           >

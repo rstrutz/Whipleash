@@ -1,6 +1,7 @@
 import { db } from './index';
 import { replayPendingSongFlushes } from './mutations';
 import type { Folder, Song } from './schema';
+import { getSyncKV, serializeSyncKVValue } from './syncKV';
 
 let seedPromise: Promise<void> | null = null;
 
@@ -16,8 +17,8 @@ export function ensureSeeded(): Promise<void> {
 
 async function runSeed(): Promise<void> {
   await db.transaction('rw', db.folders, db.songs, db.syncKV, async () => {
-    const marker = await db.syncKV.get('seeded');
-    if (marker) {
+    const marker = await getSyncKV('seeded', db);
+    if (marker !== undefined) {
       return;
     }
 
@@ -37,35 +38,32 @@ async function runSeed(): Promise<void> {
         {
           id: bandId,
           name: 'Band',
-          color: '#f59e0b',
           sortOrder: 0,
-          createdAt: now,
+          icon: 'guitar',
+          isSample: true,
+          localDirty: 1,
           updatedAt: now,
           deletedAt: null,
-          baseUpdatedAt: null,
-          localDirty: 1,
         },
         {
           id: personalId,
           name: 'Personal',
-          color: '#10b981',
           sortOrder: 1,
-          createdAt: now,
+          icon: 'music',
+          isSample: true,
+          localDirty: 1,
           updatedAt: now,
           deletedAt: null,
-          baseUpdatedAt: null,
-          localDirty: 1,
         },
         {
           id: coversId,
           name: 'Covers',
-          color: '#38bdf8',
           sortOrder: 2,
-          createdAt: now,
+          icon: 'disc',
+          isSample: true,
+          localDirty: 1,
           updatedAt: now,
           deletedAt: null,
-          baseUpdatedAt: null,
-          localDirty: 1,
         },
       ];
 
@@ -75,33 +73,27 @@ async function runSeed(): Promise<void> {
           folderId: bandId,
           title: 'Midnight Static',
           tags: ['opener', 'riff', 'live'],
-          quickNote:
-            'Count in 4 clicks on hi-hat. Engage dotted-eighth delay right before the bridge breakdown.',
           metadata: {
             artist: 'The Echoes',
             tuning: 'Drop D',
             key: 'Dm',
             bpm: 132,
             timeSignature: '4/4',
-            instrumentRole: 'Lead Guitar',
+            instrument: 'Lead Guitar',
             status: 'ready',
             duration: '4:12',
           },
           blocks: [],
-          createdAt: now,
+          isSample: true,
+          localDirty: 1,
           updatedAt: now,
           deletedAt: null,
-          driveFileId: null,
-          baseUpdatedAt: null,
-          localDirty: 1,
         },
         {
           id: crypto.randomUUID(),
           folderId: personalId,
           title: 'Amber Horizon',
           tags: ['acoustic', 'fingerstyle', 'ballad'],
-          quickNote:
-            'Keep thumb alternating steady on D and A strings during verse 2. Slight ritardando on outro.',
           metadata: {
             artist: 'Original',
             tuning: 'DADGAD',
@@ -109,17 +101,15 @@ async function runSeed(): Promise<void> {
             bpm: 94,
             capo: 2,
             timeSignature: '6/8',
-            instrumentRole: 'Acoustic',
+            instrument: 'Acoustic',
             status: 'learning',
             duration: '3:45',
           },
           blocks: [],
-          createdAt: now,
+          isSample: true,
+          localDirty: 1,
           updatedAt: now,
           deletedAt: null,
-          driveFileId: null,
-          baseUpdatedAt: null,
-          localDirty: 1,
         },
       ];
 
@@ -127,7 +117,10 @@ async function runSeed(): Promise<void> {
       await db.songs.bulkAdd(seedSongs);
     }
 
-    await db.syncKV.put({ key: 'seeded', value: String(now) });
+    await db.syncKV.put({
+      key: 'seeded',
+      value: serializeSyncKVValue<'seeded'>(now),
+    });
   });
 
   await replayPendingSongFlushes();

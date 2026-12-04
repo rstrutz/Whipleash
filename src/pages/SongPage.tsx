@@ -7,18 +7,18 @@ import {
   ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
-  StickyNote,
   Trash2,
 } from 'lucide-react';
 import { useAllTags, useFolders, useSetlist, useSong, useSongs } from '../db/hooks';
-import type { Song } from '../db/schema';
-import { deleteSong, updateSong } from '../db/mutations';
+import { isPdfBlock, type PdfBlock, type Song } from '../db/schema';
+import { deleteSong, updateSongTitle } from '../db/mutations';
 import { useLibraryFilter } from '../context/LibraryFilterContext';
 import { useRegisterBlockingModal } from '../context/OverlayContext';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useSidebarState } from '../hooks/useSidebarState';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { audioCoordinator } from '../utils/audioCoordinator';
+import { formatUserError } from '../utils/errors';
 import { filterSongs } from '../utils/songFilter';
 import {
   computeLibraryTraversal,
@@ -27,7 +27,6 @@ import {
 } from '../utils/traversal';
 import { ResizableSongSidebar } from '../components/song/ResizableSongSidebar';
 import { SongMetadataStrip } from '../components/song/SongMetadataStrip';
-import { QuickNoteDrawer } from '../components/song/QuickNoteDrawer';
 import { BlockStack } from '../components/blocks/BlockStack';
 import { PdfSideReader } from '../components/blocks/PdfSideReader';
 
@@ -63,11 +62,11 @@ export function SongPage() {
     orderedSongIds,
   } = useLibraryFilter();
 
-  const [quickNoteOpen, setQuickNoteOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
+  const [pageError, setPageError] = useState<string | null>(null);
 
-  // Dual-Mode PDF Side Reader state + < 1440px transient sidebar auto-collapse guard
   const [poppedOutPdfBlockId, setPoppedOutPdfBlockId] = useState<string | null>(null);
   const [autoCollapsedByPdf, setAutoCollapsedByPdf] = useState(false);
   const lastUsedPdfBlockIdRef = useRef<string | null>(null);
@@ -77,7 +76,6 @@ export function SongPage() {
   const titleSavedRef = useRef('');
   const titleTimerRef = useRef<number | null>(null);
 
-  // Register delete confirmation modal as Layer 2 blocking modal
   useRegisterBlockingModal('delete-song-modal', confirmDeleteOpen, () =>
     setConfirmDeleteOpen(false),
   );
@@ -91,15 +89,17 @@ export function SongPage() {
     const trimmed = titleDraftRef.current.trim();
     if (targetId && trimmed && trimmed !== titleSavedRef.current) {
       titleSavedRef.current = trimmed;
-      void updateSong(targetId, { title: trimmed });
+      setPageError(null);
+      void updateSongTitle(targetId, trimmed).catch((err) => {
+        setPageError(formatUserError(err, 'Failed to save song title.'));
+      });
     }
   }, []);
 
-  // Cleanup on song switch (including duplicate items in a setlist) or unmount:
-  // pause active audio via AudioCoordinator & close Pop-Out PDF Side Reader (restoring userSidebarOpen)
   useEffect(() => {
     setPoppedOutPdfBlockId(null);
     setAutoCollapsedByPdf(false);
+    setPageError(null);
     lastUsedPdfBlockIdRef.current = null;
     audioCoordinator.pauseAll();
 
@@ -108,12 +108,10 @@ export function SongPage() {
     };
   }, [id, activeItemId]);
 
-  // If the popped-out PDF block was deleted, dock/restore cleanly
-  const poppedOutPdfBlock = useMemo(() => {
+  const poppedOutPdfBlock = useMemo<PdfBlock | null>(() => {
     if (!song || !poppedOutPdfBlockId) return null;
-    return (
-      song.blocks.find((b) => b.id === poppedOutPdfBlockId && b.type === 'pdf') ?? null
-    );
+    const found = song.blocks.find((b) => b.id === poppedOutPdfBlockId);
+    return found && isPdfBlock(found) ? found : null;
   }, [song, poppedOutPdfBlockId]);
 
   useEffect(() => {
@@ -126,7 +124,6 @@ export function SongPage() {
   const handlePopOutPdf = useCallback((blockId: string) => {
     lastUsedPdfBlockIdRef.current = blockId;
     setPoppedOutPdfBlockId(blockId);
-    // Multi-Pane Width Guard: collapse left sidebar transiently if < 1440px WITHOUT mutating localStorage
     if (
       typeof window !== 'undefined' &&
       window.innerWidth >= 768 &&
@@ -149,14 +146,13 @@ export function SongPage() {
     }
   }, [autoCollapsedByPdf, toggleSidebar]);
 
-  // Toggle Pop-Out PDF Side Reader (P shortcut): last-used PDF block, else first PDF block, else no-op
   const handleTogglePdfReaderShortcut = useCallback(() => {
     if (!song) return;
     if (poppedOutPdfBlockId) {
       handleDockInlinePdf();
       return;
     }
-    const pdfBlocks = song.blocks.filter((b) => b.type === 'pdf' && b.mediaId);
+    const pdfBlocks = song.blocks.filter((b): b is PdfBlock => isPdfBlock(b) && Boolean(b.mediaId));
     if (pdfBlocks.length === 0) return;
 
     const lastId = lastUsedPdfBlockIdRef.current;
@@ -165,7 +161,6 @@ export function SongPage() {
     handlePopOutPdf(preferred.id);
   }, [song, poppedOutPdfBlockId, handleDockInlinePdf, handlePopOutPdf]);
 
-  // Build Context-Aware Traversal (Setlist OR Filtered Library)
   const activeSongMap = useMemo(() => {
     const map = new Map<string, Song>();
     for (const s of songs ?? []) map.set(s.id, s);
@@ -174,7 +169,6 @@ export function SongPage() {
 
   const libraryOrderedSongs = useMemo(() => {
     const allActive = songs ?? [];
-    // Prefer live filtered Library list (hydrated from sessionStorage across reloads)
     const liveFiltered = filterSongs(allActive, {
       activeFolderId,
       searchQuery,
@@ -186,7 +180,6 @@ export function SongPage() {
       return liveFiltered;
     }
 
-    // Fallback to router state / persisted orderedSongIds snapshot
     const state = location.state as SongLocationState | null;
     const candidateIds =
       state?.orderedSongIds && state.orderedSongIds.length > 0
@@ -252,7 +245,6 @@ export function SongPage() {
     [flushTitle, navigate],
   );
 
-  // Wire isolated Song View keyboard shortcuts
   useShortcuts({
     PREV_SONG: () => navigateToNeighbor(traversal?.prev),
     NEXT_SONG: () => navigateToNeighbor(traversal?.next),
@@ -261,9 +253,6 @@ export function SongPage() {
       if (isDesktop) {
         handleSidebarToggleClick();
       }
-    },
-    TOGGLE_QUICK_NOTE: () => {
-      if (song) setQuickNoteOpen((prev) => !prev);
     },
     TOGGLE_PDF_READER: handleTogglePdfReaderShortcut,
   });
@@ -291,11 +280,14 @@ export function SongPage() {
       if (document.visibilityState === 'hidden') flushTitle();
     };
     const onPageHide = () => flushTitle();
+    const onBeforeUnload = () => flushTitle();
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
       flushTitle();
     };
   }, [flushTitle]);
@@ -312,17 +304,24 @@ export function SongPage() {
   };
 
   const handleDeleteSong = async () => {
-    if (!song) return;
-    audioCoordinator.pauseAll();
-    setQuickNoteOpen(false);
-    setPoppedOutPdfBlockId(null);
-    setAutoCollapsedByPdf(false);
-    setConfirmDeleteOpen(false);
-    await deleteSong(song.id);
-    navigate(traversal?.backTo ?? '/', { replace: true });
+    if (!song || deleting) return;
+    setDeleting(true);
+    setPageError(null);
+    try {
+      audioCoordinator.pauseAll();
+      setPoppedOutPdfBlockId(null);
+      setAutoCollapsedByPdf(false);
+      await deleteSong(song.id);
+      setConfirmDeleteOpen(false);
+      navigate(traversal?.backTo ?? '/', { replace: true });
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to delete song.'));
+      setConfirmDeleteOpen(false);
+    } finally {
+      setDeleting(false);
+    }
   };
 
-  const hasQuickNote = Boolean(song && song.quickNote.trim().length > 0);
   const allTagSuggestions = allTags.map((t) => t.label);
   const showDesktopSidebar = isDesktop && userSidebarOpen && !autoCollapsedByPdf;
   const showDesktopPdfSplit = isDesktop && Boolean(poppedOutPdfBlock);
@@ -334,7 +333,6 @@ export function SongPage() {
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#09090b]">
-      {/* Desktop Master-Detail Docked Sidebar (Setlist Mode OR Filtered Library Mode) */}
       {showDesktopSidebar && id && (
         <ResizableSongSidebar
           activeSongId={id}
@@ -345,16 +343,15 @@ export function SongPage() {
         />
       )}
 
-      {/* Main Song Workspace */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#09090b]">
         {song === undefined ? (
-          <div className="flex flex-1 items-center justify-center text-xs text-zinc-500">
+          <div className="flex flex-1 items-center justify-center text-xs text-zinc-400">
             Loading song…
           </div>
         ) : song === null ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
             <p className="text-sm font-medium text-zinc-200">Song not found</p>
-            <p className="mt-1 text-xs text-zinc-500">
+            <p className="mt-1 text-xs text-zinc-400">
               This song may have been deleted or moved.
             </p>
             <Link
@@ -367,7 +364,6 @@ export function SongPage() {
           </div>
         ) : (
           <>
-            {/* Song Header + Context-Aware Traversal Bar */}
             <header
               className="shrink-0 border-b border-zinc-800/80 bg-[#111113]"
               style={{
@@ -376,7 +372,6 @@ export function SongPage() {
                 paddingRight: 'env(safe-area-inset-right)',
               }}
             >
-              {/* Primary Row */}
               <div className="flex h-12 items-center justify-between gap-2 px-3 md:px-4">
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
                   {isDesktop && (
@@ -403,7 +398,6 @@ export function SongPage() {
                     </button>
                   )}
 
-                  {/* Context-Aware Back Button (Desktop & Mobile) */}
                   <button
                     type="button"
                     onClick={navigateBack}
@@ -414,7 +408,6 @@ export function SongPage() {
                     <span>Back</span>
                   </button>
 
-                  {/* Inline Editable Song Title */}
                   <input
                     type="text"
                     value={titleDraft}
@@ -437,7 +430,6 @@ export function SongPage() {
                   />
                 </div>
 
-                {/* Desktop Inline Prev / Position / Next Traversal Controls */}
                 {isDesktop && traversal && traversal.total > 0 && (
                   <div
                     role="group"
@@ -483,7 +475,7 @@ export function SongPage() {
                     >
                       <span>Next</span>
                       {traversal.next && (
-                        <span className="hidden max-w-[110px] truncate text-[11px] text-zinc-500 xl:inline">
+                        <span className="hidden max-w-[110px] truncate text-[11px] text-zinc-400 xl:inline">
                           · {traversal.next.title}
                         </span>
                       )}
@@ -492,43 +484,19 @@ export function SongPage() {
                   </div>
                 )}
 
-                {/* Right Header Actions: Quick Note + Delete */}
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setQuickNoteOpen((prev) => !prev)}
-                    aria-expanded={quickNoteOpen}
-                    title="Toggle Quick Note (N)"
-                    className={`relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                      quickNoteOpen
-                        ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50'
-                        : 'bg-[#18181b] text-zinc-200 ring-1 ring-zinc-800 hover:bg-zinc-800 hover:text-white'
-                    }`}
-                  >
-                    <StickyNote className="h-3.5 w-3.5 text-amber-400" />
-                    <span className="hidden sm:inline">Quick Note</span>
-                    {hasQuickNote && (
-                      <span
-                        title="Song has a quick note"
-                        aria-label="Has quick note"
-                        className="h-1.5 w-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"
-                      />
-                    )}
-                  </button>
-
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteOpen(true)}
                     title="Delete song"
                     aria-label="Delete song"
-                    className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-rose-400"
+                    className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-rose-400"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
               </div>
 
-              {/* Mobile Compact Traversal Sub-Strip (< 768px) */}
               {!isDesktop && traversal && traversal.total > 0 && (
                 <div className="flex items-center justify-between gap-2 border-t border-zinc-800/60 bg-[#0d0d10] px-3 py-1.5">
                   <button
@@ -547,7 +515,7 @@ export function SongPage() {
                     {positionLabel && (
                       <span
                         data-testid="traversal-position"
-                        className="ml-1.5 text-zinc-500 tabular-nums"
+                        className="ml-1.5 text-zinc-400 tabular-nums"
                       >
                         {positionLabel}
                       </span>
@@ -566,9 +534,17 @@ export function SongPage() {
                   </button>
                 </div>
               )}
+
+              {pageError && (
+                <div
+                  role="alert"
+                  className="border-t border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-300"
+                >
+                  {pageError}
+                </div>
+              )}
             </header>
 
-            {/* Song Body: 50/50 Split with PDF Side Reader on Desktop, Full Column Otherwise */}
             <div className="flex min-h-0 flex-1 overflow-hidden">
               <div
                 className={
@@ -592,7 +568,6 @@ export function SongPage() {
                 />
               </div>
 
-              {/* Pop-Out PDF Side Reader (Desktop 50/50 Split OR Mobile Fullscreen h-dvh Modal) */}
               {poppedOutPdfBlock && (
                 <PdfSideReader
                   block={poppedOutPdfBlock}
@@ -602,14 +577,6 @@ export function SongPage() {
               )}
             </div>
 
-            {/* Dedicated Collapsible Quick-Note Slide-Over Drawer */}
-            <QuickNoteDrawer
-              open={quickNoteOpen}
-              song={song}
-              onClose={() => setQuickNoteOpen(false)}
-            />
-
-            {/* Soft-Delete Song Confirmation Modal */}
             {confirmDeleteOpen && (
               <div
                 className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
@@ -645,10 +612,11 @@ export function SongPage() {
                     </button>
                     <button
                       type="button"
+                      disabled={deleting}
                       onClick={() => void handleDeleteSong()}
-                      className="rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+                      className="rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
                     >
-                      Delete Song
+                      {deleting ? 'Deleting…' : 'Delete Song'}
                     </button>
                   </div>
                 </div>
@@ -660,3 +628,5 @@ export function SongPage() {
     </div>
   );
 }
+
+export default SongPage;

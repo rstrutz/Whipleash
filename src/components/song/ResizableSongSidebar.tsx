@@ -46,7 +46,7 @@ export function ResizableSongSidebar({
   const [isDragging, setIsDragging] = useState(false);
   const dragStateRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
-  const activeSongs = songs ?? [];
+  const activeSongs = useMemo(() => songs ?? [], [songs]);
 
   const folderMap = useMemo(() => {
     const map = new Map<string, Folder>();

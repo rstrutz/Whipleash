@@ -1,75 +1,26 @@
 import { useEffect, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Download,
-  ExternalLink,
   File as FileIcon,
   Image as ImageIcon,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { db } from '../../db';
-import type { SongBlock } from '../../db/schema';
-import {
-  extractLowerExtension,
-  formatFileSize,
-  getMediaObjectUrl,
-  type MediaObjectUrlHandle,
-} from '../../db/media';
+import type { FileBlock as FileBlockType } from '../../db/schema';
+import { extractLowerExtension, formatFileSize } from '../../db/media';
+import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
 import { useRegisterBlockingModal } from '../../context/OverlayContext';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
 interface FileBlockProps {
-  block: SongBlock;
+  block: FileBlockType;
 }
 
 export function FileBlock({ block }: FileBlockProps) {
-  const mediaMeta = useLiveQuery(
-    () => (block.mediaId ? db.mediaMeta.get(block.mediaId) : undefined),
-    [block.mediaId],
-  );
-  const isRemoteOnly = Boolean(
-    mediaMeta &&
-      (mediaMeta.syncStatus === 'skipped-large' || mediaMeta.syncStatus === 'remote-only'),
-  );
-
-  const [mediaHandle, setMediaHandle] = useState<MediaObjectUrlHandle | null>(null);
-  const [loading, setLoading] = useState(Boolean(block.mediaId));
-  const [missing, setMissing] = useState(false);
+  const { url, meta, mediaMeta, blobExists, loading, error } = useMediaObjectUrl(block.mediaId);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [zoomed, setZoomed] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    let currentHandle: MediaObjectUrlHandle | null = null;
-
-    if (!block.mediaId || isRemoteOnly) {
-      setMediaHandle(null);
-      setLoading(false);
-      setMissing(!block.mediaId);
-      return;
-    }
-
-    setLoading(true);
-    setMissing(false);
-
-    void getMediaObjectUrl(block.mediaId).then((handle) => {
-      if (!active) {
-        handle?.revoke();
-        return;
-      }
-      currentHandle = handle;
-      setMediaHandle(handle);
-      setMissing(handle === null);
-      setLoading(false);
-    });
-
-    return () => {
-      active = false;
-      currentHandle?.revoke();
-    };
-  }, [block.mediaId, isRemoteOnly, mediaMeta?.syncStatus]);
 
   useEffect(() => {
     if (!lightboxOpen) {
@@ -77,33 +28,36 @@ export function FileBlock({ block }: FileBlockProps) {
     }
   }, [lightboxOpen]);
 
-  // Register fullscreen Image Lightbox as a Layer 2 blocking modal in OverlayContext
   useRegisterBlockingModal(`image-lightbox-${block.id}`, lightboxOpen, () =>
     setLightboxOpen(false),
   );
 
-  const fileName = mediaHandle?.meta.fileName ?? block.fileName ?? 'Attachment';
-  const mimeType = mediaHandle?.meta.mimeType ?? block.mimeType ?? 'application/octet-stream';
-  const fileSize = mediaHandle?.meta.size ?? block.fileSize;
-  const ext = (mediaHandle?.meta.ext || extractLowerExtension(fileName) || 'file').toUpperCase();
+  const fileName = meta?.name ?? block.fileName ?? 'Attachment';
+  const mimeType = meta?.mimeType ?? block.mimeType ?? 'application/octet-stream';
+  const fileSize = meta?.size;
+  const ext = (extractLowerExtension(fileName) || 'file').toUpperCase();
   const isImage = mimeType.startsWith('image/');
 
-  if (isRemoteOnly && mediaMeta) {
+  if (
+    blobExists === false &&
+    mediaMeta &&
+    (mediaMeta.syncStatus === 'remote-only' || mediaMeta.syncStatus === 'error')
+  ) {
     return <LargeMediaDownloadCard mediaMeta={mediaMeta} />;
   }
 
   if (loading) {
     return (
-      <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-5 text-xs text-zinc-500">
-        Loading attachment from IndexedDB…
+      <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-5 text-xs text-zinc-400">
+        Loading attachment from local storage…
       </div>
     );
   }
 
-  if (missing || !mediaHandle) {
+  if (error || !url) {
     return (
       <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-4 text-xs text-zinc-400">
-        Local attachment data not found on this device ({fileName}).
+        {error ?? `Local attachment data not found on this device (${fileName}).`}
       </div>
     );
   }
@@ -122,39 +76,31 @@ export function FileBlock({ block }: FileBlockProps) {
           </span>
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-zinc-100">{fileName}</p>
-            <div className="mt-0.5 flex items-center gap-2 text-[11px] text-zinc-500">
+            <div className="mt-0.5 flex items-center gap-2 text-[11px] text-zinc-400">
               <span className="rounded bg-zinc-800/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-300">
                 {ext}
               </span>
-              <span className="tabular-nums">{formatFileSize(fileSize)}</span>
+              {fileSize !== undefined && (
+                <span className="tabular-nums">{formatFileSize(fileSize)}</span>
+              )}
             </div>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {isImage ? (
+          {isImage && (
             <button
               type="button"
               onClick={() => setLightboxOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800"
             >
               <ZoomIn className="h-3.5 w-3.5 text-amber-400" />
-              <span>Open</span>
+              <span>Preview</span>
             </button>
-          ) : (
-            <a
-              href={mediaHandle.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800"
-            >
-              <ExternalLink className="h-3.5 w-3.5 text-amber-400" />
-              <span>Open</span>
-            </a>
           )}
 
           <a
-            href={mediaHandle.url}
+            href={url}
             download={fileName}
             className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800"
           >
@@ -173,8 +119,8 @@ export function FileBlock({ block }: FileBlockProps) {
           className="group relative block w-full overflow-hidden rounded-lg border border-zinc-800 bg-[#09090b] p-2 text-center transition-colors hover:border-zinc-700"
         >
           <img
-            src={mediaHandle.url}
-            alt={block.title?.trim() || fileName}
+            src={url}
+            alt={block.title.trim() || fileName}
             className="mx-auto max-h-72 max-w-full rounded object-contain"
           />
           <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-md bg-black/75 px-2 py-1 text-[11px] font-medium text-zinc-200 ring-1 ring-zinc-700/80 backdrop-blur-xs">
@@ -219,7 +165,7 @@ export function FileBlock({ block }: FileBlockProps) {
                 )}
               </button>
               <a
-                href={mediaHandle.url}
+                href={url}
                 download={fileName}
                 className="inline-flex items-center gap-1 rounded-md bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 hover:bg-zinc-800"
               >
@@ -242,8 +188,8 @@ export function FileBlock({ block }: FileBlockProps) {
             className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4"
           >
             <img
-              src={mediaHandle.url}
-              alt={block.title?.trim() || fileName}
+              src={url}
+              alt={block.title.trim() || fileName}
               onClick={(e) => {
                 e.stopPropagation();
                 setZoomed((z) => !z);

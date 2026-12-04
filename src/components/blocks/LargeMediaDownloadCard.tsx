@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CloudDownload, Loader2, RefreshCw, WifiOff } from 'lucide-react';
 import type { MediaMeta } from '../../db/schema';
 import { formatFileSize } from '../../db/media';
+import { LARGE_MEDIA_THRESHOLD_BYTES } from '../../sync/syncEngine';
 import { useSync } from '../../context/SyncContext';
 
 interface LargeMediaDownloadCardProps {
@@ -14,7 +15,8 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsAuth, setNeedsAuth] = useState(false);
 
-  const isSkippedLarge = mediaMeta.syncStatus === 'skipped-large';
+  const isLargeFile = mediaMeta.size > LARGE_MEDIA_THRESHOLD_BYTES;
+  const isErrorStatus = mediaMeta.syncStatus === 'error';
   const sizeLabel = formatFileSize(mediaMeta.size);
 
   const handleDownload = async () => {
@@ -28,7 +30,7 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
         if (res.reason === 'auth-required') {
           setNeedsAuth(true);
         } else {
-          setErrorMsg(res.message || 'Could not download file from Google Drive.');
+          setErrorMsg(res.message || 'Could not download file from cloud storage.');
         }
       }
     } finally {
@@ -51,12 +53,14 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
         </span>
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-zinc-100">
-            {mediaMeta.fileName}
+            {mediaMeta.name}
           </p>
           <p className="mt-0.5 text-xs text-zinc-400">
-            {isSkippedLarge
-              ? `Large file (${sizeLabel}) — skipped automatic download to save mobile storage`
-              : `Cloud file (${sizeLabel}) — not yet cached on this device`}
+            {isErrorStatus
+              ? `Download interrupted (${sizeLabel}) — tap to retry`
+              : isLargeFile
+                ? `Large file (${sizeLabel}) — skipped automatic download to save storage`
+                : `Cloud file (${sizeLabel}) — not yet cached on this device`}
           </p>
           {errorMsg && <p className="mt-1 text-xs text-rose-400">{errorMsg}</p>}
         </div>
@@ -64,7 +68,7 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
 
       <div className="flex shrink-0 items-center gap-2">
         {!isOnline ? (
-          <span className="rounded-md border border-zinc-800 bg-[#18181b] px-3 py-1.5 text-xs text-zinc-500">
+          <span className="rounded-md border border-zinc-800 bg-[#18181b] px-3 py-1.5 text-xs text-zinc-400">
             Connect to internet to download
           </span>
         ) : needsAuth || !isConnected ? (
@@ -74,7 +78,7 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
             className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            <span>Reconnect Google Drive</span>
+            <span>Reconnect Cloud Sync</span>
           </button>
         ) : (
           <button
@@ -92,7 +96,7 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
               <>
                 <CloudDownload className="h-3.5 w-3.5" />
                 <span>
-                  {isSkippedLarge
+                  {isLargeFile
                     ? `Large file (${sizeLabel}) — Tap to Download Offline`
                     : 'Tap to Download Offline'}
                 </span>

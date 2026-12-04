@@ -1,4 +1,4 @@
-import { FolderPlus, Pencil, Trash2 } from 'lucide-react';
+import { Folder as FolderIcon, FolderPlus, Pencil, Trash2 } from 'lucide-react';
 import type { Folder, Song } from '../../db/schema';
 
 interface FolderBarProps {
@@ -40,7 +40,7 @@ export function FolderBar({
         }`}
       >
         <span>All Songs</span>
-        <span className="tabular-nums text-[11px] text-zinc-500">{songs.length}</span>
+        <span className="tabular-nums text-[11px] text-zinc-400">{songs.length}</span>
       </button>
 
       {/* Flat User Folders */}
@@ -62,13 +62,12 @@ export function FolderBar({
               onClick={() => onSelectFolder(folder.id)}
               className="inline-flex items-center gap-2 py-1.5 pl-2.5 pr-2 text-[13px] font-medium"
             >
-              <span
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ backgroundColor: folder.color }}
+              <FolderIcon
+                className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-amber-400' : 'text-zinc-400'}`}
                 aria-hidden="true"
               />
               <span className="max-w-[140px] truncate">{folder.name}</span>
-              <span className="tabular-nums text-[11px] text-zinc-500">{count}</span>
+              <span className="tabular-nums text-[11px] text-zinc-400">{count}</span>
             </button>
 
             <div
@@ -83,8 +82,8 @@ export function FolderBar({
                   onEditFolder(folder);
                 }}
                 aria-label={`Edit folder ${folder.name}`}
-                title="Rename / change color"
-                className="rounded p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+                title="Edit folder"
+                className="rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
               >
                 <Pencil className="h-3 w-3" />
               </button>
@@ -96,7 +95,7 @@ export function FolderBar({
                 }}
                 aria-label={`Delete folder ${folder.name}`}
                 title="Delete folder"
-                className="rounded p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-rose-400"
+                className="rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-rose-400"
               >
                 <Trash2 className="h-3 w-3" />
               </button>

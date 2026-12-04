@@ -1,0 +1,225 @@
+import { db as defaultDb, type WhipleashDB } from '../index';
+import {
+  isTextContentBlock,
+  isUnknownSongBlock,
+  type AudioBlock,
+  type ChordsBlock,
+  type EpochMs,
+  type FileBlock,
+  type KnownSongBlock,
+  type LyricsBlock,
+  type NotesBlock,
+  type PdfBlock,
+  type ScoreBlock,
+  type SongBlock,
+  type TabBlock,
+  type YoutubeBlock,
+} from '../schema';
+import { serializeSyncKVValue } from '../syncKV';
+import {
+  blockWalKey,
+  clearPendingFlush,
+  nextWalTimestamp,
+  removePendingFlush,
+  stagePendingFlush,
+} from './wal';
+
+export type NewSongBlockInput =
+  | Omit<LyricsBlock, 'id'>
+  | Omit<NotesBlock, 'id'>
+  | Omit<ChordsBlock, 'id'>
+  | Omit<TabBlock, 'id'>
+  | Omit<ScoreBlock, 'id'>
+  | Omit<PdfBlock, 'id'>
+  | Omit<AudioBlock, 'id'>
+  | Omit<YoutubeBlock, 'id'>
+  | Omit<FileBlock, 'id'>;
+
+export type SongBlockPatch = Partial<
+  Omit<LyricsBlock, 'id' | 'type'> &
+    Omit<NotesBlock, 'id' | 'type'> &
+    Omit<ChordsBlock, 'id' | 'type'> &
+    Omit<TabBlock, 'id' | 'type'> &
+    Omit<ScoreBlock, 'id' | 'type'> &
+    Omit<PdfBlock, 'id' | 'type'> &
+    Omit<AudioBlock, 'id' | 'type'> &
+    Omit<YoutubeBlock, 'id' | 'type'> &
+    Omit<FileBlock, 'id' | 'type'>
+>;
+
+export async function addSongBlock(
+  songId: string,
+  input: NewSongBlockInput,
+  database: WhipleashDB = defaultDb,
+): Promise<KnownSongBlock> {
+  const newBlock: KnownSongBlock = {
+    ...input,
+    id: crypto.randomUUID(),
+  };
+  const now = nextWalTimestamp();
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(songId);
+    if (!song || song.deletedAt !== null) {
+      throw new Error('Song not found.');
+    }
+    await database.songs.update(songId, {
+      blocks: [...song.blocks, newBlock],
+      updatedAt: now,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+
+  return newBlock;
+}
+
+export async function updateSongBlock(
+  songId: string,
+  blockId: string,
+  patch: SongBlockPatch,
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  const now = nextWalTimestamp();
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(songId);
+    if (!song || song.deletedAt !== null) return;
+    const idx = song.blocks.findIndex((b) => b.id === blockId);
+    if (idx === -1) return;
+
+    const current = song.blocks[idx];
+    // Never mutate UnknownSongBlock payloads (preserves future-version fields losslessly)
+    if (isUnknownSongBlock(current)) return;
+
+    const nextBlocks = song.blocks.slice();
+    nextBlocks[idx] = { ...current, ...patch } as SongBlock;
+
+    await database.songs.update(songId, {
+      blocks: nextBlocks,
+      updatedAt: now,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+}
+
+/**
+ * Unified WAL-backed persistence for text/textarea blocks (Lyrics, Notes, Tab).
+ * Stages synchronously into sessionStorage WAL first, then writes through
+ * standard Dexie transaction (zero raw db.backendDB() bypasses).
+ */
+export async function updateSongBlockContent(
+  songId: string,
+  blockId: string,
+  content: string,
+  updatedAt: EpochMs = nextWalTimestamp(),
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  const walKey = blockWalKey(songId, blockId);
+  stagePendingFlush(walKey, {
+    kind: 'blockContent',
+    songId,
+    blockId,
+    content,
+    updatedAt,
+  });
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(songId);
+    if (!song || song.deletedAt !== null) return;
+    const idx = song.blocks.findIndex((b) => b.id === blockId);
+    if (idx === -1) return;
+
+    const existing = song.blocks[idx];
+    if (!isTextContentBlock(existing)) return;
+
+    const nextBlocks = song.blocks.slice();
+    nextBlocks[idx] = { ...existing, content };
+
+    await database.songs.update(songId, {
+      blocks: nextBlocks,
+      updatedAt,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+
+  clearPendingFlush(walKey, updatedAt);
+}
+
+export async function deleteSongBlock(
+  songId: string,
+  blockId: string,
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  removePendingFlush(blockWalKey(songId, blockId));
+  const now = nextWalTimestamp();
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(songId);
+    if (!song || song.deletedAt !== null) return;
+    const nextBlocks = song.blocks.filter((b) => b.id !== blockId);
+    if (nextBlocks.length === song.blocks.length) return;
+
+    await database.songs.update(songId, {
+      blocks: nextBlocks,
+      updatedAt: now,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+}
+
+export async function reorderSongBlocks(
+  songId: string,
+  orderedBlockIds: string[],
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  const now = nextWalTimestamp();
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(songId);
+    if (!song || song.deletedAt !== null) return;
+
+    const byId = new Map(song.blocks.map((b) => [b.id, b]));
+    const nextBlocks: SongBlock[] = [];
+    const seen = new Set<string>();
+
+    for (const id of orderedBlockIds) {
+      const block = byId.get(id);
+      if (block && !seen.has(id)) {
+        nextBlocks.push(block);
+        seen.add(id);
+      }
+    }
+
+    for (const block of song.blocks) {
+      if (!seen.has(block.id)) {
+        nextBlocks.push(block);
+      }
+    }
+
+    await database.songs.update(songId, {
+      blocks: nextBlocks,
+      updatedAt: now,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+}

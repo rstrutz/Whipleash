@@ -24,7 +24,7 @@ export function SyncBanners() {
 
   return (
     <div className="shrink-0 divide-y divide-zinc-800/80 border-b border-zinc-800/80">
-      {/* Live Sequential Option A Media Caching Progress */}
+      {/* Live Sequential Media Caching Progress */}
       {showCachingBar && progress && (
         <div
           role="status"

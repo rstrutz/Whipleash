@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react';
-import { StickyNote } from 'lucide-react';
+import { Folder as FolderIcon } from 'lucide-react';
 import type { Folder, Song, SongStatus } from '../../db/schema';
 
 interface SongRowProps {
@@ -39,7 +39,6 @@ export function SongRow({
   compact = false,
 }: SongRowProps) {
   const statusInfo = song.metadata.status ? STATUS_STYLE[song.metadata.status] : null;
-  const hasQuickNote = song.quickNote.trim().length > 0;
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -63,7 +62,6 @@ export function SongRow({
           : 'bg-transparent hover:bg-[#141417]'
       }`}
     >
-      {/* Top Line: Song Title + Micro-badges */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span
@@ -75,7 +73,7 @@ export function SongRow({
           </span>
 
           {song.metadata.artist && !compact && (
-            <span className="hidden truncate text-xs text-zinc-500 sm:inline">
+            <span className="hidden truncate text-xs text-zinc-400 sm:inline">
               · {song.metadata.artist}
             </span>
           )}
@@ -113,35 +111,23 @@ export function SongRow({
             <span className="hidden items-center gap-1 rounded bg-zinc-900/90 px-1.5 py-0.5 text-[10.5px] text-zinc-400 ring-1 ring-zinc-800/80 md:inline-flex">
               {folder ? (
                 <>
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: folder.color }}
-                  />
+                  <FolderIcon className="h-2.5 w-2.5 text-amber-400" />
                   <span className="max-w-[84px] truncate">{folder.name}</span>
                 </>
               ) : (
-                <span className="text-zinc-500">Unfiled</span>
+                <span className="text-zinc-400">Unfiled</span>
               )}
             </span>
-          )}
-
-          {hasQuickNote && (
-            <StickyNote
-              className="h-3 w-3 text-amber-400/75"
-              aria-label="Has quick note"
-            />
           )}
         </div>
       </div>
 
-      {/* Compact mobile/sidebar artist subtitle if present */}
       {song.metadata.artist && (
-        <div className={`mt-0.5 truncate text-[11.5px] text-zinc-500 ${compact ? '' : 'sm:hidden'}`}>
+        <div className={`mt-0.5 truncate text-[11.5px] text-zinc-400 ${compact ? '' : 'sm:hidden'}`}>
           {song.metadata.artist}
         </div>
       )}
 
-      {/* Directly beneath Song Title: subtle clickable Tag Pills */}
       {song.tags.length > 0 && (
         <div className="mt-1 flex flex-wrap items-center gap-1">
           {song.tags.map((tag) => {

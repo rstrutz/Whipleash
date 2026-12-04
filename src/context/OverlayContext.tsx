@@ -25,16 +25,14 @@ interface OverlayContextValue {
   openShortcuts: () => void;
   closeShortcuts: () => void;
   registerBlockingModal: (id: string, onClose: () => void) => () => void;
-  registerQuickNote: (onClose: () => void) => () => void;
   registerPdfReader: (onClose: () => void) => () => void;
   /**
-   * Deterministic 6-layer Esc dismissal (strictly 1 layer per call, NEVER leaves song):
+   * Deterministic Esc dismissal (strictly 1 layer per call, NEVER leaves song):
    * 1. Active <input>/<textarea>/<select>/contenteditable -> .blur()
    * 2. Top blocking modal/dialog (including Image Lightbox) -> close
    * 3. Quick Search overlay -> close
-   * 4. Quick-Note slide-over drawer -> flush & close
-   * 5. Pop-Out PDF Side Reader (desktop pane or mobile modal) -> close
-   * 6. Nothing open -> no-op
+   * 4. Pop-Out PDF Side Reader (desktop pane or mobile modal) -> close
+   * 5. Nothing open -> no-op
    */
   dismissTopLayer: () => boolean;
 }
@@ -48,7 +46,6 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
 
   const modalStackRef = useRef<ModalEntry[]>([]);
   const quickSearchOpenRef = useRef(false);
-  const quickNoteCloseRef = useRef<(() => void) | null>(null);
   const pdfReaderCloseRef = useRef<(() => void) | null>(null);
 
   quickSearchOpenRef.current = quickSearchOpen;
@@ -63,15 +60,6 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     return () => {
       modalStackRef.current = modalStackRef.current.filter((m) => m.id !== id);
       setModalIds(modalStackRef.current.map((m) => m.id));
-    };
-  }, []);
-
-  const registerQuickNote = useCallback((onClose: () => void) => {
-    quickNoteCloseRef.current = onClose;
-    return () => {
-      if (quickNoteCloseRef.current === onClose) {
-        quickNoteCloseRef.current = null;
-      }
     };
   }, []);
 
@@ -92,39 +80,33 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
 
   const dismissTopLayer = useCallback((): boolean => {
-    // Layer 1: Active <input> / <textarea> / <select> / contenteditable -> .blur() and stop
+    // Layer 1: Active <input> / <textarea> / <select> / contenteditable -> .blur()
     const blurrable = getBlurrableActiveElement();
     if (blurrable) {
       blurrable.blur();
       return true;
     }
 
-    // Layer 2: Blocking modal / dialog (LIFO) -> close modal and stop
+    // Layer 2: Blocking modal / dialog (LIFO) -> close modal
     if (modalStackRef.current.length > 0) {
       const top = modalStackRef.current[modalStackRef.current.length - 1];
       top.onClose();
       return true;
     }
 
-    // Layer 3: Quick Search overlay -> close search and stop
+    // Layer 3: Quick Search overlay -> close search
     if (quickSearchOpenRef.current) {
       setQuickSearchOpen(false);
       return true;
     }
 
-    // Layer 4: Quick-Note slide-over drawer -> flush & close drawer and stop
-    if (quickNoteCloseRef.current) {
-      quickNoteCloseRef.current();
-      return true;
-    }
-
-    // Layer 5: Pop-Out PDF Side Reader (desktop pane or mobile modal) -> close reader and stop
+    // Layer 4: Pop-Out PDF Side Reader (desktop pane or mobile modal) -> close reader
     if (pdfReaderCloseRef.current) {
       pdfReaderCloseRef.current();
       return true;
     }
 
-    // Layer 6: Nothing open -> no-op
+    // Layer 5: Nothing open -> no-op
     return false;
   }, []);
 
@@ -141,7 +123,6 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       openShortcuts,
       closeShortcuts,
       registerBlockingModal,
-      registerQuickNote,
       registerPdfReader,
       dismissTopLayer,
     }),
@@ -155,7 +136,6 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       openShortcuts,
       closeShortcuts,
       registerBlockingModal,
-      registerQuickNote,
       registerPdfReader,
       dismissTopLayer,
     ],
@@ -172,9 +152,6 @@ export function useOverlay(): OverlayContextValue {
   return ctx;
 }
 
-/**
- * Registers a blocking modal (Layer 2) in OverlayContext while `open` is true.
- */
 export function useRegisterBlockingModal(
   id: string,
   open: boolean,
@@ -190,23 +167,6 @@ export function useRegisterBlockingModal(
   }, [id, open, registerBlockingModal]);
 }
 
-/**
- * Registers the Quick-Note drawer (Layer 4) in OverlayContext while `open` is true.
- */
-export function useRegisterQuickNote(open: boolean, onClose: () => void): void {
-  const { registerQuickNote } = useOverlay();
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  useEffect(() => {
-    if (!open) return;
-    return registerQuickNote(() => onCloseRef.current());
-  }, [open, registerQuickNote]);
-}
-
-/**
- * Registers the Pop-Out PDF Side Reader (Layer 5) in OverlayContext while `open` is true.
- */
 export function useRegisterPdfReader(open: boolean, onClose: () => void): void {
   const { registerPdfReader } = useOverlay();
   const onCloseRef = useRef(onClose);

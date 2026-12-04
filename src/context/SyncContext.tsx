@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
+import { getSyncKV } from '../db/syncKV';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   connectGoogleDriveSync,
@@ -24,12 +25,20 @@ import {
   countPendingDirtyRecords,
   downloadSingleMediaOnDemand,
   hasPendingDirtyRecords,
-  LAST_SYNC_KV_KEY,
   runSync,
+  type DownloadMediaFailureReason,
   type SyncConflictItem,
   type SyncProgress,
   type SyncRunResult,
 } from '../sync/syncEngine';
+
+export type SyncTriggerReason =
+  | 'manual'
+  | 'focus'
+  | 'online'
+  | 'auto-pull'
+  | 'connect'
+  | 'post-edit';
 
 export type SyncPillStatus =
   | 'offline'
@@ -56,10 +65,12 @@ interface SyncContextValue {
   requestPersistentStorage: () => Promise<PersistentStorageState>;
   connectGoogleDrive: (clientIdOverride?: string) => ConnectLaunchResult;
   disconnectGoogleDrive: () => void;
-  syncNow: () => Promise<SyncRunResult>;
+  syncNow: (reason?: SyncTriggerReason) => Promise<SyncRunResult>;
   downloadLargeMedia: (
     mediaId: string,
-  ) => Promise<{ ok: true; size: number } | { ok: false; reason: string; message?: string }>;
+  ) => Promise<
+    { ok: true; size: number } | { ok: false; reason: DownloadMediaFailureReason; message?: string }
+  >;
   dismissConflicts: () => void;
   dismissReconnectBanner: () => void;
   clearSyncError: () => void;
@@ -84,17 +95,16 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
   const syncingRef = useRef(false);
 
-  // Live Dexie reads for lastSyncAt & pending dirty count
   const lastSyncRaw = useLiveQuery(async () => {
-    const row = await db.syncKV.get(LAST_SYNC_KV_KEY);
-    return row?.value ? Number(row.value) : null;
+    const val = await getSyncKV('lastSyncAt', db);
+    return typeof val === 'number' && Number.isFinite(val) ? val : null;
   }, []);
-  const lastSyncAt = lastSyncRaw && Number.isFinite(lastSyncRaw) ? lastSyncRaw : null;
+  const lastSyncAt = lastSyncRaw ?? null;
 
   const pendingDirtyCount =
     useLiveQuery(async () => countPendingDirtyRecords(db), []) ?? 0;
 
-  const syncNow = useCallback(async (): Promise<SyncRunResult> => {
+  const syncNow = useCallback(async (_reason: SyncTriggerReason = 'manual'): Promise<SyncRunResult> => {
     if (syncingRef.current) {
       return {
         status: 'busy',
@@ -143,7 +153,6 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Subscribe to OAuth token updates from GIS popup or expiry
   useEffect(() => {
     return subscribeAuth((token, authErr) => {
       if (authErr) {
@@ -155,22 +164,19 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       if (valid) {
         setReconnectNeeded(false);
         setSyncError(null);
-        // Automatically kick off sync right after connecting/reconnecting
-        void syncNow();
+        void syncNow('connect');
       }
     });
   }, [syncNow]);
 
-  // If app just returned from an iOS standalone OAuth implicit redirect, resume sync
   useEffect(() => {
     if (consumeOAuthJustReturnedFlag() && getValidAccessToken()) {
       setHasValidToken(true);
       setReconnectNeeded(false);
-      void syncNow();
+      void syncNow('connect');
     }
   }, [syncNow]);
 
-  // Periodically check whether an active session token has expired
   useEffect(() => {
     const checkExpiry = () => {
       const token = getTokenState();
@@ -191,20 +197,19 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(interval);
   }, []);
 
-  // Gentle non-blocking auto-sync on focus / online ONLY when valid token & dirty records exist
   useEffect(() => {
-    const tryGentleAutoSync = async () => {
+    const tryGentleAutoSync = async (reason: 'focus' | 'online') => {
       if (!navigator.onLine) return;
       if (!getValidAccessToken()) return;
       if (syncingRef.current) return;
       const dirty = await hasPendingDirtyRecords(db);
       if (dirty) {
-        void syncNow();
+        void syncNow(reason);
       }
     };
 
-    const onFocus = () => void tryGentleAutoSync();
-    const onOnline = () => void tryGentleAutoSync();
+    const onFocus = () => void tryGentleAutoSync('focus');
+    const onOnline = () => void tryGentleAutoSync('online');
 
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onOnline);
@@ -214,7 +219,6 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     };
   }, [syncNow]);
 
-  // Persistent storage request on boot + first user gesture (iOS/Chrome hardening)
   const requestPersistentStorage = useCallback(async (): Promise<PersistentStorageState> => {
     if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
       setPersistentStorage('unsupported');
@@ -241,7 +245,6 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void requestPersistentStorage();
 
-    // Retry once on first user interaction in case browser requires user gesture
     const onFirstGesture = () => {
       void requestPersistentStorage();
       window.removeEventListener('pointerdown', onFirstGesture);
@@ -250,7 +253,6 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('pointerdown', onFirstGesture);
   }, [requestPersistentStorage]);
 
-  // SYNCHRONOUS OAuth launch for onClick handlers (zero await before requestAccessToken)
   const connectGoogleDrive = useCallback(
     (clientIdOverride?: string): ConnectLaunchResult => {
       setSyncError(null);
