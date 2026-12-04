@@ -399,7 +399,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     return subscribeSyncChannel((msg) => {
       if (msg.type === 'ACCOUNT_RESET') {
         clearAllPendingFlushes();
-        audioCoordinator.pauseAll();
+        audioCoordinator.stopAll();
         try {
           document.querySelectorAll('audio').forEach((el) => {
             if (!el.paused) el.pause();

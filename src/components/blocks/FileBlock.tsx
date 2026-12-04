@@ -70,7 +70,7 @@ export function FileBlock({ block, headerSlotEl }: FileBlockProps) {
         <button
           type="button"
           onClick={() => setLightboxOpen(true)}
-          className="inline-flex h-8 items-center gap-1 rounded-md bg-surface-2 px-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
         >
           <ZoomIn className="h-3.5 w-3.5 text-accent" />
           <span className="hidden sm:inline">Zoom</span>
@@ -80,7 +80,7 @@ export function FileBlock({ block, headerSlotEl }: FileBlockProps) {
         href={url}
         download={fileName}
         title={`Download ${fileName}`}
-        className="inline-flex h-8 items-center gap-1 rounded-md bg-surface-2 px-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
       >
         <Download className="h-3.5 w-3.5 text-success" />
         <span className="hidden sm:inline">Save</span>
@@ -131,7 +131,7 @@ export function FileBlock({ block, headerSlotEl }: FileBlockProps) {
           <a
             href={url}
             download={fileName}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
           >
             <Download className="h-3.5 w-3.5 text-success" />
             <span>Download</span>

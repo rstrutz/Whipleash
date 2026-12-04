@@ -11,7 +11,7 @@ export interface AccountSwitchOptions {
 }
 
 function pauseAllDomAudioElements(): void {
-  audioCoordinator.pauseAll();
+  audioCoordinator.stopAll();
   if (typeof document === 'undefined') return;
   try {
     const audioEls = document.querySelectorAll('audio');

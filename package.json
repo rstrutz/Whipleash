@@ -10,7 +10,9 @@
     "test": "vitest run",
     "build": "vite build",
     "preview": "vite preview --port 4173 --strictPort",
-    "check:precache": "node scripts/check-precache.mjs"
+    "check:precache": "node scripts/check-precache.mjs",
+    "check:guardrails": "node scripts/check-guardrails.mjs",
+    "verify": "npm run lint && npm run typecheck && npx vitest run && npm run build && npm run check:precache && npm run check:guardrails"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

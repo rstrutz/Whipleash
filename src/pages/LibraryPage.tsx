@@ -340,93 +340,97 @@ export function LibraryPage() {
             </div>
           )}
 
-          {/* 3. Compact 1-Line Control Strip: Search + [Sort] + [Filter / Tags (N)] + [+ Song/Import] */}
-          <div className="flex flex-wrap items-center gap-2">
+          {/* 3. Control Strip: Full-width Search row on < sm, compact 1-line row on >= sm */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <SearchInput value={searchQuery} onChange={setSearchQuery} />
 
-            {/* Sort Dropdown (5 modes persisted in whipleash:libraryContext) */}
-            <DropdownMenu
-              align="right"
-              menuLabel="Sort songs"
-              menuWidthClass="w-48"
-              menuTestId="library-sort-menu"
-              items={LIBRARY_SORT_OPTIONS.map((opt) => ({
-                id: `sort-${opt.value}`,
-                label: opt.label,
-                icon: (
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      sortBy === opt.value ? 'bg-accent-bg' : 'bg-transparent'
-                    }`}
-                  />
-                ),
-                onSelect: () => setSortBy(opt.value),
-              }))}
-              trigger={({ toggle, ariaProps }) => (
-                <button
-                  type="button"
-                  data-testid="library-sort-select"
-                  onClick={toggle}
-                  aria-label="Sort songs"
-                  {...ariaProps}
-                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 md:min-h-[34px]"
-                >
-                  <ArrowUpDown className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-                  <span>
-                    {LIBRARY_SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? 'Sort'}
+            <div className="flex items-center gap-2 sm:shrink-0">
+              {/* Sort Dropdown (5 modes persisted in whipleash:libraryContext) */}
+              <DropdownMenu
+                align="right"
+                menuLabel="Sort songs"
+                menuWidthClass="w-48"
+                menuTestId="library-sort-menu"
+                items={LIBRARY_SORT_OPTIONS.map((opt) => ({
+                  id: `sort-${opt.value}`,
+                  label: opt.label,
+                  icon: (
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        sortBy === opt.value ? 'bg-accent-bg' : 'bg-transparent'
+                      }`}
+                    />
+                  ),
+                  onSelect: () => setSortBy(opt.value),
+                }))}
+                trigger={({ toggle, ariaProps }) => (
+                  <button
+                    type="button"
+                    data-testid="library-sort-select"
+                    onClick={toggle}
+                    aria-label="Sort songs"
+                    {...ariaProps}
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-between gap-1.5 rounded-lg border border-border-subtle bg-canvas px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 sm:flex-none md:min-h-[34px] md:px-2.5"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <ArrowUpDown className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+                      <span>
+                        {LIBRARY_SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? 'Sort'}
+                      </span>
+                    </span>
+                    <ChevronDown className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+                  </button>
+                )}
+              />
+
+              {/* Collapsible Filter / Tags Drawer Button */}
+              <button
+                type="button"
+                data-testid="library-filter-drawer-btn"
+                aria-expanded={filterDrawerOpen}
+                onClick={() => setFilterDrawerOpen((v) => !v)}
+                className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] md:px-2.5 ${
+                  filterDrawerOpen || activeFilterCount > 0
+                    ? 'border-accent-border bg-accent-soft text-accent'
+                    : 'border-border-subtle bg-canvas text-ink-secondary hover:bg-surface-2 hover:text-ink-primary'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Filter</span>
+                {activeFilterCount > 0 && (
+                  <span className="rounded-full bg-accent-bg px-1.5 py-0.5 text-[10px] font-semibold text-accent-fg tabular-nums leading-none">
+                    {activeFilterCount}
                   </span>
-                  <ChevronDown className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-                </button>
-              )}
-            />
+                )}
+                {filterDrawerOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
 
-            {/* Collapsible Filter / Tags Drawer Button */}
-            <button
-              type="button"
-              data-testid="library-filter-drawer-btn"
-              aria-expanded={filterDrawerOpen}
-              onClick={() => setFilterDrawerOpen((v) => !v)}
-              className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] ${
-                filterDrawerOpen || activeFilterCount > 0
-                  ? 'border-accent-border bg-accent-soft text-accent'
-                  : 'border-border-subtle bg-canvas text-ink-secondary hover:bg-surface-2 hover:text-ink-primary'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Filter</span>
-              {activeFilterCount > 0 && (
-                <span className="rounded-full bg-accent-bg px-1.5 py-0.5 text-[10px] font-semibold text-accent-fg tabular-nums leading-none">
-                  {activeFilterCount}
-                </span>
-              )}
-              {filterDrawerOpen ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-            </button>
-
-            {/* Library Song List + Dropdown: New Song · Import .whipleash */}
-            <DropdownMenu
-              align="right"
-              menuLabel="Add song or import"
-              menuTestId="library-plus-menu"
-              items={songListPlusItems}
-              trigger={({ toggle, ariaProps }) => (
-                <button
-                  type="button"
-                  data-testid="library-plus-btn"
-                  onClick={toggle}
-                  aria-label="New song or import"
-                  {...ariaProps}
-                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg bg-accent-bg px-2.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
-                >
-                  <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                  <span className="hidden sm:inline">Add</span>
-                </button>
-              )}
-            />
+              {/* Library Song List + Dropdown: New Song · Import .whipleash */}
+              <DropdownMenu
+                align="right"
+                menuLabel="Add song or import"
+                menuTestId="library-plus-menu"
+                items={songListPlusItems}
+                trigger={({ toggle, ariaProps }) => (
+                  <button
+                    type="button"
+                    data-testid="library-plus-btn"
+                    onClick={toggle}
+                    aria-label="New song or import"
+                    {...ariaProps}
+                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px] md:min-w-0 md:px-2.5"
+                  >
+                    <Plus className="h-4 w-4 stroke-[2.5] md:h-3.5 md:w-3.5" />
+                    <span className="hidden sm:inline">Add</span>
+                  </button>
+                )}
+              />
+            </div>
           </div>
 
           {/* Active Dismissible Filter Chips (Always visible even when drawer is collapsed) */}
@@ -439,7 +443,7 @@ export function LibraryPage() {
                 <button
                   type="button"
                   onClick={() => setStatusFilter('all')}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${STATUS_STYLE[statusFilter].badgeClass}`}
+                  className={`inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 py-1 text-xs font-medium ring-1 md:min-h-[28px] md:px-2.5 md:py-0.5 md:text-[11px] ${STATUS_STYLE[statusFilter].badgeClass}`}
                 >
                   <span>Status: {STATUS_STYLE[statusFilter].label}</span>
                   <X className="h-3 w-3" />
@@ -450,7 +454,7 @@ export function LibraryPage() {
                   key={tag.toLowerCase()}
                   type="button"
                   onClick={() => toggleTag(tag)}
-                  className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-medium text-accent ring-1 ring-accent-border"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent ring-1 ring-accent-border md:min-h-[28px] md:px-2.5 md:py-0.5 md:text-[11px]"
                 >
                   <span>#{tag}</span>
                   <X className="h-3 w-3" />
@@ -459,7 +463,7 @@ export function LibraryPage() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="text-[11px] font-medium text-ink-secondary underline underline-offset-2 hover:text-ink-primary"
+                className="inline-flex min-h-[44px] items-center px-2 text-xs font-medium text-ink-secondary underline underline-offset-2 hover:text-ink-primary md:min-h-[28px] md:px-1 md:text-[11px]"
               >
                 Clear all
               </button>
@@ -481,7 +485,7 @@ export function LibraryPage() {
                   type="button"
                   aria-pressed={statusFilter === 'all'}
                   onClick={() => setStatusFilter('all')}
-                  className={`min-h-[30px] rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 transition-colors ${
+                  className={`min-h-[44px] min-w-[44px] rounded-full px-3 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[30px] md:min-w-0 md:px-2.5 md:py-0.5 md:text-[11px] ${
                     statusFilter === 'all'
                       ? 'bg-accent-soft text-accent ring-accent-border'
                       : 'bg-surface-2 text-ink-secondary ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
@@ -498,7 +502,7 @@ export function LibraryPage() {
                       data-testid={`status-filter-${opt.value}`}
                       aria-pressed={active}
                       onClick={() => setStatusFilter(active ? 'all' : opt.value)}
-                      className={`min-h-[30px] rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 transition-colors ${
+                      className={`min-h-[44px] rounded-full px-3 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[30px] md:px-2.5 md:py-0.5 md:text-[11px] ${
                         active
                           ? STATUS_STYLE[opt.value].activeFilterClass
                           : 'bg-surface-2 text-ink-secondary ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
@@ -559,7 +563,7 @@ export function LibraryPage() {
                   <button
                     type="button"
                     onClick={clearFilters}
-                    className="mt-4 min-h-[38px] rounded-md border border-border-strong bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover"
+                    className="mt-4 min-h-[44px] rounded-md border border-border-strong bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[36px]"
                   >
                     Clear filters
                   </button>
@@ -579,7 +583,7 @@ export function LibraryPage() {
                   <button
                     type="button"
                     onClick={openNewSongModal}
-                    className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+                    className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[38px]"
                   >
                     <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                     <span>New Song</span>

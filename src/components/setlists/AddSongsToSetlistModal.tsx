@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Plus, Search, X } from 'lucide-react';
 import type { Setlist, Song } from '../../db/schema';
 import { addSongsToSetlist } from '../../db/mutations';
-import { filterSongs } from '../../utils/songFilter';
+import { filterAndSortLibrarySongs } from '../../utils/libraryState';
 import { formatUserError } from '../../utils/errors';
 import { Modal } from '../ui/Modal';
 
@@ -45,11 +45,12 @@ export function AddSongsToSetlistModal({
 
   const matchingSongs = useMemo(
     () =>
-      filterSongs(songs, {
+      filterAndSortLibrarySongs(songs, {
         activeFolderId: 'all',
         searchQuery: query,
         selectedTags: [],
-        sortBy: 'titleAsc',
+        status: 'all',
+        sort: 'titleAsc',
       }),
     [songs, query],
   );

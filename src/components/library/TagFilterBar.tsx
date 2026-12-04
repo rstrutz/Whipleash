@@ -51,7 +51,7 @@ export function TagFilterBar({
             type="button"
             onClick={() => onToggleTag(tag.label)}
             aria-pressed={active}
-            className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+            className={`inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition-colors md:min-h-[30px] md:px-2.5 md:py-0.5 md:text-[11px] ${
               active
                 ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                 : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
@@ -69,7 +69,7 @@ export function TagFilterBar({
         <button
           type="button"
           onClick={onClearFilters}
-          className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-border-strong bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+          className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border-strong bg-canvas px-3 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[30px] md:px-2.5 md:py-0.5 md:text-[11px]"
         >
           <X className="h-3 w-3" />
           <span>Clear all</span>

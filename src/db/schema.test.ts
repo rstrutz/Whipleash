@@ -14,7 +14,6 @@ import {
   isUnknownSongBlock,
   isYoutubeBlock,
   KNOWN_SONG_BLOCK_TYPES,
-  parseSongBlock,
   SUPPORTED_SCHEMA_VERSION,
   type AudioBlock,
   type ChordsBlock,
@@ -29,6 +28,8 @@ import {
   type UnknownSongBlock,
   type YoutubeBlock,
 } from './schema';
+import { SyncValidationError } from '../sync/errors';
+import { validateSongBlock } from '../sync/validators';
 
 const SAMPLE_LYRICS: LyricsBlock = {
   id: 'b-lyrics',
@@ -193,11 +194,11 @@ describe('V2 SongBlock schema & type guards', () => {
     expect(ALL_BLOCKS.filter(isUnknownSongBlock)).toEqual([SAMPLE_UNKNOWN]);
   });
 
-  it('parses all 9 known blocks and preserves future UnknownSongBlock payloads losslessly', () => {
+  it('validates all 9 known blocks and preserves future UnknownSongBlock payloads losslessly', () => {
     for (const block of ALL_KNOWN_BLOCKS) {
-      const parsed = parseSongBlock(structuredClone(block));
+      const parsed = validateSongBlock(structuredClone(block));
       expect(parsed).toEqual(block);
-      expect(parsed && isKnownSongBlock(parsed)).toBe(true);
+      expect(isKnownSongBlock(parsed)).toBe(true);
     }
 
     const futureRaw = {
@@ -209,9 +210,8 @@ describe('V2 SongBlock schema & type guards', () => {
       nested: { muted: false },
     };
 
-    const parsedUnknown = parseSongBlock(futureRaw);
-    expect(parsedUnknown).not.toBeNull();
-    expect(parsedUnknown && isUnknownSongBlock(parsedUnknown)).toBe(true);
+    const parsedUnknown = validateSongBlock(futureRaw);
+    expect(isUnknownSongBlock(parsedUnknown)).toBe(true);
     expect(parsedUnknown).toEqual({
       ...futureRaw,
       __unknownRaw: true,
@@ -231,16 +231,18 @@ describe('V2 SongBlock schema & type guards', () => {
     expect(isKnownSongBlock(collidingUnknown)).toBe(false);
     expect(isLyricsBlock(collidingUnknown)).toBe(false);
 
-    const reparsed = parseSongBlock(collidingUnknown);
+    const reparsed = validateSongBlock(collidingUnknown);
     expect(reparsed).toEqual(collidingUnknown);
   });
 
-  it('returns null for malformed non-object or missing-identity inputs', () => {
-    expect(parseSongBlock(null)).toBeNull();
-    expect(parseSongBlock('lyrics')).toBeNull();
-    expect(parseSongBlock([])).toBeNull();
-    expect(parseSongBlock({ type: 'lyrics', content: 'no id' })).toBeNull();
-    expect(parseSongBlock({ id: 'b1', content: 'no type' })).toBeNull();
-    expect(parseSongBlock({ id: 'b2', type: 'youtube' })).toBeNull();
+  it('throws SyncValidationError for malformed non-object or missing-identity inputs', () => {
+    expect(() => validateSongBlock(null)).toThrow(SyncValidationError);
+    expect(() => validateSongBlock('lyrics')).toThrow(SyncValidationError);
+    expect(() => validateSongBlock([])).toThrow(SyncValidationError);
+    expect(() => validateSongBlock({ type: 'lyrics', content: 'no id' })).toThrow(
+      SyncValidationError,
+    );
+    expect(() => validateSongBlock({ id: 'b1', content: 'no type' })).toThrow(SyncValidationError);
+    expect(() => validateSongBlock({ id: 'b2', type: 'youtube' })).toThrow(SyncValidationError);
   });
 });

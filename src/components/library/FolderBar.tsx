@@ -69,7 +69,7 @@ export function FolderBar({
           aria-selected={activeFolderId === 'all'}
           data-testid="folder-pill-all"
           onClick={() => onSelectFolder('all')}
-          className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] ${
+          className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] ${
             activeFolderId === 'all'
               ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
               : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -86,7 +86,7 @@ export function FolderBar({
           aria-selected={activeFolderId === 'unfiled'}
           data-testid="folder-pill-unfiled"
           onClick={() => onSelectFolder('unfiled')}
-          className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] ${
+          className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] ${
             activeFolderId === 'unfiled'
               ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
               : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -109,7 +109,7 @@ export function FolderBar({
               aria-selected={isActive}
               data-testid={`folder-pill-${folder.id}`}
               onClick={() => onSelectFolder(folder.id)}
-              className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] ${
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] ${
                 isActive
                   ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                   : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -140,7 +140,7 @@ export function FolderBar({
             aria-label="New folder or import"
             title="New Folder or Import .whipleash"
             {...ariaProps}
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-dashed border-border-strong bg-canvas text-ink-secondary transition-colors hover:border-accent hover:bg-surface-2 hover:text-accent md:h-[34px] md:w-auto md:gap-1 md:px-2.5"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-dashed border-border-strong bg-canvas text-ink-secondary transition-colors hover:border-accent hover:bg-surface-2 hover:text-accent md:h-[34px] md:w-auto md:gap-1 md:px-2.5"
           >
             <Plus className="h-4 w-4" />
             <span className="hidden text-xs font-medium md:inline">Folder</span>

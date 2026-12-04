@@ -21,9 +21,10 @@ export function useSongs(): Song[] | undefined {
   }, []);
 }
 
-export function useBinCount(): number {
+export function useBinCount(enabled = true): number {
   return (
     useLiveQuery(async () => {
+      if (!enabled) return 0;
       const [songs, folders] = await Promise.all([
         db.songs.toArray(),
         db.folders.toArray(),
@@ -31,7 +32,7 @@ export function useBinCount(): number {
       const binnedSongs = songs.filter((s) => s.deletedAt !== null && s.purgedAt == null).length;
       const binnedFolders = folders.filter((f) => f.deletedAt !== null && f.purgedAt == null).length;
       return binnedSongs + binnedFolders;
-    }, []) ?? 0
+    }, [enabled]) ?? 0
   );
 }
 

@@ -36,3 +36,6 @@ jobs:
 
       - name: Check Workbox precache hygiene
         run: npm run check:precache
+
+      - name: Check V2 architectural guardrails
+        run: npm run check:guardrails

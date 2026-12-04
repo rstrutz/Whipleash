@@ -35,7 +35,6 @@ interface AppShellProps {
 export function AppShell({ children }: AppShellProps) {
   const location = useLocation();
   const isDesktop = useIsDesktop();
-  const binCount = useBinCount();
   const { theme, toggleTheme } = useTheme();
   const { defaultRoute, openNewSongModal } = useLibraryFilter();
   const {
@@ -91,6 +90,8 @@ export function AppShell({ children }: AppShellProps) {
   // On mobile (< 768px), SongPage renders its own slim ~96px header & hides AppShell top + bottom bars
   const hideMobileShellBars = !isDesktop && isSongRoute;
   const showDesktopBinPill = isDesktop && (isHomeRoute || isLibraryExactRoute);
+  const needsBinCount = showDesktopBinPill || (!isDesktop && !hideMobileShellBars) || toolsSheetOpen;
+  const binCount = useBinCount(needsBinCount);
 
   const plusDropdownItems: DropdownMenuItem[] = [
     {

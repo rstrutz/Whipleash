@@ -240,7 +240,7 @@ export function SortableBlockCard({
               type="button"
               data-testid={`stub-focus-btn-${block.id}`}
               onClick={() => onFocusPoppedOut(block.id)}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
             >
               <ExternalLink className="h-3 w-3 text-accent" />
               <span>Focus</span>
@@ -249,7 +249,7 @@ export function SortableBlockCard({
               type="button"
               data-testid={`stub-dock-btn-${block.id}`}
               onClick={() => onDockBlock(block.id)}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-accent-soft px-2.5 py-1 text-[11px] font-medium text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-md bg-accent-soft px-2.5 py-1 text-[11px] font-medium text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px]"
             >
               <PanelRightClose className="h-3 w-3" />
               <span>Dock</span>

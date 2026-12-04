@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
+import rehearsalFixtureDataUrl from '../../tests/fixtures/rehearsal-fixture.whipleash.zip?inline';
 import { WhipleashDB } from '../db';
 import type { Setlist, Song } from '../db/schema';
 import {
@@ -255,5 +256,41 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
         expect(futureRes.foundVersion).toBe(3);
       }
     }
+  });
+
+  it('validates and imports the deterministic rehearsal-fixture.whipleash.zip cleanly', async () => {
+    const base64 = rehearsalFixtureDataUrl.split(',')[1] ?? '';
+    const binaryStr = atob(base64);
+    const bytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i += 1) {
+      bytes[i] = binaryStr.charCodeAt(i);
+    }
+
+    const fixtureFile = new File([bytes], 'rehearsal-fixture.whipleash.zip', {
+      type: 'application/zip',
+    });
+
+    const inspected = await inspectShareBundle(fixtureFile);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+
+    expect(inspected.bundle.manifest.schemaVersion).toBe(2);
+    expect(inspected.bundle.folders).toHaveLength(1);
+    expect(inspected.bundle.songs).toHaveLength(2);
+    expect(inspected.bundle.setlists).toHaveLength(1);
+    expect(inspected.bundle.mediaMetas).toHaveLength(3);
+
+    const coverMeta = inspected.bundle.mediaMetas.find((m) => m.mimeType === 'image/png');
+    expect(coverMeta).toBeDefined();
+    expect(coverMeta!.size).toBeLessThanOrEqual(30 * 1024);
+
+    const imported = await importShareBundle(inspected.bundle, { database: testDb });
+    expect(imported.importedFolderIds).toHaveLength(1);
+    expect(imported.importedSongIds).toHaveLength(2);
+    expect(imported.importedSetlistIds).toHaveLength(1);
+    expect(imported.importedMediaCount).toBe(3);
+
+    const importedSongs = await testDb.songs.toArray();
+    expect(importedSongs.every((s) => s.folderId === imported.importedFolderIds[0])).toBe(true);
   });
 });

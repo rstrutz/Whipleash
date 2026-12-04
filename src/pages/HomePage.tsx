@@ -153,7 +153,7 @@ export function HomePage() {
               </div>
               <Link
                 to="/library"
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent-soft"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent-soft md:min-h-[32px] md:px-2"
               >
                 <span>All Library</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -177,7 +177,7 @@ export function HomePage() {
                   <button
                     type="button"
                     onClick={openNewSongModal}
-                    className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+                    className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[38px]"
                   >
                     <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                     <span>New Song</span>
@@ -270,7 +270,7 @@ export function HomePage() {
                         onClick={() => setShareTarget({ kind: 'folder', folderId: folder.id })}
                         aria-label={`Share folder ${folder.name}`}
                         title={`Share ${folder.name}`}
-                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100"
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 md:h-9 md:w-9"
                       >
                         <Share2 className="h-3.5 w-3.5" />
                       </button>
@@ -314,7 +314,7 @@ export function HomePage() {
                 </div>
                 <Link
                   to="/setlists"
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent-soft"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent-soft md:min-h-[32px] md:px-2"
                 >
                   <span>Manage</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -355,7 +355,7 @@ export function HomePage() {
                           }
                           aria-label={`Share setlist ${setlist.name}`}
                           title={`Share ${setlist.name}`}
-                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100"
+                          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 md:h-9 md:w-9"
                         >
                           <Share2 className="h-3.5 w-3.5" />
                         </button>

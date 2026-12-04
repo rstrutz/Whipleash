@@ -27,6 +27,8 @@ export function TagInput({
 
   const inputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
+  const escapeBlurRef = useRef(false);
+  const enterConsumedUntilRef = useRef(0);
 
   const [draft, setDraft] = useState('');
   const [isOpen, setIsOpen] = useState(false);
@@ -56,6 +58,35 @@ export function TagInput({
   useRegisterDismissibleDropdown(`tag-input-dropdown-${inputId}`, dropdownVisible, () =>
     setIsOpen(false),
   );
+
+  // Prevent Chromium/IME/CDP separate `keypress` Enter (\r / keyCode 13) or implicit
+  // form `submit` events from submitting an enclosing <form> right after TagInput consumes Enter.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    const form = el.form;
+    const onKeyPress = (ev: globalThis.KeyboardEvent) => {
+      if (
+        (ev.key === 'Enter' || ev.key === '\r' || ev.keyCode === 13) &&
+        Date.now() <= enterConsumedUntilRef.current
+      ) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    };
+    const onFormSubmit = (ev: Event) => {
+      if (Date.now() <= enterConsumedUntilRef.current) {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+      }
+    };
+    el.addEventListener('keypress', onKeyPress);
+    form?.addEventListener('submit', onFormSubmit, { capture: true });
+    return () => {
+      el.removeEventListener('keypress', onKeyPress);
+      form?.removeEventListener('submit', onFormSubmit, { capture: true });
+    };
+  }, []);
 
   useEffect(() => {
     if (!dropdownVisible) return;
@@ -109,21 +140,40 @@ export function TagInput({
       return;
     }
 
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (dropdownVisible) {
+        setIsOpen(false);
+      } else {
+        escapeBlurRef.current = true;
+        updateDraft('');
+        e.currentTarget.blur();
+      }
+      return;
+    }
+
     if (e.key === 'Enter') {
-      const trimmed = draft.trim();
-      if (trimmed) {
+      if (dropdownVisible) {
+        enterConsumedUntilRef.current = Date.now() + 300;
         e.preventDefault();
-        const exactSuggestion =
-          dropdownVisible && filteredSuggestions[highlightIndex]
-            ? filteredSuggestions[highlightIndex]
-            : null;
-        if (exactSuggestion && exactSuggestion.toLowerCase() === trimmed.toLowerCase()) {
-          commitTags(exactSuggestion);
-        } else {
-          commitTags(trimmed);
+        e.stopPropagation();
+        const safeIndex = Math.min(highlightIndex, filteredSuggestions.length - 1);
+        const highlighted = filteredSuggestions[safeIndex];
+        if (highlighted) {
+          commitTags(highlighted);
+        } else if (draft.trim()) {
+          commitTags(draft.trim());
         }
         setIsOpen(false);
-      } else if (dropdownVisible) {
+        return;
+      }
+
+      const trimmed = draft.trim();
+      if (trimmed) {
+        enterConsumedUntilRef.current = Date.now() + 300;
+        e.preventDefault();
+        e.stopPropagation();
+        commitTags(trimmed);
         setIsOpen(false);
       }
       return;
@@ -180,9 +230,17 @@ export function TagInput({
               setHighlightIndex(0);
             }
           }}
-          onFocus={() => setIsOpen(true)}
-          onBlur={() => {
-            if (draft.trim()) {
+          onFocus={() => {
+            escapeBlurRef.current = false;
+            setIsOpen(true);
+          }}
+          onBlur={(e) => {
+            const wasEscapeBlur =
+              escapeBlurRef.current || e.currentTarget.dataset.escapeBlur === 'true';
+            escapeBlurRef.current = false;
+            if (wasEscapeBlur) {
+              updateDraft('');
+            } else if (draft.trim()) {
               commitTags(draft);
             }
             window.setTimeout(() => setIsOpen(false), 120);

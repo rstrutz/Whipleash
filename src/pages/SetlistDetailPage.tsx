@@ -7,7 +7,6 @@ import {
   Copy,
   GripVertical,
   ListMusic,
-  Minus,
   Pencil,
   Plus,
   Share2,
@@ -173,7 +172,7 @@ export function SetlistDetailPage() {
                 onClick={() => setShareOpen(true)}
                 aria-label="Share setlist"
                 title="Share setlist"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8"
               >
                 <Share2 className="h-3.5 w-3.5" />
               </button>
@@ -182,7 +181,7 @@ export function SetlistDetailPage() {
                 onClick={() => setEditOpen(true)}
                 aria-label="Edit setlist details"
                 title="Rename setlist"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-8 md:w-8"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-8 md:w-8"
               >
                 <Pencil className="h-3.5 w-3.5" />
               </button>
@@ -191,7 +190,7 @@ export function SetlistDetailPage() {
                 onClick={() => void handleDuplicate()}
                 aria-label="Duplicate setlist"
                 title="Duplicate setlist"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8"
               >
                 <Copy className="h-3.5 w-3.5" />
               </button>
@@ -200,7 +199,7 @@ export function SetlistDetailPage() {
                 onClick={() => setDeleteOpen(true)}
                 aria-label="Delete setlist"
                 title="Delete setlist"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-danger md:h-8 md:w-8"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-danger md:h-8 md:w-8"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -212,7 +211,7 @@ export function SetlistDetailPage() {
               <button
                 type="button"
                 onClick={() => setAddSongsOpen(true)}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
               >
                 <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                 <span>Add Songs</span>
@@ -221,10 +220,10 @@ export function SetlistDetailPage() {
               <button
                 type="button"
                 onClick={() => void handleAddDivider()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
               >
-                <Minus className="h-3.5 w-3.5 text-accent" />
-                <span>+ Add Divider</span>
+                <Plus className="h-3.5 w-3.5 text-accent" />
+                <span>Add Divider</span>
               </button>
             </div>
 
@@ -263,7 +262,7 @@ export function SetlistDetailPage() {
                 <button
                   type="button"
                   onClick={() => setAddSongsOpen(true)}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg hover:bg-accent-bg-hover"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg hover:bg-accent-bg-hover md:min-h-[36px]"
                 >
                   <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                   <span>Add Songs</span>
@@ -271,9 +270,10 @@ export function SetlistDetailPage() {
                 <button
                   type="button"
                   onClick={() => void handleAddDivider()}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover md:min-h-[36px]"
                 >
-                  <span>+ Add Divider</span>
+                  <Plus className="h-3.5 w-3.5 text-accent" />
+                  <span>Add Divider</span>
                 </button>
               </div>
             </div>

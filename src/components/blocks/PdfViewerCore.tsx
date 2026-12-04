@@ -8,6 +8,7 @@ import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
 import type { BlockReaderState } from '../../types/readerState';
 import { readPdfNightPaper, writePdfNightPaper } from '../../utils/libraryState';
+import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
 interface PdfViewerCoreProps {
   mediaId: string;
@@ -58,6 +59,7 @@ function PdfPageSlot({
           pageNumber={pageNumber}
           width={width}
           devicePixelRatio={devicePixelRatio}
+          suspense={false}
           renderTextLayer={false}
           renderAnnotationLayer={false}
           loading={
@@ -102,7 +104,13 @@ export function PdfViewerCore({
 }: PdfViewerCoreProps) {
   const { theme } = useTheme();
   const isDesktop = useIsDesktop();
-  const { url, loading: loadingBlob, error: blobError } = useMediaObjectUrl(mediaId);
+  const {
+    url,
+    mediaMeta,
+    blobExists,
+    loading: loadingBlob,
+    error: blobError,
+  } = useMediaObjectUrl(mediaId);
 
   const [parseError, setParseError] = useState<string | null>(null);
   const [offlineWorkerError, setOfflineWorkerError] = useState(false);
@@ -355,7 +363,7 @@ export function PdfViewerCore({
           onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}
           disabled={zoomIndex === 0}
           aria-label="Zoom out PDF"
-          className="p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[28px] md:min-w-[28px]"
         >
           <ZoomOut className="h-3.5 w-3.5" />
         </button>
@@ -363,7 +371,7 @@ export function PdfViewerCore({
           type="button"
           onClick={() => setZoomIndex(1)}
           title="Reset zoom to 100%"
-          className="border-x border-border-subtle px-1.5 py-0.5 text-[11px] font-medium text-ink-primary tabular-nums hover:bg-surface-2"
+          className="inline-flex min-h-[44px] items-center justify-center border-x border-border-subtle px-2 py-0.5 text-[11px] font-medium text-ink-primary tabular-nums hover:bg-surface-2 md:min-h-[28px] md:px-1.5"
         >
           {Math.round(zoom * 100)}%
         </button>
@@ -372,7 +380,7 @@ export function PdfViewerCore({
           onClick={() => setZoomIndex((i) => Math.min(ZOOM_STEPS.length - 1, i + 1))}
           disabled={zoomIndex === ZOOM_STEPS.length - 1}
           aria-label="Zoom in PDF"
-          className="p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[28px] md:min-w-[28px]"
         >
           <ZoomIn className="h-3.5 w-3.5" />
         </button>
@@ -386,7 +394,7 @@ export function PdfViewerCore({
           onClick={toggleNightPaper}
           aria-pressed={nightPaper}
           title="Toggle Dark Mode Night Paper"
-          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium ring-1 transition-colors ${
+          className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium ring-1 transition-colors md:min-h-[28px] md:min-w-0 md:px-2 ${
             nightPaper
               ? 'bg-accent-soft text-accent ring-accent-border'
               : 'bg-surface-2 text-ink-secondary ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
@@ -398,6 +406,14 @@ export function PdfViewerCore({
       )}
     </div>
   );
+
+  if (
+    blobExists === false &&
+    mediaMeta &&
+    (mediaMeta.syncStatus === 'remote-only' || mediaMeta.syncStatus === 'error')
+  ) {
+    return <LargeMediaDownloadCard mediaMeta={mediaMeta} />;
+  }
 
   return (
     <div
@@ -445,6 +461,7 @@ export function PdfViewerCore({
         ) : (
           <Document
             file={url}
+            suspense={false}
             onLoadSuccess={(pdf) => {
               setNumPages(pdf.numPages);
               const savedPage = initialStateRef.current?.pdfPage ?? 1;

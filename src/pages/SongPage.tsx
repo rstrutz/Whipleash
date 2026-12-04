@@ -191,12 +191,15 @@ export function SongPage() {
     if (mainScrollRef.current) {
       mainScrollRef.current.scrollTop = 0;
     }
-    audioCoordinator.pauseAll();
-
-    return () => {
-      audioCoordinator.pauseAll();
-    };
+    audioCoordinator.pauseChannel('media');
   }, [id, activeItemId]);
+
+  // Stop both media and click channels when leaving SongPage completely
+  useEffect(() => {
+    return () => {
+      audioCoordinator.stopAll();
+    };
+  }, []);
 
   // Reader continuity helpers
   const getReaderState = useCallback(
@@ -502,7 +505,7 @@ export function SongPage() {
 
   const navigateBack = useCallback(() => {
     flushTitle();
-    audioCoordinator.pauseAll();
+    audioCoordinator.stopAll();
     setPopOut(INITIAL_POPOUT_STATE);
     setAutoCollapsedByPopOut(false);
     navigate(traversal?.backTo ?? '/library');
@@ -512,7 +515,7 @@ export function SongPage() {
     (neighbor: TraversalNeighbor | null | undefined) => {
       if (!neighbor) return;
       flushTitle();
-      audioCoordinator.pauseAll();
+      audioCoordinator.pauseChannel('media');
       setPopOut(INITIAL_POPOUT_STATE);
       setAutoCollapsedByPopOut(false);
       navigate(neighbor.to);
@@ -676,7 +679,7 @@ export function SongPage() {
     setDeleting(true);
     setPageError(null);
     try {
-      audioCoordinator.pauseAll();
+      audioCoordinator.stopAll();
       setPopOut(INITIAL_POPOUT_STATE);
       setAutoCollapsedByPopOut(false);
       await deleteSong(song.id);
@@ -694,7 +697,7 @@ export function SongPage() {
     if (!song) return;
     setAddToSetlistOpen(false);
     try {
-      await addSongsToSetlist(targetSetlist.id, [song.id]);
+      await addSongsToSetlist(targetSetlist.id, [song.id], { [song.id]: song.title });
       showGlobalNotice('success', `Added “${song.title}” to ${targetSetlist.name}.`);
     } catch (err) {
       setPageError(formatUserError(err, 'Failed to add song to setlist.'));
@@ -1658,7 +1661,7 @@ export function SongPage() {
                 affectedSetlists={deleteAffectedSetlists}
                 onClose={() => setDeleteAffectedSetlists(null)}
                 onDeleted={() => {
-                  audioCoordinator.pauseAll();
+                  audioCoordinator.stopAll();
                   setPopOut(INITIAL_POPOUT_STATE);
                   setAutoCollapsedByPopOut(false);
                   navigate(traversal?.backTo ?? '/library', { replace: true });

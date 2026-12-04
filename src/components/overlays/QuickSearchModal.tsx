@@ -4,7 +4,7 @@ import { Search, X } from 'lucide-react';
 import { FolderIconGlyph } from '../../config/folderIcons';
 import { useFolders, useSongs } from '../../db/hooks';
 import type { Folder } from '../../db/schema';
-import { filterSongs } from '../../utils/songFilter';
+import { filterAndSortLibrarySongs } from '../../utils/libraryState';
 import { useOverlay, useRegisterBlockingModal } from '../../context/OverlayContext';
 
 export function QuickSearchModal() {
@@ -55,11 +55,12 @@ export function QuickSearchModal() {
 
   const results = useMemo(() => {
     if (!songs) return [];
-    return filterSongs(songs, {
+    return filterAndSortLibrarySongs(songs, {
       activeFolderId: 'all',
       searchQuery: query,
       selectedTags: [],
-      sortBy: 'title',
+      status: 'all',
+      sort: 'titleAsc',
     }).slice(0, 30);
   }, [songs, query]);
 

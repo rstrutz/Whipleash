@@ -612,7 +612,7 @@ function setlistsEqualIgnoringTimestamps(a: Setlist, b: RemoteSetlistDTO): boole
 }
 
 function pauseAllAudioElements(): void {
-  audioCoordinator.pauseAll();
+  audioCoordinator.stopAll();
   if (typeof document === 'undefined') return;
   try {
     document.querySelectorAll('audio').forEach((el) => {

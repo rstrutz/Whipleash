@@ -121,6 +121,7 @@ function createInitialSnapshot(): AudioChannelSnapshot {
 
 interface SongAudioPoolContextValue {
   ensureChannel: (blockId: string, mediaId: string) => InternalAudioChannel;
+  getSnapshot: (blockId: string) => AudioChannelSnapshot | null;
   disposeChannel: (blockId: string) => void;
   subscribe: (
     blockId: string,
@@ -307,14 +308,18 @@ export function SongAudioPoolProvider({
         disposed: false,
       };
 
-      ch.unregisterCoordinator = audioCoordinator.register(blockId, () => {
-        if (!ch.audio.paused) {
-          ch.audio.pause();
-        }
-        ch.snapshot = { ...ch.snapshot, isPlaying: false };
-        stopRaf(ch);
-        notify(ch);
-      });
+      ch.unregisterCoordinator = audioCoordinator.register(
+        blockId,
+        () => {
+          if (!ch.audio.paused) {
+            ch.audio.pause();
+          }
+          ch.snapshot = { ...ch.snapshot, isPlaying: false };
+          stopRaf(ch);
+          notify(ch);
+        },
+        'media',
+      );
 
       audio.addEventListener('loadedmetadata', () => {
         if (ch.disposed) return;
@@ -342,21 +347,23 @@ export function SongAudioPoolProvider({
         }
       });
 
-      audio.addEventListener('play', () => {
+      const syncPlayingState = (playing: boolean) => {
         if (ch.disposed) return;
-        audioCoordinator.notifyPlay(blockId);
-        ch.snapshot = { ...ch.snapshot, isPlaying: true };
-        syncRaf(ch);
+        if (playing) {
+          audioCoordinator.notifyPlay(blockId);
+          ch.snapshot = { ...ch.snapshot, isPlaying: true };
+          syncRaf(ch);
+        } else {
+          audioCoordinator.notifyPause(blockId);
+          ch.snapshot = { ...ch.snapshot, isPlaying: false };
+          stopRaf(ch);
+        }
         notify(ch);
-      });
+      };
 
-      audio.addEventListener('pause', () => {
-        if (ch.disposed) return;
-        audioCoordinator.notifyPause(blockId);
-        ch.snapshot = { ...ch.snapshot, isPlaying: false };
-        stopRaf(ch);
-        notify(ch);
-      });
+      audio.addEventListener('play', () => syncPlayingState(true));
+      audio.addEventListener('playing', () => syncPlayingState(true));
+      audio.addEventListener('pause', () => syncPlayingState(false));
 
       audio.addEventListener('error', () => {
         if (ch.disposed || !ch.snapshot.url) return;
@@ -369,14 +376,15 @@ export function SongAudioPoolProvider({
       audio.addEventListener('timeupdate', () => {
         if (ch.disposed) return;
         const t = safeTime(audio.currentTime);
+        const actuallyPlaying = !audio.paused && !audio.ended;
         const { loopEnabled, loopA, loopB } = ch.snapshot;
         if (loopEnabled && loopA !== null && loopB !== null && t >= loopB) {
           audio.currentTime = loopA;
-          ch.snapshot = { ...ch.snapshot, currentTime: loopA };
+          ch.snapshot = { ...ch.snapshot, currentTime: loopA, isPlaying: actuallyPlaying };
           notify(ch);
           return;
         }
-        ch.snapshot = { ...ch.snapshot, currentTime: t };
+        ch.snapshot = { ...ch.snapshot, currentTime: t, isPlaying: actuallyPlaying };
         notify(ch);
       });
 
@@ -407,9 +415,23 @@ export function SongAudioPoolProvider({
     [loadBlobIntoChannel, syncRaf],
   );
 
+  const getSnapshot = useCallback((blockId: string): AudioChannelSnapshot | null => {
+    const ch = channelsRef.current.get(blockId);
+    if (!ch) return null;
+    const actuallyPlaying = !ch.audio.paused && !ch.audio.ended;
+    if (ch.snapshot.isPlaying !== actuallyPlaying) {
+      ch.snapshot = { ...ch.snapshot, isPlaying: actuallyPlaying };
+    }
+    return { ...ch.snapshot };
+  }, []);
+
   const subscribe = useCallback(
     (blockId: string, mediaId: string, listener: () => void) => {
       const ch = ensureChannel(blockId, mediaId);
+      const actuallyPlaying = !ch.audio.paused && !ch.audio.ended;
+      if (ch.snapshot.isPlaying !== actuallyPlaying) {
+        ch.snapshot = { ...ch.snapshot, isPlaying: actuallyPlaying };
+      }
       ch.listeners.add(listener);
       return {
         channel: ch,
@@ -428,6 +450,10 @@ export function SongAudioPoolProvider({
         if (!ch.snapshot.url) return;
         if (!ch.audio.paused) {
           ch.audio.pause();
+          audioCoordinator.notifyPause(blockId);
+          ch.snapshot = { ...ch.snapshot, isPlaying: false };
+          stopRaf(ch);
+          notify(ch);
           return;
         }
         audioCoordinator.notifyPlay(blockId);
@@ -445,7 +471,17 @@ export function SongAudioPoolProvider({
 
         try {
           await ch.audio.play();
+          const actuallyPlaying = !ch.audio.paused && !ch.audio.ended;
+          ch.snapshot = { ...ch.snapshot, isPlaying: actuallyPlaying };
+          if (actuallyPlaying) {
+            syncRaf(ch);
+          } else {
+            stopRaf(ch);
+          }
+          notify(ch);
         } catch {
+          audioCoordinator.notifyPause(blockId);
+          stopRaf(ch);
           ch.snapshot = { ...ch.snapshot, isPlaying: false };
           notify(ch);
         }
@@ -523,14 +559,18 @@ export function SongAudioPoolProvider({
   );
 
   const value = useMemo<SongAudioPoolContextValue>(
-    () => ({ ensureChannel, disposeChannel, subscribe, getControls }),
-    [ensureChannel, disposeChannel, subscribe, getControls],
+    () => ({ ensureChannel, getSnapshot, disposeChannel, subscribe, getControls }),
+    [ensureChannel, getSnapshot, disposeChannel, subscribe, getControls],
   );
 
   return (
     <SongAudioPoolContext.Provider value={value}>
-      {/* Stable hidden DOM host keeping active <audio> elements mounted across Pop-Out transitions */}
-      <div ref={hostRef} aria-hidden="true" className="hidden" />
+      {/* Stable visually-hidden DOM host keeping active <audio> elements mounted across Pop-Out transitions */}
+      <div
+        ref={hostRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed left-0 top-0 h-0 w-0 overflow-hidden opacity-0"
+      />
       {children}
     </SongAudioPoolContext.Provider>
   );
@@ -549,8 +589,10 @@ export function useSongAudioChannel(
   mediaId: string,
   blobAvailable = true,
 ): { snapshot: AudioChannelSnapshot; controls: AudioChannelControls } {
-  const { subscribe, getControls } = useSongAudioPool();
-  const [snapshot, setSnapshot] = useState<AudioChannelSnapshot>(createInitialSnapshot);
+  const { getSnapshot, subscribe, getControls } = useSongAudioPool();
+  const [snapshot, setSnapshot] = useState<AudioChannelSnapshot>(
+    () => getSnapshot(blockId) ?? createInitialSnapshot(),
+  );
 
   useEffect(() => {
     if (!blobAvailable) return;

@@ -138,7 +138,7 @@ export const KNOWN_SONG_BLOCK_TYPES: readonly KnownSongBlockType[] = [
 const KNOWN_BLOCK_TYPE_SET = new Set<string>(KNOWN_SONG_BLOCK_TYPES);
 
 // ---------------------------------------------------------------------------
-// SongBlock Runtime Type Guards & Forward-Compat Parser
+// SongBlock Runtime Type Guards
 // ---------------------------------------------------------------------------
 
 export function isUnknownSongBlock(block: SongBlock): block is UnknownSongBlock {
@@ -205,127 +205,6 @@ export function isMediaBlock(block: SongBlock): block is MediaSongBlock {
   );
 }
 
-/**
- * Parses an untrusted/remote block object into a typed V2 SongBlock:
- * - Recognizes and validates all 9 known V2 block variants.
- * - Preserves any unrecognized future block type (or already-tagged __unknownRaw block)
- *   losslessly as an UnknownSongBlock with `__unknownRaw: true`.
- * - Returns null only if the input is not an object or lacks valid string `id` / `type`.
- */
-export function parseSongBlock(raw: unknown): SongBlock | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return null;
-  }
-
-  const obj = raw as Record<string, unknown>;
-  if (typeof obj.id !== 'string' || obj.id.length === 0) return null;
-  if (typeof obj.type !== 'string' || obj.type.length === 0) return null;
-
-  const id = obj.id;
-  const title = typeof obj.title === 'string' ? obj.title : '';
-
-  if (obj.__unknownRaw === true || !KNOWN_BLOCK_TYPE_SET.has(obj.type)) {
-    return {
-      ...obj,
-      id,
-      title,
-      type: obj.type,
-      __unknownRaw: true,
-    };
-  }
-
-  switch (obj.type as KnownSongBlockType) {
-    case 'lyrics':
-      if (typeof obj.content !== 'string') return null;
-      return { id, title, type: 'lyrics', content: obj.content };
-
-    case 'notes':
-      if (typeof obj.content !== 'string') return null;
-      return { id, title, type: 'notes', content: obj.content };
-
-    case 'chords':
-      if (!Array.isArray(obj.sections)) return null;
-      return { id, title, type: 'chords', sections: obj.sections as ChordSection[] };
-
-    case 'tab':
-      if (typeof obj.content !== 'string') return null;
-      return { id, title, type: 'tab', content: obj.content };
-
-    case 'score': {
-      if (typeof obj.mediaId !== 'string' || typeof obj.fileName !== 'string') return null;
-      const score: ScoreBlock = {
-        id,
-        title,
-        type: 'score',
-        mediaId: obj.mediaId,
-        fileName: obj.fileName,
-      };
-      if (typeof obj.defaultTrackIndex === 'number' && Number.isFinite(obj.defaultTrackIndex)) {
-        score.defaultTrackIndex = obj.defaultTrackIndex;
-      }
-      return score;
-    }
-
-    case 'pdf':
-      if (typeof obj.mediaId !== 'string' || typeof obj.fileName !== 'string') return null;
-      return {
-        id,
-        title,
-        type: 'pdf',
-        mediaId: obj.mediaId,
-        fileName: obj.fileName,
-      };
-
-    case 'audio': {
-      if (
-        typeof obj.mediaId !== 'string' ||
-        typeof obj.fileName !== 'string' ||
-        typeof obj.mimeType !== 'string'
-      ) {
-        return null;
-      }
-      const audio: AudioBlock = {
-        id,
-        title,
-        type: 'audio',
-        mediaId: obj.mediaId,
-        fileName: obj.fileName,
-        mimeType: obj.mimeType,
-      };
-      if (Array.isArray(obj.loops)) {
-        audio.loops = obj.loops as SavedAudioLoop[];
-      }
-      return audio;
-    }
-
-    case 'youtube': {
-      if (typeof obj.url !== 'string') return null;
-      const yt: YoutubeBlock = { id, title, type: 'youtube', url: obj.url };
-      if (typeof obj.startSeconds === 'number' && Number.isFinite(obj.startSeconds)) {
-        yt.startSeconds = obj.startSeconds;
-      }
-      return yt;
-    }
-
-    case 'file':
-      if (
-        typeof obj.mediaId !== 'string' ||
-        typeof obj.fileName !== 'string' ||
-        typeof obj.mimeType !== 'string'
-      ) {
-        return null;
-      }
-      return {
-        id,
-        title,
-        type: 'file',
-        mediaId: obj.mediaId,
-        fileName: obj.fileName,
-        mimeType: obj.mimeType,
-      };
-  }
-}
-
 export const TUNING_PRESETS = [
   'E Std',
   'Eb',
@@ -361,15 +240,6 @@ export const ALLOWED_FOLDER_ICONS = [
 ] as const;
 
 export type AllowedFolderIcon = (typeof ALLOWED_FOLDER_ICONS)[number];
-
-export const FOLDER_ICON_OPTIONS = [
-  { id: 'folder', label: 'Folder' },
-  { id: 'music', label: 'Music' },
-  { id: 'guitar', label: 'Guitar' },
-  { id: 'mic', label: 'Vocals' },
-  { id: 'disc', label: 'Album' },
-  { id: 'star', label: 'Favorites' },
-] as const;
 
 export const SONG_STATUS_OPTIONS: Array<{ value: SongStatus; label: string }> = [
   { value: 'idea', label: 'Idea' },

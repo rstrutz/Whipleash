@@ -83,7 +83,7 @@ export function NotesBlock({
       <button
         type="button"
         onClick={toggleMode}
-        className="inline-flex h-8 items-center gap-1 rounded-md bg-surface-2 px-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
       >
         {isEditing ? (
           <>

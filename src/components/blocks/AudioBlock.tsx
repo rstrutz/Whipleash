@@ -106,7 +106,7 @@ export function AudioBlock({ block }: AudioBlockProps) {
         <a
           href={snapshot.url}
           download={fileName}
-          className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[36px]"
         >
           <Download className="h-3.5 w-3.5 text-success" />
           <span>Download Raw File</span>
@@ -252,7 +252,7 @@ export function AudioBlock({ block }: AudioBlockProps) {
               type="button"
               onClick={() => controls.setSpeed(rate)}
               aria-pressed={active}
-              className={`min-h-[34px] rounded px-2 py-1 text-[11px] font-medium tabular-nums transition-colors md:min-h-[28px] ${
+              className={`min-h-[44px] min-w-[44px] rounded px-2.5 py-1 text-[11px] font-medium tabular-nums transition-colors md:min-h-[30px] md:min-w-0 md:px-2 ${
                 active
                   ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                   : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
@@ -274,7 +274,7 @@ export function AudioBlock({ block }: AudioBlockProps) {
           type="button"
           onClick={controls.setLoopA}
           disabled={!metadataLoaded}
-          className="min-h-[36px] rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-40 md:min-h-[30px]"
+          className="min-h-[44px] rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-40 md:min-h-[30px] md:px-2.5"
         >
           Set A{loopA !== null ? ` (${formatPreciseTime(loopA)})` : ''}
         </button>
@@ -283,7 +283,7 @@ export function AudioBlock({ block }: AudioBlockProps) {
           type="button"
           onClick={controls.setLoopB}
           disabled={!metadataLoaded}
-          className="min-h-[36px] rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-40 md:min-h-[30px]"
+          className="min-h-[44px] rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-40 md:min-h-[30px] md:px-2.5"
         >
           Set B{loopB !== null ? ` (${formatPreciseTime(loopB)})` : ''}
         </button>
@@ -293,7 +293,7 @@ export function AudioBlock({ block }: AudioBlockProps) {
           onClick={controls.toggleLoop}
           disabled={loopA === null || loopB === null}
           aria-pressed={loopEnabled}
-          className={`inline-flex min-h-[36px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[30px] ${
+          className={`inline-flex min-h-[44px] items-center gap-1 rounded-md px-3 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[30px] md:px-2.5 ${
             loopEnabled
               ? 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
               : 'bg-surface-2 text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover'
@@ -307,7 +307,7 @@ export function AudioBlock({ block }: AudioBlockProps) {
           <button
             type="button"
             onClick={controls.clearLoop}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[30px]"
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[30px] md:px-2"
           >
             <RotateCcw className="h-3 w-3" />
             <span>Clear</span>

@@ -62,10 +62,6 @@ export type SyncBroadcastMessage =
     }
   | { type: 'ACCOUNT_RESET'; tabId: string; at: number };
 
-export function getSyncTabId(): string {
-  return TAB_ID;
-}
-
 export function broadcastSyncMessage(
   payload:
     | { type: 'SYNC_STARTED'; provider: SyncProviderId; at?: number }

@@ -33,10 +33,6 @@ export function formatQuickSearchShortcut(): string {
   return isApplePlatform() ? '⌘K' : 'Ctrl+K';
 }
 
-export function formatExitEditShortcut(): string {
-  return isApplePlatform() ? '⌘+Enter' : 'Ctrl+Enter';
-}
-
 /**
  * Single centralized registry of all frozen Whipleash V2 keyboard shortcuts.
  * Note: Legacy `N` and `S` shortcuts are permanently retired.
@@ -117,8 +113,6 @@ export function getShortcutDefinitions(): ShortcutDefinition[] {
     },
   ];
 }
-
-export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = getShortcutDefinitions();
 
 export interface MinimalKeyEvent {
   key: string;

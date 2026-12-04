@@ -269,7 +269,12 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     // Layer 2: Blur Active Text Input
     const blurrable = getBlurrableActiveElement();
     if (blurrable) {
-      blurrable.blur();
+      blurrable.dataset.escapeBlur = 'true';
+      try {
+        blurrable.blur();
+      } finally {
+        delete blurrable.dataset.escapeBlur;
+      }
       return true;
     }
 

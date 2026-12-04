@@ -1,10 +1,7 @@
 import { lazy, Suspense } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '../../db';
 import type { PdfBlock as PdfBlockType } from '../../db/schema';
 import type { BlockReaderState } from '../../types/readerState';
 import { ErrorBoundary } from '../ErrorBoundary';
-import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
 const PdfViewerCore = lazy(() => import('./PdfViewerCore'));
 
@@ -24,15 +21,6 @@ export function PdfBlock({
   onReaderStateChange,
 }: PdfBlockProps) {
   const title = block.title.trim() || block.fileName || 'PDF Chart';
-  const mediaMeta = useLiveQuery(
-    () => (block.mediaId ? db.mediaMeta.get(block.mediaId) : undefined),
-    [block.mediaId],
-  );
-  const blobExists = useLiveQuery(async () => {
-    if (!block.mediaId) return false;
-    const keys = await db.mediaBlobs.where('mediaId').equals(block.mediaId).primaryKeys();
-    return keys.length > 0;
-  }, [block.mediaId]);
 
   if (!block.mediaId) {
     return (
@@ -40,14 +28,6 @@ export function PdfBlock({
         No PDF file attached to this element.
       </div>
     );
-  }
-
-  if (
-    blobExists === false &&
-    mediaMeta &&
-    (mediaMeta.syncStatus === 'remote-only' || mediaMeta.syncStatus === 'error')
-  ) {
-    return <LargeMediaDownloadCard mediaMeta={mediaMeta} />;
   }
 
   return (

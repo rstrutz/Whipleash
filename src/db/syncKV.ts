@@ -101,10 +101,3 @@ export async function setSyncKV<K extends SyncKVKey>(
     value: serializeSyncKVValue(value),
   });
 }
-
-export async function deleteSyncKV<K extends SyncKVKey>(
-  key: K,
-  database: WhipleashDB = defaultDb,
-): Promise<void> {
-  await database.syncKV.delete(key);
-}
