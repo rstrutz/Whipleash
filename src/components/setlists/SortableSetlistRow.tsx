@@ -1,33 +1,19 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { AlertCircle, GripVertical, Trash2, X } from 'lucide-react';
-import type { SetlistItem, Song, SongStatus } from '../../db/schema';
+import { STATUS_STYLE } from '../../config/statusStyles';
+import type { SetlistItem, Song } from '../../db/schema';
 import { updateSetlistDividerLabel } from '../../db/mutations';
 
 interface SortableSetlistRowProps {
   setlistId: string;
   item: SetlistItem;
   song?: Song;
-  songNumber?: number; // 1-based playable gig position for active songs
+  songNumber?: number;
   onOpenSong: (songId: string, itemId: string) => void;
   onRemoveItem: (itemId: string) => void;
 }
-
-const STATUS_BADGE: Record<SongStatus, { label: string; className: string }> = {
-  ready: {
-    label: 'Ready',
-    className: 'bg-emerald-500/15 text-emerald-400 ring-emerald-500/30',
-  },
-  learning: {
-    label: 'Learning',
-    className: 'bg-amber-500/15 text-amber-300 ring-amber-500/30',
-  },
-  idea: {
-    label: 'Idea',
-    className: 'bg-zinc-800 text-zinc-400 ring-zinc-700/80',
-  },
-};
 
 export function SortableSetlistRow({
   setlistId,
@@ -74,7 +60,6 @@ export function SortableSetlistRow({
     transition,
   };
 
-  // --- First-Class Draggable Section Divider Row ---
   if (item.type === 'divider') {
     return (
       <div
@@ -82,10 +67,10 @@ export function SortableSetlistRow({
         style={rowStyle}
         data-setlist-item-id={item.id}
         data-setlist-item-type="divider"
-        className={`flex min-h-[40px] items-center gap-2 rounded-lg border px-2 py-1.5 transition-shadow ${
+        className={`flex min-h-[44px] items-center gap-2 rounded-lg border px-1.5 py-1 transition-opacity ${
           isDragging
-            ? 'z-30 border-amber-500/70 bg-[#1c1917] shadow-2xl ring-1 ring-amber-500/40'
-            : 'border-amber-500/25 bg-amber-500/[0.06]'
+            ? 'opacity-35 border-accent bg-accent-soft'
+            : 'border-accent-border bg-accent-soft'
         }`}
       >
         <button
@@ -99,7 +84,7 @@ export function SortableSetlistRow({
             userSelect: 'none',
             WebkitUserSelect: 'none',
           }}
-          className="grip-handle flex h-7 w-7 shrink-0 cursor-grab items-center justify-center rounded-md text-amber-400/70 transition-colors hover:bg-amber-500/15 hover:text-amber-300 active:cursor-grabbing"
+          className="grip-handle flex h-11 w-11 shrink-0 cursor-grab items-center justify-center rounded-md text-accent transition-colors hover:bg-surface-2 active:cursor-grabbing md:h-8 md:w-8"
         >
           <GripVertical className="h-4 w-4" />
         </button>
@@ -119,7 +104,7 @@ export function SortableSetlistRow({
           }}
           aria-label="Section divider label"
           placeholder="Section label…"
-          className="min-w-0 flex-1 rounded bg-transparent px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-amber-300 placeholder:text-amber-300/40 transition-colors hover:bg-amber-500/10 focus:bg-[#09090b] focus:outline-none focus:ring-1 focus:ring-amber-500/60 max-md:text-base"
+          className="min-w-0 flex-1 rounded bg-transparent px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-accent placeholder:text-accent/50 transition-colors hover:bg-canvas/40 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base"
         />
 
         <button
@@ -127,7 +112,7 @@ export function SortableSetlistRow({
           onClick={() => onRemoveItem(item.id)}
           aria-label={`Remove divider ${item.label}`}
           title="Remove divider"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-rose-400"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-danger md:h-8 md:w-8"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -135,7 +120,6 @@ export function SortableSetlistRow({
     );
   }
 
-  // --- Deleted / Missing Song Resilient Row ---
   if (!song || song.deletedAt !== null) {
     return (
       <div
@@ -143,10 +127,10 @@ export function SortableSetlistRow({
         style={rowStyle}
         data-setlist-item-id={item.id}
         data-setlist-item-type="deleted-song"
-        className={`flex min-h-[44px] items-center gap-2 rounded-lg border px-2 py-2 ${
+        className={`flex min-h-[48px] items-center gap-2 rounded-lg border px-1.5 py-1.5 ${
           isDragging
-            ? 'z-30 border-amber-500/60 bg-[#18181b] shadow-2xl'
-            : 'border-zinc-800/70 bg-[#111113]/60'
+            ? 'opacity-35 border-accent bg-surface-2'
+            : 'border-border-subtle bg-surface-1/60'
         }`}
       >
         <button
@@ -160,18 +144,18 @@ export function SortableSetlistRow({
             userSelect: 'none',
             WebkitUserSelect: 'none',
           }}
-          className="grip-handle flex h-7 w-7 shrink-0 cursor-grab items-center justify-center rounded-md text-zinc-600 transition-colors hover:bg-zinc-800 hover:text-zinc-300 active:cursor-grabbing"
+          className="grip-handle flex h-11 w-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary active:cursor-grabbing md:h-8 md:w-8"
         >
           <GripVertical className="h-4 w-4" />
         </button>
 
-        <div className="flex min-w-0 flex-1 items-center gap-2 text-zinc-400">
-          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-ink-secondary">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
           <span className="truncate text-[13px] italic">
             {item.titleSnapshot || '[Deleted Song]'}
           </span>
           {item.titleSnapshot && (
-            <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
+            <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
               Deleted
             </span>
           )}
@@ -180,7 +164,7 @@ export function SortableSetlistRow({
         <button
           type="button"
           onClick={() => onRemoveItem(item.id)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-700/80 bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-rose-500/50 hover:bg-rose-500/15 hover:text-rose-300"
+          className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary transition-colors hover:border-danger-border hover:bg-danger-soft hover:text-danger"
         >
           <Trash2 className="h-3 w-3" />
           <span>Remove</span>
@@ -189,15 +173,7 @@ export function SortableSetlistRow({
     );
   }
 
-  // --- Active Song Reference Row (lean & compact, NO per-setlist notes) ---
-  const statusInfo = song.metadata.status ? STATUS_BADGE[song.metadata.status] : null;
-
-  const handleRowKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      onOpenSong(song.id, item.id);
-    }
-  };
+  const statusInfo = song.metadata.status ? STATUS_STYLE[song.metadata.status] : null;
 
   return (
     <div
@@ -205,13 +181,12 @@ export function SortableSetlistRow({
       style={rowStyle}
       data-setlist-item-id={item.id}
       data-setlist-item-type="song"
-      className={`group flex min-h-[44px] items-center gap-2 rounded-lg border px-2 py-2 transition-colors ${
+      className={`group flex min-h-[48px] items-center gap-1.5 rounded-lg border px-1.5 py-1.5 transition-colors ${
         isDragging
-          ? 'z-30 border-amber-500/70 bg-[#18181b] shadow-2xl ring-1 ring-amber-500/40'
-          : 'border-zinc-800/80 bg-[#111113] hover:border-zinc-700/90 hover:bg-[#151519]'
+          ? 'opacity-35 border-accent bg-surface-2'
+          : 'border-border-subtle bg-surface-1 hover:border-border-strong hover:bg-surface-2/60'
       }`}
     >
-      {/* Explicit Grip Handle ONLY */}
       <button
         type="button"
         {...attributes}
@@ -223,38 +198,35 @@ export function SortableSetlistRow({
           userSelect: 'none',
           WebkitUserSelect: 'none',
         }}
-        className="grip-handle flex h-7 w-7 shrink-0 cursor-grab items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 active:cursor-grabbing active:text-amber-400"
+        className="grip-handle flex h-11 w-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary active:cursor-grabbing active:text-accent md:h-8 md:w-8"
       >
         <GripVertical className="h-4 w-4" />
       </button>
 
-      {/* Clickable Song Info Area */}
-      <div
-        role="button"
-        tabIndex={0}
+      <button
+        type="button"
         onClick={() => onOpenSong(song.id, item.id)}
-        onKeyDown={handleRowKeyDown}
-        className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+        className="flex min-h-[40px] min-w-0 flex-1 items-center justify-between gap-2 rounded px-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         <div className="flex min-w-0 items-center gap-2.5">
           {songNumber !== undefined && (
-            <span className="w-5 shrink-0 text-right font-mono text-[11px] text-zinc-500 tabular-nums">
+            <span className="w-5 shrink-0 text-right font-mono text-[11px] text-ink-muted tabular-nums">
               {songNumber}
             </span>
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="truncate text-[13.5px] font-medium text-zinc-100 group-hover:text-white">
+              <span className="truncate text-[13.5px] font-medium text-ink-primary group-hover:text-accent">
                 {song.title}
               </span>
               {song.metadata.artist && (
-                <span className="hidden truncate text-xs text-zinc-500 sm:inline">
+                <span className="hidden truncate text-xs text-ink-secondary sm:inline">
                   · {song.metadata.artist}
                 </span>
               )}
             </div>
             {song.metadata.artist && (
-              <p className="truncate text-[11px] text-zinc-500 sm:hidden">
+              <p className="truncate text-[11px] text-ink-secondary sm:hidden">
                 {song.metadata.artist}
               </p>
             )}
@@ -263,32 +235,31 @@ export function SortableSetlistRow({
 
         <div className="flex shrink-0 items-center gap-1.5">
           {song.metadata.tuning && (
-            <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-[10.5px] font-medium text-zinc-400 ring-1 ring-zinc-800">
+            <span className="rounded bg-canvas px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary ring-1 ring-border-subtle">
               {song.metadata.tuning}
             </span>
           )}
           {song.metadata.key && (
-            <span className="hidden rounded bg-zinc-900 px-1.5 py-0.5 text-[10.5px] text-zinc-400 ring-1 ring-zinc-800 sm:inline">
+            <span className="hidden rounded bg-canvas px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle sm:inline">
               {song.metadata.key}
             </span>
           )}
           {statusInfo && (
             <span
-              className={`hidden rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 md:inline ${statusInfo.className}`}
+              className={`hidden rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 md:inline ${statusInfo.badgeClass}`}
             >
               {statusInfo.label}
             </span>
           )}
         </div>
-      </div>
+      </button>
 
-      {/* Remove Row */}
       <button
         type="button"
         onClick={() => onRemoveItem(item.id)}
         aria-label={`Remove ${song.title} from setlist`}
         title="Remove from setlist"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-rose-400"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-danger md:h-8 md:w-8"
       >
         <X className="h-3.5 w-3.5" />
       </button>

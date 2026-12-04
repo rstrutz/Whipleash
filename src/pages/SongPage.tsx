@@ -1,29 +1,58 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  FileAudio,
+  FileCode2,
+  FileMusic,
+  FileSpreadsheet,
+  FileText,
+  Gauge,
+  ListMusic,
+  MoreHorizontal,
+  Music,
   PanelLeftClose,
   PanelLeftOpen,
+  Paperclip,
+  Plus,
   Share2,
+  StickyNote,
   Trash2,
+  Tv,
+  Video,
 } from 'lucide-react';
-import { useAllTags, useFolders, useSetlist, useSong, useSongs } from '../db/hooks';
-import { isPdfBlock, type PdfBlock, type Setlist, type Song } from '../db/schema';
+import { useAllTags, useFolders, useSetlist, useSetlists, useSong, useSongs } from '../db/hooks';
+import type { Setlist, Song, SongBlock } from '../db/schema';
 import {
+  addSongBlock,
+  addSongsToSetlist,
   deleteSong,
   findActiveSetlistsReferencingSong,
   updateSongTitle,
 } from '../db/mutations';
+import { saveMediaFile } from '../db/media';
 import { useLibraryFilter } from '../context/LibraryFilterContext';
+import { useOverlay } from '../context/OverlayContext';
+import { SongAudioPoolProvider } from '../context/SongAudioPoolContext';
+import { useCollapsedBlocks } from '../hooks/useCollapsedBlocks';
 import { useIsDesktop } from '../hooks/useMediaQuery';
-import { useSidebarState } from '../hooks/useSidebarState';
+import { useMediaObjectUrl } from '../hooks/useMediaObjectUrl';
 import { useShortcuts } from '../hooks/useShortcuts';
+import { useSidebarState } from '../hooks/useSidebarState';
+import type { BlockReaderState } from '../types/readerState';
 import { audioCoordinator } from '../utils/audioCoordinator';
 import { formatUserError } from '../utils/errors';
-import { filterSongs } from '../utils/songFilter';
+import {
+  filterAndSortLibrarySongs,
+  readPopOutSplitRatio,
+  writePopOutSplitRatio,
+} from '../utils/libraryState';
 import {
   computeLibraryTraversal,
   computeSetlistTraversal,
@@ -31,13 +60,24 @@ import {
 } from '../utils/traversal';
 import { DeleteSongInSetlistModal } from '../components/DeleteSongInSetlistModal';
 import { ShareModal } from '../components/ShareModal';
+import { SyncBanners } from '../components/sync/SyncBanners';
+import { DropdownMenu, type DropdownMenuItem } from '../components/ui/DropdownMenu';
 import { Modal } from '../components/ui/Modal';
-import { ResizableSongSidebar } from '../components/song/ResizableSongSidebar';
-import { SongMetadataStrip } from '../components/song/SongMetadataStrip';
 import { BlockStack } from '../components/blocks/BlockStack';
-import { PdfSideReader } from '../components/blocks/PdfSideReader';
+import { ResizableSongSidebar } from '../components/song/ResizableSongSidebar';
+import { formatCompactSongSummary } from '../config/elementMeta';
+import { SongMetadataEditorBody, SongMetadataStrip } from '../components/song/SongMetadataStrip';
+import { UniversalPopOut, type PopOutState } from '../components/song/UniversalPopOut';
 
 const MULTI_PANE_MIN_WIDTH = 1440;
+
+const INITIAL_POPOUT_STATE: PopOutState = {
+  mode: 'closed',
+  isFullscreen: false,
+  primaryId: null,
+  secondaryId: null,
+  swapped: false,
+};
 
 interface SongLocationState {
   fromLibrary?: boolean;
@@ -51,12 +91,14 @@ export function SongPage() {
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
   const { userSidebarOpen, toggleSidebar, sidebarWidth, setSidebarWidth } = useSidebarState();
+  const { showGlobalNotice } = useOverlay();
 
   const fromSetlistId = searchParams.get('fromSetlist');
   const activeItemId = searchParams.get('itemId');
 
   const song = useSong(id);
   const activeSetlist = useSetlist(fromSetlistId ?? undefined);
+  const setlists = useSetlists();
   const folders = useFolders();
   const songs = useSongs();
   const allTags = useAllTags(songs);
@@ -65,21 +107,48 @@ export function SongPage() {
     activeFolderId,
     searchQuery,
     selectedTags,
+    statusFilter,
     sortBy,
+    recentSongs,
     orderedSongIds,
+    markSongOpened,
   } = useLibraryFilter();
 
+  const { isCollapsed, setCollapsed, toggleCollapsed, collapseAll, expandAll } =
+    useCollapsedBlocks();
+
+  const { url: songCoverUrl } = useMediaObjectUrl(song?.coverMediaId ?? undefined);
+
+  // Modals & mobile sheets (strictly conditionally mounted — Audit B3)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleteAffectedSetlists, setDeleteAffectedSetlists] = useState<Setlist[] | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [addToSetlistOpen, setAddToSetlistOpen] = useState(false);
+  const [mobileInfoSheetOpen, setMobileInfoSheetOpen] = useState(false);
+  const [mobileAddSheetOpen, setMobileAddSheetOpen] = useState(false);
+  const [mobileMoreSheetOpen, setMobileMoreSheetOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [pageError, setPageError] = useState<string | null>(null);
 
-  const [poppedOutPdfBlockId, setPoppedOutPdfBlockId] = useState<string | null>(null);
-  const [autoCollapsedByPdf, setAutoCollapsedByPdf] = useState(false);
-  const lastUsedPdfBlockIdRef = useRef<string | null>(null);
+  // Element insertion & upload state
+  const [newlyAddedBlockId, setNewlyAddedBlockId] = useState<string | null>(null);
+  const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
+  const scoreInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const mainScrollRef = useRef<HTMLDivElement>(null);
 
+  // Universal Pop-Out state machine & Song-scoped reader continuity
+  const [popOut, setPopOut] = useState<PopOutState>(INITIAL_POPOUT_STATE);
+  const [autoCollapsedByPopOut, setAutoCollapsedByPopOut] = useState(false);
+  const [splitRatio, setSplitRatio] = useState<number>(readPopOutSplitRatio);
+  const [sideWidthRatio, setSideWidthRatio] = useState<number>(0.5);
+  const lastInteractedBlockIdRef = useRef<string | null>(null);
+  const readerStateMapRef = useRef<Map<string, BlockReaderState>>(new Map());
+
+  // Title auto-save refs
   const titleSongIdRef = useRef<string | null>(null);
   const titleDraftRef = useRef('');
   const titleSavedRef = useRef('');
@@ -101,11 +170,27 @@ export function SongPage() {
     }
   }, []);
 
+  // Record song opening for local Recently Opened dashboard & sort
   useEffect(() => {
-    setPoppedOutPdfBlockId(null);
-    setAutoCollapsedByPdf(false);
+    if (song?.id) {
+      markSongOpened(song.id);
+    }
+  }, [song?.id, markSongOpened]);
+
+  // Reset Pop-Out, reader state map, scroll position, and audio on song navigation
+  useEffect(() => {
+    setPopOut(INITIAL_POPOUT_STATE);
+    setAutoCollapsedByPopOut(false);
     setPageError(null);
-    lastUsedPdfBlockIdRef.current = null;
+    setNewlyAddedBlockId(null);
+    setMobileInfoSheetOpen(false);
+    setMobileAddSheetOpen(false);
+    setMobileMoreSheetOpen(false);
+    lastInteractedBlockIdRef.current = null;
+    readerStateMapRef.current.clear();
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
     audioCoordinator.pauseAll();
 
     return () => {
@@ -113,59 +198,237 @@ export function SongPage() {
     };
   }, [id, activeItemId]);
 
-  const poppedOutPdfBlock = useMemo<PdfBlock | null>(() => {
-    if (!song || !poppedOutPdfBlockId) return null;
-    const found = song.blocks.find((b) => b.id === poppedOutPdfBlockId);
-    return found && isPdfBlock(found) ? found : null;
-  }, [song, poppedOutPdfBlockId]);
+  // Reader continuity helpers
+  const getReaderState = useCallback(
+    (blockId: string): BlockReaderState | undefined => readerStateMapRef.current.get(blockId),
+    [],
+  );
 
+  const updateReaderState = useCallback((blockId: string, patch: Partial<BlockReaderState>) => {
+    const existing = readerStateMapRef.current.get(blockId) ?? {};
+    readerStateMapRef.current.set(blockId, { ...existing, ...patch });
+  }, []);
+
+  const handleSplitRatioChange = useCallback((next: number) => {
+    const saved = writePopOutSplitRatio(next);
+    setSplitRatio(saved);
+  }, []);
+
+  // Reactive edge guard if a popped-out block vanishes (e.g. remote sync delete)
   useEffect(() => {
-    if (poppedOutPdfBlockId && song && !poppedOutPdfBlock) {
-      setPoppedOutPdfBlockId(null);
-      setAutoCollapsedByPdf(false);
-    }
-  }, [poppedOutPdfBlockId, song, poppedOutPdfBlock]);
+    if (!song || popOut.mode === 'closed') return;
+    const blockIds = new Set(song.blocks.map((b) => b.id));
+    const hasPrimary = Boolean(popOut.primaryId && blockIds.has(popOut.primaryId));
+    const hasSecondary = Boolean(popOut.secondaryId && blockIds.has(popOut.secondaryId));
 
-  const handlePopOutPdf = useCallback((blockId: string) => {
-    lastUsedPdfBlockIdRef.current = blockId;
-    setPoppedOutPdfBlockId(blockId);
-    if (
-      typeof window !== 'undefined' &&
-      window.innerWidth >= 768 &&
-      window.innerWidth < MULTI_PANE_MIN_WIDTH
-    ) {
-      setAutoCollapsedByPdf(true);
+    if (popOut.mode === 'dual') {
+      if (!hasPrimary && !hasSecondary) {
+        setPopOut(INITIAL_POPOUT_STATE);
+        setAutoCollapsedByPopOut(false);
+      } else if (!hasPrimary && hasSecondary) {
+        setPopOut((prev) => ({
+          mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
+          isFullscreen: isDesktop ? prev.isFullscreen : true,
+          primaryId: prev.secondaryId,
+          secondaryId: null,
+          swapped: false,
+        }));
+      } else if (hasPrimary && !hasSecondary) {
+        setPopOut((prev) => ({
+          mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
+          isFullscreen: isDesktop ? prev.isFullscreen : true,
+          primaryId: prev.primaryId,
+          secondaryId: null,
+          swapped: false,
+        }));
+      }
+    } else if (!hasPrimary) {
+      setPopOut(INITIAL_POPOUT_STATE);
+      setAutoCollapsedByPopOut(false);
     }
+  }, [song, popOut, isDesktop]);
+
+  // Pop-Out state transitions
+  const handlePopOutBlock = useCallback(
+    (blockId: string) => {
+      lastInteractedBlockIdRef.current = blockId;
+      if (isDesktop) {
+        setPopOut((prev) => {
+          if (prev.mode === 'dual') {
+            if (prev.primaryId === blockId || prev.secondaryId === blockId) return prev;
+            return { ...prev, primaryId: blockId };
+          }
+          return {
+            mode: 'side',
+            isFullscreen: false,
+            primaryId: blockId,
+            secondaryId: null,
+            swapped: false,
+          };
+        });
+        if (
+          typeof window !== 'undefined' &&
+          window.innerWidth >= 768 &&
+          window.innerWidth < MULTI_PANE_MIN_WIDTH
+        ) {
+          setAutoCollapsedByPopOut(true);
+        }
+      } else {
+        setPopOut({
+          mode: 'fullscreen',
+          isFullscreen: true,
+          primaryId: blockId,
+          secondaryId: null,
+          swapped: false,
+        });
+      }
+    },
+    [isDesktop],
+  );
+
+  const handleDockAll = useCallback(() => {
+    setPopOut(INITIAL_POPOUT_STATE);
+    setAutoCollapsedByPopOut(false);
   }, []);
 
-  const handleDockInlinePdf = useCallback(() => {
-    setPoppedOutPdfBlockId(null);
-    setAutoCollapsedByPdf(false);
+  const handleDockBlock = useCallback(
+    (blockId: string) => {
+      setPopOut((prev) => {
+        if (prev.mode === 'dual') {
+          if (prev.primaryId === blockId && prev.secondaryId) {
+            return {
+              mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
+              isFullscreen: isDesktop ? prev.isFullscreen : true,
+              primaryId: prev.secondaryId,
+              secondaryId: null,
+              swapped: false,
+            };
+          }
+          if (prev.secondaryId === blockId && prev.primaryId) {
+            return {
+              mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
+              isFullscreen: isDesktop ? prev.isFullscreen : true,
+              primaryId: prev.primaryId,
+              secondaryId: null,
+              swapped: false,
+            };
+          }
+        }
+        if (prev.primaryId === blockId) {
+          setAutoCollapsedByPopOut(false);
+          return INITIAL_POPOUT_STATE;
+        }
+        return prev;
+      });
+    },
+    [isDesktop],
+  );
+
+  const handleFocusPoppedOut = useCallback((blockId: string) => {
+    const el = document.querySelector<HTMLElement>(`[data-popout-block-id="${blockId}"]`);
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, []);
+
+  const handleEnterFullscreen = useCallback(() => {
+    setPopOut((prev) => {
+      if (prev.mode === 'closed' || !prev.primaryId) return prev;
+      return {
+        ...prev,
+        mode: prev.mode === 'dual' ? 'dual' : 'fullscreen',
+        isFullscreen: true,
+      };
+    });
+  }, []);
+
+  const handleExitFullscreen = useCallback(() => {
+    setPopOut((prev) => {
+      if (!isDesktop) {
+        setAutoCollapsedByPopOut(false);
+        return INITIAL_POPOUT_STATE;
+      }
+      if (prev.mode === 'dual') {
+        return { ...prev, isFullscreen: false };
+      }
+      if (prev.primaryId) {
+        return { ...prev, mode: 'side', isFullscreen: false };
+      }
+      setAutoCollapsedByPopOut(false);
+      return INITIAL_POPOUT_STATE;
+    });
+  }, [isDesktop]);
+
+  const handleSelectPrimary = useCallback((blockId: string) => {
+    lastInteractedBlockIdRef.current = blockId;
+    setPopOut((prev) => ({ ...prev, primaryId: blockId }));
+  }, []);
+
+  const handleSelectSecondary = useCallback(
+    (blockId: string) => {
+      setPopOut((prev) => {
+        if (!prev.primaryId || prev.primaryId === blockId) return prev;
+        return {
+          ...prev,
+          mode: 'dual',
+          isFullscreen: isDesktop ? prev.isFullscreen : true,
+          secondaryId: blockId,
+        };
+      });
+    },
+    [isDesktop],
+  );
+
+  const handleClosePaneB = useCallback(() => {
+    setPopOut((prev) => {
+      if (prev.mode !== 'dual' || !prev.primaryId) return prev;
+      return {
+        mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
+        isFullscreen: isDesktop ? prev.isFullscreen : true,
+        primaryId: prev.primaryId,
+        secondaryId: null,
+        swapped: false,
+      };
+    });
+  }, [isDesktop]);
+
+  const handleSwapPanes = useCallback(() => {
+    setPopOut((prev) => (prev.mode === 'dual' ? { ...prev, swapped: !prev.swapped } : prev));
+  }, []);
+
+  const handleBlockDeleted = useCallback(
+    (deleted: SongBlock) => {
+      readerStateMapRef.current.delete(deleted.id);
+      if (lastInteractedBlockIdRef.current === deleted.id) {
+        lastInteractedBlockIdRef.current = null;
+      }
+      handleDockBlock(deleted.id);
+    },
+    [handleDockBlock],
+  );
 
   const handleSidebarToggleClick = useCallback(() => {
-    if (autoCollapsedByPdf) {
-      setAutoCollapsedByPdf(false);
+    if (autoCollapsedByPopOut) {
+      setAutoCollapsedByPopOut(false);
     } else {
       toggleSidebar();
     }
-  }, [autoCollapsedByPdf, toggleSidebar]);
+  }, [autoCollapsedByPopOut, toggleSidebar]);
 
-  const handleTogglePdfReaderShortcut = useCallback(() => {
-    if (!song) return;
-    if (poppedOutPdfBlockId) {
-      handleDockInlinePdf();
+  // Shortcut `P`: Toggle Side Pop-Out (last-interacted -> top element)
+  const handleTogglePopOutShortcut = useCallback(() => {
+    if (!song || song.blocks.length === 0) return;
+    if (popOut.mode !== 'closed') {
+      handleDockAll();
       return;
     }
-    const pdfBlocks = song.blocks.filter((b): b is PdfBlock => isPdfBlock(b) && Boolean(b.mediaId));
-    if (pdfBlocks.length === 0) return;
-
-    const lastId = lastUsedPdfBlockIdRef.current;
+    const lastId = lastInteractedBlockIdRef.current;
     const preferred =
-      (lastId ? pdfBlocks.find((b) => b.id === lastId) : undefined) ?? pdfBlocks[0];
-    handlePopOutPdf(preferred.id);
-  }, [song, poppedOutPdfBlockId, handleDockInlinePdf, handlePopOutPdf]);
+      (lastId ? song.blocks.find((b) => b.id === lastId) : undefined) ?? song.blocks[0];
+    if (preferred) {
+      handlePopOutBlock(preferred.id);
+    }
+  }, [song, popOut.mode, handleDockAll, handlePopOutBlock]);
 
+  // Traversal strictly honoring Setlist order or whipleash:libraryContext
   const activeSongMap = useMemo(() => {
     const map = new Map<string, Song>();
     for (const s of songs ?? []) map.set(s.id, s);
@@ -174,11 +437,13 @@ export function SongPage() {
 
   const libraryOrderedSongs = useMemo(() => {
     const allActive = songs ?? [];
-    const liveFiltered = filterSongs(allActive, {
+    const liveFiltered = filterAndSortLibrarySongs(allActive, {
       activeFolderId,
       searchQuery,
       selectedTags,
-      sortBy,
+      status: statusFilter,
+      sort: sortBy,
+      recentSongs,
     });
 
     if (liveFiltered.length > 0 && id && liveFiltered.some((s) => s.id === id)) {
@@ -204,7 +469,9 @@ export function SongPage() {
     activeFolderId,
     searchQuery,
     selectedTags,
+    statusFilter,
     sortBy,
+    recentSongs,
     id,
     location.state,
     orderedSongIds,
@@ -217,9 +484,12 @@ export function SongPage() {
       return computeSetlistTraversal(activeSetlist, activeSongMap, id, activeItemId);
     }
     const activeFolder =
-      activeFolderId !== 'all' ? folders.find((f) => f.id === activeFolderId) : null;
-    const label = activeFolder ? activeFolder.name : 'Library';
-    return computeLibraryTraversal(libraryOrderedSongs, id, label);
+      activeFolderId !== 'all' && activeFolderId !== 'unfiled'
+        ? folders.find((f) => f.id === activeFolderId)
+        : null;
+    const label =
+      activeFolderId === 'unfiled' ? 'Unfiled' : activeFolder ? activeFolder.name : 'Library';
+    return computeLibraryTraversal(libraryOrderedSongs, id, label, '/library');
   }, [
     id,
     activeSetlist,
@@ -233,9 +503,9 @@ export function SongPage() {
   const navigateBack = useCallback(() => {
     flushTitle();
     audioCoordinator.pauseAll();
-    setPoppedOutPdfBlockId(null);
-    setAutoCollapsedByPdf(false);
-    navigate(traversal?.backTo ?? '/');
+    setPopOut(INITIAL_POPOUT_STATE);
+    setAutoCollapsedByPopOut(false);
+    navigate(traversal?.backTo ?? '/library');
   }, [flushTitle, navigate, traversal]);
 
   const navigateToNeighbor = useCallback(
@@ -243,25 +513,32 @@ export function SongPage() {
       if (!neighbor) return;
       flushTitle();
       audioCoordinator.pauseAll();
-      setPoppedOutPdfBlockId(null);
-      setAutoCollapsedByPdf(false);
+      setPopOut(INITIAL_POPOUT_STATE);
+      setAutoCollapsedByPopOut(false);
       navigate(neighbor.to);
     },
     [flushTitle, navigate],
   );
 
+  // Frozen V2 Song Workspace shortcuts (`N` and `S` retired!)
   useShortcuts({
     PREV_SONG: () => navigateToNeighbor(traversal?.prev),
     NEXT_SONG: () => navigateToNeighbor(traversal?.next),
-    BACK_TO_LIST: navigateBack,
     TOGGLE_SIDEBAR: () => {
       if (isDesktop) {
         handleSidebarToggleClick();
       }
     },
-    TOGGLE_PDF_READER: handleTogglePdfReaderShortcut,
+    COLLAPSE_ALL_BLOCKS: () => {
+      if (song) collapseAll(song.blocks.map((b) => b.id));
+    },
+    EXPAND_ALL_BLOCKS: () => {
+      if (song) expandAll(song.blocks.map((b) => b.id));
+    },
+    TOGGLE_POP_OUT: handleTogglePopOutShortcut,
   });
 
+  // Title sync & unmount flush
   useEffect(() => {
     if (!song) return;
     if (titleSongIdRef.current !== song.id) {
@@ -308,6 +585,77 @@ export function SongPage() {
     }, 400);
   };
 
+  // Top-of-Stack Element Insertion (always index 0 + smooth scroll to top + auto-focus)
+  const focusTopAfterInsert = useCallback((blockId: string) => {
+    setCollapsed(blockId, false);
+    setNewlyAddedBlockId(blockId);
+    lastInteractedBlockIdRef.current = blockId;
+    window.requestAnimationFrame(() => {
+      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }, [setCollapsed]);
+
+  const handleAddInlineElement = async (
+    type: 'lyrics' | 'chords' | 'tab' | 'notes' | 'youtube',
+  ) => {
+    if (!song) return;
+    setPageError(null);
+    setMobileAddSheetOpen(false);
+    try {
+      const created =
+        type === 'youtube'
+          ? await addSongBlock(song.id, { type: 'youtube', title: '', url: '' })
+          : type === 'chords'
+            ? await addSongBlock(song.id, { type: 'chords', title: '', sections: [] })
+            : await addSongBlock(song.id, { type, title: '', content: '' });
+      focusTopAfterInsert(created.id);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to add element.'));
+    }
+  };
+
+  const handleElementFileUpload = async (
+    type: 'pdf' | 'audio' | 'score' | 'file',
+    e: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !song) return;
+
+    setPageError(null);
+    setUploadingLabel(`Saving ${file.name}…`);
+    try {
+      const meta = await saveMediaFile(file);
+      const created =
+        type === 'pdf'
+          ? await addSongBlock(song.id, {
+              type: 'pdf',
+              title: meta.name,
+              mediaId: meta.mediaId,
+              fileName: meta.name,
+            })
+          : type === 'score'
+            ? await addSongBlock(song.id, {
+                type: 'score',
+                title: meta.name,
+                mediaId: meta.mediaId,
+                fileName: meta.name,
+              })
+            : await addSongBlock(song.id, {
+                type,
+                title: meta.name,
+                mediaId: meta.mediaId,
+                fileName: meta.name,
+                mimeType: meta.mimeType,
+              });
+      focusTopAfterInsert(created.id);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to save file to local storage.'));
+    } finally {
+      setUploadingLabel(null);
+    }
+  };
+
   const handleRequestDeleteSong = async () => {
     if (!song) return;
     setPageError(null);
@@ -329,30 +677,184 @@ export function SongPage() {
     setPageError(null);
     try {
       audioCoordinator.pauseAll();
-      setPoppedOutPdfBlockId(null);
-      setAutoCollapsedByPdf(false);
+      setPopOut(INITIAL_POPOUT_STATE);
+      setAutoCollapsedByPopOut(false);
       await deleteSong(song.id);
       setConfirmDeleteOpen(false);
-      navigate(traversal?.backTo ?? '/', { replace: true });
+      navigate(traversal?.backTo ?? '/library', { replace: true });
     } catch (err) {
-      setPageError(formatUserError(err, 'Failed to delete song.'));
+      setPageError(formatUserError(err, 'Failed to move song to Bin.'));
       setConfirmDeleteOpen(false);
     } finally {
       setDeleting(false);
     }
   };
 
+  const handleAddCurrentSongToSetlist = async (targetSetlist: Setlist) => {
+    if (!song) return;
+    setAddToSetlistOpen(false);
+    try {
+      await addSongsToSetlist(targetSetlist.id, [song.id]);
+      showGlobalNotice('success', `Added “${song.title}” to ${targetSetlist.name}.`);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to add song to setlist.'));
+    }
+  };
+
+  const currentFolder =
+    song?.folderId ? folders.find((f) => f.id === song.folderId) ?? null : null;
   const allTagSuggestions = allTags.map((t) => t.label);
-  const showDesktopSidebar = isDesktop && userSidebarOpen && !autoCollapsedByPdf;
-  const showDesktopPdfSplit = isDesktop && Boolean(poppedOutPdfBlock);
+  const showDesktopSidebar = isDesktop && userSidebarOpen && !autoCollapsedByPopOut;
+
+  const poppedOutBlockIds = useMemo(() => {
+    const set = new Set<string>();
+    if (popOut.mode !== 'closed') {
+      if (popOut.primaryId) set.add(popOut.primaryId);
+      if (popOut.mode === 'dual' && popOut.secondaryId) set.add(popOut.secondaryId);
+    }
+    return set;
+  }, [popOut]);
+
+  const getPopOutPaneLabel = useCallback(
+    (blockId: string): string | null => {
+      if (popOut.mode === 'closed') return null;
+      if (popOut.mode === 'dual') {
+        if (popOut.primaryId === blockId) return 'Pane A';
+        if (popOut.secondaryId === blockId) return 'Pane B';
+      }
+      if (popOut.primaryId === blockId) {
+        return popOut.isFullscreen ? 'Full Screen' : 'Side Reader';
+      }
+      return null;
+    },
+    [popOut],
+  );
 
   const positionLabel =
     traversal && traversal.currentIndex >= 0 && traversal.total > 0
       ? `${traversal.currentIndex + 1} / ${traversal.total}`
       : null;
 
+  // Desktop + Add Element Dropdown Items (Primary + Secondary groups)
+  const addElementDropdownItems: DropdownMenuItem[] = [
+    {
+      id: 'add-lyrics',
+      sectionLabel: 'Primary',
+      label: 'Lyrics',
+      description: 'Markdown verses & choruses',
+      icon: <FileText className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => void handleAddInlineElement('lyrics'),
+      testId: 'add-element-lyrics',
+    },
+    {
+      id: 'add-chords',
+      label: 'Chords',
+      description: 'Structured chord chart (Phase 5 builder)',
+      icon: <Music className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />,
+      onSelect: () => void handleAddInlineElement('chords'),
+      testId: 'add-element-chords',
+    },
+    {
+      id: 'add-tab',
+      label: 'ASCII Tab',
+      description: 'Monospace guitar/bass tablature',
+      icon: <FileCode2 className="h-3.5 w-3.5 text-accent" />,
+      onSelect: () => void handleAddInlineElement('tab'),
+      testId: 'add-element-tab',
+    },
+    {
+      id: 'add-score',
+      label: 'Score',
+      description: 'Guitar Pro / MusicXML file (Phase 5 viewer)',
+      icon: <FileMusic className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />,
+      onSelect: () => scoreInputRef.current?.click(),
+      testId: 'add-element-score',
+    },
+    {
+      id: 'add-pdf',
+      label: 'PDF Chart',
+      description: 'Offline sheet music & chord charts',
+      icon: <FileSpreadsheet className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />,
+      onSelect: () => pdfInputRef.current?.click(),
+      testId: 'add-element-pdf',
+    },
+    {
+      id: 'add-audio',
+      label: 'Practice Audio',
+      description: 'Pitch-locked speed & A–B loop track',
+      icon: <FileAudio className="h-3.5 w-3.5 text-success" />,
+      onSelect: () => audioInputRef.current?.click(),
+      testId: 'add-element-audio',
+    },
+    {
+      id: 'add-notes',
+      sectionLabel: 'Secondary',
+      separatorBefore: true,
+      label: 'Notes',
+      description: 'Rehearsal cues, gear, & arrangement notes',
+      icon: <StickyNote className="h-3.5 w-3.5 text-accent" />,
+      onSelect: () => void handleAddInlineElement('notes'),
+      testId: 'add-element-notes',
+    },
+    {
+      id: 'add-youtube',
+      label: 'YouTube',
+      description: 'Reference video with optional start time',
+      icon: <Video className="h-3.5 w-3.5 text-danger" />,
+      onSelect: () => void handleAddInlineElement('youtube'),
+      testId: 'add-element-youtube',
+    },
+    {
+      id: 'add-file',
+      label: 'Image / File',
+      description: 'Photos, pedalboard shots, or attachments',
+      icon: <Paperclip className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />,
+      onSelect: () => fileInputRef.current?.click(),
+      testId: 'add-element-file',
+    },
+  ];
+
+  // Desktop [...] Song Overflow Dropdown Items
+  const desktopMoreItems: DropdownMenuItem[] = song
+    ? [
+        {
+          id: 'collapse-all',
+          label: 'Collapse All Elements ([)',
+          icon: <ChevronsDownUp className="h-3.5 w-3.5 text-ink-secondary" />,
+          disabled: song.blocks.length === 0,
+          onSelect: () => collapseAll(song.blocks.map((b) => b.id)),
+        },
+        {
+          id: 'expand-all',
+          label: 'Expand All Elements (])',
+          icon: <ChevronsUpDown className="h-3.5 w-3.5 text-ink-secondary" />,
+          disabled: song.blocks.length === 0,
+          onSelect: () => expandAll(song.blocks.map((b) => b.id)),
+        },
+        {
+          id: 'add-to-setlist',
+          label: 'Add to Setlist',
+          icon: <ListMusic className="h-3.5 w-3.5 text-ink-secondary" />,
+          separatorBefore: true,
+          onSelect: () => setAddToSetlistOpen(true),
+        },
+        {
+          id: 'delete-song',
+          label: 'Move Song to Bin',
+          icon: <Trash2 className="h-3.5 w-3.5" />,
+          danger: true,
+          separatorBefore: true,
+          onSelect: () => void handleRequestDeleteSong(),
+          testId: 'song-delete-btn',
+        },
+      ]
+    : [];
+
+  const isDesktopNonFullscreenDual =
+    isDesktop && popOut.mode === 'dual' && !popOut.isFullscreen;
+
   return (
-    <div className="flex h-full w-full overflow-hidden bg-[#09090b]">
+    <div className="flex h-full w-full overflow-hidden bg-canvas text-ink-primary">
       {showDesktopSidebar && id && (
         <ResizableSongSidebar
           activeSongId={id}
@@ -363,52 +865,88 @@ export function SongPage() {
         />
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#09090b]">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
         {song === undefined ? (
-          <div className="flex flex-1 items-center justify-center text-xs text-zinc-400">
+          <div className="flex flex-1 items-center justify-center text-xs text-ink-secondary">
             Loading song…
           </div>
         ) : song === null ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-            <p className="text-sm font-medium text-zinc-200">Song not found</p>
-            <p className="mt-1 text-xs text-zinc-400">
+            <p className="text-sm font-semibold text-ink-primary">Song not found</p>
+            <p className="mt-1 text-xs text-ink-secondary">
               This song may have been deleted or moved.
             </p>
             <Link
-              to={traversal?.backTo ?? '/'}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 hover:bg-zinc-800"
+              to={traversal?.backTo ?? '/library'}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-1 px-3 py-1.5 text-xs font-medium text-ink-primary hover:bg-surface-2"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to {traversal?.backLabel ?? 'Library'}
             </Link>
           </div>
         ) : (
-          <>
-            <header
-              className="shrink-0 border-b border-zinc-800/80 bg-[#111113]"
-              style={{
-                paddingTop: isDesktop ? undefined : 'env(safe-area-inset-top)',
-                paddingLeft: 'env(safe-area-inset-left)',
-                paddingRight: 'env(safe-area-inset-right)',
-              }}
-            >
-              <div className="flex h-12 items-center justify-between gap-2 px-3 md:px-4">
-                <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  {isDesktop && (
+          <SongAudioPoolProvider key={song.id} songId={song.id}>
+            {/* Hidden Element File Pickers */}
+            <input
+              ref={pdfInputRef}
+              type="file"
+              accept=".pdf,application/pdf"
+              onChange={(e) => void handleElementFileUpload('pdf', e)}
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+            />
+            <input
+              ref={audioInputRef}
+              type="file"
+              accept=".m4a,.mp3,.wav,.ogg,.flac,.aac,audio/*"
+              onChange={(e) => void handleElementFileUpload('audio', e)}
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+            />
+            <input
+              ref={scoreInputRef}
+              type="file"
+              accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.mxl,.xml"
+              onChange={(e) => void handleElementFileUpload('score', e)}
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+            />
+            <input
+              ref={fileInputRef}
+              type="file"
+              onChange={(e) => void handleElementFileUpload('file', e)}
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+            />
+
+            {/* DESKTOP SONG HEADER (>= 768px) */}
+            {isDesktop ? (
+              <header
+                data-testid="desktop-song-header"
+                className="shrink-0 border-b border-border-subtle bg-surface-1"
+              >
+                <div className="flex h-12 items-center justify-between gap-2 px-3 md:px-4">
+                  {/* Left: Sidebar Toggle (B) + Back + Optional Cover Thumb + Editable Title */}
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
                     <button
                       type="button"
+                      data-testid="desktop-sidebar-toggle-btn"
                       onClick={handleSidebarToggleClick}
                       title={
                         showDesktopSidebar
-                          ? 'Hide song list sidebar (S)'
-                          : 'Show song list sidebar (S)'
+                          ? 'Hide song list sidebar (B)'
+                          : 'Show song list sidebar (B)'
                       }
                       aria-label={
                         showDesktopSidebar
                           ? 'Hide song list sidebar'
                           : 'Show song list sidebar'
                       }
-                      className="inline-flex shrink-0 items-center justify-center rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
                     >
                       {showDesktopSidebar ? (
                         <PanelLeftClose className="h-4 w-4" />
@@ -416,197 +954,662 @@ export function SongPage() {
                         <PanelLeftOpen className="h-4 w-4" />
                       )}
                     </button>
-                  )}
 
-                  <button
-                    type="button"
-                    onClick={navigateBack}
-                    title={`Back to ${traversal?.backLabel ?? 'Library'} (B)`}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>Back</span>
-                  </button>
-
-                  <input
-                    type="text"
-                    value={titleDraft}
-                    onChange={(e) => handleTitleChange(e.target.value)}
-                    onBlur={() => {
-                      if (!titleDraft.trim()) {
-                        setTitleDraft(song.title);
-                        titleDraftRef.current = song.title;
-                      } else {
-                        flushTitle();
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.currentTarget.blur();
-                      }
-                    }}
-                    aria-label="Song title"
-                    className="min-w-0 flex-1 truncate rounded bg-transparent px-1.5 py-1 text-sm font-semibold text-zinc-100 transition-colors hover:bg-zinc-800/50 focus:bg-[#18181b] focus:outline-none focus:ring-1 focus:ring-amber-500/60 max-md:text-base"
-                  />
-                </div>
-
-                {isDesktop && traversal && traversal.total > 0 && (
-                  <div
-                    role="group"
-                    aria-label="Song traversal"
-                    className="flex shrink-0 items-center gap-1 rounded-md border border-zinc-800 bg-[#09090b] p-0.5"
-                  >
                     <button
                       type="button"
-                      disabled={!traversal.prev}
-                      onClick={() => navigateToNeighbor(traversal.prev)}
-                      title={
-                        traversal.prev
-                          ? `Previous: ${traversal.prev.title} ([ or Shift+←)`
-                          : 'No previous song'
-                      }
-                      aria-label="Previous song"
-                      className="inline-flex items-center gap-0.5 rounded px-2 py-1 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-35"
+                      onClick={navigateBack}
+                      title={`Back to ${traversal?.backLabel ?? 'Library'}`}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
                     >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                      <span>Prev</span>
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>Back</span>
                     </button>
 
-                    {positionLabel && (
-                      <span
-                        data-testid="traversal-position"
-                        className="px-1.5 text-[11px] font-medium text-zinc-400 tabular-nums"
-                      >
-                        {positionLabel}
-                      </span>
+                    {songCoverUrl && (
+                      <img
+                        src={songCoverUrl}
+                        alt=""
+                        aria-hidden="true"
+                        className="h-7 w-7 shrink-0 rounded border border-border-subtle object-cover"
+                      />
                     )}
 
+                    <input
+                      type="text"
+                      value={titleDraft}
+                      onChange={(e) => handleTitleChange(e.target.value)}
+                      onBlur={() => {
+                        if (!titleDraft.trim()) {
+                          setTitleDraft(song.title);
+                          titleDraftRef.current = song.title;
+                        } else {
+                          flushTitle();
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      aria-label="Song title"
+                      className="min-w-0 flex-1 truncate rounded bg-transparent px-1.5 py-1 text-sm font-semibold text-ink-primary transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent"
+                    />
+                  </div>
+
+                  {/* Right: + Add Element + Metronome Slot + Share + Stage Slot + Prev/Next + ... */}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <DropdownMenu
+                      align="right"
+                      menuLabel="Add element"
+                      menuWidthClass="w-64"
+                      menuTestId="desktop-add-element-menu"
+                      items={addElementDropdownItems}
+                      trigger={({ toggle, ariaProps }) => (
+                        <button
+                          type="button"
+                          data-testid="desktop-add-element-btn"
+                          onClick={toggle}
+                          {...ariaProps}
+                          className="inline-flex h-8 items-center gap-1 rounded-md bg-accent-bg px-2.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+                        >
+                          <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                          <span>Add Element</span>
+                        </button>
+                      )}
+                    />
+
+                    {/* Phase 6 Metronome Slot */}
                     <button
                       type="button"
-                      disabled={!traversal.next}
-                      onClick={() => navigateToNeighbor(traversal.next)}
-                      title={
-                        traversal.next
-                          ? `Next: ${traversal.next.title} (] or Shift+→)`
-                          : 'No next song'
+                      data-testid="song-metronome-slot"
+                      onClick={() =>
+                        showGlobalNotice('success', 'Built-in Metronome & Tap Tempo arrive in Phase 6.')
                       }
-                      aria-label="Next song"
-                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-35"
+                      title="Metronome (Phase 6)"
+                      aria-label="Metronome (coming in Phase 6)"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-muted transition-colors hover:text-ink-primary"
                     >
-                      <span>Next</span>
-                      {traversal.next && (
-                        <span className="hidden max-w-[110px] truncate text-[11px] text-zinc-400 xl:inline">
-                          · {traversal.next.title}
-                        </span>
-                      )}
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <Gauge className="h-4 w-4" />
                     </button>
+
+                    <button
+                      type="button"
+                      data-testid="song-share-btn"
+                      onClick={() => setShareOpen(true)}
+                      title="Share song (.whipleash)"
+                      aria-label="Share song"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-accent-border hover:text-accent"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                    </button>
+
+                    {/* Phase 7 Stage Mode Slot */}
+                    <button
+                      type="button"
+                      data-testid="song-stage-slot"
+                      onClick={() =>
+                        showGlobalNotice('success', 'Stage Mode & pedal support arrive in Phase 7.')
+                      }
+                      title="Stage Mode (Phase 7)"
+                      aria-label="Stage Mode (coming in Phase 7)"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-muted transition-colors hover:text-ink-primary"
+                    >
+                      <Tv className="h-4 w-4" />
+                    </button>
+
+                    {traversal && traversal.total > 0 && (
+                      <div
+                        role="group"
+                        aria-label="Song traversal"
+                        className="flex shrink-0 items-center gap-0.5 rounded-md border border-border-subtle bg-canvas p-0.5"
+                      >
+                        <button
+                          type="button"
+                          disabled={!traversal.prev}
+                          onClick={() => navigateToNeighbor(traversal.prev)}
+                          title={
+                            traversal.prev
+                              ? `Previous: ${traversal.prev.title} (Shift+←)`
+                              : 'No previous song'
+                          }
+                          aria-label="Previous song"
+                          className="inline-flex h-7 items-center gap-0.5 rounded px-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                          <span className="hidden lg:inline">Prev</span>
+                        </button>
+
+                        {positionLabel && (
+                          <span
+                            data-testid="traversal-position"
+                            className="px-1 text-[11px] font-medium text-ink-secondary tabular-nums"
+                          >
+                            {positionLabel}
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={!traversal.next}
+                          onClick={() => navigateToNeighbor(traversal.next)}
+                          title={
+                            traversal.next
+                              ? `Next: ${traversal.next.title} (Shift+→)`
+                              : 'No next song'
+                          }
+                          aria-label="Next song"
+                          className="inline-flex h-7 items-center gap-0.5 rounded px-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
+                        >
+                          <span className="hidden lg:inline">Next</span>
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                    <DropdownMenu
+                      align="right"
+                      menuLabel="More song actions"
+                      menuTestId="desktop-song-more-menu"
+                      items={desktopMoreItems}
+                      trigger={({ toggle, ariaProps }) => (
+                        <button
+                          type="button"
+                          data-testid="desktop-song-more-btn"
+                          onClick={toggle}
+                          aria-label="More song actions"
+                          title="More song actions"
+                          {...ariaProps}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
+                        >
+                          <MoreHorizontal className="h-4 w-4" />
+                        </button>
+                      )}
+                    />
+                  </div>
+                </div>
+
+                {pageError && (
+                  <div
+                    role="alert"
+                    className="border-t border-danger-border bg-danger-soft px-4 py-2 text-xs text-danger"
+                  >
+                    {pageError}
                   </div>
                 )}
+              </header>
+            ) : (
+              /* SLIM MOBILE SONG HEADER (< 768px, ~96px total + safe-area-inset-top) */
+              <>
+                <header
+                  data-testid="mobile-song-header"
+                  className="shrink-0 border-b border-border-subtle bg-surface-1"
+                  style={{
+                    paddingTop: 'env(safe-area-inset-top)',
+                    paddingLeft: 'env(safe-area-inset-left)',
+                    paddingRight: 'env(safe-area-inset-right)',
+                  }}
+                >
+                  {/* Row 1 (52px): [<- Back] [Title] [Metronome slot] [Share] [...] */}
+                  <div className="flex h-[52px] items-center gap-0.5 px-1.5">
+                    <button
+                      type="button"
+                      data-testid="mobile-song-back-btn"
+                      onClick={navigateBack}
+                      aria-label={`Back to ${traversal?.backLabel ?? 'Library'}`}
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-primary transition-colors hover:bg-surface-2"
+                    >
+                      <ArrowLeft className="h-5 w-5" />
+                    </button>
 
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    data-testid="song-share-btn"
-                    onClick={() => setShareOpen(true)}
-                    title="Share song"
-                    aria-label="Share song"
-                    className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
-                  >
-                    <Share2 className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="song-delete-btn"
-                    onClick={() => void handleRequestDeleteSong()}
-                    title="Move song to Bin"
-                    aria-label="Delete song"
-                    className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-rose-400"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
+                    <input
+                      type="text"
+                      value={titleDraft}
+                      onChange={(e) => handleTitleChange(e.target.value)}
+                      onBlur={() => {
+                        if (!titleDraft.trim()) {
+                          setTitleDraft(song.title);
+                          titleDraftRef.current = song.title;
+                        } else {
+                          flushTitle();
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                      }}
+                      aria-label="Song title"
+                      className="min-w-0 flex-1 truncate rounded-md bg-transparent px-1.5 py-1 text-base font-semibold text-ink-primary focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent"
+                    />
 
-              {!isDesktop && traversal && traversal.total > 0 && (
-                <div className="flex items-center justify-between gap-2 border-t border-zinc-800/60 bg-[#0d0d10] px-3 py-1.5">
-                  <button
-                    type="button"
-                    disabled={!traversal.prev}
-                    onClick={() => navigateToNeighbor(traversal.prev)}
-                    aria-label="Previous song"
-                    className="inline-flex items-center gap-0.5 rounded-md bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 disabled:opacity-35"
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                    <span>Prev</span>
-                  </button>
+                    <button
+                      type="button"
+                      data-testid="mobile-metronome-slot"
+                      onClick={() =>
+                        showGlobalNotice('success', 'Built-in Metronome arrives in Phase 6.')
+                      }
+                      aria-label="Metronome (coming in Phase 6)"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                    >
+                      <Gauge className="h-5 w-5" />
+                    </button>
 
-                  <div className="min-w-0 truncate text-center text-[11px] text-zinc-400">
-                    <span className="font-medium text-zinc-300">{traversal.backLabel}</span>
-                    {positionLabel && (
-                      <span
-                        data-testid="traversal-position"
-                        className="ml-1.5 text-zinc-400 tabular-nums"
-                      >
-                        {positionLabel}
-                      </span>
-                    )}
+                    <button
+                      type="button"
+                      data-testid="song-share-btn"
+                      onClick={() => setShareOpen(true)}
+                      aria-label="Share song"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent"
+                    >
+                      <Share2 className="h-5 w-5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="mobile-song-more-btn"
+                      onClick={() => setMobileMoreSheetOpen(true)}
+                      aria-label="More song actions"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                    >
+                      <MoreHorizontal className="h-5 w-5" />
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={!traversal.next}
-                    onClick={() => navigateToNeighbor(traversal.next)}
-                    aria-label="Next song"
-                    className="inline-flex items-center gap-0.5 rounded-md bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 disabled:opacity-35"
+                  {/* Row 2 (44px, EVERY target >= 44x44px, zero horizontal overflow at 375px) */}
+                  <div
+                    data-testid="mobile-song-row2"
+                    className="flex h-11 items-center gap-1 border-t border-border-subtle/70 bg-canvas/50 px-1.5"
                   >
-                    <span>Next</span>
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
+                    <button
+                      type="button"
+                      data-testid="mobile-song-info-btn"
+                      onClick={() => setMobileInfoSheetOpen(true)}
+                      className="flex h-11 min-w-0 flex-1 items-center justify-between gap-1 rounded-lg px-2 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                    >
+                      <span className="truncate">
+                        {formatCompactSongSummary(song, currentFolder)}
+                      </span>
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                    </button>
 
-              {pageError && (
-                <div
-                  role="alert"
-                  className="border-t border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-300"
-                >
-                  {pageError}
-                </div>
-              )}
-            </header>
+                    <button
+                      type="button"
+                      data-testid="mobile-add-element-btn"
+                      onClick={() => setMobileAddSheetOpen(true)}
+                      aria-label="Add element"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-accent-bg text-accent-fg transition-colors hover:bg-accent-bg-hover"
+                    >
+                      <Plus className="h-5 w-5 stroke-[2.5]" />
+                    </button>
 
+                    <button
+                      type="button"
+                      data-testid="mobile-stage-slot"
+                      onClick={() =>
+                        showGlobalNotice('success', 'Stage Mode arrives in Phase 7.')
+                      }
+                      aria-label="Stage Mode (coming in Phase 7)"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                    >
+                      <Tv className="h-5 w-5" />
+                    </button>
+
+                    {/* Flush 44x44 Prev/Next Traversal Pair (88px total) */}
+                    <div
+                      role="group"
+                      aria-label="Song traversal"
+                      className="flex shrink-0 items-center"
+                    >
+                      <button
+                        type="button"
+                        disabled={!traversal?.prev}
+                        onClick={() => navigateToNeighbor(traversal?.prev)}
+                        aria-label="Previous song"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-l-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
+                      >
+                        <ChevronLeft className="h-5 w-5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!traversal?.next}
+                        onClick={() => navigateToNeighbor(traversal?.next)}
+                        aria-label="Next song"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-r-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
+                      >
+                        <ChevronRight className="h-5 w-5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {pageError && (
+                    <div
+                      role="alert"
+                      className="border-t border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
+                    >
+                      {pageError}
+                    </div>
+                  )}
+                </header>
+
+                {/* Safe-Area SyncBanners directly below Slim Mobile Header (Audit C2) */}
+                <SyncBanners />
+              </>
+            )}
+
+            {/* Main Song Workspace + Universal Pop-Out */}
             <div className="flex min-h-0 flex-1 overflow-hidden">
-              <div
-                className={
-                  showDesktopPdfSplit
-                    ? 'min-h-0 w-1/2 min-w-0 overflow-y-auto'
-                    : 'min-h-0 min-w-0 flex-1 overflow-y-auto'
-                }
-                style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
+              {!isDesktopNonFullscreenDual && (
+                <div
+                  ref={mainScrollRef}
+                  className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+                  style={{ paddingBottom: 'calc(2.5rem + env(safe-area-inset-bottom))' }}
+                >
+                  {isDesktop && (
+                    <SongMetadataStrip
+                      song={song}
+                      folders={folders}
+                      allTagSuggestions={allTagSuggestions}
+                    />
+                  )}
+
+                  <BlockStack
+                    song={song}
+                    isDesktop={isDesktop}
+                    isCollapsed={isCollapsed}
+                    toggleCollapsed={toggleCollapsed}
+                    poppedOutBlockIds={poppedOutBlockIds}
+                    getPopOutPaneLabel={getPopOutPaneLabel}
+                    onPopOut={handlePopOutBlock}
+                    onFocusPoppedOut={handleFocusPoppedOut}
+                    onDockBlock={handleDockBlock}
+                    onInteractBlock={(blockId) => {
+                      lastInteractedBlockIdRef.current = blockId;
+                    }}
+                    onBlockDeleted={handleBlockDeleted}
+                    getReaderState={getReaderState}
+                    updateReaderState={updateReaderState}
+                    newlyAddedBlockId={newlyAddedBlockId}
+                    uploadingLabel={uploadingLabel}
+                    actionError={pageError}
+                    onClearActionError={() => setPageError(null)}
+                    onRequestAddElement={() => {
+                      if (isDesktop) {
+                        const btn = document.querySelector<HTMLButtonElement>(
+                          '[data-testid="desktop-add-element-btn"]',
+                        );
+                        btn?.click();
+                      } else {
+                        setMobileAddSheetOpen(true);
+                      }
+                    }}
+                  />
+                </div>
+              )}
+
+              <UniversalPopOut
+                song={song}
+                state={popOut}
+                isDesktop={isDesktop}
+                splitRatio={splitRatio}
+                onSplitRatioChange={handleSplitRatioChange}
+                sideWidthRatio={sideWidthRatio}
+                onSideWidthRatioChange={setSideWidthRatio}
+                onEnterFullscreen={handleEnterFullscreen}
+                onExitFullscreen={handleExitFullscreen}
+                onSelectPrimary={handleSelectPrimary}
+                onSelectSecondary={handleSelectSecondary}
+                onClosePaneB={handleClosePaneB}
+                onSwap={handleSwapPanes}
+                onDockAll={handleDockAll}
+                getReaderState={getReaderState}
+                updateReaderState={updateReaderState}
+              />
+            </div>
+
+            {/* Conditionally Mounted Mobile Info Bottom Sheet */}
+            {mobileInfoSheetOpen && (
+              <Modal
+                open
+                onClose={() => setMobileInfoSheetOpen(false)}
+                title="Song Info"
+                description={song.title}
+                size="md"
+                mobileSheet
+                modalId="mobile-song-info-sheet"
+                testId="mobile-song-info-sheet"
               >
-                <SongMetadataStrip
+                <SongMetadataEditorBody
                   song={song}
                   folders={folders}
                   allTagSuggestions={allTagSuggestions}
                 />
+              </Modal>
+            )}
 
-                <BlockStack
-                  song={song}
-                  poppedOutPdfBlockId={poppedOutPdfBlockId}
-                  onPopOutPdf={handlePopOutPdf}
-                  onDockInlinePdf={handleDockInlinePdf}
-                />
-              </div>
+            {/* Conditionally Mounted Mobile Add Element Bottom Sheet */}
+            {mobileAddSheetOpen && (
+              <Modal
+                open
+                onClose={() => setMobileAddSheetOpen(false)}
+                title="Add Element"
+                description="Inserted at the top of this song."
+                size="sm"
+                mobileSheet
+                modalId="mobile-add-element-sheet"
+                testId="mobile-add-element-sheet"
+              >
+                <div className="space-y-3">
+                  <div>
+                    <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                      Primary
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        data-testid="mobile-add-lyrics"
+                        onClick={() => void handleAddInlineElement('lyrics')}
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                      >
+                        <FileText className="h-4 w-4 text-ink-secondary" />
+                        <span>Lyrics</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="mobile-add-chords"
+                        onClick={() => void handleAddInlineElement('chords')}
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                      >
+                        <Music className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                        <span>Chords</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="mobile-add-tab"
+                        onClick={() => void handleAddInlineElement('tab')}
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                      >
+                        <FileCode2 className="h-4 w-4 text-accent" />
+                        <span>ASCII Tab</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="mobile-add-score"
+                        onClick={() => {
+                          setMobileAddSheetOpen(false);
+                          scoreInputRef.current?.click();
+                        }}
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                      >
+                        <FileMusic className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                        <span>Score</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="mobile-add-pdf"
+                        onClick={() => {
+                          setMobileAddSheetOpen(false);
+                          pdfInputRef.current?.click();
+                        }}
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                      >
+                        <FileSpreadsheet className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                        <span>PDF Chart</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="mobile-add-audio"
+                        onClick={() => {
+                          setMobileAddSheetOpen(false);
+                          audioInputRef.current?.click();
+                        }}
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                      >
+                        <FileAudio className="h-4 w-4 text-success" />
+                        <span>Audio</span>
+                      </button>
+                    </div>
+                  </div>
 
-              {poppedOutPdfBlock && (
-                <PdfSideReader
-                  block={poppedOutPdfBlock}
-                  isDesktop={isDesktop}
-                  onClose={handleDockInlinePdf}
-                />
-              )}
-            </div>
+                  <div>
+                    <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                      Secondary
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        data-testid="mobile-add-notes"
+                        onClick={() => void handleAddInlineElement('notes')}
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                      >
+                        <StickyNote className="h-4 w-4 text-accent" />
+                        <span>Notes</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="mobile-add-youtube"
+                        onClick={() => void handleAddInlineElement('youtube')}
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                      >
+                        <Video className="h-4 w-4 text-danger" />
+                        <span>YouTube</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="mobile-add-file"
+                        onClick={() => {
+                          setMobileAddSheetOpen(false);
+                          fileInputRef.current?.click();
+                        }}
+                        className="col-span-2 flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                      >
+                        <Paperclip className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                        <span>Image / File Attachment</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </Modal>
+            )}
+
+            {/* Conditionally Mounted Mobile Song Overflow Sheet */}
+            {mobileMoreSheetOpen && (
+              <Modal
+                open
+                onClose={() => setMobileMoreSheetOpen(false)}
+                title={song.title}
+                description={positionLabel ? `${traversal?.backLabel ?? 'Library'} · ${positionLabel}` : undefined}
+                size="sm"
+                mobileSheet
+                modalId="mobile-song-more-sheet"
+              >
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={song.blocks.length === 0}
+                    onClick={() => {
+                      collapseAll(song.blocks.map((b) => b.id));
+                      setMobileMoreSheetOpen(false);
+                    }}
+                    className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2 disabled:opacity-40"
+                  >
+                    <ChevronsDownUp className="h-4 w-4 text-ink-secondary" />
+                    <span>Collapse All Elements</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={song.blocks.length === 0}
+                    onClick={() => {
+                      expandAll(song.blocks.map((b) => b.id));
+                      setMobileMoreSheetOpen(false);
+                    }}
+                    className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2 disabled:opacity-40"
+                  >
+                    <ChevronsUpDown className="h-4 w-4 text-ink-secondary" />
+                    <span>Expand All Elements</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMoreSheetOpen(false);
+                      setAddToSetlistOpen(true);
+                    }}
+                    className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                  >
+                    <ListMusic className="h-4 w-4 text-accent" />
+                    <span>Add to Setlist</span>
+                  </button>
+                  <div className="border-t border-border-subtle pt-2">
+                    <button
+                      type="button"
+                      data-testid="mobile-song-delete-btn"
+                      onClick={() => {
+                        setMobileMoreSheetOpen(false);
+                        void handleRequestDeleteSong();
+                      }}
+                      className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2.5 text-left text-xs font-semibold text-danger hover:opacity-90"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      <span>Move Song to Bin</span>
+                    </button>
+                  </div>
+                </div>
+              </Modal>
+            )}
+
+            {/* Conditionally Mounted Add-to-Setlist Picker Modal */}
+            {addToSetlistOpen && (
+              <Modal
+                open
+                onClose={() => setAddToSetlistOpen(false)}
+                title={`Add “${song.title}” to Setlist`}
+                size="sm"
+                mobileSheet
+                modalId="song-add-to-setlist-modal"
+              >
+                {!setlists || setlists.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-ink-secondary">
+                    No setlists yet. Create a setlist from the Setlists tab first.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {setlists.map((sl) => (
+                      <button
+                        key={sl.id}
+                        type="button"
+                        onClick={() => void handleAddCurrentSongToSetlist(sl)}
+                        className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <ListMusic className="h-3.5 w-3.5 shrink-0 text-accent" />
+                          <span className="truncate">{sl.name}</span>
+                        </span>
+                        <span className="shrink-0 text-[11px] text-ink-secondary tabular-nums">
+                          {sl.items.filter((i) => i.type === 'song').length} songs
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Modal>
+            )}
 
             {confirmDeleteOpen && (
               <Modal
@@ -621,7 +1624,7 @@ export function SongPage() {
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteOpen(false)}
-                      className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 md:min-h-[34px]"
+                      className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
                     >
                       Cancel
                     </button>
@@ -637,10 +1640,10 @@ export function SongPage() {
                 }
               >
                 <div className="flex items-start gap-3">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger">
                     <AlertTriangle className="h-4 w-4" />
                   </span>
-                  <p className="text-xs leading-relaxed text-zinc-400">
+                  <p className="text-xs leading-relaxed text-ink-secondary">
                     This song will be moved to the Bin where it can be restored anytime (Bin holds
                     up to 30 deleted songs &amp; folders).
                   </p>
@@ -656,9 +1659,9 @@ export function SongPage() {
                 onClose={() => setDeleteAffectedSetlists(null)}
                 onDeleted={() => {
                   audioCoordinator.pauseAll();
-                  setPoppedOutPdfBlockId(null);
-                  setAutoCollapsedByPdf(false);
-                  navigate(traversal?.backTo ?? '/', { replace: true });
+                  setPopOut(INITIAL_POPOUT_STATE);
+                  setAutoCollapsedByPopOut(false);
+                  navigate(traversal?.backTo ?? '/library', { replace: true });
                 }}
               />
             )}
@@ -670,7 +1673,7 @@ export function SongPage() {
                 onClose={() => setShareOpen(false)}
               />
             )}
-          </>
+          </SongAudioPoolProvider>
         )}
       </div>
     </div>

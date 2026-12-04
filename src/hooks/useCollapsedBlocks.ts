@@ -85,5 +85,29 @@ export function useCollapsedBlocks() {
     });
   }, []);
 
-  return { isCollapsed, setCollapsed, toggleCollapsed };
+  const collapseAll = useCallback((blockIds: string[]) => {
+    if (blockIds.length === 0) return;
+    setMap((prev) => {
+      const next = { ...prev };
+      for (const id of blockIds) {
+        next[id] = true;
+      }
+      writeCollapsedMap(next);
+      return next;
+    });
+  }, []);
+
+  const expandAll = useCallback((blockIds: string[]) => {
+    if (blockIds.length === 0) return;
+    setMap((prev) => {
+      const next = { ...prev };
+      for (const id of blockIds) {
+        delete next[id];
+      }
+      writeCollapsedMap(next);
+      return next;
+    });
+  }, []);
+
+  return { isCollapsed, setCollapsed, toggleCollapsed, collapseAll, expandAll };
 }

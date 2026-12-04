@@ -69,7 +69,7 @@ export function SetlistModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
           >
             Cancel
           </button>
@@ -77,7 +77,7 @@ export function SetlistModal({
             type="submit"
             form="setlist-modal-form"
             disabled={!name.trim() || saving}
-            className="min-h-[44px] rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
+            className="min-h-[44px] rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
           >
             {saving ? 'Saving…' : setlist ? 'Save Changes' : 'Create Setlist'}
           </button>
@@ -88,9 +88,9 @@ export function SetlistModal({
         <div>
           <label
             htmlFor="setlist-name-input"
-            className="mb-1 block text-xs font-medium text-zinc-300"
+            className="mb-1 block text-xs font-medium text-ink-primary"
           >
-            Setlist Name <span className="text-amber-400">*</span>
+            Setlist Name <span className="text-accent">*</span>
           </label>
           <input
             ref={nameRef}
@@ -100,12 +100,12 @@ export function SetlistModal({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. Friday Gig, Acoustic Set, Rehearsal…"
-            className="w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
+            className="w-full rounded-md border border-border-subtle bg-canvas px-3 py-2 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
           />
         </div>
 
         {errorMsg && (
-          <p role="alert" className="text-xs text-red-400">
+          <p role="alert" className="text-xs text-danger">
             {errorMsg}
           </p>
         )}
@@ -163,7 +163,7 @@ export function DeleteSetlistModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
           >
             Cancel
           </button>
@@ -179,17 +179,17 @@ export function DeleteSetlistModal({
       }
     >
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
+        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger">
           <AlertTriangle className="h-4 w-4" />
         </span>
         <div>
-          <p className="text-xs leading-relaxed text-zinc-400">
+          <p className="text-xs leading-relaxed text-ink-secondary">
             Master songs in your Library will{' '}
-            <strong className="font-medium text-emerald-400">NOT</strong> be deleted. Only this
-            setlist arrangement will be removed.
+            <strong className="font-medium text-success">NOT</strong> be deleted. Only this setlist
+            arrangement will be removed.
           </p>
           {errorMsg && (
-            <p role="alert" className="mt-2 text-xs text-red-400">
+            <p role="alert" className="mt-2 text-xs text-danger">
               {errorMsg}
             </p>
           )}

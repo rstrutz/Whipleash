@@ -52,7 +52,6 @@ function ShareModalContent({
   const [preflight, setPreflight] = useState<SharePreflightResult | null>(null);
   const [preflightError, setPreflightError] = useState<string | null>(null);
 
-  // Gesture-safe 2-step iOS handoff: Step 1 builds asynchronously, Step 2 shares/saves synchronously in tap
   const [building, setBuilding] = useState(false);
   const [builtBundle, setBuiltBundle] = useState<BuiltShareBundle | null>(null);
   const [bundleNotice, setBundleNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(
@@ -65,7 +64,6 @@ function ShareModalContent({
   const [textCopied, setTextCopied] = useState(false);
   const [textNotice, setTextNotice] = useState<string | null>(null);
 
-  // Load song media blocks & local blob presence (strictly primaryKeys(), NEVER mediaBlobs.toArray())
   const songShareData = useLiveQuery(async () => {
     if (target.kind !== 'song') return null;
     const song = await db.songs.get(target.songId);
@@ -163,7 +161,6 @@ function ShareModalContent({
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
-        // Fallback cleanly to direct file download
       }
     }
 
@@ -251,7 +248,7 @@ function ShareModalContent({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-md px-3.5 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100 md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
           >
             Done
           </button>
@@ -259,54 +256,53 @@ function ShareModalContent({
       }
     >
       <div className="space-y-4">
-        {/* Tier 1: .whipleash.zip Bundle */}
-        <section className="rounded-lg border border-zinc-800 bg-[#09090b] p-3.5">
+        <section className="rounded-lg border border-border-subtle bg-canvas p-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Archive className="h-4 w-4 text-amber-400" />
-              <h3 className="text-xs font-semibold text-zinc-100">
+              <Archive className="h-4 w-4 text-accent" />
+              <h3 className="text-xs font-semibold text-ink-primary">
                 Whipleash Bundle (.whipleash.zip)
               </h3>
             </div>
             {preflight && (
-              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+              <span className="font-mono text-[11px] text-ink-secondary tabular-nums">
                 ~{formatFileSize(preflight.estimatedBytes)}
               </span>
             )}
           </div>
-          <p className="mt-1 text-[11.5px] leading-relaxed text-zinc-400">
+          <p className="mt-1 text-[11.5px] leading-relaxed text-ink-secondary">
             Portable offline bundle for bandmates — imports cleanly with fresh IDs so nothing in
             their songbook is overwritten.
           </p>
 
           {preflightError && (
-            <p role="alert" className="mt-2 text-xs text-red-400">
+            <p role="alert" className="mt-2 text-xs text-danger">
               {preflightError}
             </p>
           )}
 
           {preflight && (
             <div className="mt-3 space-y-2.5">
-              <div className="flex flex-wrap gap-1.5 text-[11px] text-zinc-300">
+              <div className="flex flex-wrap gap-1.5 text-[11px] text-ink-secondary">
                 {preflight.folderCount > 0 && (
-                  <span className="rounded bg-zinc-800/80 px-2 py-0.5">
+                  <span className="rounded bg-surface-2 px-2 py-0.5">
                     {preflight.folderCount} folder
                   </span>
                 )}
-                <span className="rounded bg-zinc-800/80 px-2 py-0.5 tabular-nums">
+                <span className="rounded bg-surface-2 px-2 py-0.5 tabular-nums">
                   {preflight.songCount} {preflight.songCount === 1 ? 'song' : 'songs'}
                 </span>
                 {preflight.setlistCount > 0 && (
-                  <span className="rounded bg-zinc-800/80 px-2 py-0.5">1 setlist</span>
+                  <span className="rounded bg-surface-2 px-2 py-0.5">1 setlist</span>
                 )}
-                <span className="rounded bg-zinc-800/80 px-2 py-0.5 tabular-nums">
+                <span className="rounded bg-surface-2 px-2 py-0.5 tabular-nums">
                   {preflight.mediaFileCount} media{' '}
                   {preflight.mediaFileCount === 1 ? 'file' : 'files'}
                 </span>
               </div>
 
               {preflight.hasAudioBlocks && (
-                <label className="flex cursor-pointer items-start gap-2 rounded-md border border-zinc-800/80 bg-[#111113] p-2.5 text-xs text-zinc-300">
+                <label className="flex cursor-pointer items-start gap-2 rounded-md border border-border-subtle bg-surface-1 p-2.5 text-xs text-ink-secondary">
                   <input
                     type="checkbox"
                     data-testid="share-skip-audio-checkbox"
@@ -315,16 +311,16 @@ function ShareModalContent({
                       setSkipAudio(e.target.checked);
                       setBuiltBundle(null);
                     }}
-                    className="mt-0.5 accent-amber-500"
+                    className="mt-0.5 accent-amber-600"
                   />
                   <span>
-                    <strong className="font-medium text-zinc-100">Skip Audio Tracks</strong>
+                    <strong className="font-medium text-ink-primary">Skip Audio Tracks</strong>
                     {preflight.audioBytes > 0 && (
-                      <span className="ml-1 text-zinc-400">
+                      <span className="ml-1 text-ink-secondary">
                         (saves {formatFileSize(preflight.audioBytes)})
                       </span>
                     )}
-                    <span className="mt-0.5 block text-[11px] text-zinc-400">
+                    <span className="mt-0.5 block text-[11px] text-ink-secondary">
                       Keeps PDFs, Guitar Pro / MusicXML scores, cover art, attachments, and chords.
                     </span>
                   </span>
@@ -334,9 +330,9 @@ function ShareModalContent({
               {preflight.exceedsCap && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11.5px] text-amber-200"
+                  className="flex items-start gap-2 rounded-md border border-accent-border bg-accent-soft p-2.5 text-[11.5px] text-ink-primary"
                 >
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                   <span>
                     Estimated size exceeds the {formatFileSize(preflight.capBytes)}{' '}
                     {isMobile ? 'mobile' : 'desktop'} share cap.
@@ -348,7 +344,7 @@ function ShareModalContent({
               )}
 
               {preflight.uncachedMediaCount > 0 && (
-                <p className="text-[11px] text-amber-300/90">
+                <p className="text-[11px] text-accent">
                   Note: {preflight.uncachedMediaCount} cloud-only media{' '}
                   {preflight.uncachedMediaCount === 1 ? 'file is' : 'files are'} not downloaded on
                   this device and will be omitted from the bundle.
@@ -356,14 +352,13 @@ function ShareModalContent({
               )}
 
               {preflight.omittedBinnedSongs > 0 && (
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] text-ink-secondary">
                   {preflight.omittedBinnedSongs} deleted/binned{' '}
                   {preflight.omittedBinnedSongs === 1 ? 'song was' : 'songs were'} automatically
                   omitted from this setlist share.
                 </p>
               )}
 
-              {/* Gesture-safe 2-step iOS handoff: Build -> Share / Save */}
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 {!builtBundle ? (
                   <button
@@ -371,7 +366,7 @@ function ShareModalContent({
                     data-testid="share-build-bundle-btn"
                     disabled={building || preflight.exceedsCap}
                     onClick={() => void handleBuildBundle()}
-                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
                   >
                     {building ? (
                       <>
@@ -391,7 +386,7 @@ function ShareModalContent({
                       type="button"
                       data-testid="share-save-bundle-btn"
                       onClick={() => void handleShareOrSaveBuiltBundle()}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-400 md:min-h-[36px]"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 md:min-h-[36px]"
                     >
                       <Share2 className="h-3.5 w-3.5" />
                       <span>
@@ -402,7 +397,7 @@ function ShareModalContent({
                       type="button"
                       onClick={() => triggerBlobDownload(builtBundle.blob, builtBundle.fileName)}
                       aria-label="Download bundle file directly"
-                      className="inline-flex min-h-[44px] items-center gap-1 rounded-md bg-[#18181b] px-3 py-2 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700 hover:bg-zinc-800 md:min-h-[36px]"
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover md:min-h-[36px]"
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>Save</span>
@@ -415,7 +410,7 @@ function ShareModalContent({
                 <p
                   role={bundleNotice.kind === 'error' ? 'alert' : 'status'}
                   className={`text-xs ${
-                    bundleNotice.kind === 'error' ? 'text-red-400' : 'text-emerald-400'
+                    bundleNotice.kind === 'error' ? 'text-danger' : 'text-success'
                   }`}
                 >
                   {bundleNotice.text}
@@ -425,18 +420,17 @@ function ShareModalContent({
           )}
         </section>
 
-        {/* Tier 2: Direct Raw File Sharing (Song media blocks) */}
         {target.kind === 'song' && songShareData && songShareData.mediaBlocks.length > 0 && (
-          <section className="rounded-lg border border-zinc-800 bg-[#09090b] p-3.5">
+          <section className="rounded-lg border border-border-subtle bg-canvas p-3.5">
             <div className="flex items-center gap-2">
-              <FileIcon className="h-4 w-4 text-sky-400" />
-              <h3 className="text-xs font-semibold text-zinc-100">Share Raw Files</h3>
+              <FileIcon className="h-4 w-4 text-sky-500 light:text-sky-700" />
+              <h3 className="text-xs font-semibold text-ink-primary">Share Raw Files</h3>
             </div>
-            <p className="mt-1 text-[11.5px] text-zinc-400">
+            <p className="mt-1 text-[11.5px] text-ink-secondary">
               Send individual PDFs, audio tracks, scores, or images directly to other apps.
             </p>
 
-            <div className="mt-2.5 divide-y divide-zinc-800/70 rounded-md border border-zinc-800/80 bg-[#111113]">
+            <div className="mt-2.5 divide-y divide-border-subtle rounded-md border border-border-subtle bg-surface-1">
               {songShareData.mediaBlocks.map((block) => {
                 const isCached = songShareData.cachedKeys.has(block.mediaId);
                 const meta = songShareData.metaById.get(block.mediaId);
@@ -449,10 +443,10 @@ function ShareModalContent({
                     className="flex items-center justify-between gap-2 px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-medium text-zinc-200">
+                      <p className="truncate text-xs font-medium text-ink-primary">
                         {block.fileName || block.title}
                       </p>
-                      <p className="text-[11px] text-zinc-500">
+                      <p className="text-[11px] text-ink-secondary">
                         {isRemoteOnly
                           ? 'Download from cloud first'
                           : meta?.size
@@ -464,7 +458,7 @@ function ShareModalContent({
                       type="button"
                       disabled={isRemoteOnly || isBusy}
                       onClick={() => void handleShareRawBlock(block)}
-                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-md bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700 transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-45"
+                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       {isBusy ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -479,21 +473,20 @@ function ShareModalContent({
             </div>
 
             {rawShareError && (
-              <p role="alert" className="mt-2 text-xs text-red-400">
+              <p role="alert" className="mt-2 text-xs text-danger">
                 {rawShareError}
               </p>
             )}
           </section>
         )}
 
-        {/* Tier 3: Plain-Text Sharing (Songs & Setlists) */}
         {(target.kind === 'song' || target.kind === 'setlist') && (
-          <section className="rounded-lg border border-zinc-800 bg-[#09090b] p-3.5">
+          <section className="rounded-lg border border-border-subtle bg-canvas p-3.5">
             <div className="flex items-center gap-2">
-              <Copy className="h-4 w-4 text-emerald-400" />
-              <h3 className="text-xs font-semibold text-zinc-100">Plain Text</h3>
+              <Copy className="h-4 w-4 text-success" />
+              <h3 className="text-xs font-semibold text-ink-primary">Plain Text</h3>
             </div>
-            <p className="mt-1 text-[11.5px] text-zinc-400">
+            <p className="mt-1 text-[11.5px] text-ink-secondary">
               {target.kind === 'song'
                 ? 'Copy or send lyrics, chords, tabs, and notes as clean plain text.'
                 : 'Copy or send this setlist order as plain text for chat or email.'}
@@ -503,11 +496,11 @@ function ShareModalContent({
                 type="button"
                 data-testid="share-copy-text-btn"
                 onClick={() => void handleCopyPlainText()}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700 transition-colors hover:bg-zinc-800 md:min-h-[34px]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
               >
                 {textCopied ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <Check className="h-3.5 w-3.5 text-success" />
                     <span>Copied!</span>
                   </>
                 ) : (
@@ -521,14 +514,14 @@ function ShareModalContent({
               <button
                 type="button"
                 onClick={() => void handleSharePlainText()}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700 transition-colors hover:bg-zinc-800 md:min-h-[34px]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
               >
                 <Share2 className="h-3.5 w-3.5" />
                 <span>Share Text</span>
               </button>
             </div>
             {textNotice && (
-              <p role="alert" className="mt-2 text-xs text-red-400">
+              <p role="alert" className="mt-2 text-xs text-danger">
                 {textNotice}
               </p>
             )}

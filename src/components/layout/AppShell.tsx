@@ -1,22 +1,32 @@
-import type { ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ChangeEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  Cloud,
-  CloudOff,
+  FolderPlus,
   HelpCircle,
+  Home,
   Library,
   ListMusic,
+  Moon,
+  Music2,
   Plus,
-  RefreshCw,
   Search,
   Settings,
+  Sun,
+  Trash2,
+  Upload,
+  Wrench,
+  X,
 } from 'lucide-react';
-import { useIsDesktop } from '../../hooks/useMediaQuery';
+import { formatQuickSearchShortcut } from '../../config/shortcuts';
 import { useLibraryFilter } from '../../context/LibraryFilterContext';
 import { useOverlay } from '../../context/OverlayContext';
-import { useSync } from '../../context/SyncContext';
-import { getProviderLabel } from '../../sync/providers';
+import { useTheme } from '../../context/ThemeContext';
+import { useBinCount } from '../../db/hooks';
+import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { SyncBanners } from '../sync/SyncBanners';
+import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
+import { Modal } from '../ui/Modal';
+import { WhipleashLogo } from '../WhipleashLogo';
 
 interface AppShellProps {
   children: ReactNode;
@@ -25,248 +35,541 @@ interface AppShellProps {
 export function AppShell({ children }: AppShellProps) {
   const location = useLocation();
   const isDesktop = useIsDesktop();
-  const { openNewSongModal } = useLibraryFilter();
-  const { openQuickSearch, openShortcuts } = useOverlay();
+  const binCount = useBinCount();
+  const { theme, toggleTheme } = useTheme();
+  const { defaultRoute, openNewSongModal } = useLibraryFilter();
   const {
-    statusPill,
-    activeConnection,
-    isSyncing,
-    isOnline,
-    isConnected,
-    progress,
-    syncNow,
-    reconnectActiveProvider,
-  } = useSync();
+    openQuickSearch,
+    openShortcuts,
+    openBin,
+    toolsSheetOpen,
+    openToolsSheet,
+    closeToolsSheet,
+    openNewFolder,
+    openImportFile,
+    registerImportPicker,
+    triggerImportPicker,
+    globalNotice,
+    clearGlobalNotice,
+  } = useOverlay();
 
-  const providerLabel = activeConnection ? getProviderLabel(activeConnection.provider) : 'Cloud Sync';
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const pendingImportFolderRef = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    return registerImportPicker((defaultFolderId) => {
+      pendingImportFolderRef.current = defaultFolderId;
+      importInputRef.current?.click();
+    });
+  }, [registerImportPicker]);
+
+  const handleGlobalImportFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const folderId = pendingImportFolderRef.current;
+    pendingImportFolderRef.current = undefined;
+    if (!file) return;
+    openImportFile(file, folderId);
+  };
+
+  const quickSearchLabel = useMemo(() => formatQuickSearchShortcut(), []);
 
   const isSongRoute = location.pathname.startsWith('/songs/');
   const hasFromSetlist = new URLSearchParams(location.search).has('fromSetlist');
+  const isHomeRoute =
+    location.pathname === '/home' || (location.pathname === '/' && defaultRoute === 'home');
+  const isLibraryExactRoute =
+    location.pathname === '/library' || (location.pathname === '/' && defaultRoute === 'library');
+  const isLibraryActive = isLibraryExactRoute || (isSongRoute && !hasFromSetlist);
   const isSetlistsActive =
     location.pathname.startsWith('/setlists') || (isSongRoute && hasFromSetlist);
-  const isLibraryActive =
-    location.pathname === '/' || (isSongRoute && !hasFromSetlist);
   const isSettingsActive = location.pathname.startsWith('/settings');
 
-  // On mobile (< 768px), opening a song takes over the full screen with its own back/traversal header
-  const hideTopNav = !isDesktop && isSongRoute;
+  // Home tab always reaches HomePage (uses / when defaultRoute is home, /home when defaultRoute is library)
+  const homeHref = defaultRoute === 'home' ? '/' : '/home';
 
-  const pillConfig =
-    statusPill === 'offline'
-      ? {
-          label: 'Offline',
-          dotClass: 'bg-zinc-500',
-          pillClass: 'border-zinc-800 bg-[#18181b] text-zinc-400',
-        }
-      : statusPill === 'syncing'
-        ? {
-            label:
-              progress?.phase === 'caching-media' && progress.total
-                ? `Caching ${progress.completed ?? 0}/${progress.total}`
-                : 'Syncing…',
-            dotClass: 'bg-amber-400 animate-pulse',
-            pillClass: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-          }
-        : statusPill === 'reconnect'
-          ? {
-              label: 'Reconnect Needed',
-              dotClass: 'bg-amber-400',
-              pillClass: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-            }
-          : statusPill === 'synced'
-            ? {
-                label: 'Synced',
-                dotClass: 'bg-emerald-400',
-                pillClass: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
-              }
-            : {
-                label: 'Local',
-                dotClass: 'bg-zinc-500',
-                pillClass: 'border-zinc-800 bg-[#18181b] text-zinc-400',
-              };
+  // On mobile (< 768px), SongPage renders its own slim ~96px header & hides AppShell top + bottom bars
+  const hideMobileShellBars = !isDesktop && isSongRoute;
+  const showDesktopBinPill = isDesktop && (isHomeRoute || isLibraryExactRoute);
+
+  const plusDropdownItems: DropdownMenuItem[] = [
+    {
+      id: 'new-song',
+      label: 'New Song',
+      icon: <Music2 className="h-3.5 w-3.5 text-accent" />,
+      onSelect: openNewSongModal,
+      testId: 'global-plus-new-song',
+    },
+    {
+      id: 'new-folder',
+      label: 'New Folder',
+      icon: <FolderPlus className="h-3.5 w-3.5 text-accent" />,
+      onSelect: openNewFolder,
+      testId: 'global-plus-new-folder',
+    },
+    {
+      id: 'import-bundle',
+      label: 'Import .whipleash',
+      icon: <Upload className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => triggerImportPicker(null),
+      separatorBefore: true,
+      testId: 'global-plus-import',
+    },
+  ];
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#09090b] text-zinc-100">
-      {!hideTopNav && (
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink-primary">
+      {/* Single Shared Hidden .whipleash / .zip Import Picker */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".whipleash,.zip,application/zip"
+        onChange={handleGlobalImportFileChange}
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+      />
+
+      {/* Desktop 56px Top Bar (>= 768px) */}
+      {isDesktop && (
         <header
-          className="shrink-0 border-b border-zinc-800/80 bg-[#111113]"
+          data-testid="desktop-top-bar"
+          className="shrink-0 border-b border-border-subtle bg-surface-1"
           style={{
             paddingTop: 'env(safe-area-inset-top)',
             paddingLeft: 'env(safe-area-inset-left)',
             paddingRight: 'env(safe-area-inset-right)',
           }}
         >
-          <div className="flex h-12 items-center justify-between gap-1.5 px-2.5 sm:gap-2 sm:px-3 md:px-4">
-            {/* Brand + Navigation Tabs */}
-            <div className="flex min-w-0 items-center gap-1.5 sm:gap-3 md:gap-5">
-              <Link
-                to="/"
-                className="flex shrink-0 items-center gap-2 rounded-md py-1 pr-0.5 text-zinc-100 transition-opacity hover:opacity-90 sm:pr-1"
-              >
-                <span className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#09090b] shadow-inner">
-                  <svg
-                    viewBox="0 0 32 32"
-                    className="h-4.5 w-4.5"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M5 10 L10 23 L16 13 L22 23 L27 10"
-                      stroke="#f59e0b"
-                      strokeWidth="2.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <circle cx="16" cy="7" r="1.75" fill="#10b981" />
-                  </svg>
-                </span>
-                <span className="hidden text-sm font-semibold tracking-tight text-zinc-100 sm:inline">
-                  Whipleash
-                </span>
-              </Link>
-
-              <nav aria-label="Main navigation" className="flex items-center gap-0.5 sm:gap-1">
+          <div className="flex h-14 items-center justify-between gap-3 px-4">
+            {/* Left: Brand Logo+LED + Wordmark + Primary Nav */}
+            <div className="flex min-w-0 items-center gap-4">
+              <div className="flex shrink-0 items-center gap-1">
+                <WhipleashLogo showStatusLed />
                 <Link
-                  to="/"
-                  className={`flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors sm:gap-1.5 sm:px-2.5 sm:text-[13px] ${
-                    isLibraryActive
-                      ? 'bg-[#18181b] text-zinc-100 ring-1 ring-zinc-700/70'
-                      : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200'
+                  to={homeHref}
+                  className="rounded-md px-1.5 py-1 text-sm font-semibold tracking-tight text-ink-primary transition-colors hover:text-accent"
+                >
+                  Whipleash
+                </Link>
+              </div>
+
+              <nav aria-label="Main navigation" className="flex items-center gap-1">
+                <Link
+                  to={homeHref}
+                  aria-current={isHomeRoute ? 'page' : undefined}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
+                    isHomeRoute
+                      ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong/70'
+                      : 'text-ink-secondary hover:bg-surface-2/70 hover:text-ink-primary'
                   }`}
                 >
-                  <Library className={`h-3.5 w-3.5 shrink-0 ${isLibraryActive ? 'text-amber-400' : ''}`} />
+                  <Home className={`h-3.5 w-3.5 shrink-0 ${isHomeRoute ? 'text-accent' : ''}`} />
+                  <span>Home</span>
+                </Link>
+
+                <Link
+                  to="/library"
+                  aria-current={isLibraryActive ? 'page' : undefined}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
+                    isLibraryActive
+                      ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong/70'
+                      : 'text-ink-secondary hover:bg-surface-2/70 hover:text-ink-primary'
+                  }`}
+                >
+                  <Library
+                    className={`h-3.5 w-3.5 shrink-0 ${isLibraryActive ? 'text-accent' : ''}`}
+                  />
                   <span>Library</span>
                 </Link>
 
                 <Link
                   to="/setlists"
-                  className={`flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors sm:gap-1.5 sm:px-2.5 sm:text-[13px] ${
+                  aria-current={isSetlistsActive ? 'page' : undefined}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
                     isSetlistsActive
-                      ? 'bg-[#18181b] text-zinc-100 ring-1 ring-zinc-700/70'
-                      : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200'
+                      ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong/70'
+                      : 'text-ink-secondary hover:bg-surface-2/70 hover:text-ink-primary'
                   }`}
                 >
-                  <ListMusic className={`h-3.5 w-3.5 shrink-0 ${isSetlistsActive ? 'text-amber-400' : ''}`} />
+                  <ListMusic
+                    className={`h-3.5 w-3.5 shrink-0 ${isSetlistsActive ? 'text-accent' : ''}`}
+                  />
                   <span>Setlists</span>
-                </Link>
-
-                <Link
-                  to="/settings"
-                  className={`flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors sm:gap-1.5 sm:px-2.5 sm:text-[13px] ${
-                    isSettingsActive
-                      ? 'bg-[#18181b] text-zinc-100 ring-1 ring-zinc-700/70'
-                      : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200'
-                  }`}
-                >
-                  <Settings className={`h-3.5 w-3.5 shrink-0 ${isSettingsActive ? 'text-amber-400' : ''}`} />
-                  <span>Settings</span>
                 </Link>
               </nav>
             </div>
 
-            {/* Right Quick Actions: Sync Status Pill + Sync Now + Search + Shortcuts + New Song */}
-            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-              {/* Top Bar Sync Status Pill */}
-              {statusPill === 'reconnect' ? (
-                <button
-                  type="button"
-                  onClick={() => void reconnectActiveProvider()}
-                  data-testid="sync-status-pill"
-                  title={`Reconnect ${providerLabel}`}
-                  className={`hidden items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors hover:bg-amber-500/20 lg:inline-flex ${pillConfig.pillClass}`}
-                >
-                  <span className={`h-1.5 w-1.5 rounded-full ${pillConfig.dotClass}`} />
-                  <span>{pillConfig.label}</span>
-                </button>
-              ) : (
-                <Link
-                  to="/settings"
-                  data-testid="sync-status-pill"
-                  title={`Sync status: ${pillConfig.label}`}
-                  className={`hidden items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors hover:opacity-90 lg:inline-flex ${pillConfig.pillClass}`}
-                >
-                  {statusPill === 'offline' ? (
-                    <CloudOff className="h-3 w-3" />
-                  ) : (
-                    <span className={`h-1.5 w-1.5 rounded-full ${pillConfig.dotClass}`} />
-                  )}
-                  <span>{pillConfig.label}</span>
-                </Link>
-              )}
-
-              {/* Manual Sync Now Button (shown when connected & online) */}
-              {isConnected && isOnline && (
-                <button
-                  type="button"
-                  onClick={() => void syncNow()}
-                  disabled={isSyncing}
-                  title="Sync Now"
-                  aria-label="Sync Now"
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-800 bg-[#18181b] px-2 text-xs text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin text-amber-400' : ''}`} />
-                  <span className="hidden xl:inline">Sync Now</span>
-                </button>
-              )}
-
-              {/* Compact Mobile/Tablet Sync Status Icon */}
-              {!isConnected && (
-                <Link
-                  to="/settings"
-                  title={`Cloud Sync: ${pillConfig.label}`}
-                  aria-label={`Sync status: ${pillConfig.label}`}
-                  className="hidden h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#18181b] text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-100 sm:inline-flex lg:hidden"
-                >
-                  {statusPill === 'offline' ? (
-                    <CloudOff className="h-3.5 w-3.5" />
-                  ) : (
-                    <Cloud className="h-3.5 w-3.5" />
-                  )}
-                </Link>
-              )}
-
+            {/* Right: Search (OS-aware) + Unified Plus Dropdown + Theme Toggle + ? + Settings Gear */}
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
+                data-testid="desktop-search-btn"
                 onClick={openQuickSearch}
-                title="Quick Search (Ctrl/⌘ + K)"
+                title={`Quick Search (${quickSearchLabel})`}
                 aria-label="Open Quick Search"
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-zinc-800 bg-[#18181b] px-2 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-100"
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-subtle bg-canvas px-2.5 text-xs text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
               >
                 <Search className="h-3.5 w-3.5" />
-                <kbd className="hidden font-mono text-[10px] text-zinc-500 md:inline">
-                  Ctrl+K
+                <span className="hidden lg:inline">Search</span>
+                <kbd
+                  data-testid="quick-search-kbd"
+                  className="rounded border border-border-subtle bg-surface-1 px-1.5 py-0.5 font-mono text-[10.5px] text-ink-secondary"
+                >
+                  {quickSearchLabel}
                 </kbd>
               </button>
 
+              <DropdownMenu
+                align="right"
+                menuLabel="Create or import"
+                menuTestId="global-plus-menu"
+                items={plusDropdownItems}
+                trigger={({ toggle, ariaProps }) => (
+                  <button
+                    type="button"
+                    data-testid="global-plus-btn"
+                    onClick={toggle}
+                    aria-label="Create or import"
+                    title="New Song, New Folder, or Import .whipleash"
+                    {...ariaProps}
+                    className="inline-flex h-9 items-center gap-1 rounded-lg bg-accent-bg px-2.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+                  >
+                    <Plus className="h-4 w-4 stroke-[2.5]" />
+                    <span className="hidden lg:inline">New</span>
+                  </button>
+                )}
+              />
+
               <button
                 type="button"
-                onClick={openShortcuts}
-                title="Keyboard Shortcuts"
-                aria-label="Keyboard Shortcuts"
-                className="hidden h-7 w-7 items-center justify-center rounded-md border border-zinc-800 bg-[#18181b] text-zinc-400 transition-colors hover:border-zinc-700 hover:text-amber-300 md:inline-flex"
+                data-testid="desktop-theme-toggle-btn"
+                onClick={toggleTheme}
+                title={theme === 'dark' ? 'Switch to Outdoor Light theme' : 'Switch to Dark Studio theme'}
+                aria-label={
+                  theme === 'dark' ? 'Switch to Outdoor Light theme' : 'Switch to Dark Studio theme'
+                }
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
               >
-                <HelpCircle className="h-3.5 w-3.5" />
+                {theme === 'dark' ? (
+                  <Sun className="h-4 w-4 text-accent" />
+                ) : (
+                  <Moon className="h-4 w-4 text-ink-primary" />
+                )}
               </button>
 
-              {isLibraryActive && (
-                <button
-                  type="button"
-                  onClick={openNewSongModal}
-                  aria-label="New Song"
-                  className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-amber-500 px-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 active:bg-amber-500 sm:px-2.5"
-                >
-                  <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                  <span className="hidden sm:inline">New Song</span>
-                </button>
-              )}
+              <button
+                type="button"
+                data-testid="desktop-shortcuts-btn"
+                onClick={openShortcuts}
+                title="Guide & Shortcuts (?)"
+                aria-label="Guide & Shortcuts"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-accent"
+              >
+                <HelpCircle className="h-4 w-4" />
+              </button>
+
+              <Link
+                to="/settings"
+                data-testid="desktop-settings-btn"
+                title="Settings & Sync"
+                aria-label="Settings & Sync"
+                aria-current={isSettingsActive ? 'page' : undefined}
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+                  isSettingsActive
+                    ? 'border-accent-border bg-accent-soft text-accent'
+                    : 'border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary'
+                }`}
+              >
+                <Settings className="h-4 w-4" />
+              </Link>
             </div>
           </div>
         </header>
       )}
 
-      <SyncBanners />
+      {/* Mobile Top Bar (< 768px): Strictly 4 Clean >=44x44px Targets (hidden on SongPage) */}
+      {!isDesktop && !hideMobileShellBars && (
+        <header
+          data-testid="mobile-top-bar"
+          className="shrink-0 border-b border-border-subtle bg-surface-1"
+          style={{
+            paddingTop: 'env(safe-area-inset-top)',
+            paddingLeft: 'env(safe-area-inset-left)',
+            paddingRight: 'env(safe-area-inset-right)',
+          }}
+        >
+          <div className="flex h-[52px] items-center justify-between gap-2 px-2">
+            {/* Target 1: Brand Logo + Live Sync LED Popover */}
+            <WhipleashLogo showStatusLed size="sm" />
 
-      <main className="flex min-h-0 flex-1 overflow-hidden">{children}</main>
+            {/* Targets 2, 3, 4: Search · + Dropdown · Settings Gear */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="mobile-search-btn"
+                onClick={openQuickSearch}
+                aria-label="Search songs"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+              >
+                <Search className="h-5 w-5" />
+              </button>
+
+              <DropdownMenu
+                align="right"
+                menuLabel="Create or import"
+                menuTestId="mobile-plus-menu"
+                items={plusDropdownItems}
+                trigger={({ toggle, ariaProps }) => (
+                  <button
+                    type="button"
+                    data-testid="mobile-plus-btn"
+                    onClick={toggle}
+                    aria-label="Create or import"
+                    {...ariaProps}
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-lg bg-accent-bg text-accent-fg transition-colors hover:bg-accent-bg-hover"
+                  >
+                    <Plus className="h-5 w-5 stroke-[2.5]" />
+                  </button>
+                )}
+              />
+
+              <Link
+                to="/settings"
+                data-testid="mobile-settings-btn"
+                aria-label="Settings"
+                aria-current={isSettingsActive ? 'page' : undefined}
+                className={`inline-flex h-11 w-11 items-center justify-center rounded-lg transition-colors ${
+                  isSettingsActive
+                    ? 'bg-accent-soft text-accent'
+                    : 'text-ink-secondary hover:bg-surface-2 hover:text-ink-primary'
+                }`}
+              >
+                <Settings className="h-5 w-5" />
+              </Link>
+            </div>
+          </div>
+        </header>
+      )}
+
+      {/* Safe-Area SyncBanners (On Mobile SongPage, rendered directly below slim Song Header) */}
+      {!hideMobileShellBars && <SyncBanners />}
+
+      {/* Main Content */}
+      <main className="relative flex min-h-0 flex-1 overflow-hidden">
+        {children}
+
+        {/* Desktop Adaptive Bottom-Right Bin Pill (Home & Library ONLY — V2-D6) */}
+        {showDesktopBinPill && (
+          <button
+            type="button"
+            data-testid="desktop-bin-pill"
+            onClick={openBin}
+            title="Open Bin (deleted songs & folders)"
+            className="fixed bottom-4 right-4 z-30 inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-1/90 px-3 py-1.5 text-xs font-medium text-ink-secondary shadow-lg backdrop-blur-sm transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-ink-primary"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>Bin</span>
+            {binCount > 0 && (
+              <span
+                data-testid="desktop-bin-badge"
+                className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-semibold text-accent tabular-nums ring-1 ring-accent-border"
+              >
+                {binCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {/* Global Action Notice Toast */}
+        {globalNotice && (
+          <div
+            role={globalNotice.kind === 'error' ? 'alert' : 'status'}
+            data-testid="global-notice-toast"
+            className={`fixed left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium shadow-xl backdrop-blur-md ${
+              globalNotice.kind === 'error'
+                ? 'border-danger-border bg-surface-1 text-danger'
+                : 'border-success-border bg-surface-1 text-success'
+            }`}
+            style={{
+              bottom: !isDesktop && !hideMobileShellBars
+                ? 'calc(4.25rem + env(safe-area-inset-bottom))'
+                : 'calc(1rem + env(safe-area-inset-bottom))',
+            }}
+          >
+            <span className="truncate">{globalNotice.text}</span>
+            <button
+              type="button"
+              onClick={clearGlobalNotice}
+              aria-label="Dismiss notification"
+              className="shrink-0 rounded p-0.5 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+      </main>
+
+      {/* Mobile 4-Tab Bottom Bar (< 768px, auto-hidden on SongPage) */}
+      {!isDesktop && !hideMobileShellBars && (
+        <nav
+          aria-label="Mobile navigation"
+          data-testid="mobile-bottom-nav"
+          className="shrink-0 border-t border-border-subtle bg-surface-1"
+          style={{
+            paddingBottom: 'env(safe-area-inset-bottom)',
+            paddingLeft: 'env(safe-area-inset-left)',
+            paddingRight: 'env(safe-area-inset-right)',
+          }}
+        >
+          <div className="grid h-14 grid-cols-4">
+            <Link
+              to={homeHref}
+              aria-current={isHomeRoute ? 'page' : undefined}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                isHomeRoute ? 'text-accent' : 'text-ink-secondary hover:text-ink-primary'
+              }`}
+            >
+              <Home className="h-5 w-5" />
+              <span>Home</span>
+            </Link>
+
+            <Link
+              to="/library"
+              aria-current={isLibraryActive ? 'page' : undefined}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                isLibraryActive ? 'text-accent' : 'text-ink-secondary hover:text-ink-primary'
+              }`}
+            >
+              <Library className="h-5 w-5" />
+              <span>Library</span>
+            </Link>
+
+            <Link
+              to="/setlists"
+              aria-current={isSetlistsActive ? 'page' : undefined}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                isSetlistsActive ? 'text-accent' : 'text-ink-secondary hover:text-ink-primary'
+              }`}
+            >
+              <ListMusic className="h-5 w-5" />
+              <span>Setlists</span>
+            </Link>
+
+            <button
+              type="button"
+              data-testid="mobile-tools-tab-btn"
+              onClick={openToolsSheet}
+              aria-expanded={toolsSheetOpen}
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                toolsSheetOpen ? 'text-accent' : 'text-ink-secondary hover:text-ink-primary'
+              }`}
+            >
+              <span className="relative">
+                <Wrench className="h-5 w-5" />
+                {binCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-1.5 -top-0.5 h-2 w-2 rounded-full bg-accent-bg"
+                  />
+                )}
+              </span>
+              <span>Tools</span>
+            </button>
+          </div>
+        </nav>
+      )}
+
+      {/* Conditionally Mounted Mobile Tools Bottom Sheet */}
+      {toolsSheetOpen && (
+        <Modal
+          open
+          onClose={closeToolsSheet}
+          title="Tools"
+          size="sm"
+          mobileSheet
+          modalId="mobile-tools-sheet"
+          testId="mobile-tools-sheet"
+        >
+          <div className="space-y-2">
+            <button
+              type="button"
+              data-testid="mobile-theme-toggle-btn"
+              onClick={() => {
+                toggleTheme();
+              }}
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-2 text-accent">
+                  {theme === 'dark' ? <Sun className="h-4.5 w-4.5" /> : <Moon className="h-4.5 w-4.5" />}
+                </span>
+                <div>
+                  <p className="text-xs font-semibold text-ink-primary">
+                    {theme === 'dark' ? 'Switch to Outdoor Light' : 'Switch to Dark Studio'}
+                  </p>
+                  <p className="text-[11px] text-ink-secondary">
+                    Current: {theme === 'dark' ? 'Dark Studio' : 'Outdoor High-Contrast Light'}
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-md bg-accent-soft px-2 py-1 text-[11px] font-semibold text-accent ring-1 ring-accent-border">
+                Flip
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="mobile-shortcuts-btn"
+              onClick={() => {
+                closeToolsSheet();
+                openShortcuts();
+              }}
+              className="flex min-h-[48px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-2 text-ink-secondary">
+                <HelpCircle className="h-4.5 w-4.5" />
+              </span>
+              <div>
+                <p className="text-xs font-semibold text-ink-primary">Guide &amp; Shortcuts</p>
+                <p className="text-[11px] text-ink-secondary">
+                  Keyboard shortcuts and 7-layer Esc unwind guide
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              data-testid="mobile-tools-bin-btn"
+              onClick={() => {
+                closeToolsSheet();
+                openBin();
+              }}
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-2 text-ink-secondary">
+                  <Trash2 className="h-4.5 w-4.5" />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold text-ink-primary">Bin</p>
+                  <p className="text-[11px] text-ink-secondary">
+                    Recover deleted songs and folders (30-item cap)
+                  </p>
+                </div>
+              </div>
+              {binCount > 0 && (
+                <span
+                  data-testid="mobile-tools-bin-badge"
+                  className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums ring-1 ring-accent-border"
+                >
+                  {binCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

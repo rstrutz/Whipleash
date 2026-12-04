@@ -77,7 +77,7 @@ function readViewportMetrics(): ViewportMetrics {
 /**
  * Shared accessible modal primitive:
  * - Deterministic Tab / Shift+Tab focus trap & focus restoration on close
- * - Centralized Esc stack via OverlayContext (zero competing window Escape listeners)
+ * - Centralized Layer 1 LIFO Esc stack via OverlayContext (zero competing window Escape listeners)
  * - `window.visualViewport` soft-keyboard clamping so sticky footers never hide behind keyboards
  * - Optional `< 768px` mobile bottom-sheet presentation (`mobileSheet`)
  */
@@ -104,7 +104,7 @@ export function Modal({
   const previousActiveRef = useRef<HTMLElement | null>(null);
   const [viewport, setViewport] = useState<ViewportMetrics>(readViewportMetrics);
 
-  // Register on centralized LIFO Esc stack (NEVER attach ad-hoc window Escape listeners)
+  // Register on centralized Layer 1 LIFO Esc stack
   useRegisterBlockingModal(resolvedModalId, open, onClose);
 
   // Track visualViewport for soft-keyboard clamping while open
@@ -208,7 +208,7 @@ export function Modal({
         top: `${viewport.offsetTop}px`,
         height: `${viewport.height}px`,
       }}
-      className={`fixed inset-x-0 z-50 flex justify-center bg-black/75 backdrop-blur-xs ${
+      className={`fixed inset-x-0 z-50 flex justify-center bg-black/70 backdrop-blur-xs light:bg-zinc-950/45 ${
         mobileSheet
           ? 'items-end p-0 md:items-center md:p-4'
           : 'items-center p-4'
@@ -219,20 +219,20 @@ export function Modal({
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{ maxHeight: `${maxPanelHeight}px` }}
-        className={`flex w-full flex-col overflow-hidden border border-zinc-800 bg-[#111113] shadow-2xl focus:outline-none ${SIZE_CLASSES[size]} ${
+        className={`flex w-full flex-col overflow-hidden border border-border-subtle bg-surface-1 text-ink-primary shadow-2xl focus:outline-none ${SIZE_CLASSES[size]} ${
           mobileSheet
             ? 'rounded-t-2xl border-b-0 md:rounded-xl md:border-b'
             : 'rounded-xl'
         }`}
       >
         {/* Header */}
-        <div className="flex shrink-0 items-start justify-between gap-2 border-b border-zinc-800/80 px-4 py-3 sm:px-5">
+        <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border-subtle px-4 py-3 sm:px-5">
           <div className="min-w-0 pt-0.5">
-            <h2 id={titleId} className="truncate text-sm font-semibold text-zinc-100">
+            <h2 id={titleId} className="truncate text-sm font-semibold text-ink-primary">
               {title}
             </h2>
             {description && (
-              <p id={descId} className="mt-0.5 text-xs leading-relaxed text-zinc-400">
+              <p id={descId} className="mt-0.5 text-xs leading-relaxed text-ink-secondary">
                 {description}
               </p>
             )}
@@ -241,7 +241,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label={`Close ${title}`}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 md:h-8 md:w-8"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-8 md:w-8"
           >
             <X className="h-4 w-4" />
           </button>
@@ -262,7 +262,7 @@ export function Modal({
         {/* Sticky Footer */}
         {footer && (
           <div
-            className="shrink-0 border-t border-zinc-800/80 bg-[#0d0d10] px-4 py-3 sm:px-5"
+            className="shrink-0 border-t border-border-subtle bg-inset px-4 py-3 sm:px-5"
             style={
               mobileSheet
                 ? { paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }

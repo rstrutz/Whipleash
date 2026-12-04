@@ -74,21 +74,15 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
   return (
     <div
       data-testid="large-media-download-card"
-      className="flex flex-col gap-3 rounded-lg border border-amber-500/30 bg-[#09090b] p-4 sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-3 rounded-lg border border-accent-border bg-canvas p-4 sm:flex-row sm:items-center sm:justify-between"
     >
       <div className="flex min-w-0 items-center gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400">
-          {!isOnline ? (
-            <WifiOff className="h-5 w-5" />
-          ) : (
-            <CloudDownload className="h-5 w-5" />
-          )}
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent">
+          {!isOnline ? <WifiOff className="h-5 w-5" /> : <CloudDownload className="h-5 w-5" />}
         </span>
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-zinc-100">
-            {mediaMeta.name}
-          </p>
-          <p className="mt-0.5 text-xs text-zinc-400">
+          <p className="truncate text-sm font-medium text-ink-primary">{mediaMeta.name}</p>
+          <p className="mt-0.5 text-xs text-ink-secondary">
             {isErrorStatus
               ? `Download interrupted (${sizeLabel}) — tap to retry`
               : isLargeFile
@@ -96,7 +90,7 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
                 : `Cloud file (${sizeLabel}) — not yet cached on this device`}
           </p>
           {errorMsg && (
-            <p role="alert" className="mt-1 text-xs text-rose-400">
+            <p role="alert" className="mt-1 text-xs text-danger">
               {errorMsg}
             </p>
           )}
@@ -105,13 +99,13 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
 
       <div className="flex shrink-0 items-center gap-2">
         {!isOnline ? (
-          <span className="rounded-md border border-zinc-800 bg-[#18181b] px-3 py-1.5 text-xs text-zinc-400">
+          <span className="rounded-md border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs text-ink-secondary">
             Connect to internet to download
           </span>
         ) : !activeConnection ? (
           <Link
             to="/settings"
-            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
+            className="inline-flex items-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
           >
             <Settings className="h-3.5 w-3.5" />
             <span>Connect Cloud Sync</span>
@@ -121,7 +115,7 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
             type="button"
             onClick={() => void handleReconnect()}
             disabled={reconnecting}
-            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-60"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${reconnecting ? 'animate-spin' : ''}`} />
             <span>Reconnect {providerLabel}</span>
@@ -131,7 +125,7 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
             type="button"
             onClick={() => void handleDownload()}
             disabled={downloading}
-            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-60"
           >
             {downloading ? (
               <>

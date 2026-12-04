@@ -4,7 +4,7 @@ import { ArrowLeft, ShieldCheck } from 'lucide-react';
 export function PrivacyPage() {
   return (
     <div
-      className="h-dvh w-full overflow-y-auto bg-[#09090b] text-zinc-100"
+      className="h-dvh w-full overflow-y-auto bg-canvas text-ink-primary"
       style={{
         paddingTop: 'max(1.5rem, env(safe-area-inset-top))',
         paddingBottom: 'max(3rem, env(safe-area-inset-bottom))',
@@ -13,52 +13,52 @@ export function PrivacyPage() {
       }}
     >
       <div className="mx-auto max-w-3xl space-y-8 px-2 sm:px-4">
-        <header className="space-y-4 border-b border-zinc-800/80 pb-6">
+        <header className="space-y-4 border-b border-border-subtle pb-6">
           <Link
             to="/"
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to Whipleash</span>
           </Link>
 
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-[#111113] text-amber-400">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-surface-1 text-accent">
               <ShieldCheck className="h-5 w-5" />
             </span>
             <div>
-              <h1 className="text-xl font-semibold tracking-tight text-zinc-50">
+              <h1 className="text-xl font-semibold tracking-tight text-ink-primary">
                 Privacy Policy
               </h1>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-ink-secondary">
                 Whipleash · Local-First Songbook &amp; Setlist Manager
               </p>
             </div>
           </div>
         </header>
 
-        <main className="space-y-6 text-sm leading-relaxed text-zinc-300">
+        <main className="space-y-6 text-sm leading-relaxed text-ink-secondary">
           <section className="space-y-2">
-            <h2 className="text-base font-semibold text-zinc-100">
+            <h2 className="text-base font-semibold text-ink-primary">
               1. Zero-Backend, Local-First Architecture
             </h2>
             <p>
               Whipleash is a static, client-side Progressive Web App (PWA) with{' '}
-              <strong className="font-medium text-zinc-100">no Whipleash backend servers</strong>,
+              <strong className="font-medium text-ink-primary">no Whipleash backend servers</strong>,
               no user accounts, no advertising SDKs, no telemetry, and no analytics tracking.
             </p>
             <p>
               All songs, folders, setlists, lyrics, tabs, PDFs, audio tracks, and attachments you
               create or import are stored directly on your device using your browser&apos;s local
-              storage (<code className="text-zinc-200">IndexedDB</code>,{' '}
-              <code className="text-zinc-200">localStorage</code>, and{' '}
-              <code className="text-zinc-200">sessionStorage</code>). Your library never passes
+              storage (<code className="text-ink-primary">IndexedDB</code>,{' '}
+              <code className="text-ink-primary">localStorage</code>, and{' '}
+              <code className="text-ink-primary">sessionStorage</code>). Your library never passes
               through any Whipleash-operated server.
             </p>
           </section>
 
           <section className="space-y-2">
-            <h2 className="text-base font-semibold text-zinc-100">
+            <h2 className="text-base font-semibold text-ink-primary">
               2. Optional Cloud Sync (You Control Your Cloud Storage)
             </h2>
             <p>
@@ -67,37 +67,38 @@ export function PrivacyPage() {
               over HTTPS using OAuth tokens stored solely in your browser.
             </p>
 
-            <div className="space-y-3 rounded-xl border border-zinc-800/90 bg-[#111113] p-4 text-xs leading-relaxed text-zinc-300">
+            <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-1 p-4 text-xs leading-relaxed text-ink-secondary">
               <div>
-                <h3 className="font-semibold text-zinc-100">Dropbox (PKCE App Folder)</h3>
-                <p className="mt-1 text-zinc-400">
+                <h3 className="font-semibold text-ink-primary">Dropbox (PKCE App Folder)</h3>
+                <p className="mt-1">
                   When connecting Dropbox, Whipleash uses OAuth 2.0 with PKCE scoped strictly to its
-                  dedicated App Folder (<code className="text-zinc-200">/Apps/Whipleash/</code>).
+                  dedicated App Folder (<code className="text-ink-primary">/Apps/Whipleash/</code>).
                   Whipleash can only read and write files inside that folder and cannot access any
                   other files in your Dropbox account.
                 </p>
               </div>
 
-              <div className="border-t border-zinc-800/80 pt-3">
-                <h3 className="font-semibold text-zinc-100">
-                  Google Drive (<code className="text-zinc-200">drive.file</code> Scope &amp;
+              <div className="border-t border-border-subtle pt-3">
+                <h3 className="font-semibold text-ink-primary">
+                  Google Drive (<code className="text-ink-primary">drive.file</code> Scope &amp;
                   Limited Use)
                 </h3>
-                <p className="mt-1 text-zinc-400">
+                <p className="mt-1">
                   When connecting Google Drive, Whipleash requests only Google&apos;s
-                  privacy-restricted <code className="text-zinc-200">drive.file</code> scope,
-                  granting access exclusively to the <code className="text-zinc-200">/Whipleash/</code>{' '}
-                  folder and files created by Whipleash itself. Whipleash cannot see, list, or
-                  modify unrelated files in your Google Drive.
+                  privacy-restricted <code className="text-ink-primary">drive.file</code> scope,
+                  granting access exclusively to the{' '}
+                  <code className="text-ink-primary">/Whipleash/</code> folder and files created by
+                  Whipleash itself. Whipleash cannot see, list, or modify unrelated files in your
+                  Google Drive.
                 </p>
-                <p className="mt-2 text-zinc-400">
+                <p className="mt-2">
                   Whipleash&apos;s use and transfer to any other app of information received from
                   Google APIs adheres to the{' '}
                   <a
                     href="https://developers.google.com/terms/api-services-user-data-policy"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-amber-400 underline decoration-amber-500/40 underline-offset-2 hover:text-amber-300"
+                    className="text-accent underline underline-offset-2 hover:opacity-80"
                   >
                     Google API Services User Data Policy
                   </a>
@@ -110,26 +111,27 @@ export function PrivacyPage() {
           </section>
 
           <section className="space-y-2">
-            <h2 className="text-base font-semibold text-zinc-100">
+            <h2 className="text-base font-semibold text-ink-primary">
               3. Embedded YouTube Videos
             </h2>
             <p>
-              If you add a YouTube reference block to a song and are online, Whipleash embeds the
+              If you add a YouTube reference element to a song and are online, Whipleash embeds the
               video using YouTube&apos;s privacy-enhanced domain (
-              <code className="text-zinc-200">youtube-nocookie.com</code>). Playing an embedded
+              <code className="text-ink-primary">youtube-nocookie.com</code>). Playing an embedded
               video is subject to YouTube&apos;s and Google&apos;s privacy policies. No YouTube
-              requests are made unless a song contains a YouTube block.
+              requests are made unless a song contains a YouTube element.
             </p>
           </section>
 
           <section className="space-y-2">
-            <h2 className="text-base font-semibold text-zinc-100">
+            <h2 className="text-base font-semibold text-ink-primary">
               4. Disconnecting &amp; Deleting Your Data
             </h2>
-            <ul className="list-disc space-y-1.5 pl-5 text-zinc-300">
+            <ul className="list-disc space-y-1.5 pl-5">
               <li>
-                <strong className="font-medium text-zinc-100">Disconnect cloud sync:</strong> Open{' '}
-                <Link to="/settings" className="text-amber-400 underline underline-offset-2">
+                <strong className="font-medium text-ink-primary">Disconnect cloud sync:</strong>{' '}
+                Open{' '}
+                <Link to="/settings" className="text-accent underline underline-offset-2">
                   Settings
                 </Link>{' '}
                 and click <em>Disconnect</em> to revoke and clear active browser tokens. You can
@@ -137,13 +139,13 @@ export function PrivacyPage() {
                 security settings or Dropbox Connected Apps page.
               </li>
               <li>
-                <strong className="font-medium text-zinc-100">Delete cloud files:</strong> Delete
-                the <code className="text-zinc-200">/Whipleash/</code> folder in Google Drive or{' '}
-                <code className="text-zinc-200">/Apps/Whipleash/</code> in Dropbox directly from
+                <strong className="font-medium text-ink-primary">Delete cloud files:</strong> Delete
+                the <code className="text-ink-primary">/Whipleash/</code> folder in Google Drive or{' '}
+                <code className="text-ink-primary">/Apps/Whipleash/</code> in Dropbox directly from
                 your cloud provider.
               </li>
               <li>
-                <strong className="font-medium text-zinc-100">Clear local device data:</strong>{' '}
+                <strong className="font-medium text-ink-primary">Clear local device data:</strong>{' '}
                 Clear site data for this domain in your browser settings (export a local backup
                 first if you want to keep a copy).
               </li>
@@ -151,13 +153,13 @@ export function PrivacyPage() {
           </section>
         </main>
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/80 pt-5 text-xs text-zinc-400">
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-5 text-xs text-ink-secondary">
           <span>Whipleash · Open-Source Local-First Songbook</span>
           <div className="flex items-center gap-4">
-            <Link to="/terms" className="text-amber-400 hover:text-amber-300">
+            <Link to="/terms" className="text-accent hover:opacity-80">
               Terms of Use
             </Link>
-            <Link to="/" className="text-zinc-300 hover:text-zinc-100">
+            <Link to="/" className="text-ink-primary hover:text-accent">
               Return to App
             </Link>
           </div>

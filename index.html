@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark bg-[#09090b] text-zinc-100">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -10,12 +10,33 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Whipleash" />
-    <meta name="theme-color" content="#09090b" />
+    <meta name="theme-color" content="#0E0E11" />
+    <script>
+      try {
+        var follow = localStorage.getItem('whipleash:themeFollowSystem') === 'true';
+        var saved = localStorage.getItem('whipleash:theme');
+        var theme = follow
+          ? window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+            ? 'light'
+            : 'dark'
+          : saved === 'light' || saved === 'dark'
+            ? saved
+            : 'dark';
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+        var themeMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeMeta) {
+          themeMeta.setAttribute('content', theme === 'light' ? '#FFFFFF' : '#0E0E11');
+        }
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>Whipleash</title>
   </head>
-  <body class="bg-[#09090b] text-zinc-100 antialiased selection:bg-amber-500/30 selection:text-amber-100">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

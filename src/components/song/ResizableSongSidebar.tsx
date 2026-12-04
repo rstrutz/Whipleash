@@ -4,7 +4,7 @@ import { AlertCircle, ArrowLeft, ListMusic, Plus } from 'lucide-react';
 import { useAllTags, useFolders, useSongs } from '../../db/hooks';
 import type { Folder, Setlist, Song } from '../../db/schema';
 import { useLibraryFilter } from '../../context/LibraryFilterContext';
-import { filterSongs } from '../../utils/songFilter';
+import { filterAndSortLibrarySongs } from '../../utils/libraryState';
 import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from '../../hooks/useSidebarState';
 import { SearchInput } from '../library/SearchInput';
 import { TagFilterBar } from '../library/TagFilterBar';
@@ -36,7 +36,9 @@ export function ResizableSongSidebar({
     selectedTags,
     toggleTag,
     isTagSelected,
+    statusFilter,
     sortBy,
+    recentSongs,
     clearFilters,
     hasActiveFilters,
     setOrderedSongIds,
@@ -62,6 +64,7 @@ export function ResizableSongSidebar({
 
   const folderScopedSongs = useMemo(() => {
     if (activeFolderId === 'all') return activeSongs;
+    if (activeFolderId === 'unfiled') return activeSongs.filter((s) => s.folderId === null);
     return activeSongs.filter((s) => s.folderId === activeFolderId);
   }, [activeSongs, activeFolderId]);
 
@@ -69,13 +72,15 @@ export function ResizableSongSidebar({
 
   const filteredSongs = useMemo(
     () =>
-      filterSongs(activeSongs, {
+      filterAndSortLibrarySongs(activeSongs, {
         activeFolderId,
         searchQuery,
         selectedTags,
-        sortBy,
+        status: statusFilter,
+        sort: sortBy,
+        recentSongs,
       }),
-    [activeSongs, activeFolderId, searchQuery, selectedTags, sortBy],
+    [activeSongs, activeFolderId, searchQuery, selectedTags, statusFilter, sortBy, recentSongs],
   );
 
   // Keep Library orderedSongIds synced whenever filters change inside the docked sidebar
@@ -124,39 +129,44 @@ export function ResizableSongSidebar({
     ).length;
   }, [activeSetlist, activeSongMap]);
 
+  const unfiledCount = useMemo(
+    () => activeSongs.filter((s) => s.folderId === null).length,
+    [activeSongs],
+  );
+
   return (
     <aside
       aria-label="Docked song list"
+      data-testid="desktop-song-sidebar"
       style={{ width: `${width}px` }}
-      className="relative flex h-full shrink-0 flex-col border-r border-zinc-800/80 bg-[#111113]"
+      className="relative flex h-full shrink-0 flex-col border-r border-border-subtle bg-surface-1"
     >
       {activeSetlist ? (
         <>
           {/* Setlist Context Sidebar Header */}
-          <div className="shrink-0 space-y-1.5 border-b border-zinc-800/80 p-3">
+          <div className="shrink-0 space-y-1.5 border-b border-border-subtle p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-amber-400">
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-accent">
                 <ListMusic className="h-3 w-3" />
                 Setlist
               </span>
               <Link
                 to={`/setlists/${activeSetlist.id}`}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
               >
                 <ArrowLeft className="h-3 w-3" />
                 <span>Edit</span>
               </Link>
             </div>
-            <p className="truncate text-xs font-semibold text-zinc-100">
+            <p className="truncate text-xs font-semibold text-ink-primary">
               {activeSetlist.name}
             </p>
-            <p className="text-[10.5px] text-zinc-500 tabular-nums">
-              {setlistPlayableCount}{' '}
-              {setlistPlayableCount === 1 ? 'song' : 'songs'}
+            <p className="text-[10.5px] text-ink-secondary tabular-nums">
+              {setlistPlayableCount} {setlistPlayableCount === 1 ? 'song' : 'songs'}
             </p>
           </div>
 
-          {/* Ordered Setlist Items (Dividers are non-clickable styled headers; active itemId highlighted) */}
+          {/* Ordered Setlist Items */}
           <div
             className="min-h-0 flex-1 overflow-y-auto"
             style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
@@ -169,7 +179,7 @@ export function ResizableSongSidebar({
                     <div
                       key={item.id}
                       data-sidebar-divider={item.id}
-                      className="select-none border-y border-amber-500/20 bg-amber-500/[0.06] px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-amber-300/90"
+                      className="select-none border-y border-accent-border bg-accent-soft px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-accent"
                     >
                       {item.label}
                     </div>
@@ -182,7 +192,7 @@ export function ResizableSongSidebar({
                     <div
                       key={item.id}
                       data-sidebar-deleted={item.id}
-                      className="flex items-center gap-2 border-b border-zinc-800/50 px-3 py-2 text-xs italic text-zinc-600"
+                      className="flex items-center gap-2 border-b border-border-subtle px-3 py-2 text-xs italic text-ink-muted"
                     >
                       <AlertCircle className="h-3 w-3 shrink-0" />
                       <span className="truncate">[Deleted Song]</span>
@@ -206,14 +216,14 @@ export function ResizableSongSidebar({
                         `/songs/${song.id}?fromSetlist=${encodeURIComponent(activeSetlist.id)}&itemId=${encodeURIComponent(item.id)}`,
                       )
                     }
-                    className={`relative flex min-h-[42px] w-full items-center justify-between gap-2 border-b border-zinc-800/60 px-3 py-2 text-left transition-colors ${
+                    className={`relative flex min-h-[42px] w-full items-center justify-between gap-2 border-b border-border-subtle px-3 py-2 text-left transition-colors ${
                       isSelected
-                        ? 'bg-[#18181b] text-zinc-50 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-amber-400'
-                        : 'text-zinc-200 hover:bg-[#151519]'
+                        ? 'bg-surface-2 text-ink-primary before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-accent'
+                        : 'text-ink-primary hover:bg-surface-2/60'
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="w-4 shrink-0 text-right font-mono text-[10.5px] text-zinc-500 tabular-nums">
+                      <span className="w-4 shrink-0 text-right font-mono text-[10.5px] text-ink-muted tabular-nums">
                         {runningNum}
                       </span>
                       <div className="min-w-0">
@@ -221,7 +231,7 @@ export function ResizableSongSidebar({
                           {song.title}
                         </p>
                         {song.metadata.artist && (
-                          <p className="truncate text-[11px] text-zinc-500">
+                          <p className="truncate text-[11px] text-ink-secondary">
                             {song.metadata.artist}
                           </p>
                         )}
@@ -229,7 +239,7 @@ export function ResizableSongSidebar({
                     </div>
 
                     {song.metadata.tuning && (
-                      <span className="shrink-0 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-400 ring-1 ring-zinc-800">
+                      <span className="shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[10px] text-ink-secondary ring-1 ring-border-subtle">
                         {song.metadata.tuning}
                       </span>
                     )}
@@ -242,15 +252,16 @@ export function ResizableSongSidebar({
       ) : (
         <>
           {/* Compact Library Sidebar Controls */}
-          <div className="shrink-0 space-y-2 border-b border-zinc-800/80 p-2.5">
+          <div className="shrink-0 space-y-2 border-b border-border-subtle p-2.5">
             <div className="flex items-center gap-1.5">
               <select
                 aria-label="Filter by folder"
                 value={activeFolderId}
                 onChange={(e) => setActiveFolderId(e.target.value)}
-                className="min-w-0 flex-1 rounded-md border border-zinc-800 bg-[#18181b] px-2 py-1 text-xs font-medium text-zinc-200 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
+                className="min-w-0 flex-1 rounded-md border border-border-subtle bg-canvas px-2 py-1 text-xs font-medium text-ink-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base"
               >
                 <option value="all">All Songs ({activeSongs.length})</option>
+                <option value="unfiled">Unfiled ({unfiledCount})</option>
                 {folders.map((folder) => (
                   <option key={folder.id} value={folder.id}>
                     {folder.name}
@@ -263,7 +274,7 @@ export function ResizableSongSidebar({
                 onClick={openNewSongModal}
                 title="New Song"
                 aria-label="New Song"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-zinc-800 bg-[#18181b] text-amber-400 transition-colors hover:border-amber-500/50 hover:bg-amber-500/15"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-accent transition-colors hover:border-accent-border hover:bg-accent-soft"
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
@@ -295,18 +306,18 @@ export function ResizableSongSidebar({
             className="min-h-0 flex-1 overflow-y-auto"
             style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
           >
-            <div className="border-b border-zinc-800/50 px-3 py-1 text-[10.5px] font-medium text-zinc-500 tabular-nums">
+            <div className="border-b border-border-subtle px-3 py-1 text-[10.5px] font-medium text-ink-muted tabular-nums">
               {filteredSongs.length} {filteredSongs.length === 1 ? 'song' : 'songs'}
             </div>
 
             {filteredSongs.length === 0 ? (
               <div className="px-3 py-8 text-center">
-                <p className="text-xs text-zinc-500">No matching songs</p>
+                <p className="text-xs text-ink-secondary">No matching songs</p>
                 {hasActiveFilters && (
                   <button
                     type="button"
                     onClick={clearFilters}
-                    className="mt-2 rounded bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700"
+                    className="mt-2 rounded bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary hover:bg-surface-hover"
                   >
                     Clear filters
                   </button>
@@ -320,7 +331,6 @@ export function ResizableSongSidebar({
                   folder={song.folderId ? folderMap.get(song.folderId) : undefined}
                   isSelected={song.id === activeSongId}
                   isTagSelected={isTagSelected}
-                  onSelectSong={(id) => navigate(`/songs/${id}`)}
                   onToggleTag={toggleTag}
                   compact
                 />
@@ -345,14 +355,14 @@ export function ResizableSongSidebar({
         onPointerCancel={endDrag}
         onKeyDown={handleSeparatorKeyDown}
         className={`group absolute inset-y-0 -right-1 z-20 w-2.5 cursor-col-resize touch-none focus:outline-none ${
-          isDragging ? 'bg-amber-500/20' : ''
+          isDragging ? 'bg-accent-soft' : ''
         }`}
       >
         <div
           className={`mx-auto h-full w-0.5 transition-colors ${
             isDragging
-              ? 'bg-amber-400'
-              : 'bg-transparent group-hover:bg-amber-500/70 group-focus-visible:bg-amber-400'
+              ? 'bg-accent'
+              : 'bg-transparent group-hover:bg-accent group-focus-visible:bg-accent'
           }`}
         />
       </div>

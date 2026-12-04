@@ -63,8 +63,9 @@ export async function addSongBlock(
     if (!song || song.deletedAt !== null) {
       throw new Error('Song not found.');
     }
+    // Phase 4 Top-of-Stack Insertion: always prepend new elements at index 0
     await database.songs.update(songId, {
-      blocks: [...song.blocks, newBlock],
+      blocks: [newBlock, ...song.blocks],
       updatedAt: now,
       localDirty: 1,
     });
@@ -75,6 +76,39 @@ export async function addSongBlock(
   });
 
   return newBlock;
+}
+
+/**
+ * Re-inserts a previously removed SongBlock at its original index (used by the
+ * local 5-second Undo Delete element toast). Preserves exact block ID & mediaId.
+ */
+export async function insertSongBlockAt(
+  songId: string,
+  block: SongBlock,
+  index: number,
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  const now = nextWalTimestamp();
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(songId);
+    if (!song || song.deletedAt !== null) return;
+    if (song.blocks.some((b) => b.id === block.id)) return;
+
+    const clampedIdx = Math.max(0, Math.min(index, song.blocks.length));
+    const nextBlocks = song.blocks.slice();
+    nextBlocks.splice(clampedIdx, 0, block);
+
+    await database.songs.update(songId, {
+      blocks: nextBlocks,
+      updatedAt: now,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
 }
 
 export async function updateSongBlock(

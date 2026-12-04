@@ -8,76 +8,41 @@ import {
   type ReactNode,
 } from 'react';
 import { useFolders } from '../db/hooks';
-import type { SongSortBy } from '../utils/songFilter';
-
-const LIBRARY_CONTEXT_STORAGE_KEY = 'whipleash:libraryContext';
-
-interface StoredLibraryContext {
-  activeFolderId: 'all' | string;
-  searchQuery: string;
-  selectedTags: string[];
-  sortBy: SongSortBy;
-  orderedSongIds: string[];
-}
-
-function readStoredLibraryContext(): StoredLibraryContext {
-  try {
-    const raw = window.sessionStorage.getItem(LIBRARY_CONTEXT_STORAGE_KEY);
-    if (!raw) {
-      return {
-        activeFolderId: 'all',
-        searchQuery: '',
-        selectedTags: [],
-        sortBy: 'title',
-        orderedSongIds: [],
-      };
-    }
-    const parsed = JSON.parse(raw) as Partial<StoredLibraryContext>;
-    return {
-      activeFolderId:
-        typeof parsed.activeFolderId === 'string' ? parsed.activeFolderId : 'all',
-      searchQuery: typeof parsed.searchQuery === 'string' ? parsed.searchQuery : '',
-      selectedTags: Array.isArray(parsed.selectedTags)
-        ? parsed.selectedTags.filter((t): t is string => typeof t === 'string')
-        : [],
-      sortBy: parsed.sortBy === 'updated' ? 'updated' : 'title',
-      orderedSongIds: Array.isArray(parsed.orderedSongIds)
-        ? parsed.orderedSongIds.filter((id): id is string => typeof id === 'string')
-        : [],
-    };
-  } catch {
-    return {
-      activeFolderId: 'all',
-      searchQuery: '',
-      selectedTags: [],
-      sortBy: 'title',
-      orderedSongIds: [],
-    };
-  }
-}
-
-function writeStoredLibraryContext(ctx: StoredLibraryContext): void {
-  try {
-    window.sessionStorage.setItem(LIBRARY_CONTEXT_STORAGE_KEY, JSON.stringify(ctx));
-  } catch {
-    // Ignore storage errors
-  }
-}
+import {
+  readDefaultRoute,
+  readLibraryContext,
+  readRecentSongs,
+  recordRecentSong,
+  writeDefaultRoute,
+  writeLibraryContext,
+  type DefaultRouteMode,
+  type LibraryFolderFilter,
+  type LibrarySortBy,
+  type LibraryStatusFilter,
+  type RecentSongsMap,
+} from '../utils/libraryState';
 
 interface LibraryFilterContextValue {
-  activeFolderId: 'all' | string;
-  setActiveFolderId: (folderId: 'all' | string) => void;
+  activeFolderId: LibraryFolderFilter;
+  setActiveFolderId: (folderId: LibraryFolderFilter) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   selectedTags: string[];
   toggleTag: (tag: string) => void;
   isTagSelected: (tag: string) => boolean;
-  sortBy: SongSortBy;
-  setSortBy: (sort: SongSortBy) => void;
+  statusFilter: LibraryStatusFilter;
+  setStatusFilter: (status: LibraryStatusFilter) => void;
+  sortBy: LibrarySortBy;
+  setSortBy: (sort: LibrarySortBy) => void;
   clearFilters: () => void;
   hasActiveFilters: boolean;
+  activeFilterCount: number;
   orderedSongIds: string[];
   setOrderedSongIds: (ids: string[]) => void;
+  recentSongs: RecentSongsMap;
+  markSongOpened: (songId: string) => void;
+  defaultRoute: DefaultRouteMode;
+  setDefaultRoute: (mode: DefaultRouteMode) => void;
   isNewSongOpen: boolean;
   openNewSongModal: () => void;
   closeNewSongModal: () => void;
@@ -87,29 +52,34 @@ const LibraryFilterContext = createContext<LibraryFilterContextValue | null>(nul
 
 export function LibraryFilterProvider({ children }: { children: ReactNode }) {
   const folders = useFolders();
-  const initial = useMemo(readStoredLibraryContext, []);
+  const initial = useMemo(readLibraryContext, []);
 
-  const [activeFolderId, setActiveFolderId] = useState<'all' | string>(initial.activeFolderId);
-  const [searchQuery, setSearchQuery] = useState(initial.searchQuery);
+  const [activeFolderId, setActiveFolderId] = useState<LibraryFolderFilter>(
+    initial.activeFolderId,
+  );
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>(initial.selectedTags);
-  const [sortBy, setSortBy] = useState<SongSortBy>(initial.sortBy);
+  const [statusFilter, setStatusFilter] = useState<LibraryStatusFilter>(initial.status);
+  const [sortBy, setSortBy] = useState<LibrarySortBy>(initial.sort);
   const [orderedSongIds, setOrderedSongIdsState] = useState<string[]>(initial.orderedSongIds);
+  const [recentSongs, setRecentSongs] = useState<RecentSongsMap>(readRecentSongs);
+  const [defaultRoute, setDefaultRouteState] = useState<DefaultRouteMode>(readDefaultRoute);
   const [isNewSongOpen, setIsNewSongOpen] = useState(false);
 
-  // Persist active filters + ordered song IDs to sessionStorage so reloads preserve context
+  // Single unified localStorage['whipleash:libraryContext'] source of truth
   useEffect(() => {
-    writeStoredLibraryContext({
+    writeLibraryContext({
       activeFolderId,
-      searchQuery,
       selectedTags,
-      sortBy,
+      status: statusFilter,
+      sort: sortBy,
       orderedSongIds,
     });
-  }, [activeFolderId, searchQuery, selectedTags, sortBy, orderedSongIds]);
+  }, [activeFolderId, selectedTags, statusFilter, sortBy, orderedSongIds]);
 
   // If the currently active folder gets deleted, fall back cleanly to "All Songs"
   useEffect(() => {
-    if (activeFolderId === 'all') return;
+    if (activeFolderId === 'all' || activeFolderId === 'unfiled') return;
     if (folders.length === 0) return;
     const exists = folders.some((f) => f.id === activeFolderId);
     if (!exists) {
@@ -151,12 +121,25 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
   const clearFilters = useCallback(() => {
     setSearchQuery('');
     setSelectedTags([]);
+    setStatusFilter('all');
+  }, []);
+
+  const markSongOpened = useCallback((songId: string) => {
+    if (!songId) return;
+    const updated = recordRecentSong(songId);
+    setRecentSongs(updated);
+  }, []);
+
+  const setDefaultRoute = useCallback((mode: DefaultRouteMode) => {
+    setDefaultRouteState(mode);
+    writeDefaultRoute(mode);
   }, []);
 
   const openNewSongModal = useCallback(() => setIsNewSongOpen(true), []);
   const closeNewSongModal = useCallback(() => setIsNewSongOpen(false), []);
 
-  const hasActiveFilters = selectedTags.length > 0 || searchQuery.trim().length > 0;
+  const activeFilterCount = selectedTags.length + (statusFilter !== 'all' ? 1 : 0);
+  const hasActiveFilters = activeFilterCount > 0 || searchQuery.trim().length > 0;
 
   const value = useMemo<LibraryFilterContextValue>(
     () => ({
@@ -167,12 +150,19 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       selectedTags,
       toggleTag,
       isTagSelected,
+      statusFilter,
+      setStatusFilter,
       sortBy,
       setSortBy,
       clearFilters,
       hasActiveFilters,
+      activeFilterCount,
       orderedSongIds,
       setOrderedSongIds,
+      recentSongs,
+      markSongOpened,
+      defaultRoute,
+      setDefaultRoute,
       isNewSongOpen,
       openNewSongModal,
       closeNewSongModal,
@@ -183,11 +173,17 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       selectedTags,
       toggleTag,
       isTagSelected,
+      statusFilter,
       sortBy,
       clearFilters,
       hasActiveFilters,
+      activeFilterCount,
       orderedSongIds,
       setOrderedSongIds,
+      recentSongs,
+      markSongOpened,
+      defaultRoute,
+      setDefaultRoute,
       isNewSongOpen,
       openNewSongModal,
       closeNewSongModal,

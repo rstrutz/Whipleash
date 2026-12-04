@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Folder as FolderIcon, Music2, RotateCcw, Trash2 } from 'lucide-react';
+import { Music2, RotateCcw, Trash2 } from 'lucide-react';
+import { FolderIconGlyph } from '../config/folderIcons';
 import { db } from '../db';
 import {
   BIN_MAX_ITEMS,
@@ -154,8 +155,8 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
           {count > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               {confirmEmpty ? (
-                <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2">
-                  <span className="text-xs text-rose-200">
+                <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-soft px-3 py-2">
+                  <span className="text-xs text-danger">
                     Permanently purge all {count} binned items?
                   </span>
                   <div className="flex items-center gap-1.5">
@@ -163,7 +164,7 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
                       type="button"
                       onClick={() => setConfirmEmpty(false)}
                       disabled={emptying}
-                      className="min-h-[36px] rounded px-2.5 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800"
+                      className="min-h-[36px] rounded px-2.5 py-1 text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
                     >
                       Cancel
                     </button>
@@ -183,7 +184,7 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
                   type="button"
                   data-testid="bin-empty-btn"
                   onClick={() => setConfirmEmpty(true)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-rose-300 ring-1 ring-zinc-800 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 md:min-h-[34px]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-danger ring-1 ring-border-subtle transition-colors hover:bg-danger-soft md:min-h-[34px]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>Empty Bin</span>
@@ -192,7 +193,7 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          <p className="text-[11px] leading-relaxed text-zinc-400">
+          <p className="text-[11px] leading-relaxed text-ink-secondary">
             Bin holds up to {BIN_MAX_ITEMS} deleted songs &amp; folders · Oldest items are
             permanently cleared automatically.
           </p>
@@ -203,24 +204,24 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
         {notice && (
           <p
             role={notice.kind === 'error' ? 'alert' : 'status'}
-            className={`text-xs ${notice.kind === 'error' ? 'text-red-400' : 'text-emerald-400'}`}
+            className={`text-xs ${notice.kind === 'error' ? 'text-danger' : 'text-success'}`}
           >
             {notice.text}
           </p>
         )}
 
         {items === undefined ? (
-          <div className="py-10 text-center text-xs text-zinc-400">Loading Bin…</div>
+          <div className="py-10 text-center text-xs text-ink-secondary">Loading Bin…</div>
         ) : items.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-800 bg-[#09090b] px-4 py-10 text-center">
-            <Trash2 className="mx-auto mb-2 h-6 w-6 text-zinc-600" />
-            <p className="text-xs font-medium text-zinc-300">Bin is empty</p>
-            <p className="mt-1 text-[11px] text-zinc-500">
+          <div className="rounded-lg border border-dashed border-border-strong bg-canvas px-4 py-10 text-center">
+            <Trash2 className="mx-auto mb-2 h-6 w-6 text-ink-muted" />
+            <p className="text-xs font-medium text-ink-primary">Bin is empty</p>
+            <p className="mt-1 text-[11px] text-ink-secondary">
               Deleted songs and folders appear here so you can restore them safely.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-zinc-800/70 overflow-hidden rounded-lg border border-zinc-800/80 bg-[#09090b]">
+          <div className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-canvas">
             {items.map((entry) => {
               const isBusy = busyId === entry.id;
               return (
@@ -230,23 +231,23 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
                   className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-zinc-800 bg-[#18181b] text-zinc-400">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary">
                       {entry.kind === 'folder' ? (
-                        <FolderIcon className="h-4 w-4 text-amber-400" />
+                        <FolderIconGlyph icon={entry.folder.icon} className="h-4 w-4 text-accent" />
                       ) : (
-                        <Music2 className="h-4 w-4 text-zinc-300" />
+                        <Music2 className="h-4 w-4 text-ink-primary" />
                       )}
                     </span>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-medium text-zinc-100">
+                        <span className="truncate text-xs font-medium text-ink-primary">
                           {entry.title}
                         </span>
-                        <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-zinc-400">
+                        <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-ink-secondary">
                           {entry.kind}
                         </span>
                       </div>
-                      <p className="truncate text-[11px] text-zinc-500">
+                      <p className="truncate text-[11px] text-ink-secondary">
                         {entry.kind === 'song' && entry.subtitle ? `${entry.subtitle} · ` : ''}
                         Deleted {formatDeletedAt(entry.deletedAt)}
                       </p>
@@ -258,7 +259,7 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
                       type="button"
                       disabled={isBusy || emptying}
                       onClick={() => void handleRestore(entry)}
-                      className="inline-flex min-h-[38px] items-center gap-1 rounded-md bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-500/35 transition-colors hover:bg-amber-500/25 disabled:opacity-50"
+                      className="inline-flex min-h-[38px] items-center gap-1 rounded-md bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 disabled:opacity-50"
                     >
                       <RotateCcw className="h-3 w-3" />
                       <span>Restore</span>
@@ -268,7 +269,7 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
                       disabled={isBusy || emptying}
                       onClick={() => void handlePurgeForever(entry)}
                       aria-label={`Delete ${entry.title} forever`}
-                      className="inline-flex min-h-[38px] items-center gap-1 rounded-md bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-400 ring-1 ring-zinc-800 transition-colors hover:border-rose-500/40 hover:text-rose-300 disabled:opacity-50"
+                      className="inline-flex min-h-[38px] items-center gap-1 rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:text-danger disabled:opacity-50"
                     >
                       <Trash2 className="h-3 w-3" />
                       <span className="hidden sm:inline">Delete Forever</span>

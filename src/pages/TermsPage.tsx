@@ -4,7 +4,7 @@ import { ArrowLeft, Scale } from 'lucide-react';
 export function TermsPage() {
   return (
     <div
-      className="h-dvh w-full overflow-y-auto bg-[#09090b] text-zinc-100"
+      className="h-dvh w-full overflow-y-auto bg-canvas text-ink-primary"
       style={{
         paddingTop: 'max(1.5rem, env(safe-area-inset-top))',
         paddingBottom: 'max(3rem, env(safe-area-inset-bottom))',
@@ -13,38 +13,38 @@ export function TermsPage() {
       }}
     >
       <div className="mx-auto max-w-3xl space-y-8 px-2 sm:px-4">
-        <header className="space-y-4 border-b border-zinc-800/80 pb-6">
+        <header className="space-y-4 border-b border-border-subtle pb-6">
           <Link
             to="/"
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to Whipleash</span>
           </Link>
 
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-[#111113] text-amber-400">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-surface-1 text-accent">
               <Scale className="h-5 w-5" />
             </span>
             <div>
-              <h1 className="text-xl font-semibold tracking-tight text-zinc-50">
+              <h1 className="text-xl font-semibold tracking-tight text-ink-primary">
                 Terms of Use
               </h1>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-ink-secondary">
                 Whipleash · Open-Source Software (GNU AGPLv3)
               </p>
             </div>
           </div>
         </header>
 
-        <main className="space-y-6 text-sm leading-relaxed text-zinc-300">
+        <main className="space-y-6 text-sm leading-relaxed text-ink-secondary">
           <section className="space-y-2">
-            <h2 className="text-base font-semibold text-zinc-100">
+            <h2 className="text-base font-semibold text-ink-primary">
               1. Open-Source License &amp; &ldquo;As-Is&rdquo; Disclaimer
             </h2>
             <p>
               Whipleash is free, open-source software licensed under the{' '}
-              <strong className="font-medium text-zinc-100">
+              <strong className="font-medium text-ink-primary">
                 GNU Affero General Public License v3.0 (AGPLv3)
               </strong>
               . The application is provided &ldquo;AS IS&rdquo;, without warranty of any kind,
@@ -58,7 +58,7 @@ export function TermsPage() {
           </section>
 
           <section className="space-y-2">
-            <h2 className="text-base font-semibold text-zinc-100">
+            <h2 className="text-base font-semibold text-ink-primary">
               2. Local Storage, Personal Cloud &amp; Backups
             </h2>
             <p>
@@ -74,7 +74,7 @@ export function TermsPage() {
           </section>
 
           <section className="space-y-2">
-            <h2 className="text-base font-semibold text-zinc-100">
+            <h2 className="text-base font-semibold text-ink-primary">
               3. User Content &amp; Copyright Responsibility
             </h2>
             <p>
@@ -86,7 +86,7 @@ export function TermsPage() {
           </section>
 
           <section className="space-y-2">
-            <h2 className="text-base font-semibold text-zinc-100">
+            <h2 className="text-base font-semibold text-ink-primary">
               4. Third-Party Services
             </h2>
             <p>
@@ -98,13 +98,13 @@ export function TermsPage() {
           </section>
         </main>
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/80 pt-5 text-xs text-zinc-400">
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-5 text-xs text-ink-secondary">
           <span>Whipleash · GNU AGPLv3</span>
           <div className="flex items-center gap-4">
-            <Link to="/privacy" className="text-amber-400 hover:text-amber-300">
+            <Link to="/privacy" className="text-accent hover:opacity-80">
               Privacy Policy
             </Link>
-            <Link to="/" className="text-zinc-300 hover:text-zinc-100">
+            <Link to="/" className="text-ink-primary hover:text-accent">
               Return to App
             </Link>
           </div>

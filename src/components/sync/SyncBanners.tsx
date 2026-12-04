@@ -44,16 +44,23 @@ export function SyncBanners() {
   }
 
   return (
-    <div className="shrink-0 divide-y divide-zinc-800/80 border-b border-zinc-800/80">
+    <div
+      data-testid="sync-banners"
+      className="shrink-0 divide-y divide-border-subtle border-b border-border-subtle"
+      style={{
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+      }}
+    >
       {/* Forward-Compat Refuse-Overwrite Banner */}
       {schemaTooNewVersion !== null && (
         <div
           role="alert"
           data-testid="sync-schema-too-new-banner"
-          className="flex flex-wrap items-center justify-between gap-2 bg-rose-500/15 px-3 py-2 text-xs text-rose-100 md:px-4"
+          className="flex flex-wrap items-center justify-between gap-2 bg-danger-soft px-3 py-2 text-xs text-danger md:px-4"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
+            <ShieldAlert className="h-4 w-4 shrink-0 text-danger" />
             <span>
               Cloud library uses a newer Whipleash format (v{schemaTooNewVersion}). Sync is paused
               to avoid overwriting newer cloud data — reload or update Whipleash first.
@@ -62,29 +69,29 @@ export function SyncBanners() {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="shrink-0 rounded-md bg-rose-500 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-rose-400"
+            className="shrink-0 rounded-md bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-rose-500"
           >
             Reload App
           </button>
         </div>
       )}
 
-      {/* OAuth Callback / Launch Failure Banner (Audit A2) */}
+      {/* OAuth Callback / Launch Failure Banner */}
       {oauthError && (
         <div
           role="alert"
           data-testid="sync-oauth-error-banner"
-          className="flex items-center justify-between gap-2 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 md:px-4"
+          className="flex items-center justify-between gap-2 bg-accent-soft px-3 py-2 text-xs text-ink-primary md:px-4"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-accent" />
             <span className="min-w-0 break-words">{oauthError}</span>
           </div>
           <button
             type="button"
             onClick={clearOAuthError}
             aria-label="Dismiss sign-in error"
-            className="shrink-0 rounded p-1 text-amber-300/70 hover:bg-amber-500/20 hover:text-amber-100"
+            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -96,16 +103,16 @@ export function SyncBanners() {
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center justify-between gap-3 bg-[#111113] px-3 py-1.5 text-xs text-zinc-300 md:px-4"
+          className="flex items-center justify-between gap-3 bg-surface-1 px-3 py-1.5 text-xs text-ink-secondary md:px-4"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <CloudDownload className="h-3.5 w-3.5 shrink-0 animate-pulse text-amber-400" />
-            <span className="truncate font-medium">{progress.label}</span>
+            <CloudDownload className="h-3.5 w-3.5 shrink-0 animate-pulse text-accent" />
+            <span className="truncate font-medium text-ink-primary">{progress.label}</span>
           </div>
           {progress.total && progress.total > 0 && (
-            <div className="hidden h-1.5 w-28 overflow-hidden rounded-full bg-zinc-800 sm:block">
+            <div className="hidden h-1.5 w-28 overflow-hidden rounded-full bg-surface-2 sm:block">
               <div
-                className="h-full bg-amber-400 transition-all"
+                className="h-full bg-accent-bg transition-all"
                 style={{
                   width: `${Math.min(
                     100,
@@ -123,10 +130,10 @@ export function SyncBanners() {
         <div
           role="alert"
           data-testid="sync-reconnect-banner"
-          className="flex flex-wrap items-center justify-between gap-2 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 md:px-4"
+          className="flex flex-wrap items-center justify-between gap-2 bg-accent-soft px-3 py-2 text-xs text-ink-primary md:px-4"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <RefreshCw className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <RefreshCw className="h-3.5 w-3.5 shrink-0 text-accent" />
             <span>
               {providerLabel} session expired.
               {pausedMediaRemaining > 0
@@ -138,7 +145,7 @@ export function SyncBanners() {
             <button
               type="button"
               onClick={() => void reconnectActiveProvider()}
-              className="rounded-md bg-amber-500 px-2.5 py-1 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
+              className="rounded-md bg-accent-bg px-2.5 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
             >
               Reconnect {providerLabel} to Resume
             </button>
@@ -146,7 +153,7 @@ export function SyncBanners() {
               type="button"
               onClick={dismissReconnectBanner}
               aria-label="Dismiss reconnect banner"
-              className="rounded p-1 text-amber-300/70 hover:bg-amber-500/20 hover:text-amber-200"
+              className="rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -159,12 +166,12 @@ export function SyncBanners() {
         <div
           role="alert"
           data-testid="sync-conflict-banner"
-          className="flex flex-wrap items-start justify-between gap-2 bg-rose-500/10 px-3 py-2 text-xs text-rose-200 md:px-4"
+          className="flex flex-wrap items-start justify-between gap-2 bg-danger-soft px-3 py-2 text-xs text-ink-primary md:px-4"
         >
           <div className="flex min-w-0 flex-1 items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" />
             <div className="min-w-0 space-y-1">
-              <p className="font-medium text-rose-100">
+              <p className="font-medium text-danger">
                 Sync conflict preserved without data loss ({conflicts.length}{' '}
                 {conflicts.length === 1 ? 'copy' : 'copies'} created):
               </p>
@@ -173,7 +180,7 @@ export function SyncBanners() {
                   c.kind === 'folder' ? (
                     <span
                       key={c.conflictId}
-                      className="inline-flex items-center rounded bg-rose-500/20 px-2 py-0.5 text-[11px] font-medium text-rose-100 ring-1 ring-rose-500/40"
+                      className="inline-flex items-center rounded bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger ring-1 ring-danger-border"
                     >
                       Folder: {c.conflictTitle}
                     </span>
@@ -185,7 +192,7 @@ export function SyncBanners() {
                           ? `/songs/${c.conflictId}`
                           : `/setlists/${c.conflictId}`
                       }
-                      className="inline-flex items-center rounded bg-rose-500/20 px-2 py-0.5 text-[11px] font-medium text-rose-100 ring-1 ring-rose-500/40 hover:bg-rose-500/30"
+                      className="inline-flex items-center rounded bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger ring-1 ring-danger-border hover:opacity-85"
                     >
                       {c.conflictTitle}
                     </Link>
@@ -199,7 +206,7 @@ export function SyncBanners() {
             type="button"
             onClick={dismissConflicts}
             aria-label="Dismiss conflict banner"
-            className="rounded p-1 text-rose-300/70 hover:bg-rose-500/20 hover:text-rose-100"
+            className="rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -211,7 +218,7 @@ export function SyncBanners() {
         <div
           role="alert"
           data-testid="sync-media-errors-banner"
-          className="flex items-center justify-between gap-2 bg-zinc-900 px-3 py-1.5 text-xs text-amber-300 md:px-4"
+          className="flex items-center justify-between gap-2 bg-surface-1 px-3 py-1.5 text-xs text-accent md:px-4"
         >
           <span className="truncate">
             Library synced, but {mediaErrors.length}{' '}
@@ -223,7 +230,7 @@ export function SyncBanners() {
             type="button"
             onClick={clearMediaErrors}
             aria-label="Dismiss media transfer warning"
-            className="shrink-0 rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -234,14 +241,14 @@ export function SyncBanners() {
       {syncError && !reconnectNeeded && schemaTooNewVersion === null && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 bg-zinc-900 px-3 py-1.5 text-xs text-rose-300 md:px-4"
+          className="flex items-center justify-between gap-2 bg-surface-1 px-3 py-1.5 text-xs text-danger md:px-4"
         >
           <span className="truncate">{syncError}</span>
           <button
             type="button"
             onClick={clearSyncError}
             aria-label="Dismiss sync error"
-            className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
           >
             <X className="h-3.5 w-3.5" />
           </button>

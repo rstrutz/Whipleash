@@ -18,7 +18,6 @@ export function TagFilterBar({
   onClearFilters,
   compact = false,
 }: TagFilterBarProps) {
-  // Ensure any active tag stays visible even if the current folder doesn't contain it
   const mergedTags = [...tags];
   const presentKeys = new Set(tags.map((t) => t.key));
   for (const selected of selectedTags) {
@@ -38,7 +37,7 @@ export function TagFilterBar({
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {!compact && mergedTags.length > 0 && (
-        <span className="mr-0.5 inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+        <span className="mr-0.5 inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
           <Tag className="h-3 w-3" />
           Tags
         </span>
@@ -52,17 +51,15 @@ export function TagFilterBar({
             type="button"
             onClick={() => onToggleTag(tag.label)}
             aria-pressed={active}
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+            className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
               active
-                ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/60'
-                : 'bg-[#18181b] text-zinc-400 ring-1 ring-zinc-800 hover:bg-zinc-800 hover:text-zinc-200'
+                ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
             }`}
           >
             <span>#{tag.label}</span>
             {!compact && tag.count > 0 && (
-              <span className={`tabular-nums text-[10px] ${active ? 'text-amber-300/80' : 'text-zinc-500'}`}>
-                {tag.count}
-              </span>
+              <span className="tabular-nums text-[10px] opacity-75">{tag.count}</span>
             )}
           </button>
         );
@@ -72,10 +69,10 @@ export function TagFilterBar({
         <button
           type="button"
           onClick={onClearFilters}
-          className="inline-flex items-center gap-1 rounded-full border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:bg-zinc-800 hover:text-zinc-100"
+          className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-border-strong bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
         >
           <X className="h-3 w-3" />
-          <span>Clear filters</span>
+          <span>Clear all</span>
         </button>
       )}
     </div>

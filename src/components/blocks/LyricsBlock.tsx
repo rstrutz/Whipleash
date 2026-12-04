@@ -1,7 +1,9 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Eye, Pencil } from 'lucide-react';
 import type { LyricsBlock as LyricsBlockType, Song } from '../../db/schema';
 import { useBlockContentAutoSave } from '../../hooks/useBlockContentAutoSave';
+import type { BlockReaderState } from '../../types/readerState';
 
 const MarkdownRenderer = lazy(() => import('./MarkdownRenderer'));
 
@@ -9,13 +11,27 @@ interface LyricsBlockProps {
   song: Song;
   block: LyricsBlockType;
   defaultEdit?: boolean;
+  headerSlotEl?: HTMLElement | null;
+  initialReaderState?: BlockReaderState;
+  onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
 }
 
-export function LyricsBlock({ song, block, defaultEdit = false }: LyricsBlockProps) {
+export function LyricsBlock({
+  song,
+  block,
+  defaultEdit = false,
+  headerSlotEl,
+  initialReaderState,
+  onReaderStateChange,
+}: LyricsBlockProps) {
   const initialContent = block.content;
   const [isEditing, setIsEditing] = useState<boolean>(
     defaultEdit || initialContent.trim().length === 0,
   );
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const readContainerRef = useRef<HTMLDivElement>(null);
+  const onReaderStateChangeRef = useRef(onReaderStateChange);
+  onReaderStateChangeRef.current = onReaderStateChange;
 
   const { draft, handleChange, flush, saveState, saveError } = useBlockContentAutoSave(
     song,
@@ -23,79 +39,126 @@ export function LyricsBlock({ song, block, defaultEdit = false }: LyricsBlockPro
     initialContent,
   );
 
+  // Auto-focus newly inserted top-of-stack element
+  useEffect(() => {
+    if (defaultEdit && isEditing) {
+      const raf = window.requestAnimationFrame(() => textareaRef.current?.focus());
+      return () => window.cancelAnimationFrame(raf);
+    }
+  }, [defaultEdit, isEditing]);
+
+  // Restore saved scrollTop across Inline <-> Pop-Out transitions
+  useEffect(() => {
+    const saved = initialReaderState?.scrollTop;
+    if (!isEditing && typeof saved === 'number' && saved > 0 && readContainerRef.current) {
+      readContainerRef.current.scrollTop = saved;
+    }
+  }, [isEditing, initialReaderState?.scrollTop]);
+
+  const exitEdit = () => {
+    flush();
+    setIsEditing(false);
+  };
+
   const toggleMode = () => {
     if (isEditing) {
-      flush();
-      setIsEditing(false);
+      exitEdit();
     } else {
       setIsEditing(true);
+      window.requestAnimationFrame(() => textareaRef.current?.focus());
     }
   };
 
-  return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-[11px] text-zinc-400">
-          <span>Lyrics · Markdown</span>
-          {saveState === 'pending' && <span className="text-zinc-400">Saving…</span>}
-          {saveState === 'saved' && (
-            <span className="inline-flex items-center gap-1 text-emerald-400">
-              <Check className="h-3 w-3" />
-              Saved
-            </span>
-          )}
-          {saveState === 'error' && (
-            <span className="text-rose-400">{saveError ?? 'Save failed'}</span>
-          )}
-        </div>
+  const headerControls = (
+    <div className="flex items-center gap-1.5">
+      {saveState === 'pending' && (
+        <span className="hidden text-[11px] text-ink-muted sm:inline">Saving…</span>
+      )}
+      {saveState === 'saved' && (
+        <span className="hidden items-center gap-0.5 text-[11px] text-success sm:inline-flex">
+          <Check className="h-3 w-3" />
+          <span>Saved</span>
+        </span>
+      )}
+      {saveState === 'error' && (
+        <span className="text-[11px] text-danger">{saveError ?? 'Save failed'}</span>
+      )}
 
-        <button
-          type="button"
-          onClick={toggleMode}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-300 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
-        >
-          {isEditing ? (
-            <>
-              <Eye className="h-3.5 w-3.5 text-amber-400" />
-              <span>Preview</span>
-            </>
-          ) : (
-            <>
-              <Pencil className="h-3.5 w-3.5 text-amber-400" />
-              <span>Edit</span>
-            </>
-          )}
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={toggleMode}
+        className="inline-flex h-8 items-center gap-1 rounded-md bg-surface-2 px-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+      >
+        {isEditing ? (
+          <>
+            <Eye className="h-3.5 w-3.5 text-accent" />
+            <span>View</span>
+          </>
+        ) : (
+          <>
+            <Pencil className="h-3.5 w-3.5 text-accent" />
+            <span>Edit</span>
+          </>
+        )}
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="min-w-0">
+      {headerSlotEl ? createPortal(headerControls, headerSlotEl) : null}
 
       {isEditing ? (
         <textarea
+          ref={textareaRef}
           value={draft}
           onChange={(e) => handleChange(e.target.value)}
           onBlur={flush}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              e.preventDefault();
+              exitEdit();
+            }
+          }}
           rows={7}
-          placeholder="Write lyrics, song structure, or Markdown cues…"
-          aria-label="Lyrics block editor"
-          className="min-h-[160px] w-full resize-y rounded-lg border border-zinc-800 bg-[#09090b] p-3 text-sm leading-relaxed text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/25 max-md:text-base"
+          placeholder="Write lyrics, song structure, or Markdown cues… (Cmd/Ctrl+Enter to finish)"
+          aria-label="Lyrics element editor"
+          className="min-h-[160px] w-full resize-y rounded-lg border border-border-subtle bg-canvas p-3 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
         />
       ) : draft.trim().length === 0 ? (
         <button
           type="button"
-          onClick={() => setIsEditing(true)}
-          className="w-full rounded-lg border border-dashed border-zinc-800 bg-[#09090b]/60 px-4 py-6 text-center text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200"
+          onClick={() => {
+            setIsEditing(true);
+            window.requestAnimationFrame(() => textareaRef.current?.focus());
+          }}
+          className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-6 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
         >
-          Empty lyrics — click Edit to add lyrics or song structure.
+          Empty lyrics — click or double-click to write lyrics or song structure.
         </button>
       ) : (
-        <Suspense
-          fallback={
-            <div className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-300">
-              {draft}
-            </div>
+        <div
+          ref={readContainerRef}
+          onDoubleClick={() => {
+            setIsEditing(true);
+            window.requestAnimationFrame(() => textareaRef.current?.focus());
+          }}
+          onScroll={(e) =>
+            onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop })
           }
+          title="Double-click to edit"
+          className="cursor-text rounded-lg p-1"
         >
-          <MarkdownRenderer content={draft} />
-        </Suspense>
+          <Suspense
+            fallback={
+              <div className="whitespace-pre-wrap text-sm leading-relaxed text-ink-primary">
+                {draft}
+              </div>
+            }
+          >
+            <MarkdownRenderer content={draft} />
+          </Suspense>
+        </div>
       )}
     </div>
   );

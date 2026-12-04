@@ -87,6 +87,7 @@ export function computeLibraryTraversal(
   orderedSongs: Song[],
   currentSongId: string,
   backLabel = 'Library',
+  backTo = '/library',
 ): TraversalState {
   const playable = orderedSongs.filter((s) => s.deletedAt === null);
   const currentIndex = playable.findIndex((s) => s.id === currentSongId);
@@ -99,7 +100,7 @@ export function computeLibraryTraversal(
 
   return {
     mode: 'library',
-    backTo: '/',
+    backTo,
     backLabel,
     currentIndex,
     total: playable.length,

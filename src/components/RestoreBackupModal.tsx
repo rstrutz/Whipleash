@@ -154,7 +154,7 @@ function RestoreBackupModalContent({
             type="button"
             onClick={onClose}
             disabled={restoring}
-            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40 md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[34px]"
           >
             Cancel
           </button>
@@ -167,7 +167,7 @@ function RestoreBackupModalContent({
               className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px] ${
                 mode === 'replace'
                   ? 'bg-rose-600 text-white hover:bg-rose-500'
-                  : 'bg-amber-500 text-zinc-950 hover:bg-amber-400'
+                  : 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
               }`}
             >
               {restoring ? (
@@ -186,71 +186,70 @@ function RestoreBackupModalContent({
       }
     >
       {inspecting ? (
-        <div className="flex items-center justify-center gap-2 py-10 text-xs text-zinc-400">
-          <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+        <div className="flex items-center justify-center gap-2 py-10 text-xs text-ink-secondary">
+          <Loader2 className="h-4 w-4 animate-spin text-accent" />
           <span>Validating backup archive…</span>
         </div>
       ) : inspection && !inspection.ok ? (
         <div
           role="alert"
           data-testid="restore-backup-error"
-          className="flex items-start gap-2.5 rounded-lg border border-red-500/40 bg-red-500/10 p-3.5 text-xs leading-relaxed text-red-400"
+          className="flex items-start gap-2.5 rounded-lg border border-danger-border bg-danger-soft p-3.5 text-xs leading-relaxed text-danger"
         >
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
           <div className="space-y-1">
-            <p className="font-semibold text-red-300">{file.name}</p>
+            <p className="font-semibold">{file.name}</p>
             <p>{inspection.message}</p>
           </div>
         </div>
       ) : parsed ? (
         <div className="space-y-4">
-          {/* Backup Summary */}
-          <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-3.5">
+          <div className="rounded-lg border border-border-subtle bg-canvas p-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
-                <Archive className="h-4 w-4 text-sky-400" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
+                <Archive className="h-4 w-4 text-sky-500 light:text-sky-700" />
                 Backup Preview
               </span>
-              <span className="text-[11px] text-zinc-400">
+              <span className="text-[11px] text-ink-secondary">
                 {formatDate(parsed.manifest.exportedAt)}
               </span>
             </div>
 
             <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-              <div className="rounded border border-zinc-800/80 bg-[#111113] px-2.5 py-1.5">
-                <p className="text-[10px] text-zinc-400">Songs</p>
-                <p className="font-semibold text-zinc-100 tabular-nums">
+              <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
+                <p className="text-[10px] text-ink-secondary">Songs</p>
+                <p className="font-semibold text-ink-primary tabular-nums">
                   {parsed.manifest.counts.songs}
                 </p>
               </div>
-              <div className="rounded border border-zinc-800/80 bg-[#111113] px-2.5 py-1.5">
-                <p className="text-[10px] text-zinc-400">Folders</p>
-                <p className="font-semibold text-zinc-100 tabular-nums">
+              <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
+                <p className="text-[10px] text-ink-secondary">Folders</p>
+                <p className="font-semibold text-ink-primary tabular-nums">
                   {parsed.manifest.counts.folders}
                 </p>
               </div>
-              <div className="rounded border border-zinc-800/80 bg-[#111113] px-2.5 py-1.5">
-                <p className="text-[10px] text-zinc-400">Setlists</p>
-                <p className="font-semibold text-zinc-100 tabular-nums">
+              <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
+                <p className="text-[10px] text-ink-secondary">Setlists</p>
+                <p className="font-semibold text-ink-primary tabular-nums">
                   {parsed.manifest.counts.setlists}
                 </p>
               </div>
-              <div className="rounded border border-zinc-800/80 bg-[#111113] px-2.5 py-1.5">
-                <p className="text-[10px] text-zinc-400">Media</p>
-                <p className="font-semibold text-zinc-100 tabular-nums">
+              <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
+                <p className="text-[10px] text-ink-secondary">Media</p>
+                <p className="font-semibold text-ink-primary tabular-nums">
                   {parsed.manifest.counts.mediaFiles} ({formatFileSize(parsed.totalMediaBytes)})
                 </p>
               </div>
             </div>
 
             {parsed.manifest.counts.binnedItems > 0 && (
-              <p className="mt-2 text-[11px] text-zinc-400">
+              <p className="mt-2 text-[11px] text-ink-secondary">
                 Includes {parsed.manifest.counts.binnedItems} recoverable binned item(s).
               </p>
             )}
 
             {!parsed.manifest.includesAudio && (
-              <p className="mt-1.5 text-[11px] text-amber-300/90">
+              <p className="mt-1.5 text-[11px] text-accent">
                 Note: This backup was exported without large audio files.
               </p>
             )}
@@ -258,21 +257,20 @@ function RestoreBackupModalContent({
             {parsed.quotaWarning && (
               <div
                 role="alert"
-                className="mt-2.5 flex items-start gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-[11px] text-amber-200"
+                className="mt-2.5 flex items-start gap-2 rounded border border-accent-border bg-accent-soft p-2 text-[11px] text-ink-primary"
               >
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                 <span>{parsed.quotaWarning}</span>
               </div>
             )}
           </div>
 
-          {/* Restore Mode Picker */}
           <div className="space-y-2.5" role="radiogroup" aria-label="Restore mode">
             <label
               className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors ${
                 mode === 'merge'
-                  ? 'border-amber-500/60 bg-amber-500/10'
-                  : 'border-zinc-800 bg-[#09090b] hover:border-zinc-700'
+                  ? 'border-accent-border bg-accent-soft'
+                  : 'border-border-subtle bg-canvas hover:border-border-strong'
               }`}
             >
               <input
@@ -280,16 +278,16 @@ function RestoreBackupModalContent({
                 name="restore-mode"
                 checked={mode === 'merge'}
                 onChange={() => setMode('merge')}
-                className="mt-0.5 accent-amber-500"
+                className="mt-0.5 accent-amber-600"
               />
               <div className="min-w-0 text-xs">
-                <p className="font-semibold text-zinc-100">
-                  Merge Into Current Library <span className="text-amber-300">(Recommended)</span>
+                <p className="font-semibold text-ink-primary">
+                  Merge Into Current Library <span className="text-accent">(Recommended)</span>
                 </p>
-                <p className="mt-0.5 leading-relaxed text-zinc-400">
+                <p className="mt-0.5 leading-relaxed text-ink-secondary">
                   Non-destructive. Restores missing folders, songs, setlists, and media. Any
                   same-ID record that differs locally is imported as a separate{' '}
-                  <code className="text-zinc-200">(Restored)</code> copy.
+                  <code className="text-ink-primary">(Restored)</code> copy.
                 </p>
               </div>
             </label>
@@ -297,8 +295,8 @@ function RestoreBackupModalContent({
             <label
               className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors ${
                 mode === 'replace'
-                  ? 'border-rose-500/60 bg-rose-500/10'
-                  : 'border-zinc-800 bg-[#09090b] hover:border-zinc-700'
+                  ? 'border-danger-border bg-danger-soft'
+                  : 'border-border-subtle bg-canvas hover:border-border-strong'
               }`}
             >
               <input
@@ -306,11 +304,11 @@ function RestoreBackupModalContent({
                 name="restore-mode"
                 checked={mode === 'replace'}
                 onChange={() => setMode('replace')}
-                className="mt-0.5 accent-rose-500"
+                className="mt-0.5 accent-rose-600"
               />
               <div className="min-w-0 text-xs">
-                <p className="font-semibold text-rose-200">Replace Entire Library</p>
-                <p className="mt-0.5 leading-relaxed text-zinc-300">
+                <p className="font-semibold text-danger">Replace Entire Library</p>
+                <p className="mt-0.5 leading-relaxed text-ink-secondary">
                   Destructive. Wipes your current local songbook and replaces it completely with
                   this backup.
                 </p>
@@ -318,21 +316,20 @@ function RestoreBackupModalContent({
             </label>
           </div>
 
-          {/* Replace Mode Safety Escape Hatch, Cloud Action & Explicit Confirmation */}
           {mode === 'replace' && (
-            <div className="space-y-3 rounded-lg border border-rose-500/35 bg-rose-500/5 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-xs">
-                <span className="text-zinc-300">Safety escape hatch:</span>
+            <div className="space-y-3 rounded-lg border border-danger-border bg-danger-soft p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-canvas px-3 py-2 text-xs">
+                <span className="text-ink-secondary">Safety escape hatch:</span>
                 <button
                   type="button"
                   disabled={exportingSafety}
                   onClick={() => void handleDownloadCurrentBackup()}
-                  className="inline-flex items-center gap-1.5 font-semibold text-amber-400 hover:text-amber-300 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 font-semibold text-accent hover:opacity-85 disabled:opacity-50"
                 >
                   {safetyExportDone ? (
                     <>
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                      <span className="text-emerald-400">Current Backup Downloaded</span>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+                      <span className="text-success">Current Backup Downloaded</span>
                     </>
                   ) : (
                     <>
@@ -349,39 +346,39 @@ function RestoreBackupModalContent({
 
               {activeConnection && (
                 <div className="space-y-2">
-                  <p className="text-xs font-medium text-zinc-200">
+                  <p className="text-xs font-medium text-ink-primary">
                     Cloud Sync ({providerLabel}) Safety Choice:
                   </p>
-                  <label className="flex cursor-pointer items-start gap-2 rounded border border-zinc-800 bg-[#09090b] p-2.5 text-xs">
+                  <label className="flex cursor-pointer items-start gap-2 rounded border border-border-subtle bg-canvas p-2.5 text-xs">
                     <input
                       type="radio"
                       name="replace-cloud-action"
                       checked={cloudAction === 'disconnect'}
                       onChange={() => setCloudAction('disconnect')}
-                      className="mt-0.5 accent-amber-500"
+                      className="mt-0.5 accent-amber-600"
                     />
                     <span>
-                      <strong className="text-zinc-100">
+                      <strong className="text-ink-primary">
                         Disconnect {providerLabel} &amp; restore locally (Safe Default)
                       </strong>
-                      <span className="mt-0.5 block text-[11px] text-zinc-400">
+                      <span className="mt-0.5 block text-[11px] text-ink-secondary">
                         Leaves your remote cloud folder untouched and disconnects this device.
                       </span>
                     </span>
                   </label>
-                  <label className="flex cursor-pointer items-start gap-2 rounded border border-rose-500/30 bg-[#09090b] p-2.5 text-xs">
+                  <label className="flex cursor-pointer items-start gap-2 rounded border border-danger-border bg-canvas p-2.5 text-xs">
                     <input
                       type="radio"
                       name="replace-cloud-action"
                       checked={cloudAction === 'overwrite-cloud'}
                       onChange={() => setCloudAction('overwrite-cloud')}
-                      className="mt-0.5 accent-rose-500"
+                      className="mt-0.5 accent-rose-600"
                     />
                     <span>
-                      <strong className="text-rose-200">
+                      <strong className="text-danger">
                         Overwrite {providerLabel} to match this backup
                       </strong>
-                      <span className="mt-0.5 block text-[11px] text-zinc-400">
+                      <span className="mt-0.5 block text-[11px] text-ink-secondary">
                         Marks removed songs/folders as purged and removed setlists as deleted, then
                         syncs the restored backup to {providerLabel}.
                       </span>
@@ -393,9 +390,9 @@ function RestoreBackupModalContent({
               <div>
                 <label
                   htmlFor="replace-confirm-input"
-                  className="mb-1 block text-xs font-medium text-rose-200"
+                  className="mb-1 block text-xs font-medium text-danger"
                 >
-                  Type <code className="rounded bg-rose-500/20 px-1 py-0.5">REPLACE</code> to
+                  Type <code className="rounded bg-danger-soft px-1 py-0.5">REPLACE</code> to
                   confirm:
                 </label>
                 <input
@@ -407,14 +404,14 @@ function RestoreBackupModalContent({
                   placeholder="REPLACE"
                   autoComplete="off"
                   spellCheck={false}
-                  className="w-full rounded-md border border-rose-500/40 bg-[#09090b] px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-rose-400 focus:outline-none max-md:text-base"
+                  className="w-full rounded-md border border-danger-border bg-canvas px-3 py-1.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-danger focus:outline-none max-md:text-base"
                 />
               </div>
             </div>
           )}
 
           {errorMsg && (
-            <p role="alert" className="text-xs text-red-400">
+            <p role="alert" className="text-xs text-danger">
               {errorMsg}
             </p>
           )}

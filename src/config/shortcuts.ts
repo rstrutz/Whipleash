@@ -1,74 +1,124 @@
 export type ShortcutActionId =
   | 'QUICK_SEARCH'
+  | 'OPEN_SHORTCUTS'
   | 'PREV_SONG'
   | 'NEXT_SONG'
-  | 'BACK_TO_LIST'
   | 'TOGGLE_SIDEBAR'
-  | 'TOGGLE_PDF_READER'
+  | 'COLLAPSE_ALL_BLOCKS'
+  | 'EXPAND_ALL_BLOCKS'
+  | 'TOGGLE_POP_OUT'
   | 'DISMISS_OVERLAY';
 
+export type DisplayedShortcutId = ShortcutActionId | 'EXIT_INLINE_EDIT';
+
 export interface ShortcutDefinition {
-  id: ShortcutActionId;
+  id: DisplayedShortcutId;
   label: string;
   description: string;
   keys: string[];
   category: 'Navigation' | 'Song Workspace' | 'General';
 }
 
+export function isApplePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & {
+    userAgentData?: { platform?: string };
+  };
+  const platform =
+    nav.userAgentData?.platform || navigator.platform || navigator.userAgent || '';
+  return /mac|iphone|ipad|ipod/i.test(platform);
+}
+
+export function formatQuickSearchShortcut(): string {
+  return isApplePlatform() ? '⌘K' : 'Ctrl+K';
+}
+
+export function formatExitEditShortcut(): string {
+  return isApplePlatform() ? '⌘+Enter' : 'Ctrl+Enter';
+}
+
 /**
- * Single centralized registry of all Whipleash keyboard shortcuts.
+ * Single centralized registry of all frozen Whipleash V2 keyboard shortcuts.
+ * Note: Legacy `N` and `S` shortcuts are permanently retired.
  */
-export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
-  {
-    id: 'QUICK_SEARCH',
-    label: 'Quick Search',
-    description: 'Search songs by Title, Artist, or Tags from anywhere',
-    keys: ['Ctrl / ⌘', 'K'],
-    category: 'General',
-  },
-  {
-    id: 'DISMISS_OVERLAY',
-    label: 'Dismiss Layer',
-    description: 'Unwinds 1 layer per press: blur field → modal → search → PDF reader',
-    keys: ['Esc'],
-    category: 'General',
-  },
-  {
-    id: 'PREV_SONG',
-    label: 'Previous Song',
-    description: 'Step to previous song in active Setlist or Library list',
-    keys: ['[', 'Shift + ←'],
-    category: 'Navigation',
-  },
-  {
-    id: 'NEXT_SONG',
-    label: 'Next Song',
-    description: 'Step to next song in active Setlist or Library list',
-    keys: [']', 'Shift + →'],
-    category: 'Navigation',
-  },
-  {
-    id: 'BACK_TO_LIST',
-    label: 'Back to List',
-    description: 'Return directly to the active Setlist or Library view',
-    keys: ['B'],
-    category: 'Navigation',
-  },
-  {
-    id: 'TOGGLE_SIDEBAR',
-    label: 'Toggle Sidebar',
-    description: 'Show or hide the desktop Left Song List sidebar (>= 768px)',
-    keys: ['S'],
-    category: 'Song Workspace',
-  },
-  {
-    id: 'TOGGLE_PDF_READER',
-    label: 'Toggle PDF Side Reader',
-    description: 'Open or dock the Pop-Out PDF Side Reader (last-used or first PDF)',
-    keys: ['P'],
-    category: 'Song Workspace',
-  },
-];
+export function getShortcutDefinitions(): ShortcutDefinition[] {
+  const apple = isApplePlatform();
+  return [
+    {
+      id: 'QUICK_SEARCH',
+      label: 'Quick Search',
+      description: 'Search songs by Title, Artist, or Tags from anywhere',
+      keys: [apple ? '⌘K' : 'Ctrl+K'],
+      category: 'General',
+    },
+    {
+      id: 'OPEN_SHORTCUTS',
+      label: 'Guide & Shortcuts',
+      description: 'Open this keyboard shortcuts and controls reference',
+      keys: ['?'],
+      category: 'General',
+    },
+    {
+      id: 'DISMISS_OVERLAY',
+      label: 'Dismiss Layer',
+      description:
+        'Unwinds 1 layer per press: Modal/Dropdown → Blur Input → Exit Fullscreen → Close Split Pane B → Dock Side Reader → Stage HUD → Exit Stage',
+      keys: ['Esc'],
+      category: 'General',
+    },
+    {
+      id: 'PREV_SONG',
+      label: 'Previous Song',
+      description: 'Step to previous song in active Setlist or Library order',
+      keys: ['Shift + ←'],
+      category: 'Navigation',
+    },
+    {
+      id: 'NEXT_SONG',
+      label: 'Next Song',
+      description: 'Step to next song in active Setlist or Library order',
+      keys: ['Shift + →'],
+      category: 'Navigation',
+    },
+    {
+      id: 'TOGGLE_SIDEBAR',
+      label: 'Toggle Song Sidebar',
+      description: 'Show or hide the desktop Left Song Sidebar (≥ 768px)',
+      keys: ['B'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'COLLAPSE_ALL_BLOCKS',
+      label: 'Collapse All Elements',
+      description: 'Collapse every element card in the current song',
+      keys: ['['],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'EXPAND_ALL_BLOCKS',
+      label: 'Expand All Elements',
+      description: 'Expand every element card in the current song',
+      keys: [']'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'TOGGLE_POP_OUT',
+      label: 'Toggle Side Pop-Out',
+      description: 'Pop out or dock the last-interacted (or top) song element',
+      keys: ['P'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'EXIT_INLINE_EDIT',
+      label: 'Exit Inline Edit',
+      description: 'Save and exit editing in Lyrics, Notes, or Tab editors',
+      keys: [apple ? '⌘ + Enter' : 'Ctrl + Enter'],
+      category: 'Song Workspace',
+    },
+  ];
+}
+
+export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = getShortcutDefinitions();
 
 export interface MinimalKeyEvent {
   key: string;
@@ -147,6 +197,7 @@ export function matchShortcutAction(
     return null;
   }
 
+  // Esc always routes through the centralized 7-layer unwind stack
   if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey) {
     return 'DISMISS_OVERLAY';
   }
@@ -177,21 +228,26 @@ export function matchShortcutAction(
     return null;
   }
 
-  if (!e.metaKey && !e.ctrlKey) {
-    if (e.key === '[') return 'PREV_SONG';
-    if (e.key === ']') return 'NEXT_SONG';
+  // `?` opens Guide / Shortcuts (allow shiftKey since '?' requires Shift on most layouts)
+  if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    return 'OPEN_SHORTCUTS';
   }
 
+  // Prev / Next Song: Shift + Left / Right
   if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
     if (e.key === 'ArrowLeft') return 'PREV_SONG';
     if (e.key === 'ArrowRight') return 'NEXT_SONG';
   }
 
+  // Collapse / Expand All Elements: [ / ]
   if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    if (e.key === '[') return 'COLLAPSE_ALL_BLOCKS';
+    if (e.key === ']') return 'EXPAND_ALL_BLOCKS';
+
     const lower = e.key.toLowerCase();
-    if (lower === 'b') return 'BACK_TO_LIST';
-    if (lower === 's') return 'TOGGLE_SIDEBAR';
-    if (lower === 'p') return 'TOGGLE_PDF_READER';
+    // Frozen V2 single-key workspace bindings (`N` and `S` strictly retired)
+    if (lower === 'b') return 'TOGGLE_SIDEBAR';
+    if (lower === 'p') return 'TOGGLE_POP_OUT';
   }
 
   return null;

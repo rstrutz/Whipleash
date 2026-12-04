@@ -10,9 +10,17 @@ import {
 } from 'react';
 import { getBlurrableActiveElement } from '../config/shortcuts';
 
-interface ModalEntry {
+export type DismissibleLayerKind = 'modal' | 'dropdown';
+
+interface Layer1Entry {
   id: string;
+  kind: DismissibleLayerKind;
   onClose: () => void;
+}
+
+export interface ImportRequest {
+  file: File;
+  defaultFolderId?: string | null;
 }
 
 interface OverlayContextValue {
@@ -24,15 +32,47 @@ interface OverlayContextValue {
   shortcutsOpen: boolean;
   openShortcuts: () => void;
   closeShortcuts: () => void;
+  binOpen: boolean;
+  openBin: () => void;
+  closeBin: () => void;
+  toolsSheetOpen: boolean;
+  openToolsSheet: () => void;
+  closeToolsSheet: () => void;
+  newFolderOpen: boolean;
+  openNewFolder: () => void;
+  closeNewFolder: () => void;
+  importRequest: ImportRequest | null;
+  openImportFile: (file: File, defaultFolderId?: string | null) => void;
+  closeImportFile: () => void;
+  registerImportPicker: (trigger: (defaultFolderId?: string | null) => void) => () => void;
+  triggerImportPicker: (defaultFolderId?: string | null) => void;
+  restoreFile: File | null;
+  openRestoreFile: (file: File) => void;
+  closeRestoreFile: () => void;
+  globalNotice: { kind: 'success' | 'error'; text: string } | null;
+  showGlobalNotice: (kind: 'success' | 'error', text: string) => void;
+  clearGlobalNotice: () => void;
+
+  /** Layer 1 (LIFO): Modals, Bottom Sheets, Dropdowns, Popovers (including TagInput autocomplete). */
   registerBlockingModal: (id: string, onClose: () => void) => () => void;
-  registerPdfReader: (onClose: () => void) => () => void;
+  registerDismissibleDropdown: (id: string, onClose: () => void) => () => void;
+
+  /** Layers 3–7: Pop-Out & Stage Mode seams (strictly 1 layer per Esc press). */
+  registerPopOutFullscreen: (onExitFullscreen: () => void) => () => void;
+  registerDualSplitPaneB: (onClosePaneB: () => void) => () => void;
+  registerSideReader: (onDockSideReader: () => void) => () => void;
+  registerStageHudRestore: (onRestoreHud: () => void) => () => void;
+  registerStageModeExit: (onExitStage: () => void) => () => void;
+
   /**
-   * Deterministic Esc dismissal (strictly 1 layer per call, NEVER leaves song):
-   * 1. Active <input>/<textarea>/<select>/contenteditable -> .blur()
-   * 2. Top blocking modal/dialog (including Image Lightbox) -> close
-   * 3. Quick Search overlay -> close
-   * 4. Pop-Out PDF Side Reader (desktop pane or mobile modal) -> close
-   * 5. Nothing open -> no-op
+   * Exact 7-Layer Esc Unwind Stack (1 layer per press — NEVER stops Metronome):
+   * 1. Active Modal / Bottom Sheet / Dropdown / Popover (LIFO, incl. TagInput autocomplete)
+   * 2. Blur Active Text Input
+   * 3. Exit Pop-Out Fullscreen
+   * 4. Close Dual Split Pane B
+   * 5. Dock Side Reader
+   * 6. Restore Hidden Stage HUD (Phase 7 seam)
+   * 7. Exit Stage Mode (Phase 7 seam)
    */
   dismissTopLayer: () => boolean;
 }
@@ -40,34 +80,107 @@ interface OverlayContextValue {
 const OverlayContext = createContext<OverlayContextValue | null>(null);
 
 export function OverlayProvider({ children }: { children: ReactNode }) {
-  const [modalIds, setModalIds] = useState<string[]>([]);
+  const [blockingModalIds, setBlockingModalIds] = useState<string[]>([]);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [binOpen, setBinOpen] = useState(false);
+  const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [importRequest, setImportRequest] = useState<ImportRequest | null>(null);
+  const [restoreFile, setRestoreFile] = useState<File | null>(null);
+  const [globalNotice, setGlobalNotice] = useState<{
+    kind: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
-  const modalStackRef = useRef<ModalEntry[]>([]);
+  const layer1StackRef = useRef<Layer1Entry[]>([]);
+  const importPickerRef = useRef<((defaultFolderId?: string | null) => void) | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
   const quickSearchOpenRef = useRef(false);
-  const pdfReaderCloseRef = useRef<(() => void) | null>(null);
+  const popOutFullscreenRef = useRef<(() => void) | null>(null);
+  const dualSplitPaneBRef = useRef<(() => void) | null>(null);
+  const sideReaderRef = useRef<(() => void) | null>(null);
+  const stageHudRestoreRef = useRef<(() => void) | null>(null);
+  const stageModeExitRef = useRef<(() => void) | null>(null);
 
   quickSearchOpenRef.current = quickSearchOpen;
 
-  const registerBlockingModal = useCallback((id: string, onClose: () => void) => {
-    modalStackRef.current = [
-      ...modalStackRef.current.filter((m) => m.id !== id),
-      { id, onClose },
-    ];
-    setModalIds(modalStackRef.current.map((m) => m.id));
+  const syncBlockingIds = useCallback(() => {
+    setBlockingModalIds(
+      layer1StackRef.current.filter((entry) => entry.kind === 'modal').map((entry) => entry.id),
+    );
+  }, []);
 
+  const registerLayer1 = useCallback(
+    (id: string, kind: DismissibleLayerKind, onClose: () => void) => {
+      layer1StackRef.current = [
+        ...layer1StackRef.current.filter((entry) => entry.id !== id),
+        { id, kind, onClose },
+      ];
+      if (kind === 'modal') syncBlockingIds();
+
+      return () => {
+        const hadModal = layer1StackRef.current.some(
+          (entry) => entry.id === id && entry.kind === 'modal',
+        );
+        layer1StackRef.current = layer1StackRef.current.filter((entry) => entry.id !== id);
+        if (hadModal) syncBlockingIds();
+      };
+    },
+    [syncBlockingIds],
+  );
+
+  const registerBlockingModal = useCallback(
+    (id: string, onClose: () => void) => registerLayer1(id, 'modal', onClose),
+    [registerLayer1],
+  );
+
+  const registerDismissibleDropdown = useCallback(
+    (id: string, onClose: () => void) => registerLayer1(id, 'dropdown', onClose),
+    [registerLayer1],
+  );
+
+  const registerPopOutFullscreen = useCallback((onExitFullscreen: () => void) => {
+    popOutFullscreenRef.current = onExitFullscreen;
     return () => {
-      modalStackRef.current = modalStackRef.current.filter((m) => m.id !== id);
-      setModalIds(modalStackRef.current.map((m) => m.id));
+      if (popOutFullscreenRef.current === onExitFullscreen) {
+        popOutFullscreenRef.current = null;
+      }
     };
   }, []);
 
-  const registerPdfReader = useCallback((onClose: () => void) => {
-    pdfReaderCloseRef.current = onClose;
+  const registerDualSplitPaneB = useCallback((onClosePaneB: () => void) => {
+    dualSplitPaneBRef.current = onClosePaneB;
     return () => {
-      if (pdfReaderCloseRef.current === onClose) {
-        pdfReaderCloseRef.current = null;
+      if (dualSplitPaneBRef.current === onClosePaneB) {
+        dualSplitPaneBRef.current = null;
+      }
+    };
+  }, []);
+
+  const registerSideReader = useCallback((onDockSideReader: () => void) => {
+    sideReaderRef.current = onDockSideReader;
+    return () => {
+      if (sideReaderRef.current === onDockSideReader) {
+        sideReaderRef.current = null;
+      }
+    };
+  }, []);
+
+  const registerStageHudRestore = useCallback((onRestoreHud: () => void) => {
+    stageHudRestoreRef.current = onRestoreHud;
+    return () => {
+      if (stageHudRestoreRef.current === onRestoreHud) {
+        stageHudRestoreRef.current = null;
+      }
+    };
+  }, []);
+
+  const registerStageModeExit = useCallback((onExitStage: () => void) => {
+    stageModeExitRef.current = onExitStage;
+    return () => {
+      if (stageModeExitRef.current === onExitStage) {
+        stageModeExitRef.current = null;
       }
     };
   }, []);
@@ -79,38 +192,121 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
 
+  const openBin = useCallback(() => setBinOpen(true), []);
+  const closeBin = useCallback(() => setBinOpen(false), []);
+
+  const openToolsSheet = useCallback(() => setToolsSheetOpen(true), []);
+  const closeToolsSheet = useCallback(() => setToolsSheetOpen(false), []);
+
+  const openNewFolder = useCallback(() => setNewFolderOpen(true), []);
+  const closeNewFolder = useCallback(() => setNewFolderOpen(false), []);
+
+  const openImportFile = useCallback((file: File, defaultFolderId?: string | null) => {
+    setImportRequest({ file, defaultFolderId });
+  }, []);
+  const closeImportFile = useCallback(() => setImportRequest(null), []);
+
+  const registerImportPicker = useCallback(
+    (trigger: (defaultFolderId?: string | null) => void) => {
+      importPickerRef.current = trigger;
+      return () => {
+        if (importPickerRef.current === trigger) {
+          importPickerRef.current = null;
+        }
+      };
+    },
+    [],
+  );
+
+  const triggerImportPicker = useCallback((defaultFolderId?: string | null) => {
+    importPickerRef.current?.(defaultFolderId);
+  }, []);
+
+  const openRestoreFile = useCallback((file: File) => setRestoreFile(file), []);
+  const closeRestoreFile = useCallback(() => setRestoreFile(null), []);
+
+  const clearGlobalNotice = useCallback(() => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+    setGlobalNotice(null);
+  }, []);
+
+  const showGlobalNotice = useCallback((kind: 'success' | 'error', text: string) => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    setGlobalNotice({ kind, text });
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setGlobalNotice(null);
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
   const dismissTopLayer = useCallback((): boolean => {
-    // Layer 1: Active <input> / <textarea> / <select> / contenteditable -> .blur()
+    // Layer 1: Active Modal / Bottom Sheet / Dropdown / Popover (LIFO, incl. TagInput autocomplete)
+    if (layer1StackRef.current.length > 0) {
+      const top = layer1StackRef.current[layer1StackRef.current.length - 1];
+      top.onClose();
+      return true;
+    }
+
+    // Fallback safety if QuickSearch is open without having registered yet
+    if (quickSearchOpenRef.current) {
+      setQuickSearchOpen(false);
+      return true;
+    }
+
+    // Layer 2: Blur Active Text Input
     const blurrable = getBlurrableActiveElement();
     if (blurrable) {
       blurrable.blur();
       return true;
     }
 
-    // Layer 2: Blocking modal / dialog (LIFO) -> close modal
-    if (modalStackRef.current.length > 0) {
-      const top = modalStackRef.current[modalStackRef.current.length - 1];
-      top.onClose();
+    // Layer 3: Exit Pop-Out Fullscreen
+    if (popOutFullscreenRef.current) {
+      popOutFullscreenRef.current();
       return true;
     }
 
-    // Layer 3: Quick Search overlay -> close search
-    if (quickSearchOpenRef.current) {
-      setQuickSearchOpen(false);
+    // Layer 4: Close Dual Split Pane B
+    if (dualSplitPaneBRef.current) {
+      dualSplitPaneBRef.current();
       return true;
     }
 
-    // Layer 4: Pop-Out PDF Side Reader (desktop pane or mobile modal) -> close reader
-    if (pdfReaderCloseRef.current) {
-      pdfReaderCloseRef.current();
+    // Layer 5: Dock Side Reader
+    if (sideReaderRef.current) {
+      sideReaderRef.current();
       return true;
     }
 
-    // Layer 5: Nothing open -> no-op
+    // Layer 6: Restore Hidden Stage HUD (Phase 7 seam)
+    if (stageHudRestoreRef.current) {
+      stageHudRestoreRef.current();
+      return true;
+    }
+
+    // Layer 7: Exit Stage Mode (Phase 7 seam)
+    if (stageModeExitRef.current) {
+      stageModeExitRef.current();
+      return true;
+    }
+
     return false;
   }, []);
 
-  const hasBlockingModal = modalIds.length > 0;
+  const hasBlockingModal = blockingModalIds.length > 0;
 
   const value = useMemo<OverlayContextValue>(
     () => ({
@@ -122,8 +318,33 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       shortcutsOpen,
       openShortcuts,
       closeShortcuts,
+      binOpen,
+      openBin,
+      closeBin,
+      toolsSheetOpen,
+      openToolsSheet,
+      closeToolsSheet,
+      newFolderOpen,
+      openNewFolder,
+      closeNewFolder,
+      importRequest,
+      openImportFile,
+      closeImportFile,
+      registerImportPicker,
+      triggerImportPicker,
+      restoreFile,
+      openRestoreFile,
+      closeRestoreFile,
+      globalNotice,
+      showGlobalNotice,
+      clearGlobalNotice,
       registerBlockingModal,
-      registerPdfReader,
+      registerDismissibleDropdown,
+      registerPopOutFullscreen,
+      registerDualSplitPaneB,
+      registerSideReader,
+      registerStageHudRestore,
+      registerStageModeExit,
       dismissTopLayer,
     }),
     [
@@ -135,8 +356,33 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       shortcutsOpen,
       openShortcuts,
       closeShortcuts,
+      binOpen,
+      openBin,
+      closeBin,
+      toolsSheetOpen,
+      openToolsSheet,
+      closeToolsSheet,
+      newFolderOpen,
+      openNewFolder,
+      closeNewFolder,
+      importRequest,
+      openImportFile,
+      closeImportFile,
+      registerImportPicker,
+      triggerImportPicker,
+      restoreFile,
+      openRestoreFile,
+      closeRestoreFile,
+      globalNotice,
+      showGlobalNotice,
+      clearGlobalNotice,
       registerBlockingModal,
-      registerPdfReader,
+      registerDismissibleDropdown,
+      registerPopOutFullscreen,
+      registerDualSplitPaneB,
+      registerSideReader,
+      registerStageHudRestore,
+      registerStageModeExit,
       dismissTopLayer,
     ],
   );
@@ -167,13 +413,72 @@ export function useRegisterBlockingModal(
   }, [id, open, registerBlockingModal]);
 }
 
-export function useRegisterPdfReader(open: boolean, onClose: () => void): void {
-  const { registerPdfReader } = useOverlay();
+export function useRegisterDismissibleDropdown(
+  id: string,
+  open: boolean,
+  onClose: () => void,
+): void {
+  const { registerDismissibleDropdown } = useOverlay();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
-    return registerPdfReader(() => onCloseRef.current());
-  }, [open, registerPdfReader]);
+    return registerDismissibleDropdown(id, () => onCloseRef.current());
+  }, [id, open, registerDismissibleDropdown]);
+}
+
+export function useRegisterPopOutFullscreen(active: boolean, onExitFullscreen: () => void): void {
+  const { registerPopOutFullscreen } = useOverlay();
+  const cbRef = useRef(onExitFullscreen);
+  cbRef.current = onExitFullscreen;
+
+  useEffect(() => {
+    if (!active) return;
+    return registerPopOutFullscreen(() => cbRef.current());
+  }, [active, registerPopOutFullscreen]);
+}
+
+export function useRegisterDualSplitPaneB(active: boolean, onClosePaneB: () => void): void {
+  const { registerDualSplitPaneB } = useOverlay();
+  const cbRef = useRef(onClosePaneB);
+  cbRef.current = onClosePaneB;
+
+  useEffect(() => {
+    if (!active) return;
+    return registerDualSplitPaneB(() => cbRef.current());
+  }, [active, registerDualSplitPaneB]);
+}
+
+export function useRegisterSideReader(active: boolean, onDockSideReader: () => void): void {
+  const { registerSideReader } = useOverlay();
+  const cbRef = useRef(onDockSideReader);
+  cbRef.current = onDockSideReader;
+
+  useEffect(() => {
+    if (!active) return;
+    return registerSideReader(() => cbRef.current());
+  }, [active, registerSideReader]);
+}
+
+export function useRegisterStageHudRestore(active: boolean, onRestoreHud: () => void): void {
+  const { registerStageHudRestore } = useOverlay();
+  const cbRef = useRef(onRestoreHud);
+  cbRef.current = onRestoreHud;
+
+  useEffect(() => {
+    if (!active) return;
+    return registerStageHudRestore(() => cbRef.current());
+  }, [active, registerStageHudRestore]);
+}
+
+export function useRegisterStageModeExit(active: boolean, onExitStage: () => void): void {
+  const { registerStageModeExit } = useOverlay();
+  const cbRef = useRef(onExitStage);
+  cbRef.current = onExitStage;
+
+  useEffect(() => {
+    if (!active) return;
+    return registerStageModeExit(() => cbRef.current());
+  }, [active, registerStageModeExit]);
 }

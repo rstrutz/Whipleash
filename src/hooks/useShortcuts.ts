@@ -10,8 +10,9 @@ export type ShortcutHandlers = Partial<Record<ShortcutActionId, () => void>>;
 
 /**
  * Isolated keyboard shortcut listener hook.
- * Listens on window in capture phase so Escape cleanly unwinds Layer 1 (active input blur)
- * without race conditions against nested handlers, and enforces all typing/modifier/modal guards.
+ * Listens on window in capture phase so Escape cleanly unwinds the exact 7-layer stack
+ * (Layer 1 Modal/Dropdown -> Layer 2 Blur -> Layer 3 Fullscreen -> Layer 4 Split Pane B
+ * -> Layer 5 Side Reader -> Layer 6 Stage HUD -> Layer 7 Exit Stage) without race conditions.
  */
 export function useShortcuts(handlers: ShortcutHandlers): void {
   const { hasBlockingModal, quickSearchOpen } = useOverlay();
@@ -40,14 +41,7 @@ export function useShortcuts(handlers: ShortcutHandlers): void {
       const fn = handlersRef.current[action];
       if (!fn) return;
 
-      if (action === 'QUICK_SEARCH') {
-        e.preventDefault();
-        e.stopPropagation();
-        fn();
-        return;
-      }
-
-      if (action === 'DISMISS_OVERLAY') {
+      if (action === 'QUICK_SEARCH' || action === 'DISMISS_OVERLAY' || action === 'OPEN_SHORTCUTS') {
         e.preventDefault();
         e.stopPropagation();
         fn();

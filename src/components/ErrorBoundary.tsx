@@ -48,31 +48,31 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return (
         <div
           role="alert"
-          className="flex flex-col items-center justify-center gap-2.5 rounded-lg border border-zinc-800 bg-[#09090b] px-5 py-8 text-center"
+          className="flex flex-col items-center justify-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-5 py-8 text-center"
         >
-          <span className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-800 bg-[#18181b] text-amber-400">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full border border-border-subtle bg-surface-2 text-accent">
             {isOfflineViewerIssue ? (
               <WifiOff className="h-5 w-5" />
             ) : (
-              <AlertTriangle className="h-5 w-5 text-rose-400" />
+              <AlertTriangle className="h-5 w-5 text-danger" />
             )}
           </span>
-          <p className="text-sm font-medium text-zinc-200">
+          <p className="text-sm font-medium text-ink-primary">
             {isOfflineViewerIssue
               ? 'Needs a quick online load once to cache the viewer offline'
               : `Unable to display ${label}`}
           </p>
-          <p className="max-w-sm text-xs leading-relaxed text-zinc-400">
+          <p className="max-w-sm text-xs leading-relaxed text-ink-secondary">
             {isOfflineViewerIssue
               ? 'Reconnect briefly and tap Retry so Whipleash can cache this viewer for future offline rehearsals.'
-              : this.state.error?.message || 'An unexpected rendering error occurred in this block.'}
+              : this.state.error?.message || 'An unexpected rendering error occurred in this element.'}
           </p>
           <button
             type="button"
             onClick={this.handleReset}
-            className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-100 ring-1 ring-zinc-700 transition-colors hover:bg-zinc-800"
+            className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
           >
-            <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
+            <RefreshCw className="h-3.5 w-3.5 text-accent" />
             <span>Retry</span>
           </button>
         </div>
@@ -80,18 +80,18 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
 
     return (
-      <div className="flex h-dvh w-full flex-col items-center justify-center overflow-y-auto bg-[#09090b] px-6 py-12 text-center text-zinc-100">
-        <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#111113] p-6 shadow-2xl">
-          <span className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400">
+      <div className="flex h-dvh w-full flex-col items-center justify-center overflow-y-auto bg-canvas px-6 py-12 text-center text-ink-primary">
+        <div className="w-full max-w-md rounded-xl border border-border-subtle bg-surface-1 p-6 shadow-2xl">
+          <span className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-danger-soft text-danger">
             <AlertTriangle className="h-5 w-5" />
           </span>
-          <h1 className="text-base font-semibold text-zinc-100">Something went wrong</h1>
-          <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+          <h1 className="text-base font-semibold text-ink-primary">Something went wrong</h1>
+          <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
             Your local songbook data in IndexedDB is safe. Reload Whipleash or open Settings to
             export a local backup.
           </p>
           {this.state.error?.message && (
-            <p className="mt-3 break-words rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 font-mono text-[11px] text-zinc-400">
+            <p className="mt-3 break-words rounded-md border border-border-subtle bg-canvas px-3 py-2 font-mono text-[11px] text-ink-secondary">
               {this.state.error.message}
             </p>
           )}
@@ -99,16 +99,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Reload App</span>
             </button>
             <a
               href="/settings"
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3.5 py-2 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700 transition-colors hover:bg-zinc-800"
+              className="inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
             >
-              Open Settings & Backup
+              Open Settings &amp; Backup
             </a>
           </div>
         </div>

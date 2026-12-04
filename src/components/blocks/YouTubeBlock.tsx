@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { ExternalLink, Link2, Pencil, WifiOff } from 'lucide-react';
 import type { Song, YoutubeBlock as YoutubeBlockType } from '../../db/schema';
 import { updateSongBlock } from '../../db/mutations';
@@ -10,17 +11,20 @@ interface YouTubeBlockProps {
   song: Song;
   block: YoutubeBlockType;
   defaultEdit?: boolean;
+  headerSlotEl?: HTMLElement | null;
 }
 
 export function YouTubeBlock({
   song,
   block,
   defaultEdit = false,
+  headerSlotEl,
 }: YouTubeBlockProps) {
   const savedUrl = block.url.trim();
   const parsed = parseYouTubeUrl(savedUrl);
   const isOnline = useOnlineStatus();
 
+  const inputRef = useRef<HTMLInputElement>(null);
   const [isEditing, setIsEditing] = useState<boolean>(defaultEdit || !parsed);
   const [urlDraft, setUrlDraft] = useState(savedUrl);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -29,6 +33,13 @@ export function YouTubeBlock({
   useEffect(() => {
     setUrlDraft(block.url.trim());
   }, [block.url]);
+
+  useEffect(() => {
+    if (defaultEdit && isEditing) {
+      const raf = window.requestAnimationFrame(() => inputRef.current?.focus());
+      return () => window.cancelAnimationFrame(raf);
+    }
+  }, [defaultEdit, isEditing]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -56,19 +67,51 @@ export function YouTubeBlock({
     }
   };
 
+  const effectiveStart = parsed ? block.startSeconds ?? parsed.startSeconds : 0;
+
+  const headerControls =
+    !isEditing && parsed ? (
+      <div className="flex items-center gap-1">
+        {effectiveStart > 0 && (
+          <span className="hidden rounded bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-medium text-accent tabular-nums ring-1 ring-accent-border sm:inline">
+            @{formatSecondsClock(effectiveStart)}
+          </span>
+        )}
+        <a
+          href={savedUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Open on YouTube"
+          className="inline-flex h-8 items-center gap-1 rounded-md bg-surface-2 px-2 text-xs text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-ink-primary"
+        >
+          <ExternalLink className="h-3 w-3" />
+          <span className="hidden sm:inline">Open</span>
+        </a>
+        <button
+          type="button"
+          onClick={() => setIsEditing(true)}
+          className="inline-flex h-8 items-center gap-1 rounded-md bg-surface-2 px-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+        >
+          <Pencil className="h-3 w-3 text-accent" />
+          <span className="hidden sm:inline">URL</span>
+        </button>
+      </div>
+    ) : null;
+
   if (isEditing) {
     return (
       <form onSubmit={(e) => void handleSave(e)} className="space-y-2.5">
         <label
           htmlFor={`yt-url-${block.id}`}
-          className="block text-xs font-medium text-zinc-400"
+          className="block text-xs font-medium text-ink-secondary"
         >
-          YouTube URL (supports <code className="text-zinc-300">?t=1m30s</code> timestamps)
+          YouTube URL (supports <code className="text-ink-primary">?t=1m30s</code> timestamps)
         </label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
-            <Link2 className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <Link2 className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
+              ref={inputRef}
               id={`yt-url-${block.id}`}
               type="url"
               value={urlDraft}
@@ -77,14 +120,14 @@ export function YouTubeBlock({
                 if (errorMsg) setErrorMsg(null);
               }}
               placeholder="https://youtu.be/dQw4w9WgXcQ?t=1m15s"
-              className="w-full rounded-md border border-zinc-800 bg-[#09090b] py-1.5 pl-8.5 pr-3 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
+              className="w-full rounded-md border border-border-subtle bg-canvas py-1.5 pl-8.5 pr-3 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
             />
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="submit"
               disabled={saving}
-              className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-50"
+              className="min-h-[38px] rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-50"
             >
               {saving ? 'Saving…' : 'Save Video'}
             </button>
@@ -96,26 +139,26 @@ export function YouTubeBlock({
                   setErrorMsg(null);
                   setIsEditing(false);
                 }}
-                className="rounded-md px-2.5 py-1.5 text-xs font-medium text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                className="min-h-[38px] rounded-md px-2.5 py-1.5 text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
               >
                 Cancel
               </button>
             )}
           </div>
         </div>
-        {errorMsg && <p className="text-xs text-rose-400">{errorMsg}</p>}
+        {errorMsg && <p className="text-xs text-danger">{errorMsg}</p>}
       </form>
     );
   }
 
   if (!parsed) {
     return (
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-zinc-800 bg-[#09090b] p-4">
-        <span className="text-xs text-zinc-400">No valid YouTube URL saved.</span>
+      <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-border-strong bg-canvas p-4">
+        <span className="text-xs text-ink-secondary">No valid YouTube URL saved.</span>
         <button
           type="button"
           onClick={() => setIsEditing(true)}
-          className="rounded-md bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 hover:bg-zinc-800"
+          className="rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover"
         >
           Edit URL
         </button>
@@ -123,61 +166,30 @@ export function YouTubeBlock({
     );
   }
 
-  const effectiveStart = block.startSeconds ?? parsed.startSeconds;
-
   return (
-    <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2 text-[11px] text-zinc-400">
-          {effectiveStart > 0 && (
-            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-300 tabular-nums ring-1 ring-amber-500/30">
-              Starts at {formatSecondsClock(effectiveStart)}
-            </span>
-          )}
-          <span className="truncate font-mono text-[11px] text-zinc-400">{savedUrl}</span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <a
-            href={savedUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-md bg-[#18181b] px-2 py-1 text-xs text-zinc-400 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
-          >
-            <ExternalLink className="h-3 w-3" />
-            <span>Open</span>
-          </a>
-          <button
-            type="button"
-            onClick={() => setIsEditing(true)}
-            className="inline-flex items-center gap-1 rounded-md bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-300 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
-          >
-            <Pencil className="h-3 w-3 text-amber-400" />
-            <span>Edit URL</span>
-          </button>
-        </div>
-      </div>
+    <div className="min-w-0">
+      {headerSlotEl && headerControls ? createPortal(headerControls, headerSlotEl) : null}
 
       {!isOnline ? (
         <div
           data-testid="youtube-offline-card"
-          className="flex flex-col items-center justify-center rounded-lg border border-zinc-800 bg-[#09090b] px-5 py-8 text-center"
+          className="flex flex-col items-center justify-center rounded-lg border border-border-subtle bg-canvas px-5 py-8 text-center"
         >
-          <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full border border-zinc-800 bg-[#18181b] text-amber-400">
+          <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full border border-border-subtle bg-surface-2 text-accent">
             <WifiOff className="h-5 w-5" />
           </span>
-          <p className="text-sm font-medium text-zinc-200">
+          <p className="text-sm font-medium text-ink-primary">
             {block.title.trim() || 'YouTube Reference Video'}
           </p>
-          <p className="mt-1 text-xs text-zinc-400">
+          <p className="mt-1 text-xs text-ink-secondary">
             Offline — YouTube playback requires an internet connection.
           </p>
-          <p className="mt-2 max-w-full break-all rounded border border-zinc-800/80 bg-[#111113] px-2.5 py-1 font-mono text-[11px] text-zinc-400">
+          <p className="mt-2 max-w-full break-all rounded border border-border-subtle bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-secondary">
             {savedUrl}
           </p>
         </div>
       ) : (
-        <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-zinc-800 bg-black">
+        <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle bg-black">
           <iframe
             src={parsed.embedUrl}
             title={block.title.trim() || 'YouTube video'}

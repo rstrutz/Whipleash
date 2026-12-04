@@ -1,5 +1,6 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { X } from 'lucide-react';
+import { useRegisterDismissibleDropdown } from '../../context/OverlayContext';
 import { normalizeTags } from '../../db/mutations';
 
 interface TagInputProps {
@@ -22,7 +23,10 @@ export function TagInput({
 }: TagInputProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
+  const listboxId = `${inputId}-suggestions`;
+
   const inputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
 
   const [draft, setDraft] = useState('');
   const [isOpen, setIsOpen] = useState(false);
@@ -45,6 +49,26 @@ export function TagInput({
       .filter((s) => (q ? s.toLowerCase().includes(q) : true))
       .slice(0, 8);
   }, [suggestions, existingKeys, draft]);
+
+  const dropdownVisible = isOpen && filteredSuggestions.length > 0;
+
+  // Layer 1 Esc registration: 1st Esc closes autocomplete dropdown BEFORE Layer 2 blurs input
+  useRegisterDismissibleDropdown(`tag-input-dropdown-${inputId}`, dropdownVisible, () =>
+    setIsOpen(false),
+  );
+
+  useEffect(() => {
+    if (!dropdownVisible) return;
+    const node = optionRefs.current[highlightIndex];
+    if (node && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ block: 'nearest' });
+    }
+  }, [dropdownVisible, highlightIndex]);
+
+  const activeDescendantId =
+    dropdownVisible && filteredSuggestions[highlightIndex]
+      ? `${listboxId}-opt-${highlightIndex}`
+      : undefined;
 
   const commitTags = (raw: string) => {
     const parts = raw
@@ -73,13 +97,13 @@ export function TagInput({
       return;
     }
 
-    if (e.key === 'ArrowDown' && isOpen && filteredSuggestions.length > 0) {
+    if (e.key === 'ArrowDown' && dropdownVisible) {
       e.preventDefault();
       setHighlightIndex((i) => (i + 1) % filteredSuggestions.length);
       return;
     }
 
-    if (e.key === 'ArrowUp' && isOpen && filteredSuggestions.length > 0) {
+    if (e.key === 'ArrowUp' && dropdownVisible) {
       e.preventDefault();
       setHighlightIndex((i) => (i - 1 + filteredSuggestions.length) % filteredSuggestions.length);
       return;
@@ -89,9 +113,8 @@ export function TagInput({
       const trimmed = draft.trim();
       if (trimmed) {
         e.preventDefault();
-        // If user navigated suggestions or typed an exact prefix match while open
         const exactSuggestion =
-          isOpen && filteredSuggestions[highlightIndex]
+          dropdownVisible && filteredSuggestions[highlightIndex]
             ? filteredSuggestions[highlightIndex]
             : null;
         if (exactSuggestion && exactSuggestion.toLowerCase() === trimmed.toLowerCase()) {
@@ -100,8 +123,7 @@ export function TagInput({
           commitTags(trimmed);
         }
         setIsOpen(false);
-      } else if (isOpen && filteredSuggestions[highlightIndex]) {
-        // Empty input + Enter submits parent form naturally instead of picking random suggestion
+      } else if (dropdownVisible) {
         setIsOpen(false);
       }
       return;
@@ -116,12 +138,12 @@ export function TagInput({
     <div className="relative">
       <div
         onClick={() => inputRef.current?.focus()}
-        className="flex min-h-[38px] flex-wrap items-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090b] px-2.5 py-1.5 transition-colors focus-within:border-amber-500/70 focus-within:ring-1 focus-within:ring-amber-500/30"
+        className="flex min-h-[38px] flex-wrap items-center gap-1.5 rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 transition-colors focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/30"
       >
         {value.map((tag) => (
           <span
             key={tag.toLowerCase()}
-            className="inline-flex items-center gap-1 rounded bg-zinc-800/90 px-2 py-0.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700/60"
+            className="inline-flex items-center gap-1 rounded bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle"
           >
             <span>{tag}</span>
             <button
@@ -131,7 +153,7 @@ export function TagInput({
                 removeTag(tag);
               }}
               aria-label={`Remove tag ${tag}`}
-              className="rounded-sm text-zinc-400 transition-colors hover:text-zinc-100"
+              className="rounded-sm text-ink-secondary transition-colors hover:text-ink-primary"
             >
               <X className="h-3 w-3" />
             </button>
@@ -142,6 +164,11 @@ export function TagInput({
           ref={inputRef}
           id={inputId}
           type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={dropdownVisible}
+          aria-controls={listboxId}
+          aria-activedescendant={activeDescendantId}
           value={draft}
           onChange={(e) => {
             const nextVal = e.target.value;
@@ -163,19 +190,30 @@ export function TagInput({
           onKeyDown={handleKeyDown}
           placeholder={value.length === 0 ? placeholder : 'Add tag…'}
           autoComplete="off"
-          className="min-w-[110px] flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none max-md:text-base"
+          className="min-w-[110px] flex-1 bg-transparent text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none max-md:text-base"
         />
       </div>
 
-      {isOpen && filteredSuggestions.length > 0 && (
+      {dropdownVisible && (
         <ul
+          id={listboxId}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-44 overflow-y-auto rounded-md border border-zinc-700/80 bg-[#18181b] py-1 shadow-xl"
+          aria-label="Tag suggestions"
+          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-44 overflow-y-auto rounded-md border border-border-subtle bg-surface-1 py-1 shadow-xl"
         >
           {filteredSuggestions.map((suggestion, idx) => (
-            <li key={suggestion.toLowerCase()} role="option" aria-selected={idx === highlightIndex}>
+            <li
+              key={suggestion.toLowerCase()}
+              id={`${listboxId}-opt-${idx}`}
+              ref={(el) => {
+                optionRefs.current[idx] = el;
+              }}
+              role="option"
+              aria-selected={idx === highlightIndex}
+            >
               <button
                 type="button"
+                tabIndex={-1}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   commitTags(suggestion);
@@ -185,12 +223,12 @@ export function TagInput({
                 onMouseEnter={() => setHighlightIndex(idx)}
                 className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-xs transition-colors ${
                   idx === highlightIndex
-                    ? 'bg-amber-500/15 text-amber-300'
-                    : 'text-zinc-300 hover:bg-zinc-800'
+                    ? 'bg-accent-soft text-accent font-medium'
+                    : 'text-ink-primary hover:bg-surface-2'
                 }`}
               >
                 <span>{suggestion}</span>
-                <span className="text-[10px] text-zinc-500">existing</span>
+                <span className="text-[10px] text-ink-muted">existing</span>
               </button>
             </li>
           ))}

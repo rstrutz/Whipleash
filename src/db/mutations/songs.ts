@@ -73,6 +73,7 @@ export async function createSong(
     folderId: string | null;
     artist?: string;
     tags?: string[];
+    metadata?: Partial<SongMetadata>;
   },
   database: WhipleashDB = defaultDb,
 ): Promise<Song> {
@@ -82,7 +83,10 @@ export async function createSong(
   }
 
   const now = Date.now();
-  const metadata = sanitizeMetadata({ artist: input.artist });
+  const metadata = sanitizeMetadata({
+    ...input.metadata,
+    artist: input.artist ?? input.metadata?.artist,
+  });
   const song: Song = {
     id: crypto.randomUUID(),
     folderId: input.folderId,

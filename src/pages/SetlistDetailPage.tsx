@@ -1,22 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import {
-  DndContext,
-  PointerSensor,
-  TouchSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core';
-import {
-  SortableContext,
-  arrayMove,
-  verticalListSortingStrategy,
-} from '@dnd-kit/sortable';
+import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import {
   ArrowLeft,
   Copy,
+  GripVertical,
   ListMusic,
   Minus,
   Pencil,
@@ -32,6 +21,7 @@ import {
   removeSetlistItem,
   reorderSetlistItems,
 } from '../db/mutations';
+import { useOptimisticSortable } from '../hooks/useOptimisticSortable';
 import { formatUserError } from '../utils/errors';
 import { ShareModal } from '../components/ShareModal';
 import { SortableSetlistRow } from '../components/setlists/SortableSetlistRow';
@@ -49,12 +39,7 @@ export function SetlistDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setOptimisticOrder(null);
-  }, [setlist?.id, setlist?.items]);
 
   const activeSongMap = useMemo(() => {
     const map = new Map<string, Song>();
@@ -62,33 +47,33 @@ export function SetlistDetailPage() {
     return map;
   }, [songs]);
 
-  const orderedItems = useMemo<SetlistItem[]>(() => {
-    if (!setlist) return [];
-    if (!optimisticOrder) return setlist.items;
-    const byId = new Map(setlist.items.map((item) => [item.id, item]));
-    const next: SetlistItem[] = [];
-    const seen = new Set<string>();
-    for (const id of optimisticOrder) {
-      const item = byId.get(id);
-      if (item && !seen.has(id)) {
-        next.push(item);
-        seen.add(id);
-      }
-    }
-    for (const item of setlist.items) {
-      if (!seen.has(item.id)) next.push(item);
-    }
-    return next;
-  }, [setlist, optimisticOrder]);
+  const rawItems = useMemo<SetlistItem[]>(() => setlist?.items ?? [], [setlist?.items]);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(TouchSensor, { activationConstraint: { distance: 4 } }),
+  const commitOrder = useCallback(
+    async (nextIds: string[]) => {
+      if (!setlist) return;
+      setPageError(null);
+      await reorderSetlistItems(setlist.id, nextIds);
+    },
+    [setlist],
   );
+
+  const handleReorderError = useCallback((err: unknown) => {
+    setPageError(formatUserError(err, 'Failed to reorder setlist items.'));
+  }, []);
+
+  const {
+    orderedItems,
+    sensors,
+    activeDragItem,
+    handleDragStart,
+    handleDragEnd,
+    handleDragCancel,
+  } = useOptimisticSortable(rawItems, setlist?.id ?? '', commitOrder, handleReorderError);
 
   if (setlist === undefined) {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-[#09090b] text-xs text-zinc-400">
+      <div className="flex h-full w-full items-center justify-center bg-canvas text-xs text-ink-secondary">
         Loading setlist…
       </div>
     );
@@ -96,12 +81,12 @@ export function SetlistDetailPage() {
 
   if (setlist === null) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center bg-[#09090b] px-6 text-center">
-        <p className="text-sm font-medium text-zinc-200">Setlist not found</p>
-        <p className="mt-1 text-xs text-zinc-400">This setlist may have been deleted.</p>
+      <div className="flex h-full w-full flex-col items-center justify-center bg-canvas px-6 text-center">
+        <p className="text-sm font-medium text-ink-primary">Setlist not found</p>
+        <p className="mt-1 text-xs text-ink-secondary">This setlist may have been deleted.</p>
         <Link
           to="/setlists"
-          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 hover:bg-zinc-800"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Setlists
@@ -109,24 +94,6 @@ export function SetlistDetailPage() {
       </div>
     );
   }
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-
-    const ids = orderedItems.map((i) => i.id);
-    const oldIndex = ids.indexOf(String(active.id));
-    const newIndex = ids.indexOf(String(over.id));
-    if (oldIndex === -1 || newIndex === -1) return;
-
-    const nextIds = arrayMove(ids, oldIndex, newIndex);
-    setOptimisticOrder(nextIds);
-    setPageError(null);
-    void reorderSetlistItems(setlist.id, nextIds).catch((err) => {
-      setOptimisticOrder(null);
-      setPageError(formatUserError(err, 'Failed to reorder setlist items.'));
-    });
-  };
 
   const handleAddDivider = async () => {
     setPageError(null);
@@ -174,26 +141,26 @@ export function SetlistDetailPage() {
   });
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#09090b]">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-canvas">
       <div
-        className="shrink-0 border-b border-zinc-800/80 bg-[#111113]/85 px-4 py-3 md:px-6"
+        className="shrink-0 border-b border-border-subtle bg-surface-1 px-4 py-3 md:px-6"
         style={{
           paddingLeft: 'max(1rem, env(safe-area-inset-left))',
           paddingRight: 'max(1rem, env(safe-area-inset-right))',
         }}
       >
-        <div className="mx-auto w-full max-w-4xl space-y-2.5">
+        <div className="mx-auto w-full max-w-5xl space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
               <Link
                 to="/setlists"
-                className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+                className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Setlists</span>
               </Link>
               <div className="min-w-0">
-                <h1 className="truncate text-sm font-semibold text-zinc-100 sm:text-base">
+                <h1 className="truncate text-sm font-semibold text-ink-primary sm:text-base">
                   {setlist.name}
                 </h1>
               </div>
@@ -206,7 +173,7 @@ export function SetlistDetailPage() {
                 onClick={() => setShareOpen(true)}
                 aria-label="Share setlist"
                 title="Share setlist"
-                className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8"
               >
                 <Share2 className="h-3.5 w-3.5" />
               </button>
@@ -215,7 +182,7 @@ export function SetlistDetailPage() {
                 onClick={() => setEditOpen(true)}
                 aria-label="Edit setlist details"
                 title="Rename setlist"
-                className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-8 md:w-8"
               >
                 <Pencil className="h-3.5 w-3.5" />
               </button>
@@ -224,7 +191,7 @@ export function SetlistDetailPage() {
                 onClick={() => void handleDuplicate()}
                 aria-label="Duplicate setlist"
                 title="Duplicate setlist"
-                className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8"
               >
                 <Copy className="h-3.5 w-3.5" />
               </button>
@@ -233,7 +200,7 @@ export function SetlistDetailPage() {
                 onClick={() => setDeleteOpen(true)}
                 aria-label="Delete setlist"
                 title="Delete setlist"
-                className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-rose-400"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-danger md:h-8 md:w-8"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -245,7 +212,7 @@ export function SetlistDetailPage() {
               <button
                 type="button"
                 onClick={() => setAddSongsOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
               >
                 <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                 <span>Add Songs</span>
@@ -254,14 +221,14 @@ export function SetlistDetailPage() {
               <button
                 type="button"
                 onClick={() => void handleAddDivider()}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-white"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
               >
-                <Minus className="h-3.5 w-3.5 text-amber-400" />
+                <Minus className="h-3.5 w-3.5 text-accent" />
                 <span>+ Add Divider</span>
               </button>
             </div>
 
-            <span className="text-[11px] font-medium text-zinc-400 tabular-nums">
+            <span className="text-[11px] font-medium text-ink-secondary tabular-nums">
               {runningSongNumber} {runningSongNumber === 1 ? 'song' : 'songs'}
             </span>
           </div>
@@ -272,31 +239,31 @@ export function SetlistDetailPage() {
         className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6"
         style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
       >
-        <div className="mx-auto w-full max-w-4xl">
+        <div className="mx-auto w-full max-w-5xl">
           {pageError && (
             <div
               role="alert"
-              className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+              className="mb-3 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
             >
               {pageError}
             </div>
           )}
 
           {orderedItems.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-zinc-800 bg-[#111113]/40 px-6 py-14 text-center">
-              <span className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-800 bg-[#18181b] text-amber-400">
+            <div className="rounded-xl border border-dashed border-border-strong bg-surface-1/50 px-6 py-14 text-center">
+              <span className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-2 text-accent">
                 <ListMusic className="h-5 w-5" />
               </span>
-              <p className="text-sm font-medium text-zinc-200">Empty setlist</p>
-              <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-400">
-                Add songs from your Library and organize them with draggable section dividers
-                like “Set 1” or “Encore”.
+              <p className="text-sm font-medium text-ink-primary">Empty setlist</p>
+              <p className="mx-auto mt-1 max-w-sm text-xs text-ink-secondary">
+                Add songs from your Library and organize them with draggable section dividers like
+                “Set 1” or “Encore”.
               </p>
               <div className="mt-4 flex items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={() => setAddSongsOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg hover:bg-accent-bg-hover"
                 >
                   <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                   <span>Add Songs</span>
@@ -304,7 +271,7 @@ export function SetlistDetailPage() {
                 <button
                   type="button"
                   onClick={() => void handleAddDivider()}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 hover:bg-zinc-800"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover"
                 >
                   <span>+ Add Divider</span>
                 </button>
@@ -314,7 +281,9 @@ export function SetlistDetailPage() {
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
+              onDragStart={handleDragStart}
               onDragEnd={handleDragEnd}
+              onDragCancel={handleDragCancel}
             >
               <SortableContext
                 items={orderedItems.map((i) => i.id)}
@@ -334,6 +303,21 @@ export function SetlistDetailPage() {
                   ))}
                 </div>
               </SortableContext>
+
+              <DragOverlay>
+                {activeDragItem ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-accent bg-surface-1 px-3 py-2.5 text-xs font-semibold text-ink-primary shadow-2xl">
+                    <GripVertical className="h-4 w-4 text-accent" />
+                    <span className="truncate">
+                      {activeDragItem.type === 'divider'
+                        ? activeDragItem.label
+                        : activeSongMap.get(activeDragItem.songId)?.title ||
+                          activeDragItem.titleSnapshot ||
+                          'Song'}
+                    </span>
+                  </div>
+                ) : null}
+              </DragOverlay>
             </DndContext>
           )}
         </div>
@@ -349,11 +333,7 @@ export function SetlistDetailPage() {
       )}
 
       {editOpen && (
-        <SetlistModal
-          open
-          setlist={setlist}
-          onClose={() => setEditOpen(false)}
-        />
+        <SetlistModal open setlist={setlist} onClose={() => setEditOpen(false)} />
       )}
 
       {deleteOpen && (

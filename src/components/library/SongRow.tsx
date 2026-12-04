@@ -1,191 +1,425 @@
-import type { KeyboardEvent } from 'react';
-import { Folder as FolderIcon, Share2, Trash2 } from 'lucide-react';
-import type { Folder, Song, SongStatus } from '../../db/schema';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  FolderInput,
+  ImagePlus,
+  ListMusic,
+  MoreHorizontal,
+  Music2,
+  Share2,
+  Trash2,
+} from 'lucide-react';
+import { FolderIconGlyph } from '../../config/folderIcons';
+import { STATUS_STYLE } from '../../config/statusStyles';
+import type { Folder, Song } from '../../db/schema';
+import { useIsDesktop } from '../../hooks/useMediaQuery';
+import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
+import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
+import { Modal } from '../ui/Modal';
 
 interface SongRowProps {
   song: Song;
   folder?: Folder;
   showFolderBadge?: boolean;
+  showCoverColumn?: boolean;
   isSelected?: boolean;
+  linkState?: Record<string, unknown>;
   isTagSelected: (tag: string) => boolean;
-  onSelectSong: (songId: string) => void;
   onToggleTag: (tag: string) => void;
   onShareSong?: (song: Song) => void;
+  onSetCover?: (song: Song) => void;
+  onRemoveCover?: (song: Song) => void;
+  onMoveFolder?: (song: Song) => void;
+  onAddToSetlist?: (song: Song) => void;
   onDeleteSong?: (song: Song) => void;
   compact?: boolean;
 }
 
-const STATUS_STYLE: Record<SongStatus, { label: string; className: string }> = {
-  ready: {
-    label: 'Ready',
-    className: 'bg-emerald-500/15 text-emerald-400 ring-emerald-500/30',
-  },
-  learning: {
-    label: 'Learning',
-    className: 'bg-amber-500/15 text-amber-300 ring-amber-500/30',
-  },
-  idea: {
-    label: 'Idea',
-    className: 'bg-zinc-800 text-zinc-400 ring-zinc-700/80',
-  },
-};
+function SongCoverSlot({ song }: { song: Song }) {
+  const { url } = useMediaObjectUrl(song.coverMediaId);
 
+  if (song.coverMediaId && url) {
+    return (
+      <img
+        src={url}
+        alt={`${song.title} cover`}
+        data-testid="song-row-cover-img"
+        className="h-10 w-10 shrink-0 rounded-md border border-border-subtle object-cover"
+      />
+    );
+  }
+
+  return (
+    <span
+      data-testid="song-row-cover-placeholder"
+      aria-hidden="true"
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-muted"
+    >
+      <Music2 className="h-4 w-4" />
+    </span>
+  );
+}
+
+/**
+ * Zero nested interactive controls (Audit C3):
+ * Uses a plain flex container with a semantic <Link> sibling alongside desktop
+ * tag buttons / Share / ... controls (NEVER <button> inside <div role="button"> or <Link>).
+ */
 export function SongRow({
   song,
   folder,
   showFolderBadge = false,
+  showCoverColumn = false,
   isSelected = false,
+  linkState,
   isTagSelected,
-  onSelectSong,
   onToggleTag,
   onShareSong,
+  onSetCover,
+  onRemoveCover,
+  onMoveFolder,
+  onAddToSetlist,
   onDeleteSong,
   compact = false,
 }: SongRowProps) {
-  const statusInfo = song.metadata.status ? STATUS_STYLE[song.metadata.status] : null;
+  const isDesktop = useIsDesktop();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      onSelectSong(song.id);
-    }
-  };
+  const statusInfo = song.metadata.status ? STATUS_STYLE[song.metadata.status] : null;
+  const hasActions = Boolean(
+    onShareSong || onSetCover || onRemoveCover || onMoveFolder || onAddToSetlist || onDeleteSong,
+  );
+
+  const desktopOverflowItems: DropdownMenuItem[] = [];
+  if (onAddToSetlist) {
+    desktopOverflowItems.push({
+      id: 'add-to-setlist',
+      label: 'Add to Setlist',
+      icon: <ListMusic className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => onAddToSetlist(song),
+    });
+  }
+  if (onSetCover) {
+    desktopOverflowItems.push({
+      id: 'set-cover',
+      label: song.coverMediaId ? 'Change Cover' : 'Set Cover',
+      icon: <ImagePlus className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => onSetCover(song),
+    });
+  }
+  if (song.coverMediaId && onRemoveCover) {
+    desktopOverflowItems.push({
+      id: 'remove-cover',
+      label: 'Remove Cover',
+      icon: <ImagePlus className="h-3.5 w-3.5 text-ink-muted" />,
+      onSelect: () => onRemoveCover(song),
+    });
+  }
+  if (onMoveFolder) {
+    desktopOverflowItems.push({
+      id: 'move-folder',
+      label: 'Move Folder',
+      icon: <FolderInput className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => onMoveFolder(song),
+    });
+  }
+  if (onDeleteSong) {
+    desktopOverflowItems.push({
+      id: 'delete-song',
+      label: 'Move to Bin',
+      icon: <Trash2 className="h-3.5 w-3.5" />,
+      danger: true,
+      separatorBefore: desktopOverflowItems.length > 0,
+      onSelect: () => onDeleteSong(song),
+    });
+  }
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onSelectSong(song.id)}
-      onKeyDown={handleKeyDown}
-      aria-current={isSelected ? 'page' : undefined}
-      className={`group relative flex min-h-[44px] cursor-pointer flex-col justify-center border-b border-zinc-800/60 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-amber-400/70 ${
-        compact ? 'px-3 py-2' : 'px-3.5 py-2'
+      data-testid={`song-row-${song.id}`}
+      className={`group relative flex min-h-[52px] items-center gap-2 border-b border-border-subtle transition-colors ${
+        compact ? 'px-3 py-2' : 'px-4 py-2.5 md:px-4'
       } ${
         isSelected
-          ? 'bg-[#18181b] before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-amber-400'
-          : 'bg-transparent hover:bg-[#141417]'
+          ? 'bg-surface-2/90 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-accent'
+          : 'bg-transparent hover:bg-surface-1/80'
       }`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={`truncate text-[13.5px] font-medium leading-snug ${
-              isSelected ? 'text-zinc-50' : 'text-zinc-100 group-hover:text-white'
+      {/* Main Column: Semantic <Link> + Optional Desktop Sibling Tag Filter Row */}
+      <div className="min-w-0 flex-1">
+        <Link
+          to={`/songs/${song.id}`}
+          state={linkState}
+          aria-current={isSelected ? 'page' : undefined}
+          className="flex min-w-0 items-center gap-3 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {showCoverColumn && !compact && <SongCoverSlot song={song} />}
+
+          <div className="min-w-0 flex-1">
+            {/* Line 1: Title (+ Desktop inline Artist) & Compact Metadata */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-baseline gap-2">
+                <span
+                  className={`truncate text-[14px] font-medium leading-snug ${
+                    isSelected ? 'text-ink-primary' : 'text-ink-primary group-hover:text-accent'
+                  }`}
+                >
+                  {song.title}
+                </span>
+
+                {song.metadata.artist && !compact && (
+                  <span className="hidden truncate text-xs text-ink-secondary md:inline">
+                    · {song.metadata.artist}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                {song.metadata.tuning && (
+                  <span className="rounded bg-surface-1 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary ring-1 ring-border-subtle">
+                    {song.metadata.tuning}
+                  </span>
+                )}
+
+                {statusInfo && !compact && (
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 ${statusInfo.badgeClass}`}
+                  >
+                    {statusInfo.label}
+                  </span>
+                )}
+
+                {statusInfo && compact && (
+                  <span
+                    title={statusInfo.label}
+                    className={`h-2 w-2 rounded-full ${statusInfo.dotClass}`}
+                  />
+                )}
+
+                {showFolderBadge && !compact && (
+                  <span className="hidden items-center gap-1 rounded bg-surface-1 px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle md:inline-flex">
+                    {folder ? (
+                      <>
+                        <FolderIconGlyph icon={folder.icon} className="h-3 w-3 text-accent" />
+                        <span className="max-w-[90px] truncate">{folder.name}</span>
+                      </>
+                    ) : (
+                      <span>Unfiled</span>
+                    )}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Line 2 (Mobile & Compact): Artist + Clamped Passive Tags */}
+            {(song.metadata.artist || (!isDesktop && song.tags.length > 0) || (compact && song.tags.length > 0)) && (
+              <div
+                className={`mt-0.5 flex items-center gap-1.5 overflow-hidden text-xs text-ink-secondary ${
+                  compact ? '' : 'md:hidden'
+                }`}
+              >
+                {song.metadata.artist && (
+                  <span className="truncate">{song.metadata.artist}</span>
+                )}
+                {song.metadata.artist && song.tags.length > 0 && (
+                  <span aria-hidden="true" className="shrink-0">
+                    ·
+                  </span>
+                )}
+                {song.tags.length > 0 && (
+                  <span className="truncate text-[11px] text-ink-muted">
+                    {song.tags.slice(0, 3).map((t) => `#${t}`).join(' ')}
+                    {song.tags.length > 3 ? ` +${song.tags.length - 3}` : ''}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </Link>
+
+        {/* Desktop Sibling Interactive Tag Filter Buttons (strictly outside <Link>) */}
+        {!compact && isDesktop && song.tags.length > 0 && (
+          <div
+            className={`mt-1.5 flex flex-wrap items-center gap-1 ${
+              showCoverColumn ? 'pl-[52px]' : ''
             }`}
           >
-            {song.title}
-          </span>
-
-          {song.metadata.artist && !compact && (
-            <span className="hidden truncate text-xs text-zinc-400 sm:inline">
-              · {song.metadata.artist}
-            </span>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {song.metadata.tuning && (
-            <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-[10.5px] font-medium text-zinc-400 ring-1 ring-zinc-800">
-              {song.metadata.tuning}
-            </span>
-          )}
-
-          {statusInfo && !compact && (
-            <span
-              className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 ${statusInfo.className}`}
-            >
-              {statusInfo.label}
-            </span>
-          )}
-
-          {statusInfo && compact && (
-            <span
-              title={statusInfo.label}
-              className={`h-1.5 w-1.5 rounded-full ${
-                song.metadata.status === 'ready'
-                  ? 'bg-emerald-400'
-                  : song.metadata.status === 'learning'
-                    ? 'bg-amber-400'
-                    : 'bg-zinc-500'
-              }`}
-            />
-          )}
-
-          {showFolderBadge && (
-            <span className="hidden items-center gap-1 rounded bg-zinc-900/90 px-1.5 py-0.5 text-[10.5px] text-zinc-400 ring-1 ring-zinc-800/80 md:inline-flex">
-              {folder ? (
-                <>
-                  <FolderIcon className="h-2.5 w-2.5 text-amber-400" />
-                  <span className="max-w-[84px] truncate">{folder.name}</span>
-                </>
-              ) : (
-                <span className="text-zinc-400">Unfiled</span>
-              )}
-            </span>
-          )}
-
-          {!compact && (onShareSong || onDeleteSong) && (
-            <div
-              className="ml-1 flex items-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {onShareSong && (
+            {song.tags.map((tag) => {
+              const active = isTagSelected(tag);
+              return (
                 <button
+                  key={tag.toLowerCase()}
                   type="button"
-                  onClick={() => onShareSong(song)}
-                  aria-label={`Share ${song.title}`}
-                  title="Share song"
-                  className="rounded p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
+                  onClick={() => onToggleTag(tag)}
+                  aria-pressed={active}
+                  className={`rounded px-1.5 py-0.5 text-[10.5px] leading-none transition-colors ${
+                    active
+                      ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                      : 'bg-surface-2 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary'
+                  }`}
                 >
-                  <Share2 className="h-3.5 w-3.5" />
+                  #{tag}
                 </button>
-              )}
-              {onDeleteSong && (
-                <button
-                  type="button"
-                  onClick={() => onDeleteSong(song)}
-                  aria-label={`Delete ${song.title}`}
-                  title="Move song to Bin"
-                  className="rounded p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-rose-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {song.metadata.artist && (
-        <div className={`mt-0.5 truncate text-[11.5px] text-zinc-400 ${compact ? '' : 'sm:hidden'}`}>
-          {song.metadata.artist}
+      {/* Desktop Share + Overflow Controls (Sibling Buttons) */}
+      {!compact && isDesktop && hasActions && (
+        <div className="flex shrink-0 items-center gap-0.5">
+          {onShareSong && (
+            <button
+              type="button"
+              data-testid={`song-row-share-${song.id}`}
+              onClick={() => onShareSong(song)}
+              aria-label={`Share ${song.title}`}
+              title="Share song"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted opacity-55 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          {desktopOverflowItems.length > 0 && (
+            <DropdownMenu
+              align="right"
+              menuLabel={`Actions for ${song.title}`}
+              items={desktopOverflowItems}
+              trigger={({ toggle, ariaProps }) => (
+                <button
+                  type="button"
+                  data-testid={`song-row-more-${song.id}`}
+                  onClick={toggle}
+                  aria-label={`More actions for ${song.title}`}
+                  title="More actions"
+                  {...ariaProps}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-ink-primary group-hover:opacity-100 focus-visible:opacity-100"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              )}
+            />
+          )}
         </div>
       )}
 
-      {song.tags.length > 0 && (
-        <div className="mt-1 flex flex-wrap items-center gap-1">
-          {song.tags.map((tag) => {
-            const active = isTagSelected(tag);
-            return (
+      {/* Mobile: ONE 44x44px [...] Button Opening Mobile Action Sheet (Share Song Pinned #1) */}
+      {!compact && !isDesktop && hasActions && (
+        <button
+          type="button"
+          data-testid={`song-row-mobile-more-${song.id}`}
+          onClick={() => setMobileMenuOpen(true)}
+          aria-label={`Actions for ${song.title}`}
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+        >
+          <MoreHorizontal className="h-5 w-5" />
+        </button>
+      )}
+
+      {/* Conditionally Mounted Mobile Row Action Sheet */}
+      {mobileMenuOpen && (
+        <Modal
+          open
+          onClose={() => setMobileMenuOpen(false)}
+          title={song.title}
+          description={song.metadata.artist || undefined}
+          size="sm"
+          mobileSheet
+          modalId={`song-row-sheet-${song.id}`}
+          testId="song-row-mobile-sheet"
+        >
+          <div className="space-y-2">
+            {/* Pinned #1: Share Song */}
+            {onShareSong && (
               <button
-                key={tag.toLowerCase()}
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleTag(tag);
+                data-testid="mobile-sheet-share-song-btn"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onShareSong(song);
                 }}
-                aria-pressed={active}
-                className={`rounded px-1.5 py-0.5 text-[10.5px] leading-none transition-colors ${
-                  active
-                    ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50'
-                    : 'bg-zinc-800/70 text-zinc-400 hover:bg-zinc-700/80 hover:text-zinc-200'
-                }`}
+                className="flex min-h-[48px] w-full items-center gap-3 rounded-xl bg-accent-soft px-3.5 py-2.5 text-left text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90"
               >
-                #{tag}
+                <Share2 className="h-4 w-4 shrink-0" />
+                <span>Share Song</span>
               </button>
-            );
-          })}
-        </div>
+            )}
+
+            {onSetCover && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onSetCover(song);
+                }}
+                className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2"
+              >
+                <ImagePlus className="h-4 w-4 shrink-0 text-ink-secondary" />
+                <span>{song.coverMediaId ? 'Change Cover Art' : 'Set Cover Art'}</span>
+              </button>
+            )}
+
+            {song.coverMediaId && onRemoveCover && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onRemoveCover(song);
+                }}
+                className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+              >
+                <ImagePlus className="h-4 w-4 shrink-0 text-ink-muted" />
+                <span>Remove Cover Art</span>
+              </button>
+            )}
+
+            {onMoveFolder && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onMoveFolder(song);
+                }}
+                className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2"
+              >
+                <FolderInput className="h-4 w-4 shrink-0 text-ink-secondary" />
+                <span>Move Folder</span>
+              </button>
+            )}
+
+            {onAddToSetlist && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onAddToSetlist(song);
+                }}
+                className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2"
+              >
+                <ListMusic className="h-4 w-4 shrink-0 text-ink-secondary" />
+                <span>Add to Setlist</span>
+              </button>
+            )}
+
+            {onDeleteSong && (
+              <div className="border-t border-border-subtle pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onDeleteSong(song);
+                  }}
+                  className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2.5 text-left text-xs font-semibold text-danger transition-colors hover:opacity-90"
+                >
+                  <Trash2 className="h-4 w-4 shrink-0" />
+                  <span>Move to Bin</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </Modal>
       )}
     </div>
   );

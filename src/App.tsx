@@ -6,16 +6,22 @@ import { ensureSeeded } from './db/seed';
 import { LibraryFilterProvider, useLibraryFilter } from './context/LibraryFilterContext';
 import { OverlayProvider, useOverlay } from './context/OverlayContext';
 import { SyncProvider } from './context/SyncContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { useShortcuts } from './hooks/useShortcuts';
 import { formatUserError } from './utils/errors';
+import { BinModal } from './components/BinModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ImportPreviewModal } from './components/ImportPreviewModal';
 import { AppShell } from './components/layout/AppShell';
 import { PwaUpdateToast } from './components/PwaUpdateToast';
+import { RestoreBackupModal } from './components/RestoreBackupModal';
+import { FolderModal } from './components/library/FolderModal';
 import { NewSongModal } from './components/library/NewSongModal';
 import { QuickSearchModal } from './components/overlays/QuickSearchModal';
 import { ShortcutsModal } from './components/overlays/ShortcutsModal';
 
 // Route-level code splitting so heavy views and dependencies never block initial paint
+const HomePage = lazy(() => import('./pages/HomePage'));
 const LibraryPage = lazy(() => import('./pages/LibraryPage'));
 const SongPage = lazy(() => import('./pages/SongPage'));
 const SetlistsPage = lazy(() => import('./pages/SetlistsPage'));
@@ -26,17 +32,26 @@ const TermsPage = lazy(() => import('./pages/TermsPage'));
 
 function PageFallback() {
   return (
-    <div className="flex h-full w-full items-center justify-center bg-[#09090b] text-xs text-zinc-400">
+    <div className="flex h-full w-full items-center justify-center bg-canvas text-xs text-ink-secondary">
       Loading…
     </div>
   );
 }
 
+function DefaultStartRoute() {
+  const { defaultRoute } = useLibraryFilter();
+  if (defaultRoute === 'library') {
+    return <Navigate to="/library" replace />;
+  }
+  return <HomePage />;
+}
+
 function GlobalShortcutsBridge() {
-  const { openQuickSearch, dismissTopLayer } = useOverlay();
+  const { openQuickSearch, openShortcuts, dismissTopLayer } = useOverlay();
 
   useShortcuts({
     QUICK_SEARCH: openQuickSearch,
+    OPEN_SHORTCUTS: openShortcuts,
     DISMISS_OVERLAY: dismissTopLayer,
   });
 
@@ -48,13 +63,66 @@ function GlobalShortcutsBridge() {
  */
 function GlobalModals() {
   const { isNewSongOpen } = useLibraryFilter();
-  const { quickSearchOpen, shortcutsOpen } = useOverlay();
+  const {
+    quickSearchOpen,
+    shortcutsOpen,
+    binOpen,
+    closeBin,
+    newFolderOpen,
+    closeNewFolder,
+    importRequest,
+    closeImportFile,
+    openImportFile,
+    restoreFile,
+    closeRestoreFile,
+    openRestoreFile,
+    showGlobalNotice,
+  } = useOverlay();
 
   return (
     <>
       {isNewSongOpen && <NewSongModal />}
       {quickSearchOpen && <QuickSearchModal />}
       {shortcutsOpen && <ShortcutsModal />}
+      {binOpen && <BinModal open onClose={closeBin} />}
+      {newFolderOpen && <FolderModal open folder={null} onClose={closeNewFolder} />}
+      {importRequest && (
+        <ImportPreviewModal
+          open
+          file={importRequest.file}
+          initialFolderId={importRequest.defaultFolderId}
+          onClose={closeImportFile}
+          onHandoffToBackup={(backupFile) => {
+            closeImportFile();
+            openRestoreFile(backupFile);
+          }}
+          onImported={(res) => {
+            showGlobalNotice(
+              'success',
+              `Imported ${res.importedSongIds.length} ${
+                res.importedSongIds.length === 1 ? 'song' : 'songs'
+              }${res.importedMediaCount > 0 ? ` and ${res.importedMediaCount} media files` : ''}.`,
+            );
+          }}
+        />
+      )}
+      {restoreFile && (
+        <RestoreBackupModal
+          open
+          file={restoreFile}
+          onClose={closeRestoreFile}
+          onHandoffToShareBundle={(shareFile) => {
+            closeRestoreFile();
+            openImportFile(shareFile);
+          }}
+          onRestored={(res) => {
+            showGlobalNotice(
+              'success',
+              `Restored ${res.restoredSongs} songs (${res.mode} mode).`,
+            );
+          }}
+        />
+      )}
     </>
   );
 }
@@ -70,11 +138,11 @@ function DbLifecycleBanner() {
     <div
       role="alert"
       data-testid="db-lifecycle-banner"
-      className="fixed inset-x-0 top-0 z-[60] flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-[#18181b]/95 px-4 py-2.5 text-xs text-amber-200 shadow-lg backdrop-blur-md"
+      className="fixed inset-x-0 top-0 z-[60] flex flex-wrap items-center justify-between gap-2 border-b border-accent-border bg-surface-1/95 px-4 py-2.5 text-xs text-ink-primary shadow-lg backdrop-blur-md"
       style={{ paddingTop: 'max(0.625rem, env(safe-area-inset-top))' }}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+        <AlertTriangle className="h-4 w-4 shrink-0 text-accent" />
         <span>
           {event === 'versionchange'
             ? 'Whipleash was updated in another tab. Reload this tab to continue safely.'
@@ -84,7 +152,7 @@ function DbLifecycleBanner() {
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-accent-bg px-3 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
       >
         <RefreshCw className="h-3.5 w-3.5" />
         <span>Reload</span>
@@ -103,28 +171,28 @@ function DbBootRecoveryScreen({
   return (
     <div
       data-testid="db-boot-recovery"
-      className="flex h-dvh w-full flex-col items-center justify-center overflow-y-auto bg-[#09090b] px-6 py-12 text-center text-zinc-100"
+      className="flex h-dvh w-full flex-col items-center justify-center overflow-y-auto bg-canvas px-6 py-12 text-center text-ink-primary"
     >
-      <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#111113] p-6 shadow-2xl">
-        <span className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-400">
+      <div className="w-full max-w-md rounded-xl border border-border-subtle bg-surface-1 p-6 shadow-2xl">
+        <span className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-accent-border bg-accent-soft text-accent">
           <Database className="h-5 w-5" />
         </span>
-        <h1 className="text-base font-semibold text-zinc-100">
+        <h1 className="text-base font-semibold text-ink-primary">
           Could not open local storage
         </h1>
-        <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+        <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
           Whipleash stores your songbook offline in your browser&apos;s IndexedDB database. This
           usually happens in Private / Incognito browsing (such as Firefox Private Browsing), when
           browser storage is completely full, or when cookies and site data are blocked.
         </p>
 
-        <ul className="mt-3 space-y-1.5 rounded-lg border border-zinc-800/80 bg-[#09090b] p-3 text-left text-xs text-zinc-300">
+        <ul className="mt-3 space-y-1.5 rounded-lg border border-border-subtle bg-canvas p-3 text-left text-xs text-ink-secondary">
           <li>• Switch to a normal (non-private) browser window.</li>
           <li>• Check that site storage / cookies are allowed for this site.</li>
           <li>• Free up disk space if your device storage is full, then retry.</li>
         </ul>
 
-        <p className="mt-3 break-words font-mono text-[11px] text-zinc-400">
+        <p className="mt-3 break-words font-mono text-[11px] text-ink-secondary">
           {errorMessage}
         </p>
 
@@ -132,14 +200,14 @@ function DbBootRecoveryScreen({
           <button
             type="button"
             onClick={onRetry}
-            className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
+            className="inline-flex items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Retry</span>
           </button>
           <Link
             to="/privacy"
-            className="inline-flex items-center rounded-md bg-[#18181b] px-3.5 py-2 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700 transition-colors hover:bg-zinc-800"
+            className="inline-flex items-center rounded-md bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
           >
             Privacy Policy
           </Link>
@@ -187,7 +255,7 @@ function AuthenticatedAppWorkspace() {
 
   if (bootState === 'loading') {
     return (
-      <div className="flex h-dvh w-full items-center justify-center bg-[#09090b] text-xs text-zinc-400">
+      <div className="flex h-dvh w-full items-center justify-center bg-canvas text-xs text-ink-secondary">
         Initializing Whipleash…
       </div>
     );
@@ -212,7 +280,9 @@ function AuthenticatedAppWorkspace() {
           <AppShell>
             <Suspense fallback={<PageFallback />}>
               <Routes>
-                <Route path="/" element={<LibraryPage />} />
+                <Route path="/" element={<DefaultStartRoute />} />
+                <Route path="/home" element={<HomePage />} />
+                <Route path="/library" element={<LibraryPage />} />
                 <Route path="/songs/:id" element={<SongPage />} />
                 <Route path="/setlists" element={<SetlistsPage />} />
                 <Route path="/setlists/:setlistId" element={<SetlistDetailPage />} />
@@ -232,30 +302,32 @@ function AuthenticatedAppWorkspace() {
 
 export function App() {
   return (
-    <ErrorBoundary variant="app">
-      <BrowserRouter>
-        <Routes>
-          {/* Standalone Zero-Dexie Legal Routes — render above/outside the DB boot gate */}
-          <Route
-            path="/privacy"
-            element={
-              <Suspense fallback={<PageFallback />}>
-                <PrivacyPage />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/terms"
-            element={
-              <Suspense fallback={<PageFallback />}>
-                <TermsPage />
-              </Suspense>
-            }
-          />
-          <Route path="*" element={<AuthenticatedAppWorkspace />} />
-        </Routes>
-      </BrowserRouter>
-    </ErrorBoundary>
+    <ThemeProvider>
+      <ErrorBoundary variant="app">
+        <BrowserRouter>
+          <Routes>
+            {/* Standalone Zero-Dexie Legal Routes — render above/outside the DB boot gate */}
+            <Route
+              path="/privacy"
+              element={
+                <Suspense fallback={<PageFallback />}>
+                  <PrivacyPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/terms"
+              element={
+                <Suspense fallback={<PageFallback />}>
+                  <TermsPage />
+                </Suspense>
+              }
+            />
+            <Route path="*" element={<AuthenticatedAppWorkspace />} />
+          </Routes>
+        </BrowserRouter>
+      </ErrorBoundary>
+    </ThemeProvider>
   );
 }
 
