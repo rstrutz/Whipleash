@@ -1,0 +1,25 @@
+export const GUIDE_SEEN_STORAGE_KEY = 'whipleash:guideSeen';
+
+const STANDALONE_LEGAL_PATHS = new Set(['/privacy', '/terms']);
+
+export function hasSeenWelcomeGuide(): boolean {
+  if (typeof window === 'undefined') return true;
+  const normalizedPath = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (STANDALONE_LEGAL_PATHS.has(normalizedPath)) {
+    return true;
+  }
+  try {
+    return window.localStorage.getItem(GUIDE_SEEN_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markWelcomeGuideSeen(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(GUIDE_SEEN_STORAGE_KEY, '1');
+  } catch {
+    // Ignore restricted storage environments
+  }
+}

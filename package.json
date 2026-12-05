@@ -1,19 +1,32 @@
 {
   "name": "whipleash",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.0.0",
+  "license": "AGPL-3.0-only",
+  "description": "Offline-first songbook, interactive score reader, audio A–B loop trainer, and stage setlist manager for musicians.",
+  "homepage": "https://whipleash.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rstrutz/whipleash.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rstrutz/whipleash/issues"
+  },
   "type": "module",
   "scripts": {
     "sync:alphatab": "node scripts/sync-alphatab-assets.mjs",
+    "generate:icons": "node scripts/generate-icons.mjs",
+    "generate:demo-assets": "node scripts/generate-demo-assets.mjs",
     "postinstall": "node scripts/sync-alphatab-assets.mjs",
     "predev": "node scripts/sync-alphatab-assets.mjs",
     "dev": "vite",
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "prebuild": "node scripts/sync-alphatab-assets.mjs",
     "build": "vite build",
-    "preview": "vite preview --port 4173 --strictPort",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "check:precache": "node scripts/check-precache.mjs",
     "check:guardrails": "node scripts/check-guardrails.mjs",
     "verify": "npm run lint && npm run typecheck && npx vitest run && npm run build && npm run check:precache && npm run check:guardrails"
@@ -37,7 +50,9 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.3.0",

@@ -9,6 +9,10 @@ import {
   type ReactNode,
 } from 'react';
 import { getBlurrableActiveElement } from '../config/shortcuts';
+import {
+  hasSeenWelcomeGuide,
+  markWelcomeGuideSeen,
+} from '../utils/onboarding';
 
 export type DismissibleLayerKind = 'modal' | 'dropdown';
 
@@ -37,6 +41,9 @@ interface OverlayContextValue {
   shortcutsOpen: boolean;
   openShortcuts: () => void;
   closeShortcuts: () => void;
+  welcomeOpen: boolean;
+  openWelcome: () => void;
+  dismissWelcome: () => void;
   binOpen: boolean;
   openBin: () => void;
   closeBin: () => void;
@@ -90,6 +97,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const [stageModeActive, setStageModeActive] = useState(false);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [welcomeOpen, setWelcomeOpen] = useState<boolean>(() => !hasSeenWelcomeGuide());
   const [binOpen, setBinOpen] = useState(false);
   const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
@@ -196,6 +204,12 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
 
   const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
+
+  const openWelcome = useCallback(() => setWelcomeOpen(true), []);
+  const dismissWelcome = useCallback(() => {
+    markWelcomeGuideSeen();
+    setWelcomeOpen(false);
+  }, []);
 
   const openBin = useCallback(() => setBinOpen(true), []);
   const closeBin = useCallback(() => setBinOpen(false), []);
@@ -332,6 +346,9 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       shortcutsOpen,
       openShortcuts,
       closeShortcuts,
+      welcomeOpen,
+      openWelcome,
+      dismissWelcome,
       binOpen,
       openBin,
       closeBin,
@@ -372,6 +389,9 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       shortcutsOpen,
       openShortcuts,
       closeShortcuts,
+      welcomeOpen,
+      openWelcome,
+      dismissWelcome,
       binOpen,
       openBin,
       closeBin,

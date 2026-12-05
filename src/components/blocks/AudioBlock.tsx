@@ -19,8 +19,10 @@ import {
   useSongAudioPool,
 } from '../../context/SongAudioPoolContext';
 import { formatUserError } from '../../utils/errors';
+import { isDemoMediaId } from '../../db/demoPack';
 import { AudioLoopTray } from './AudioLoopTray';
 import { AudioSavedLoopsBar, RemoteAudioLoopsPreview } from './AudioSavedLoopsBar';
+import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
 interface AudioBlockProps {
@@ -96,6 +98,15 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
   const fileSize = mediaMeta?.size;
   const ext = extractLowerExtension(fileName) || 'audio';
   const savedLoops = block.loops ?? [];
+
+  if (blobExists === false && isDemoMediaId(block.mediaId)) {
+    return (
+      <div>
+        <DemoMediaOfflineCard fileName={fileName} />
+        <RemoteAudioLoopsPreview loops={block.loops} />
+      </div>
+    );
+  }
 
   if (
     blobExists === false &&

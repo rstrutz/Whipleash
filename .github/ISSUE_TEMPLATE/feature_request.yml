@@ -1,0 +1,18 @@
+name: Feature Request
+description: Suggest an improvement for future Whipleash releases
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Musician workflow / problem
+      description: What rehearsal, practice, or live-stage workflow does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe how this should work offline and on mobile (375px) as well as desktop.
+    validations:
+      required: true

@@ -363,7 +363,7 @@ export function ResizableSongSidebar({
         }`}
       >
         <div
-          className={`mx-auto h-full w-0.5 transition-colors ${
+          className={`touch-resize-handle mx-auto h-full w-0.5 transition-colors ${
             isDragging
               ? 'bg-accent'
               : 'bg-transparent group-hover:bg-accent group-focus-visible:bg-accent'

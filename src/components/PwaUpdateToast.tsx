@@ -71,7 +71,7 @@ export function PwaUpdateToast() {
 
   return (
     <div
-      className="fixed right-4 z-50 flex flex-col items-end gap-2"
+      className="pointer-events-none fixed right-4 z-50 flex flex-col items-end gap-2"
       style={{ bottom: 'calc(4rem + env(safe-area-inset-bottom))' }}
     >
       {offlineReady && !needRefresh && (
@@ -79,7 +79,7 @@ export function PwaUpdateToast() {
           role="status"
           aria-live="polite"
           data-testid="pwa-offline-ready-toast"
-          className="flex items-center gap-2.5 rounded-lg border border-success-border bg-surface-1/95 px-3.5 py-2.5 text-sm text-ink-primary shadow-2xl backdrop-blur-md"
+          className="pointer-events-auto flex items-center gap-2.5 rounded-lg border border-success-border bg-surface-1/95 px-3.5 py-2.5 text-sm text-ink-primary shadow-2xl backdrop-blur-md"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
           <span className="text-[13px] font-medium">Ready to work offline</span>
@@ -87,7 +87,7 @@ export function PwaUpdateToast() {
             type="button"
             onClick={() => setOfflineReady(false)}
             aria-label="Dismiss offline ready notification"
-            className="rounded p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+            className="inline-flex h-11 w-11 items-center justify-center rounded text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -99,7 +99,7 @@ export function PwaUpdateToast() {
           role="status"
           aria-live="polite"
           data-testid="pwa-update-toast"
-          className="flex items-center gap-3 rounded-lg border border-border-strong bg-surface-1/95 px-3.5 py-2.5 text-sm text-ink-primary shadow-2xl backdrop-blur-md"
+          className="pointer-events-auto flex items-center gap-3 rounded-lg border border-border-strong bg-surface-1/95 px-3.5 py-2.5 text-sm text-ink-primary shadow-2xl backdrop-blur-md"
         >
           {reloadDeferred ? (
             <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
@@ -122,7 +122,7 @@ export function PwaUpdateToast() {
             <button
               type="button"
               onClick={handleReloadClick}
-              className="rounded-md bg-accent-bg px-2.5 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="inline-flex min-h-[44px] items-center rounded-md bg-accent-bg px-3 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] md:px-2.5"
             >
               Reload
             </button>
@@ -135,7 +135,7 @@ export function PwaUpdateToast() {
               setNeedRefresh(false);
             }}
             aria-label="Dismiss update notification"
-            className="rounded p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+            className="inline-flex h-11 w-11 items-center justify-center rounded text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
           >
             <X className="h-3.5 w-3.5" />
           </button>

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { AlertTriangle, Database, RefreshCw } from 'lucide-react';
 import { subscribeDbLifecycle, type DbLifecycleEvent } from './db';
-import { ensureSeeded } from './db/seed';
+import { ensureSeeded, hydrateMissingDemoMedia } from './db/seed';
 import { LibraryFilterProvider, useLibraryFilter } from './context/LibraryFilterContext';
 import { MusicPrefsProvider } from './context/MusicPrefsContext';
 import { OverlayProvider, useOverlay } from './context/OverlayContext';
@@ -10,6 +10,7 @@ import { SyncProvider } from './context/SyncContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { useShortcuts } from './hooks/useShortcuts';
 import { formatUserError } from './utils/errors';
+import { initPwaInstallListener } from './utils/pwaInstall';
 import { BinModal } from './components/BinModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ImportPreviewModal } from './components/ImportPreviewModal';
@@ -20,6 +21,7 @@ import { FolderModal } from './components/library/FolderModal';
 import { NewSongModal } from './components/library/NewSongModal';
 import { QuickSearchModal } from './components/overlays/QuickSearchModal';
 import { ShortcutsModal } from './components/overlays/ShortcutsModal';
+import { WelcomeModal } from './components/overlays/WelcomeModal';
 
 // Route-level code splitting so heavy views and dependencies never block initial paint
 const HomePage = lazy(() => import('./pages/HomePage'));
@@ -67,6 +69,7 @@ function GlobalModals() {
   const {
     quickSearchOpen,
     shortcutsOpen,
+    welcomeOpen,
     binOpen,
     closeBin,
     newFolderOpen,
@@ -85,6 +88,7 @@ function GlobalModals() {
       {isNewSongOpen && <NewSongModal />}
       {quickSearchOpen && <QuickSearchModal />}
       {shortcutsOpen && <ShortcutsModal />}
+      {welcomeOpen && <WelcomeModal />}
       {binOpen && <BinModal open onClose={closeBin} />}
       {newFolderOpen && <FolderModal open folder={null} onClose={closeNewFolder} />}
       {importRequest && (
@@ -232,6 +236,8 @@ function AuthenticatedAppWorkspace() {
       .then(() => {
         if (!active) return;
         setBootState('ready');
+        // Self-heal any unfetched zero-precache demo media in the background
+        void hydrateMissingDemoMedia();
       })
       .catch((err) => {
         console.error('Failed to initialize Whipleash database:', err);
@@ -253,6 +259,16 @@ function AuthenticatedAppWorkspace() {
   const handleRetry = useCallback(() => {
     setAttempt((n) => n + 1);
   }, []);
+
+  useEffect(() => {
+    if (bootState !== 'ready' || typeof window === 'undefined') return;
+    initPwaInstallListener();
+    const onOnline = () => {
+      void hydrateMissingDemoMedia();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [bootState]);
 
   if (bootState === 'loading') {
     return (

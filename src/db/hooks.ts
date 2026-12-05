@@ -125,3 +125,53 @@ export function useAllTags(songs: Song[] | undefined): TagSummary[] {
     );
   }, [songs]);
 }
+
+export interface DemoContentSummary {
+  hasDemoContent: boolean;
+  demoSongCount: number;
+  demoFolderCount: number;
+  demoSetlistCount: number;
+  hasAllDemoSongs: boolean;
+}
+
+export function useDemoContentSummary(enabled = true): DemoContentSummary | undefined {
+  return useLiveQuery(async () => {
+    if (!enabled) {
+      return {
+        hasDemoContent: false,
+        demoSongCount: 0,
+        demoFolderCount: 0,
+        demoSetlistCount: 0,
+        hasAllDemoSongs: false,
+      };
+    }
+
+    const [folders, songs, setlists] = await Promise.all([
+      db.folders.toArray(),
+      db.songs.toArray(),
+      db.setlists.toArray(),
+    ]);
+
+    const demoFolders = folders.filter(
+      (f) => f.isSample === true && f.purgedAt == null,
+    );
+    const demoSongs = songs.filter(
+      (s) => s.isSample === true && s.purgedAt == null,
+    );
+    const activeDemoSongs = demoSongs.filter((s) => s.deletedAt === null);
+    const demoSetlists = setlists.filter(
+      (sl) => sl.isSample === true && sl.deletedAt === null,
+    );
+
+    return {
+      hasDemoContent:
+        demoFolders.length > 0 || demoSongs.length > 0 || demoSetlists.length > 0,
+      demoSongCount: activeDemoSongs.length,
+      demoFolderCount: demoFolders.filter((f) => f.deletedAt === null).length,
+      demoSetlistCount: demoSetlists.length,
+      hasAllDemoSongs:
+        activeDemoSongs.some((s) => s.id === 'sample-song-midnight-static') &&
+        activeDemoSongs.some((s) => s.id === 'sample-song-amber-horizon'),
+    };
+  }, [enabled]);
+}

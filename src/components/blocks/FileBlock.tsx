@@ -12,6 +12,8 @@ import type { FileBlock as FileBlockType } from '../../db/schema';
 import { extractLowerExtension, formatFileSize } from '../../db/media';
 import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
 import { useRegisterBlockingModal } from '../../context/OverlayContext';
+import { isDemoMediaId } from '../../db/demoPack';
+import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
 interface FileBlockProps {
@@ -39,6 +41,10 @@ export function FileBlock({ block, headerSlotEl }: FileBlockProps) {
   const fileSize = meta?.size;
   const ext = (extractLowerExtension(fileName) || 'file').toUpperCase();
   const isImage = mimeType.startsWith('image/');
+
+  if (blobExists === false && isDemoMediaId(block.mediaId)) {
+    return <DemoMediaOfflineCard fileName={fileName} />;
+  }
 
   if (
     blobExists === false &&

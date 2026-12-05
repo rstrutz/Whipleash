@@ -163,6 +163,19 @@
   -webkit-touch-callout: none;
 }
 
+/* Cross-platform iPadOS / touch-tablet parity (V2-D4): zero hover-only dead ends */
+@media (hover: none), (pointer: coarse) {
+  .touch-reveal {
+    opacity: 1 !important;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .touch-resize-handle {
+    background-color: var(--border-strong);
+  }
+}
+
 /* Dark Studio opt-in Night Paper mode for PDF sheet music (native white in Outdoor Light) */
 [data-theme="dark"] .pdf-night-paper canvas {
   filter: invert(0.92) hue-rotate(180deg) contrast(0.95);
@@ -250,6 +263,7 @@
   [data-testid="sync-banners"],
   [data-testid="sync-status-led"],
   [data-testid="global-notice-toast"],
+  [data-testid="pwa-offline-ready-toast"],
   [data-testid="pwa-update-toast"],
   [data-testid="db-lifecycle-banner"] {
     display: none !important;

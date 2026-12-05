@@ -27,6 +27,8 @@ public/alphatab/
 .vite
 .cache
 coverage
+playwright-report
+test-results
 *.tsbuildinfo
 
 # Editor directories and files

@@ -43,6 +43,8 @@ import {
   SoundfontOfflineError,
   fetchSoundfontBuffer,
 } from '../../utils/soundfontCache';
+import { isDemoMediaId } from '../../db/demoPack';
+import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
 const SPEED_OPTIONS = [0.5, 0.65, 0.75, 0.85, 1.0, 1.1, 1.25] as const;
@@ -1055,6 +1057,10 @@ export function ScoreViewerCore({
         </div>
       </div>
     );
+
+  if (blobExists === false && isDemoMediaId(block.mediaId)) {
+    return <DemoMediaOfflineCard fileName={mediaMeta?.name || block.fileName || 'Demo Score'} />;
+  }
 
   if (
     blobExists === false &&

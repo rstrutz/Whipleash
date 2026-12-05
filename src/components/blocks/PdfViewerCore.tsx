@@ -8,6 +8,8 @@ import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
 import type { BlockReaderState } from '../../types/readerState';
 import { readPdfNightPaper, writePdfNightPaper } from '../../utils/libraryState';
+import { isDemoMediaId } from '../../db/demoPack';
+import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
 interface PdfViewerCoreProps {
@@ -407,6 +409,10 @@ export function PdfViewerCore({
       )}
     </div>
   );
+
+  if (blobExists === false && isDemoMediaId(mediaId)) {
+    return <DemoMediaOfflineCard fileName={mediaMeta?.name || title || 'Demo PDF'} />;
+  }
 
   if (
     blobExists === false &&

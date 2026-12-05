@@ -10,6 +10,7 @@ import {
   Cloud,
   CloudDownload,
   CloudOff,
+  Download,
   FolderSync,
   HardDrive,
   Home,
@@ -21,17 +22,23 @@ import {
   Music,
   Palette,
   RefreshCw,
-  Scale,
+  RotateCcw,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Sun,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { db } from '../db';
-import { useBinCount } from '../db/hooks';
+import { useBinCount, useDemoContentSummary } from '../db/hooks';
 import { cleanupUnusedLocalMedia, formatFileSize } from '../db/media';
 import { isMediaBlock } from '../db/schema';
+import {
+  clearDemoContent,
+  hasSyncedDemoContent,
+  restoreDemoContent,
+} from '../db/seed';
 import type { MediaCacheMode } from '../db/syncKV';
 import { useLibraryFilter } from '../context/LibraryFilterContext';
 import { useMusicPrefs } from '../context/MusicPrefsContext';
@@ -55,6 +62,7 @@ import {
   type BackupPreflightResult,
 } from '../sync/backupZip';
 import { formatUserError } from '../utils/errors';
+import { usePwaInstallPrompt } from '../utils/pwaInstall';
 import {
   checkSoundfontCached,
   clearSoundfontCache,
@@ -62,6 +70,9 @@ import {
   type SoundfontCacheStatus,
 } from '../utils/soundfontCache';
 import { Modal } from '../components/ui/Modal';
+
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.0.0';
+const REPO_URL = 'https://github.com/rstrutz/whipleash';
 
 interface StorageQuotaInfo {
   usageBytes: number;
@@ -124,6 +135,8 @@ export function SettingsPage() {
   const envDefaults = getEnvOAuthDefaults();
   const isDesktop = useIsDesktop();
   const binCount = useBinCount();
+  const demoSummary = useDemoContentSummary();
+  const { canInstall, isStandalone, promptInstall } = usePwaInstallPrompt();
 
   const restoreInputRef = useRef<HTMLInputElement>(null);
   const importShareInputRef = useRef<HTMLInputElement>(null);
@@ -164,6 +177,13 @@ export function SettingsPage() {
   });
   const [soundfontBusy, setSoundfontBusy] = useState<'download' | 'clear' | null>(null);
   const [soundfontNotice, setSoundfontNotice] = useState<ActionNotice | null>(null);
+
+  const [demoBusy, setDemoBusy] = useState<'clear' | 'restore' | null>(null);
+  const [confirmSyncedDemoClear, setConfirmSyncedDemoClear] = useState(false);
+  const [demoNotice, setDemoNotice] = useState<ActionNotice | null>(null);
+
+  const [installingPwa, setInstallingPwa] = useState(false);
+  const [installNotice, setInstallNotice] = useState<string | null>(null);
 
   const closeSwitchModal = useCallback(() => {
     if (switchingAccount) return;
@@ -245,6 +265,95 @@ export function SettingsPage() {
       });
     } finally {
       setSoundfontBusy(null);
+    }
+  };
+
+  const executeClearDemoContent = async () => {
+    setDemoBusy('clear');
+    setDemoNotice(null);
+    setConfirmSyncedDemoClear(false);
+    try {
+      const res = await clearDemoContent();
+      await refreshQuota();
+      const total =
+        res.hardDeletedSongs +
+        res.hardDeletedFolders +
+        res.hardDeletedSetlists +
+        res.tombstonedSongs +
+        res.tombstonedFolders +
+        res.tombstonedSetlists;
+
+      if (total === 0) {
+        setDemoNotice({ kind: 'success', message: 'No demo items left to clear.' });
+      } else if (res.hadSyncedItems) {
+        setDemoNotice({
+          kind: 'success',
+          message:
+            'Cleared demo content and queued cloud-sync removal tombstones (Songs/Folders purged, Setlist tombstoned).',
+        });
+      } else {
+        setDemoNotice({
+          kind: 'success',
+          message:
+            'Cleared demo songs, folder, setlist, and demo media straight from local storage (Bin untouched).',
+        });
+      }
+    } catch (err) {
+      setDemoNotice({
+        kind: 'error',
+        message: formatUserError(err, 'Failed to clear demo content.'),
+      });
+    } finally {
+      setDemoBusy(null);
+    }
+  };
+
+  const handleClearDemoClick = async () => {
+    if (demoBusy) return;
+    const synced = await hasSyncedDemoContent();
+    if (synced && !confirmSyncedDemoClear) {
+      setConfirmSyncedDemoClear(true);
+      return;
+    }
+    await executeClearDemoContent();
+  };
+
+  const handleRestoreDemoClick = async () => {
+    if (demoBusy) return;
+    setDemoBusy('restore');
+    setDemoNotice(null);
+    setConfirmSyncedDemoClear(false);
+    try {
+      const res = await restoreDemoContent();
+      await refreshQuota();
+      setDemoNotice({
+        kind: 'success',
+        message:
+          res.offlineMediaPending > 0
+            ? 'Restored Demo Repertoire. Demo media will download automatically on your next online visit.'
+            : 'Restored Demo Repertoire (2 demo songs, folder, setlist, and media).',
+      });
+    } catch (err) {
+      setDemoNotice({
+        kind: 'error',
+        message: formatUserError(err, 'Failed to restore demo songs.'),
+      });
+    } finally {
+      setDemoBusy(null);
+    }
+  };
+
+  const handleInstallApp = async () => {
+    if (installingPwa || !canInstall) return;
+    setInstallingPwa(true);
+    setInstallNotice(null);
+    try {
+      const outcome = await promptInstall();
+      if (outcome === 'accepted') {
+        setInstallNotice('Whipleash installation started.');
+      }
+    } finally {
+      setInstallingPwa(false);
     }
   };
 
@@ -1389,6 +1498,160 @@ export function SettingsPage() {
                 {cleanupNotice.message}
               </p>
             )}
+
+            {/* Honest iOS / iPadOS Safari 7-Day Storage Eviction Guidance */}
+            <div
+              data-testid="settings-ios-storage-tip"
+              className="mt-4 flex items-start gap-2.5 rounded-lg border border-accent-border bg-accent-soft p-3 text-xs leading-relaxed text-ink-secondary"
+            >
+              <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+              <p>
+                <strong className="font-semibold text-ink-primary">
+                  iPhone &amp; iPad Safari note:
+                </strong>{' '}
+                Safari may evict local IndexedDB data for browser tabs left unopened for{' '}
+                <strong className="text-ink-primary">7 days</strong>. Tap{' '}
+                <strong className="text-ink-primary">Share → Add to Home Screen</strong> on iOS /
+                iPadOS for durable standalone storage, and pair with Cloud Sync or periodic{' '}
+                <code className="text-ink-primary">.zip</code> backups.
+              </p>
+            </div>
+
+            {/* Optional Settings-Only Android / Desktop PWA Install Row (never a first-visit nag banner) */}
+            {(canInstall || isStandalone) && (
+              <div
+                data-testid="settings-install-app-row"
+                className="mt-3 flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-canvas p-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-ink-primary">Install Whipleash App</p>
+                  <p className="mt-0.5 text-[11px] text-ink-secondary">
+                    {isStandalone
+                      ? 'Running as an installed standalone PWA on this device.'
+                      : 'Install to your home screen or app drawer for full-screen offline access.'}
+                  </p>
+                </div>
+                {isStandalone ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-soft px-2.5 py-0.5 text-[11px] font-medium text-success ring-1 ring-success-border">
+                    <Check className="h-3 w-3" />
+                    Installed
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="settings-install-app-btn"
+                    disabled={installingPwa}
+                    onClick={() => void handleInstallApp()}
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-50 md:min-h-[34px]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>{installingPwa ? 'Installing…' : 'Install App'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+            {installNotice && (
+              <p role="status" className="mt-2 text-xs text-success">
+                {installNotice}
+              </p>
+            )}
+
+            {/* Demo Repertoire Cleanup & Restore */}
+            <div
+              data-testid="settings-demo-repertoire-row"
+              className="mt-3 rounded-lg border border-border-subtle bg-canvas p-3"
+            >
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-ink-primary">Demo Repertoire</p>
+                  <p className="mt-0.5 text-[11px] text-ink-secondary">
+                    {demoSummary?.hasDemoContent
+                      ? `${demoSummary.demoSongCount} demo ${demoSummary.demoSongCount === 1 ? 'song' : 'songs'} installed. Clearing removes only sample items & media (skips Bin).`
+                      : 'Demo content cleared. Restore the sample songs and setlist anytime.'}
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {demoSummary?.hasDemoContent && (
+                    <button
+                      type="button"
+                      data-testid="settings-clear-demo-btn"
+                      disabled={demoBusy !== null}
+                      onClick={() => void handleClearDemoClick()}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[34px]"
+                    >
+                      {demoBusy === 'clear' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      <span>Clear Demo Content</span>
+                    </button>
+                  )}
+
+                  {(!demoSummary || !demoSummary.hasAllDemoSongs) && (
+                    <button
+                      type="button"
+                      data-testid="settings-restore-demo-btn"
+                      disabled={demoBusy !== null}
+                      onClick={() => void handleRestoreDemoClick()}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 disabled:opacity-50 md:min-h-[34px]"
+                    >
+                      {demoBusy === 'restore' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      )}
+                      <span>Restore Demo Songs</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {confirmSyncedDemoClear && (
+                <div
+                  role="alert"
+                  className="mt-2.5 flex flex-col gap-2 rounded-lg border border-accent-border bg-accent-soft p-2.5 text-xs text-ink-primary sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <span className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                    <span>
+                      Demo items have been synced to your cloud. Clearing will emit removal
+                      tombstones so they are also removed on your other synced devices.
+                    </span>
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSyncedDemoClear(false)}
+                      className="min-h-[44px] rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary md:min-h-[30px]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="settings-confirm-clear-demo-btn"
+                      onClick={() => void executeClearDemoContent()}
+                      className="min-h-[44px] rounded-md bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500 md:min-h-[30px]"
+                    >
+                      Confirm Clear
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {demoNotice && (
+                <p
+                  data-testid="settings-demo-notice"
+                  role={demoNotice.kind === 'error' ? 'alert' : 'status'}
+                  className={`mt-2 text-xs ${
+                    demoNotice.kind === 'error' ? 'text-danger' : 'text-success'
+                  }`}
+                >
+                  {demoNotice.message}
+                </p>
+              )}
+            </div>
           </section>
 
           {/* 3. Local Backup & Dual-Mode Restore (.zip) Card */}
@@ -1529,45 +1792,49 @@ export function SettingsPage() {
             )}
           </section>
 
-          {/* 4. Privacy & Legal Card */}
-          <section
-            aria-labelledby="settings-legal-heading"
-            className="rounded-xl border border-border-subtle bg-surface-1 p-4 sm:p-5"
+          {/* 4. Quiet 1-Line About & Legal Footer */}
+          <footer
+            aria-label="About and legal"
+            data-testid="settings-legal-footer"
+            className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 border-t border-border-subtle pt-4 text-center text-xs text-ink-secondary"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary">
-                  <Scale className="h-4.5 w-4.5" />
-                </span>
-                <div>
-                  <h2
-                    id="settings-legal-heading"
-                    className="text-sm font-semibold text-ink-primary"
-                  >
-                    Privacy &amp; Terms
-                  </h2>
-                  <p className="text-xs text-ink-secondary">
-                    Zero-backend local storage disclosure and AGPLv3 open-source terms.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Link
-                  to="/privacy"
-                  className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
-                >
-                  Privacy Policy
-                </Link>
-                <Link
-                  to="/terms"
-                  className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
-                >
-                  Terms of Use
-                </Link>
-              </div>
-            </div>
-          </section>
+            <span className="font-medium text-ink-primary">Whipleash v{APP_VERSION}</span>
+            <span aria-hidden="true">·</span>
+            <a
+              href={`${REPO_URL}/blob/main/LICENSE`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="transition-colors hover:text-accent"
+            >
+              AGPL-3.0
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="transition-colors hover:text-accent"
+            >
+              Source
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href={`${REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="transition-colors hover:text-accent"
+            >
+              Third-Party Notices
+            </a>
+            <span aria-hidden="true">·</span>
+            <Link to="/privacy" className="transition-colors hover:text-accent">
+              Privacy
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link to="/terms" className="transition-colors hover:text-accent">
+              Terms
+            </Link>
+          </footer>
         </div>
       </div>
 

@@ -270,7 +270,7 @@ export function HomePage() {
                         onClick={() => setShareTarget({ kind: 'folder', folderId: folder.id })}
                         aria-label={`Share folder ${folder.name}`}
                         title={`Share ${folder.name}`}
-                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 md:h-9 md:w-9"
+                        className="touch-reveal inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 md:h-9 md:w-9"
                       >
                         <Share2 className="h-3.5 w-3.5" />
                       </button>
@@ -355,7 +355,7 @@ export function HomePage() {
                           }
                           aria-label={`Share setlist ${setlist.name}`}
                           title={`Share ${setlist.name}`}
-                          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 md:h-9 md:w-9"
+                          className="touch-reveal inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 md:h-9 md:w-9"
                         >
                           <Share2 className="h-3.5 w-3.5" />
                         </button>

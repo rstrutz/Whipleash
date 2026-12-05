@@ -276,7 +276,7 @@ export function SongRow({
               onClick={() => onShareSong(song)}
               aria-label={`Share ${song.title}`}
               title="Share song"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted opacity-55 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100"
+              className="touch-reveal inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted opacity-55 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100"
             >
               <Share2 className="h-3.5 w-3.5" />
             </button>
@@ -295,7 +295,7 @@ export function SongRow({
                   aria-label={`More actions for ${song.title}`}
                   title="More actions"
                   {...ariaProps}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-ink-primary group-hover:opacity-100 focus-visible:opacity-100"
+                  className="touch-reveal inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-ink-primary group-hover:opacity-100 focus-visible:opacity-100"
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </button>
