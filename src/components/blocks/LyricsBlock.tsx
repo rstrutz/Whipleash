@@ -46,6 +46,7 @@ interface LyricsBlockProps {
   song: Song;
   block: LyricsBlockType;
   defaultEdit?: boolean;
+  readOnly?: boolean;
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
@@ -75,6 +76,7 @@ export function LyricsBlock({
   song,
   block,
   defaultEdit = false,
+  readOnly = false,
   headerSlotEl,
   initialReaderState,
   onReaderStateChange,
@@ -84,7 +86,7 @@ export function LyricsBlock({
 
   const initialContent = block.content;
   const [isEditing, setIsEditing] = useState<boolean>(
-    defaultEdit || initialContent.trim().length === 0,
+    !readOnly && (defaultEdit || initialContent.trim().length === 0),
   );
   const [showChords, setShowChords] = useState<boolean>(
     initialReaderState?.showChords ?? true,
@@ -120,6 +122,16 @@ export function LyricsBlock({
 
   // Flush before atomic Bake Transpose
   useEffect(() => registerFlushBeforeBake(flush), [registerFlushBeforeBake, flush]);
+
+  // Flush & exit edit mode immediately on entering Stage Mode readOnly lockout
+  useEffect(() => {
+    if (!readOnly) return;
+    flush();
+    setChordPickerOpen(false);
+    setPartPickerOpen(false);
+    setPasteUndoRaw(null);
+    setIsEditing(false);
+  }, [readOnly, flush]);
 
   // Persist showChords toggle across Inline <-> Pop-Out transitions
   useEffect(() => {
@@ -353,24 +365,26 @@ export function LyricsBlock({
         </button>
       )}
 
-      <button
-        type="button"
-        data-testid={`lyrics-toggle-edit-${block.id}`}
-        onClick={toggleMode}
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
-      >
-        {isEditing ? (
-          <>
-            <Eye className="h-3.5 w-3.5 text-accent" />
-            <span>View</span>
-          </>
-        ) : (
-          <>
-            <Pencil className="h-3.5 w-3.5 text-accent" />
-            <span>Edit</span>
-          </>
-        )}
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          data-testid={`lyrics-toggle-edit-${block.id}`}
+          onClick={toggleMode}
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+        >
+          {isEditing ? (
+            <>
+              <Eye className="h-3.5 w-3.5 text-accent" />
+              <span>View</span>
+            </>
+          ) : (
+            <>
+              <Pencil className="h-3.5 w-3.5 text-accent" />
+              <span>Edit</span>
+            </>
+          )}
+        </button>
+      )}
     </div>
   );
 
@@ -599,29 +613,36 @@ export function LyricsBlock({
           />
         </div>
       ) : draft.trim().length === 0 ? (
-        <button
-          type="button"
-          onClick={() => {
-            setIsEditing(true);
-            window.requestAnimationFrame(() => textareaRef.current?.focus());
-          }}
-          className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-6 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
-        >
-          Empty lyrics — click or double-click to write ChordPro lyrics or paste a chord sheet.
-        </button>
+        readOnly ? (
+          <div className="w-full rounded-lg border border-border-subtle bg-inset px-4 py-4 text-center text-xs text-ink-muted">
+            No lyrics added yet.
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setIsEditing(true);
+              window.requestAnimationFrame(() => textareaRef.current?.focus());
+            }}
+            className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-6 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
+          >
+            Empty lyrics — click or double-click to write ChordPro lyrics or paste a chord sheet.
+          </button>
+        )
       ) : (
         <div
           ref={readContainerRef}
           data-testid="lyrics-chordpro-view"
           onDoubleClick={() => {
+            if (readOnly) return;
             setIsEditing(true);
             window.requestAnimationFrame(() => textareaRef.current?.focus());
           }}
           onScroll={(e) =>
             onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop })
           }
-          title="Double-click to edit"
-          className={`cursor-text space-y-1.5 rounded-lg p-1 ${scaleClasses.lyric} text-ink-primary`}
+          title={readOnly ? undefined : 'Double-click to edit'}
+          className={`${readOnly ? '' : 'cursor-text '}space-y-1.5 rounded-lg p-1 ${scaleClasses.lyric} text-ink-primary`}
         >
           {parsedLines.map((line, lineIdx) => {
             if (line.kind === 'blank') {

@@ -21,6 +21,28 @@ export function useSongs(): Song[] | undefined {
   }, []);
 }
 
+/**
+ * Resolves a map of specific Song records (including soft-deleted/binned and purged stubs)
+ * by ID so SetlistDetailPage can render smart `[Restore]` + `[✕]` vs purged placeholders.
+ */
+export function useSongsByIds(songIds: readonly string[]): Map<string, Song> | undefined {
+  const key = useMemo(() => {
+    const unique = Array.from(new Set(songIds)).sort();
+    return unique.join(',');
+  }, [songIds]);
+
+  return useLiveQuery(async () => {
+    const map = new Map<string, Song>();
+    if (!key) return map;
+    const ids = key.split(',');
+    const records = await db.songs.bulkGet(ids);
+    for (const rec of records) {
+      if (rec) map.set(rec.id, rec);
+    }
+    return map;
+  }, [key]);
+}
+
 export function useBinCount(enabled = true): number {
   return (
     useLiveQuery(async () => {

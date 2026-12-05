@@ -24,6 +24,7 @@ interface PendingUndoSnapshot {
 interface BlockStackProps {
   song: Song;
   isDesktop: boolean;
+  readOnly?: boolean;
   isCollapsed: (blockId: string) => boolean;
   toggleCollapsed: (blockId: string) => void;
   poppedOutBlockIds: Set<string>;
@@ -45,6 +46,7 @@ interface BlockStackProps {
 export function BlockStack({
   song,
   isDesktop,
+  readOnly = false,
   isCollapsed,
   toggleCollapsed,
   poppedOutBlockIds,
@@ -203,19 +205,23 @@ export function BlockStack({
             <Layers className="h-5 w-5" />
           </span>
           <p className="text-sm font-semibold text-ink-primary">No elements yet</p>
-          <p className="mx-auto mt-1 max-w-sm text-xs text-ink-secondary">
-            Add Lyrics, Chords, ASCII Tabs, PDF sheet music, Practice Audio, Notes, YouTube links,
-            or attachments. New elements insert cleanly at the top of the stack.
-          </p>
-          <button
-            type="button"
-            data-testid="empty-add-element-btn"
-            onClick={onRequestAddElement}
-            className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
-          >
-            <Plus className="h-4 w-4 stroke-[2.5]" />
-            <span>Add Element</span>
-          </button>
+          {!readOnly && (
+            <>
+              <p className="mx-auto mt-1 max-w-sm text-xs text-ink-secondary">
+                Add Lyrics, Chords, ASCII Tabs, PDF sheet music, Practice Audio, Notes, YouTube links,
+                or attachments. New elements insert cleanly at the top of the stack.
+              </p>
+              <button
+                type="button"
+                data-testid="empty-add-element-btn"
+                onClick={onRequestAddElement}
+                className="no-print mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+              >
+                <Plus className="h-4 w-4 stroke-[2.5]" />
+                <span>Add Element</span>
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <DndContext
@@ -229,7 +235,7 @@ export function BlockStack({
             items={orderedBlocks.map((b) => b.id)}
             strategy={verticalListSortingStrategy}
           >
-            <div className="flex min-w-0 flex-col gap-3">
+            <div className="flex min-w-0 flex-col gap-3 print:block print:space-y-4">
               {orderedBlocks.map((block) => {
                 const isNew = newlyAddedBlockId === block.id;
                 const isPoppedOut = poppedOutBlockIds.has(block.id);
@@ -242,6 +248,7 @@ export function BlockStack({
                     isPoppedOut={isPoppedOut}
                     popOutPaneLabel={getPopOutPaneLabel(block.id)}
                     isDesktop={isDesktop}
+                    readOnly={readOnly}
                     onToggleCollapse={toggleCollapsed}
                     onDelete={(id) => void handleDeleteBlock(id)}
                     onPopOut={onPopOut}
@@ -253,7 +260,8 @@ export function BlockStack({
                         song={song}
                         block={block}
                         mode="inline"
-                        defaultEdit={isNew}
+                        defaultEdit={!readOnly && isNew}
+                        readOnly={readOnly}
                         headerSlotEl={headerSlotEl}
                         initialReaderState={getReaderState(block.id)}
                         onReaderStateChange={(patch) => updateReaderState(block.id, patch)}
@@ -289,7 +297,7 @@ export function BlockStack({
       )}
 
       {/* Local 5-Second Undo Delete Element Toast */}
-      {pendingUndo && (
+      {pendingUndo && !readOnly && (
         <div
           role="status"
           aria-live="polite"

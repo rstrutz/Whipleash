@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Plus, Search, X } from 'lucide-react';
+import { useSongs } from '../../db/hooks';
 import type { Setlist, Song } from '../../db/schema';
 import { addSongsToSetlist } from '../../db/mutations';
 import { filterAndSortLibrarySongs } from '../../utils/libraryState';
@@ -9,16 +10,20 @@ import { Modal } from '../ui/Modal';
 interface AddSongsToSetlistModalProps {
   open: boolean;
   setlist: Setlist;
-  songs: Song[];
   onClose: () => void;
 }
 
-export function AddSongsToSetlistModal({
-  open,
+/**
+ * Guardrail #6: `useSongs()` subscribes ONLY while this modal is mounted/open.
+ */
+function AddSongsToSetlistModalContent({
   setlist,
-  songs,
   onClose,
-}: AddSongsToSetlistModalProps) {
+}: {
+  setlist: Setlist;
+  onClose: () => void;
+}) {
+  const songs = useSongs();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
@@ -26,12 +31,11 @@ export function AddSongsToSetlistModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
     setQuery('');
     setJustAddedId(null);
     setSessionAddedCount(0);
     setErrorMsg(null);
-  }, [open]);
+  }, [setlist.id]);
 
   const countInSetlist = useMemo(() => {
     const map = new Map<string, number>();
@@ -45,7 +49,7 @@ export function AddSongsToSetlistModal({
 
   const matchingSongs = useMemo(
     () =>
-      filterAndSortLibrarySongs(songs, {
+      filterAndSortLibrarySongs(songs ?? [], {
         activeFolderId: 'all',
         searchQuery: query,
         selectedTags: [],
@@ -54,8 +58,6 @@ export function AddSongsToSetlistModal({
       }),
     [songs, query],
   );
-
-  if (!open) return null;
 
   const handleAdd = async (song: Song) => {
     setErrorMsg(null);
@@ -73,7 +75,7 @@ export function AddSongsToSetlistModal({
 
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
       title={`Add Songs to “${setlist.name}”`}
       description="Tap + Add to append songs (songs can be added more than once)."
@@ -129,7 +131,11 @@ export function AddSongsToSetlistModal({
         )}
 
         <div className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-canvas">
-          {matchingSongs.length === 0 ? (
+          {songs === undefined ? (
+            <div className="px-4 py-8 text-center text-xs text-ink-secondary">
+              Loading library songs…
+            </div>
+          ) : matchingSongs.length === 0 ? (
             <div className="px-4 py-8 text-center text-xs text-ink-secondary">
               No matching songs found.
             </div>
@@ -208,4 +214,13 @@ export function AddSongsToSetlistModal({
       </div>
     </Modal>
   );
+}
+
+export function AddSongsToSetlistModal({
+  open,
+  setlist,
+  onClose,
+}: AddSongsToSetlistModalProps) {
+  if (!open) return null;
+  return <AddSongsToSetlistModalContent setlist={setlist} onClose={onClose} />;
 }

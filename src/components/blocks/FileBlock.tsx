@@ -104,7 +104,7 @@ export function FileBlock({ block, headerSlotEl }: FileBlockProps) {
             alt={block.title.trim() || fileName}
             className="mx-auto max-h-80 max-w-full rounded object-contain"
           />
-          <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-md bg-black/75 px-2 py-1 text-[11px] font-medium text-zinc-100 ring-1 ring-zinc-700/80 backdrop-blur-xs">
+          <span className="no-print pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-md bg-black/75 px-2 py-1 text-[11px] font-medium text-zinc-100 ring-1 ring-zinc-700/80 backdrop-blur-xs">
             <ZoomIn className="h-3 w-3 text-amber-400" />
             Tap to zoom
           </span>
@@ -131,7 +131,7 @@ export function FileBlock({ block, headerSlotEl }: FileBlockProps) {
           <a
             href={url}
             download={fileName}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
+            className="no-print inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
           >
             <Download className="h-3.5 w-3.5 text-success" />
             <span>Download</span>

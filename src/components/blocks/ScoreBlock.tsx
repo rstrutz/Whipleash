@@ -9,6 +9,7 @@ interface ScoreBlockProps {
   song: Song;
   block: ScoreBlockType;
   mode?: 'inline' | 'popout';
+  readOnly?: boolean;
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
@@ -22,6 +23,7 @@ export function ScoreBlock({
   song,
   block,
   mode = 'inline',
+  readOnly = false,
   headerSlotEl,
   initialReaderState,
   onReaderStateChange,
@@ -47,6 +49,7 @@ export function ScoreBlock({
           songId={song.id}
           block={block}
           mode={mode}
+          readOnly={readOnly}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}

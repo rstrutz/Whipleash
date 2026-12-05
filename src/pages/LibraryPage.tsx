@@ -3,7 +3,6 @@ import {
   ArrowUpDown,
   ChevronDown,
   ChevronUp,
-  ListMusic,
   MoreHorizontal,
   Music2,
   Pencil,
@@ -16,9 +15,8 @@ import {
 } from 'lucide-react';
 import { FolderIconGlyph } from '../config/folderIcons';
 import { STATUS_STYLE } from '../config/statusStyles';
-import { useAllTags, useBinCount, useFolders, useSetlists, useSongs } from '../db/hooks';
+import { useAllTags, useBinCount, useFolders, useSongs } from '../db/hooks';
 import {
-  addSongsToSetlist,
   deleteSong,
   findActiveSetlistsReferencingSong,
   removeSongCover,
@@ -43,6 +41,7 @@ import { DeleteFolderModal, FolderModal } from '../components/library/FolderModa
 import { SearchInput } from '../components/library/SearchInput';
 import { SongRow } from '../components/library/SongRow';
 import { TagFilterBar } from '../components/library/TagFilterBar';
+import { AddSongToSetlistModal } from '../components/setlists/AddSongToSetlistModal';
 import { DropdownMenu, type DropdownMenuItem } from '../components/ui/DropdownMenu';
 import { Modal } from '../components/ui/Modal';
 
@@ -50,7 +49,6 @@ export function LibraryPage() {
   const isDesktop = useIsDesktop();
   const folders = useFolders();
   const songs = useSongs();
-  const setlists = useSetlists();
   const binCount = useBinCount();
   const {
     activeFolderId,
@@ -193,16 +191,6 @@ export function LibraryPage() {
       showGlobalNotice('success', `Moved “${song.title}” to ${targetName}.`);
     } catch (err) {
       showGlobalNotice('error', formatUserError(err, 'Failed to move song.'));
-    }
-  };
-
-  const handleAddSongToSetlist = async (song: Song, setlist: Setlist) => {
-    try {
-      await addSongsToSetlist(setlist.id, [song.id], { [song.id]: song.title });
-      setAddToSetlistSong(null);
-      showGlobalNotice('success', `Added “${song.title}” to “${setlist.name}”.`);
-    } catch (err) {
-      showGlobalNotice('error', formatUserError(err, 'Failed to add song to setlist.'));
     }
   };
 
@@ -732,39 +720,13 @@ export function LibraryPage() {
       )}
 
       {addToSetlistSong && (
-        <Modal
-          open
+        <AddSongToSetlistModal
+          song={addToSetlistSong}
           onClose={() => setAddToSetlistSong(null)}
-          title={`Add “${addToSetlistSong.title}” to Setlist`}
-          size="sm"
-          mobileSheet
-          modalId="add-song-to-setlist-picker"
-        >
-          {!setlists || setlists.length === 0 ? (
-            <p className="py-4 text-center text-xs text-ink-secondary">
-              No setlists yet. Create a setlist from the Setlists tab first.
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {setlists.map((sl) => (
-                <button
-                  key={sl.id}
-                  type="button"
-                  onClick={() => void handleAddSongToSetlist(addToSetlistSong, sl)}
-                  className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <ListMusic className="h-3.5 w-3.5 shrink-0 text-accent" />
-                    <span className="truncate">{sl.name}</span>
-                  </span>
-                  <span className="shrink-0 text-[11px] text-ink-secondary tabular-nums">
-                    {sl.items.filter((i) => i.type === 'song').length} songs
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </Modal>
+          onAdded={(setlistName) => {
+            showGlobalNotice('success', `Added “${addToSetlistSong.title}” to “${setlistName}”.`);
+          }}
+        />
       )}
 
       {deletingSongInSetlist && (

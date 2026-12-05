@@ -38,6 +38,7 @@ export function AppShell({ children }: AppShellProps) {
   const { theme, toggleTheme } = useTheme();
   const { defaultRoute, openNewSongModal } = useLibraryFilter();
   const {
+    stageModeActive,
     openQuickSearch,
     openShortcuts,
     openBin,
@@ -73,7 +74,7 @@ export function AppShell({ children }: AppShellProps) {
 
   const quickSearchLabel = useMemo(() => formatQuickSearchShortcut(), []);
 
-  const isSongRoute = location.pathname.startsWith('/songs/');
+  const isSongRoute = /^\/songs?\//.test(location.pathname);
   const hasFromSetlist = new URLSearchParams(location.search).has('fromSetlist');
   const isHomeRoute =
     location.pathname === '/home' || (location.pathname === '/' && defaultRoute === 'home');
@@ -87,10 +88,13 @@ export function AppShell({ children }: AppShellProps) {
   // Home tab always reaches HomePage (uses / when defaultRoute is home, /home when defaultRoute is library)
   const homeHref = defaultRoute === 'home' ? '/' : '/home';
 
-  // On mobile (< 768px), SongPage renders its own slim ~96px header & hides AppShell top + bottom bars
-  const hideMobileShellBars = !isDesktop && isSongRoute;
-  const showDesktopBinPill = isDesktop && (isHomeRoute || isLibraryExactRoute);
-  const needsBinCount = showDesktopBinPill || (!isDesktop && !hideMobileShellBars) || toolsSheetOpen;
+  // On mobile (< 768px), SongPage renders its own slim ~96px header & hides AppShell top + bottom bars.
+  // In Stage Mode, AppShell suppresses global chrome & SyncBanners in-place with ZERO remount of <main>.
+  const hideMobileShellBars = (!isDesktop && isSongRoute) || stageModeActive;
+  const showDesktopBinPill = !stageModeActive && isDesktop && (isHomeRoute || isLibraryExactRoute);
+  const needsBinCount =
+    !stageModeActive &&
+    (showDesktopBinPill || (!isDesktop && !hideMobileShellBars) || toolsSheetOpen);
   const binCount = useBinCount(needsBinCount);
 
   const plusDropdownItems: DropdownMenuItem[] = [
@@ -119,7 +123,7 @@ export function AppShell({ children }: AppShellProps) {
   ];
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink-primary">
+    <div className="print-shell-root flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink-primary">
       {/* Single Shared Hidden .whipleash / .zip Import Picker */}
       <input
         ref={importInputRef}
@@ -131,11 +135,11 @@ export function AppShell({ children }: AppShellProps) {
         tabIndex={-1}
       />
 
-      {/* Desktop 56px Top Bar (>= 768px) */}
-      {isDesktop && (
+      {/* Desktop 56px Top Bar (>= 768px, hidden in Stage Mode & print) */}
+      {isDesktop && !stageModeActive && (
         <header
           data-testid="desktop-top-bar"
-          className="shrink-0 border-b border-border-subtle bg-surface-1"
+          className="no-print shrink-0 border-b border-border-subtle bg-surface-1"
           style={{
             paddingTop: 'env(safe-area-inset-top)',
             paddingLeft: 'env(safe-area-inset-left)',
@@ -353,11 +357,11 @@ export function AppShell({ children }: AppShellProps) {
         </header>
       )}
 
-      {/* Safe-Area SyncBanners (On Mobile SongPage, rendered directly below slim Song Header) */}
-      {!hideMobileShellBars && <SyncBanners />}
+      {/* Safe-Area SyncBanners (Suppressed in Stage Mode; on Mobile SongPage rendered below slim header) */}
+      {!hideMobileShellBars && !stageModeActive && <SyncBanners />}
 
-      {/* Main Content */}
-      <main className="relative flex min-h-0 flex-1 overflow-hidden">
+      {/* Main Content (Fixed JSX slot — zero remount on Stage Mode toggle) */}
+      <main className="print-shell-root relative flex min-h-0 flex-1 overflow-hidden">
         {children}
 
         {/* Desktop Adaptive Bottom-Right Bin Pill (Home & Library ONLY — V2-D6) */}

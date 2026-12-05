@@ -8,6 +8,7 @@ export type ShortcutActionId =
   | 'EXPAND_ALL_BLOCKS'
   | 'TOGGLE_POP_OUT'
   | 'TOGGLE_METRONOME'
+  | 'TOGGLE_STAGE_MODE'
   | 'TOGGLE_PLAYBACK'
   | 'DISMISS_OVERLAY';
 
@@ -111,6 +112,13 @@ export function getShortcutDefinitions(): ShortcutDefinition[] {
       label: 'Toggle Metronome',
       description: 'Start or stop the Song Metronome (or set song BPM if unset)',
       keys: ['M'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'TOGGLE_STAGE_MODE',
+      label: 'Toggle Stage Mode',
+      description: 'Enter or exit read-only Stage Mode with Screen Wake Lock & pedal controls',
+      keys: ['G'],
       category: 'Song Workspace',
     },
     {
@@ -302,6 +310,7 @@ export function matchShortcutAction(
     if (lower === 'b') return 'TOGGLE_SIDEBAR';
     if (lower === 'p') return 'TOGGLE_POP_OUT';
     if (lower === 'm') return 'TOGGLE_METRONOME';
+    if (lower === 'g') return 'TOGGLE_STAGE_MODE';
   }
 
   return null;

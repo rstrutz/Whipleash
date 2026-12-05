@@ -256,13 +256,20 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
   const hasLoopState = loopEnabled || loopA !== null || loopB !== null;
 
   return (
-    <div
-      tabIndex={-1}
-      data-testid={`audio-player-${block.id}`}
-      data-playing={String(isPlaying)}
-      onKeyDown={handleDeckKeyDown}
-      className="space-y-2.5 rounded-lg border border-border-subtle bg-canvas p-3 focus:outline-none sm:p-3.5"
-    >
+    <>
+      <p className="hidden py-1 text-xs text-black print:block">
+        Attached Audio: {fileName}
+        {savedLoops.length > 0
+          ? ` (Loops: ${savedLoops.map((l) => l.label || 'Loop').join(', ')})`
+          : ''}
+      </p>
+      <div
+        tabIndex={-1}
+        data-testid={`audio-player-${block.id}`}
+        data-playing={String(isPlaying)}
+        onKeyDown={handleDeckKeyDown}
+        className="no-print space-y-2.5 rounded-lg border border-border-subtle bg-canvas p-3 focus:outline-none sm:p-3.5"
+      >
       {/* Track Meta & Live Clock Row */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
@@ -500,6 +507,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
           onSaveLoop={handleSaveLoop}
         />
       )}
-    </div>
+      </div>
+    </>
   );
 }

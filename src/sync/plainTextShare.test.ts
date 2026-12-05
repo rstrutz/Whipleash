@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Song } from '../db/schema';
-import { formatSongPlainTextBasic } from './plainTextShare';
+import type { Setlist, Song } from '../db/schema';
+import { formatSetlistPlainText, formatSongPlainTextBasic } from './plainTextShare';
 
 function makeTestSong(): Song {
   return {
@@ -81,5 +81,207 @@ describe('formatSongPlainTextBasic (Phase 5 Transpose + Capo + H/B export)', () 
     // Played chord shapes shift by semitones - capoFret = 0 -> Dm7 | Bbmaj7 | A7
     expect(out).toContain('[Verse ×2]\nDm7 | Bbmaj7 | A7');
     expect(out).toContain('Dm           Bb\nStreetlights humming in the rain');
+  });
+});
+
+describe('Phase 7 CI Module #9 — formatSetlistPlainText (English-Only Setlist Designer)', () => {
+  const songA: Song = {
+    id: 'song-a',
+    folderId: null,
+    title: 'Midnight Drive',
+    metadata: {
+      artist: 'The Static Collective',
+      tuning: 'Drop D',
+      key: 'Bm',
+      capo: 2,
+      bpm: 124,
+      timeSignature: '4/4',
+      duration: '3:45',
+      startingNote: 'Bb4 (vocal)',
+      instrument: 'Electric Guitar',
+    },
+    tags: [],
+    blocks: [],
+    localDirty: 0,
+    updatedAt: 1700000000000,
+    deletedAt: null,
+  };
+
+  const songB: Song = {
+    id: 'song-b',
+    folderId: null,
+    title: 'Glass Horizon',
+    metadata: {
+      artist: 'The Static Collective',
+      tuning: 'E Std',
+      key: 'Bbm',
+      bpm: 96,
+      duration: '4:15',
+      startingNote: 'B3 (guitar)',
+    },
+    tags: [],
+    blocks: [],
+    localDirty: 0,
+    updatedAt: 1700000000000,
+    deletedAt: null,
+  };
+
+  const songNoDur: Song = {
+    id: 'song-c',
+    folderId: null,
+    title: 'Soundcheck Jam',
+    metadata: {
+      tuning: 'E Std',
+      key: 'E',
+    },
+    tags: [],
+    blocks: [],
+    localDirty: 0,
+    updatedAt: 1700000000000,
+    deletedAt: null,
+  };
+
+  const songMap = new Map<string, Song>([
+    [songA.id, songA],
+    [songB.id, songB],
+    [songNoDur.id, songNoDur],
+  ]);
+
+  const setlist: Setlist = {
+    id: 'sl-designer',
+    name: 'Friday Club Gig',
+    items: [
+      { type: 'divider', id: 'd1', label: 'Set 1 — Electric' },
+      { type: 'song', id: 'it-1', songId: songA.id, note: 'Count in 4 clicks' },
+      { type: 'song', id: 'it-2', songId: songB.id, note: 'Quiet acoustic intro' },
+      { type: 'divider', id: 'd2', label: 'Encore' },
+      { type: 'song', id: 'it-3', songId: songA.id, note: 'Reprise double-time' },
+    ],
+    localDirty: 0,
+    updatedAt: 1700000000000,
+    deletedAt: null,
+  };
+
+  it('uses exact English defaults (length, counts, setDuration, dashes, notes = true; rest false)', () => {
+    const out = formatSetlistPlainText(setlist, songMap);
+
+    // 3 songs, 3:45 + 4:15 + 3:45 = 11:45 -> 12 min
+    expect(out).toContain('Friday Club Gig (3 songs · 12 min)');
+    // Verbatim divider with dashes & section count/duration
+    expect(out).toContain('--- Set 1 — Electric (2 songs · 8 min) ---');
+    expect(out).toContain('--- Encore (1 song · 4 min) ---');
+    // Default song rows include length & note, NOT key/tuning/capo/bpm
+    expect(out).toContain('1. Midnight Drive (3:45) — Count in 4 clicks');
+    expect(out).toContain('2. Glass Horizon (4:15) — Quiet acoustic intro');
+    expect(out).toContain('3. Midnight Drive (3:45) — Reprise double-time');
+    expect(out).not.toContain('Capo 2');
+    expect(out).not.toContain('Drop D');
+    expect(out).not.toContain('124 BPM');
+  });
+
+  it('supports European H/B pitch spelling, Capo 2, Tuning switch, plain dividers without dashes, and missing duration honesty', () => {
+    const setlistWithMissing: Setlist = {
+      ...setlist,
+      items: [
+        ...setlist.items,
+        { type: 'song', id: 'it-4', songId: songNoDur.id },
+      ],
+    };
+
+    const out = formatSetlistPlainText(setlistWithMissing, songMap, {
+      notation: 'euro',
+      config: {
+        dashes: false,
+        key: true,
+        tuning: true,
+        capo: true,
+        bpm: true,
+        startingNote: true,
+        tuningSwitches: true,
+      },
+    });
+
+    expect(out).toContain('Friday Club Gig (4 songs · 12 min, 1 song missing duration)');
+    expect(out).toContain('\nSet 1 — Electric (2 songs · 8 min)\n');
+    expect(out).not.toContain('--- Set 1');
+    // Euro H/B: Bm -> Hm, Bb4 -> B4; Bbm -> Bm, B3 -> H3
+    expect(out).toContain('Key Hm · Drop D · Capo 2 · 124 BPM · Start: B4 (vocal)');
+    expect(out).toContain('[Tuning switch: Drop D → E Std]');
+    expect(out).toContain('Key Bm · E Std · 96 BPM · Start: H3 (guitar)');
+  });
+
+  it('applies per-item field overrides independently across duplicate occurrences of the same song', () => {
+    const out = formatSetlistPlainText(setlist, songMap, {
+      notation: 'intl',
+      config: {
+        key: false,
+        capo: false,
+        notes: true,
+      },
+      itemOverrides: {
+        'it-1': { key: true, capo: true },
+        'it-3': { notes: false, length: false },
+      },
+    });
+
+    // First occurrence (it-1) overrides key & capo ON
+    expect(out).toContain('1. Midnight Drive (3:45 · Key Bm · Capo 2) — Count in 4 clicks');
+    // Duplicate occurrence (it-3) overrides notes & length OFF
+    expect(out).toContain('3. Midnight Drive');
+    expect(out).not.toContain('Reprise double-time');
+    expect(out).not.toContain('3. Midnight Drive (3:45');
+  });
+
+  it('handles singular 1 song English pluralization accurately', () => {
+    const singleSetlist: Setlist = {
+      id: 'sl-single',
+      name: 'Solo Acoustic',
+      items: [{ type: 'song', id: 'only-1', songId: songA.id }],
+      localDirty: 0,
+      updatedAt: 1700000000000,
+      deletedAt: null,
+    };
+
+    const out = formatSetlistPlainText(singleSetlist, songMap);
+    expect(out).toContain('Solo Acoustic (1 song · 4 min)');
+  });
+
+  it('shows latest song.title for renamed-then-binned songs when Deleted Songs is enabled', () => {
+    const binnedRenamed: Song = {
+      ...songB,
+      id: 'song-binned',
+      title: 'Glass Horizon (Renamed)',
+      deletedAt: 1700001000000,
+    };
+    const extendedMap = new Map<string, Song>([
+      ...songMap.entries(),
+      [binnedRenamed.id, binnedRenamed],
+    ]);
+    const slWithBinned: Setlist = {
+      ...setlist,
+      items: [
+        { type: 'song', id: 'it-1', songId: songA.id },
+        {
+          type: 'song',
+          id: 'it-binned',
+          songId: binnedRenamed.id,
+          titleSnapshot: 'Stale Old Title',
+        },
+        {
+          type: 'song',
+          id: 'it-purged',
+          songId: 'missing-purged-id',
+          titleSnapshot: 'Purged Track',
+        },
+      ],
+    };
+
+    const out = formatSetlistPlainText(slWithBinned, extendedMap, {
+      config: { deletedSongs: true },
+    });
+
+    expect(out).toContain('• Glass Horizon (Renamed) (Deleted)');
+    expect(out).not.toContain('Stale Old Title');
+    expect(out).toContain('• Purged Track (Deleted)');
   });
 });

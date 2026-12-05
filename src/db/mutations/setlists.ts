@@ -1,6 +1,7 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
 import type { Setlist, SetlistItem } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
+import { MAX_SETLIST_NOTE_CHARS } from '../../sync/validators';
 
 export async function createSetlist(
   input: { name: string },
@@ -213,6 +214,51 @@ export async function updateSetlistDividerLabel(
 
     const nextItems = setlist.items.slice();
     nextItems[idx] = { ...existing, label: trimmed };
+
+    await database.setlists.update(setlistId, {
+      items: nextItems,
+      updatedAt: now,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+}
+
+export async function updateSetlistItemNote(
+  setlistId: string,
+  itemId: string,
+  note: string,
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  const clamped = note.trim().slice(0, MAX_SETLIST_NOTE_CHARS);
+  const now = Date.now();
+
+  await database.transaction('rw', database.setlists, database.syncKV, async () => {
+    const setlist = await database.setlists.get(setlistId);
+    if (!setlist || setlist.deletedAt !== null) return;
+
+    const idx = setlist.items.findIndex(
+      (item) => item.id === itemId && item.type === 'song',
+    );
+    if (idx === -1) return;
+
+    const existing = setlist.items[idx];
+    if (existing.type !== 'song') return;
+    if ((existing.note ?? '') === clamped) return;
+
+    const nextItem: Extract<SetlistItem, { type: 'song' }> = {
+      type: 'song',
+      id: existing.id,
+      songId: existing.songId,
+      ...(existing.titleSnapshot ? { titleSnapshot: existing.titleSnapshot } : {}),
+      ...(clamped ? { note: clamped } : {}),
+    };
+
+    const nextItems = setlist.items.slice();
+    nextItems[idx] = nextItem;
 
     await database.setlists.update(setlistId, {
       items: nextItems,

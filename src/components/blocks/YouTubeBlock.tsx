@@ -12,6 +12,7 @@ interface YouTubeBlockProps {
   song: Song;
   block: YoutubeBlockType;
   defaultEdit?: boolean;
+  readOnly?: boolean;
   headerSlotEl?: HTMLElement | null;
 }
 
@@ -19,6 +20,7 @@ export function YouTubeBlock({
   song,
   block,
   defaultEdit = false,
+  readOnly = false,
   headerSlotEl,
 }: YouTubeBlockProps) {
   const savedUrl = block.url.trim();
@@ -28,7 +30,7 @@ export function YouTubeBlock({
   const inputRef = useRef<HTMLInputElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const pausedMediaOnceRef = useRef(false);
-  const [isEditing, setIsEditing] = useState<boolean>(defaultEdit || !parsed);
+  const [isEditing, setIsEditing] = useState<boolean>(!readOnly && (defaultEdit || !parsed));
   const [urlDraft, setUrlDraft] = useState(savedUrl);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -63,6 +65,12 @@ export function YouTubeBlock({
   useEffect(() => {
     setUrlDraft(block.url.trim());
   }, [block.url]);
+
+  useEffect(() => {
+    if (readOnly) {
+      setIsEditing(false);
+    }
+  }, [readOnly]);
 
   useEffect(() => {
     if (defaultEdit && isEditing) {
@@ -117,14 +125,16 @@ export function YouTubeBlock({
           <ExternalLink className="h-3 w-3" />
           <span className="hidden sm:inline">Open</span>
         </a>
-        <button
-          type="button"
-          onClick={() => setIsEditing(true)}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
-        >
-          <Pencil className="h-3 w-3 text-accent" />
-          <span className="hidden sm:inline">URL</span>
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() => setIsEditing(true)}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+          >
+            <Pencil className="h-3 w-3 text-accent" />
+            <span className="hidden sm:inline">URL</span>
+          </button>
+        )}
       </div>
     ) : null;
 
@@ -185,13 +195,15 @@ export function YouTubeBlock({
     return (
       <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-border-strong bg-canvas p-4">
         <span className="text-xs text-ink-secondary">No valid YouTube URL saved.</span>
-        <button
-          type="button"
-          onClick={() => setIsEditing(true)}
-          className="rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover"
-        >
-          Edit URL
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() => setIsEditing(true)}
+            className="rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover"
+          >
+            Edit URL
+          </button>
+        )}
       </div>
     );
   }
@@ -200,6 +212,12 @@ export function YouTubeBlock({
     <div className="min-w-0">
       {headerSlotEl && headerControls ? createPortal(headerControls, headerSlotEl) : null}
 
+      <p className="hidden text-xs text-black print:block">
+        Reference Video: {savedUrl}
+        {effectiveStart > 0 ? ` (@${formatSecondsClock(effectiveStart)})` : ''}
+      </p>
+
+      <div className="print:hidden">
       {!isOnline ? (
         <div
           data-testid="youtube-offline-card"
@@ -237,6 +255,7 @@ export function YouTubeBlock({
           />
         </div>
       )}
+      </div>
     </div>
   );
 }

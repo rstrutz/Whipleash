@@ -10,6 +10,7 @@ interface TabBlockProps {
   song: Song;
   block: TabBlockType;
   defaultEdit?: boolean;
+  readOnly?: boolean;
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
@@ -48,13 +49,14 @@ export function TabBlock({
   song,
   block,
   defaultEdit = false,
+  readOnly = false,
   headerSlotEl,
   initialReaderState,
   onReaderStateChange,
 }: TabBlockProps) {
   const initialContent = block.content;
   const [isEditing, setIsEditing] = useState<boolean>(
-    defaultEdit || initialContent.trim().length === 0,
+    !readOnly && (defaultEdit || initialContent.trim().length === 0),
   );
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const readContainerRef = useRef<HTMLDivElement>(null);
@@ -66,6 +68,12 @@ export function TabBlock({
     block.id,
     initialContent,
   );
+
+  useEffect(() => {
+    if (!readOnly) return;
+    flush();
+    setIsEditing(false);
+  }, [readOnly, flush]);
 
   const { fontSize, decrease, increase, canDecrease, canIncrease } = useTabFontSize(song.id);
 
@@ -147,23 +155,25 @@ export function TabBlock({
         </button>
       </div>
 
-      <button
-        type="button"
-        onClick={toggleMode}
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
-      >
-        {isEditing ? (
-          <>
-            <Eye className="h-3.5 w-3.5 text-accent" />
-            <span>View</span>
-          </>
-        ) : (
-          <>
-            <Pencil className="h-3.5 w-3.5 text-accent" />
-            <span>Edit</span>
-          </>
-        )}
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          onClick={toggleMode}
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+        >
+          {isEditing ? (
+            <>
+              <Eye className="h-3.5 w-3.5 text-accent" />
+              <span>View</span>
+            </>
+          ) : (
+            <>
+              <Pencil className="h-3.5 w-3.5 text-accent" />
+              <span>Edit</span>
+            </>
+          )}
+        </button>
+      )}
     </div>
   );
 
@@ -214,28 +224,35 @@ export function TabBlock({
           />
         </div>
       ) : draft.trim().length === 0 ? (
-        <button
-          type="button"
-          onClick={() => {
-            setIsEditing(true);
-            window.requestAnimationFrame(() => textareaRef.current?.focus());
-          }}
-          className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-6 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
-        >
-          Empty tab — click or double-click to paste or write ASCII tablature.
-        </button>
+        readOnly ? (
+          <div className="w-full rounded-lg border border-border-subtle bg-inset px-4 py-4 text-center text-xs text-ink-muted">
+            No tablature added yet.
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setIsEditing(true);
+              window.requestAnimationFrame(() => textareaRef.current?.focus());
+            }}
+            className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-6 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
+          >
+            Empty tab — click or double-click to paste or write ASCII tablature.
+          </button>
+        )
       ) : (
         <div
           ref={readContainerRef}
           onDoubleClick={() => {
+            if (readOnly) return;
             setIsEditing(true);
             window.requestAnimationFrame(() => textareaRef.current?.focus());
           }}
           onScroll={(e) =>
             onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop })
           }
-          title="Double-click to edit"
-          className="min-w-0 max-w-full cursor-text overflow-x-auto rounded-lg border border-border-subtle bg-canvas p-3"
+          title={readOnly ? undefined : 'Double-click to edit'}
+          className={`min-w-0 max-w-full ${readOnly ? '' : 'cursor-text '}overflow-x-auto rounded-lg border border-border-subtle bg-canvas p-3 print:overflow-visible print:border-0 print:p-0`}
         >
           <pre
             data-testid="tab-pre"

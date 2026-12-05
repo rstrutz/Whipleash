@@ -1,17 +1,35 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Search, X } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ListMusic, Search, X } from 'lucide-react';
 import { FolderIconGlyph } from '../../config/folderIcons';
-import { useFolders, useSongs } from '../../db/hooks';
+import { useFolders, useSetlist, useSongs } from '../../db/hooks';
 import type { Folder } from '../../db/schema';
 import { filterAndSortLibrarySongs } from '../../utils/libraryState';
 import { useOverlay, useRegisterBlockingModal } from '../../context/OverlayContext';
 
 export function QuickSearchModal() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { quickSearchOpen, closeQuickSearch } = useOverlay();
   const songs = useSongs();
   const folders = useFolders();
+
+  const fromSetlistId = useMemo(
+    () => new URLSearchParams(location.search).get('fromSetlist'),
+    [location.search],
+  );
+  const activeSetlist = useSetlist(fromSetlistId ?? undefined);
+
+  const firstItemIdBySongId = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!activeSetlist) return map;
+    for (const item of activeSetlist.items) {
+      if (item.type === 'song' && !map.has(item.songId)) {
+        map.set(item.songId, item.id);
+      }
+    }
+    return map;
+  }, [activeSetlist]);
 
   const listboxId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -82,6 +100,14 @@ export function QuickSearchModal() {
 
   const openSong = (songId: string) => {
     closeQuickSearch();
+    if (fromSetlistId) {
+      const firstMatchItemId = firstItemIdBySongId.get(songId);
+      const queryStr = firstMatchItemId
+        ? `?fromSetlist=${encodeURIComponent(fromSetlistId)}&item=${encodeURIComponent(firstMatchItemId)}`
+        : `?fromSetlist=${encodeURIComponent(fromSetlistId)}`;
+      navigate(`/songs/${songId}${queryStr}`);
+      return;
+    }
     navigate(`/songs/${songId}`);
   };
 
@@ -193,6 +219,12 @@ export function QuickSearchModal() {
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1.5">
+                        {fromSetlistId && firstItemIdBySongId.has(song.id) && (
+                          <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent ring-1 ring-accent-border">
+                            <ListMusic className="h-2.5 w-2.5" />
+                            <span>In set</span>
+                          </span>
+                        )}
                         {song.metadata.tuning && (
                           <span className="rounded bg-canvas px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle">
                             {song.metadata.tuning}

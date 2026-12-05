@@ -53,7 +53,7 @@ export function computeSetlistTraversal(
       : null;
 
   const makeUrl = (entry: { itemId: string; song: Song }) =>
-    `/songs/${entry.song.id}?fromSetlist=${encodeURIComponent(setlist.id)}&itemId=${encodeURIComponent(entry.itemId)}`;
+    `/songs/${entry.song.id}?fromSetlist=${encodeURIComponent(setlist.id)}&item=${encodeURIComponent(entry.itemId)}`;
 
   return {
     mode: 'setlist',

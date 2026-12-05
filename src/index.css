@@ -186,3 +186,105 @@
   fill: var(--accent-text);
   stroke: var(--accent-text);
 }
+
+/*
+ * Zero-Library @media print Gig Sheets (Firefox / Safari / Chrome Safe):
+ * - Forces block flow + height: auto + overflow: visible on root/shell wrappers
+ *   so Firefox never clips Page 2+ behind flex / 100dvh / overflow: hidden.
+ * - Pure high-contrast B&W semantic tokens with ZERO Sync LED (V2-D7).
+ * - Preserves native alphaTab SVG scores (inverting Dark Studio light ink to crisp black).
+ */
+@page {
+  margin: 12mm;
+}
+
+@media print {
+  :root,
+  [data-theme="dark"],
+  [data-theme="light"] {
+    --bg-base: #ffffff !important;
+    --bg-surface-1: #ffffff !important;
+    --bg-surface-2: #f4f4f5 !important;
+    --bg-surface-hover: #f4f4f5 !important;
+    --bg-inset: #ffffff !important;
+    --border-subtle: #000000 !important;
+    --border-strong: #000000 !important;
+    --text-primary: #000000 !important;
+    --text-secondary: #18181b !important;
+    --text-muted: #27272a !important;
+    --brand-mark: #000000 !important;
+    --accent-text: #000000 !important;
+    --accent-bg: #000000 !important;
+    --accent-bg-hover: #000000 !important;
+    --accent-fg: #ffffff !important;
+    --accent-soft-bg: #f4f4f5 !important;
+    --accent-soft-border: #000000 !important;
+    color-scheme: light !important;
+  }
+
+  html,
+  body,
+  #root,
+  .print-shell-root,
+  .print-flow-root {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    width: 100% !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding-bottom: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* Strictly hide global chrome, Sync LED (V2-D7), modals, toasts, and interactive toolbars */
+  .no-print,
+  [data-testid="desktop-top-bar"],
+  [data-testid="mobile-top-bar"],
+  [data-testid="mobile-bottom-nav"],
+  [data-testid="desktop-bin-pill"],
+  [data-testid="sync-banners"],
+  [data-testid="sync-status-led"],
+  [data-testid="global-notice-toast"],
+  [data-testid="pwa-update-toast"],
+  [data-testid="db-lifecycle-banner"] {
+    display: none !important;
+  }
+
+  /* Native alphaTab score engraving expands cleanly with crisp dark vector ink (zero Dark Studio invert washout) */
+  .alphatab-surface {
+    display: block !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .alphatab-surface svg {
+    filter: none !important;
+  }
+
+  .alphatab-surface svg [fill]:not([fill="none"]):not([fill="transparent"]),
+  .alphatab-surface svg text {
+    fill: #111111 !important;
+  }
+
+  .alphatab-surface svg [stroke]:not([stroke="none"]):not([stroke="transparent"]) {
+    stroke: #111111 !important;
+  }
+
+  .alphatab-surface .at-cursor-bar,
+  .alphatab-surface .at-cursor-beat,
+  .alphatab-surface .at-selection {
+    display: none !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}

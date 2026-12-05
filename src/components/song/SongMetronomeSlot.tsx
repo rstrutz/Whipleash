@@ -19,6 +19,9 @@ const LONG_PRESS_MOVE_PX = 10;
 interface SongMetronomeSlotProps {
   song: Song;
   isDesktop: boolean;
+  readOnly?: boolean;
+  variant?: 'default' | 'stage';
+  iconOnly?: boolean;
   optionsOpen: boolean;
   onOpenOptions: () => void;
   onCloseOptions: () => void;
@@ -36,6 +39,9 @@ interface SongMetronomeSlotProps {
 export function SongMetronomeSlot({
   song,
   isDesktop,
+  readOnly = false,
+  variant = 'default',
+  iconOnly = false,
   optionsOpen,
   onOpenOptions,
   onCloseOptions,
@@ -129,8 +135,15 @@ export function SongMetronomeSlot({
   }, [isDesktop, optionsOpen, onCloseOptions]);
 
   const hasBpm = song.metadata.bpm !== undefined;
-  const displayBpm = snap.isPlaying ? snap.bpm : song.metadata.bpm;
-  const activeMeter = parseTimeSignature(song.metadata.timeSignature).label;
+  const showActiveControl = hasBpm || snap.isPlaying;
+  const displayBpm = snap.isPlaying
+    ? snap.bpm
+    : readOnly && hasBpm
+      ? snap.bpm
+      : song.metadata.bpm;
+  const activeMeter = readOnly
+    ? snap.timeSignature
+    : parseTimeSignature(song.metadata.timeSignature).label;
 
   const handlePrimaryToggle = () => {
     if (snap.isPlaying) {
@@ -138,7 +151,9 @@ export function SongMetronomeSlot({
       return;
     }
     if (song.metadata.bpm !== undefined) {
-      void metronomeEngine.start(song.metadata.bpm, song.metadata.timeSignature);
+      const startBpm = readOnly ? snap.bpm : song.metadata.bpm;
+      const startSig = readOnly ? snap.timeSignature : song.metadata.timeSignature;
+      void metronomeEngine.start(startBpm, startSig);
     } else {
       onRequestSetTempo();
     }
@@ -209,11 +224,13 @@ export function SongMetronomeSlot({
         data-meter={activeMeter}
         aria-pressed={snap.isPlaying}
         aria-label={
-          hasBpm
+          showActiveControl
             ? snap.isPlaying
               ? `Stop metronome (${displayBpm} BPM, ${activeMeter})`
               : `Start metronome (${displayBpm} BPM, ${activeMeter}). Long press for options.`
-            : 'Set song tempo for metronome'
+            : readOnly
+              ? 'Start ephemeral session metronome'
+              : 'Set song tempo for metronome'
         }
         onPointerDown={handleMobilePointerDown}
         onPointerMove={handleMobilePointerMove}
@@ -238,7 +255,7 @@ export function SongMetronomeSlot({
           className="pointer-events-none absolute inset-0.5 rounded-md border-2 border-accent opacity-0"
         />
         <Gauge className="relative h-4.5 w-4.5 shrink-0" />
-        {displayBpm !== undefined && (
+        {!iconOnly && displayBpm !== undefined && (
           <span className="relative text-[11px] font-semibold tabular-nums leading-none">
             {displayBpm}
           </span>
@@ -247,13 +264,17 @@ export function SongMetronomeSlot({
     );
   }
 
-  // Desktop: compact split pill when BPM is set (+ right-click anywhere), or single BPM setup button
+  const isStage = variant === 'stage';
+
+  // Desktop: compact split pill when BPM is set or ephemeral click is playing (+ right-click anywhere), or single BPM setup button
   return (
     <div ref={containerRef} className="relative inline-flex shrink-0 items-center">
-      {hasBpm ? (
+      {showActiveControl ? (
         <div
           onContextMenu={handleDesktopContextMenu}
-          className={`inline-flex h-8 items-center overflow-hidden rounded-md border transition-colors ${
+          className={`inline-flex items-center overflow-hidden rounded-md border transition-colors ${
+            isStage ? 'h-9' : 'h-8'
+          } ${
             snap.isPlaying
               ? 'border-accent-border bg-accent-soft text-accent'
               : 'border-border-subtle bg-surface-2 text-ink-primary'
@@ -277,15 +298,22 @@ export function SongMetronomeSlot({
                 ? `Stop metronome (${displayBpm} BPM, ${activeMeter})`
                 : `Start metronome (${displayBpm} BPM, ${activeMeter})`
             }
-            className="relative inline-flex h-full items-center gap-1.5 overflow-hidden px-2 text-xs font-semibold tabular-nums transition-colors hover:bg-surface-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+            className={`relative inline-flex h-full items-center gap-1.5 overflow-hidden tabular-nums transition-colors hover:bg-surface-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
+              isStage ? 'px-2.5 text-sm font-bold lg:text-base' : 'px-2 text-xs font-semibold'
+            }`}
           >
             <span
               ref={pulseRingRef}
               aria-hidden="true"
               className="pointer-events-none absolute inset-0.5 rounded bg-accent/25 opacity-0"
             />
-            <Gauge className="relative h-3.5 w-3.5 shrink-0" />
+            <Gauge className={isStage ? 'relative h-4 w-4 shrink-0' : 'relative h-3.5 w-3.5 shrink-0'} />
             <span className="relative">{displayBpm}</span>
+            {isStage && (
+              <span className="relative text-[10.5px] font-semibold uppercase tracking-wide opacity-80">
+                BPM
+              </span>
+            )}
           </button>
 
           <button
@@ -335,7 +363,12 @@ export function SongMetronomeSlot({
           data-testid="metronome-options-popover"
           className="absolute right-0 top-full z-50 mt-1.5 w-[min(320px,calc(100vw-1.5rem))] rounded-xl border border-border-subtle bg-surface-1 p-3.5 shadow-2xl"
         >
-          <MetronomeOptionsBody song={song} onClose={onCloseOptions} showHeader />
+          <MetronomeOptionsBody
+            song={song}
+            readOnly={readOnly}
+            onClose={onCloseOptions}
+            showHeader
+          />
         </div>
       )}
     </div>

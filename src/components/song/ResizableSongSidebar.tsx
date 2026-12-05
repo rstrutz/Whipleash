@@ -139,7 +139,7 @@ export function ResizableSongSidebar({
       aria-label="Docked song list"
       data-testid="desktop-song-sidebar"
       style={{ width: `${width}px` }}
-      className="relative flex h-full shrink-0 flex-col border-r border-border-subtle bg-surface-1"
+      className="no-print relative flex h-full shrink-0 flex-col border-r border-border-subtle bg-surface-1"
     >
       {activeSetlist ? (
         <>
@@ -195,7 +195,7 @@ export function ResizableSongSidebar({
                       className="flex items-center gap-2 border-b border-border-subtle px-3 py-2 text-xs italic text-ink-muted"
                     >
                       <AlertCircle className="h-3 w-3 shrink-0" />
-                      <span className="truncate">[Deleted Song]</span>
+                      <span className="truncate">{item.titleSnapshot || '[Deleted Song]'}</span>
                     </div>
                   );
                 }
@@ -213,7 +213,7 @@ export function ResizableSongSidebar({
                     aria-current={isSelected ? 'page' : undefined}
                     onClick={() =>
                       navigate(
-                        `/songs/${song.id}?fromSetlist=${encodeURIComponent(activeSetlist.id)}&itemId=${encodeURIComponent(item.id)}`,
+                        `/songs/${song.id}?fromSetlist=${encodeURIComponent(activeSetlist.id)}&item=${encodeURIComponent(item.id)}`,
                       )
                     }
                     className={`relative flex min-h-[42px] w-full items-center justify-between gap-2 border-b border-border-subtle px-3 py-2 text-left transition-colors ${
@@ -230,11 +230,15 @@ export function ResizableSongSidebar({
                         <p className="truncate text-[13px] font-medium leading-snug">
                           {song.title}
                         </p>
-                        {song.metadata.artist && (
+                        {item.note ? (
+                          <p className="truncate text-[10.5px] font-medium text-accent">
+                            {item.note}
+                          </p>
+                        ) : song.metadata.artist ? (
                           <p className="truncate text-[11px] text-ink-secondary">
                             {song.metadata.artist}
                           </p>
-                        )}
+                        ) : null}
                       </div>
                     </div>
 

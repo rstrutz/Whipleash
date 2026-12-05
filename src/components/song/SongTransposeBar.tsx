@@ -14,21 +14,20 @@ const TEXT_SCALE_LABELS: Record<TextScale, string> = {
   xl: 'XL',
 };
 
-interface SongTransposeTriggerProps {
-  compact?: boolean;
-  align?: 'left' | 'right';
+interface SongTransposeControlsProps {
+  readOnly?: boolean;
+  onBaked?: () => void;
 }
 
 /**
- * Compact Transpose + Non-Destructive Capo Helper + Text Scale trigger & Layer-1 popover.
- * Mounts cleanly inside Desktop SongMetadataStrip and Mobile Song Workspace without crowding
- * the 375px header.
+ * Shared Transpose Semitone Stepper + Non-Destructive Capo Helper + Chart Text Size body.
+ * Renders cleanly inside both the Desktop Layer-1 popover and inline inside Mobile Stage Sheet.
  */
-export function SongTransposeTrigger({
-  compact = false,
-  align = 'right',
-}: SongTransposeTriggerProps) {
-  const { textScale, setTextScale, chordNotation } = useMusicPrefs();
+export function SongTransposeControls({
+  readOnly = false,
+  onBaked,
+}: SongTransposeControlsProps) {
+  const { textScale, setTextScale } = useMusicPrefs();
   const {
     semitones,
     capoFret,
@@ -45,6 +44,225 @@ export function SongTransposeTrigger({
     bakeTranspose,
     clearBakeError,
   } = useSongTranspose();
+
+  const signedSemi = semitones > 0 ? `+${semitones}` : `${semitones}`;
+
+  return (
+    <div className="space-y-3.5" data-testid="transpose-controls-body">
+      {/* Semitone Transpose Stepper */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between text-[11px]">
+          <span className="font-medium uppercase tracking-wider text-ink-secondary">
+            Transpose (Semitones)
+          </span>
+          {soundedKeyDisplay && (
+            <span
+              data-testid="transpose-sounded-key-preview"
+              className="font-semibold text-ink-primary"
+            >
+              Key {soundedKeyDisplay}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="transpose-down-btn"
+            disabled={semitones <= -11}
+            onClick={() => stepSemitones(-1)}
+            aria-label="Transpose down 1 semitone"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[34px] md:min-w-[34px]"
+          >
+            <Minus className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="transpose-zero-btn"
+            onClick={() => setSemitones(0)}
+            title="Reset transpose to 0"
+            className="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-border-subtle bg-canvas px-3 text-sm font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-2 md:min-h-[34px] md:text-xs"
+          >
+            {semitones === 0
+              ? '0 (Original)'
+              : `${signedSemi} semitone${Math.abs(semitones) === 1 ? '' : 's'}`}
+          </button>
+
+          <button
+            type="button"
+            data-testid="transpose-up-btn"
+            disabled={semitones >= 11}
+            onClick={() => stepSemitones(1)}
+            aria-label="Transpose up 1 semitone"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[34px] md:min-w-[34px]"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        </div>
+
+        {startingNoteDisplay && (
+          <p
+            data-testid="transpose-starting-note-preview"
+            className="mt-1.5 text-[11px] text-ink-secondary"
+          >
+            Starting Note:{' '}
+            <strong className="font-medium text-ink-primary">{startingNoteDisplay}</strong>
+          </p>
+        )}
+      </div>
+
+      {/* Non-Destructive Capo Helper */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between text-[11px]">
+          <span className="font-medium uppercase tracking-wider text-ink-secondary">
+            Capo Helper (Shapes)
+          </span>
+          {capoFret > 0 && shapeKeyDisplay && (
+            <span
+              data-testid="capo-shape-preview"
+              className="font-semibold text-accent"
+            >
+              Play {shapeKeyDisplay} shapes
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-1">
+          {CAPO_OPTIONS.map((fret) => {
+            const active = capoFret === fret;
+            return (
+              <button
+                key={fret}
+                type="button"
+                data-testid={`capo-helper-${fret}`}
+                aria-pressed={active}
+                onClick={() => setCapoFret(fret)}
+                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2 text-xs font-medium tabular-nums transition-colors md:min-h-[30px] md:min-w-[32px] ${
+                  active
+                    ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                    : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
+                }`}
+              >
+                {fret === 0 ? 'Off' : fret}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-1.5 text-[10.5px] leading-snug text-ink-muted">
+          Non-destructive shape preview. Does not shift Guitar Pro / MusicXML frets or PDFs.
+        </p>
+      </div>
+
+      {/* Lyrics & Chords Text Scale */}
+      <div className="border-t border-border-subtle pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
+            Chart Text Size
+          </span>
+          <div
+            role="radiogroup"
+            aria-label="Chart text size"
+            className="inline-flex rounded-md border border-border-subtle bg-canvas p-0.5"
+          >
+            {TEXT_SCALES.map((scale) => (
+              <button
+                key={scale}
+                type="button"
+                role="radio"
+                aria-checked={textScale === scale}
+                data-testid={`text-scale-${scale}`}
+                onClick={() => setTextScale(scale)}
+                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded px-2 text-xs font-medium transition-colors md:min-h-[28px] md:min-w-[30px] ${
+                  textScale === scale
+                    ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                    : 'text-ink-secondary hover:text-ink-primary'
+                }`}
+              >
+                {TEXT_SCALE_LABELS[scale]}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {bakeError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-soft px-2.5 py-2 text-[11px] text-danger"
+        >
+          <span>{bakeError}</span>
+          <button
+            type="button"
+            onClick={clearBakeError}
+            aria-label="Dismiss error"
+            className="rounded p-0.5 hover:bg-surface-2"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+
+      {/* Bake Transpose & Reset Actions (Bake hidden in Stage Mode readOnly lockout) */}
+      <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
+        {!readOnly && (
+          <button
+            type="button"
+            data-testid="bake-transpose-btn"
+            disabled={semitones === 0 || baking}
+            onClick={() => {
+              void bakeTranspose().then((ok) => {
+                if (ok) onBaked?.();
+              });
+            }}
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px]"
+          >
+            <Check className="h-3.5 w-3.5" />
+            <span>
+              {baking
+                ? 'Baking…'
+                : semitones !== 0
+                  ? `Bake ${signedSemi} st`
+                  : 'Bake Transpose'}
+            </span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          data-testid="transpose-reset-btn"
+          disabled={!hasActiveShift}
+          onClick={resetAll}
+          className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[34px] ${
+            readOnly ? 'flex-1' : ''
+          }`}
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>Reset Preview</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface SongTransposeTriggerProps {
+  compact?: boolean;
+  align?: 'left' | 'right';
+  readOnly?: boolean;
+}
+
+/**
+ * Compact Transpose + Non-Destructive Capo Helper + Text Scale trigger & Layer-1 popover.
+ * Mounts cleanly inside Desktop SongMetadataStrip and Mobile Song Workspace without crowding
+ * the 375px header.
+ */
+export function SongTransposeTrigger({
+  compact = false,
+  align = 'right',
+  readOnly = false,
+}: SongTransposeTriggerProps) {
+  const { chordNotation } = useMusicPrefs();
+  const { semitones, capoFret, hasActiveShift } = useSongTranspose();
 
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -108,8 +326,8 @@ export function SongTransposeTrigger({
             <div>
               <p className="text-xs font-semibold text-ink-primary">Transpose &amp; Capo</p>
               <p className="text-[11px] text-ink-secondary">
-                {chordNotation === 'euro' ? 'European (H / B)' : 'International (B / Bb)'} ·
-                Preview only until baked
+                {chordNotation === 'euro' ? 'European (H / B)' : 'International (B / Bb)'} ·{' '}
+                {readOnly ? 'Stage preview only' : 'Preview only until baked'}
               </p>
             </div>
             <button
@@ -122,193 +340,8 @@ export function SongTransposeTrigger({
             </button>
           </div>
 
-          <div className="mt-3 space-y-3.5">
-            {/* Semitone Transpose Stepper */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                <span className="font-medium uppercase tracking-wider text-ink-secondary">
-                  Transpose (Semitones)
-                </span>
-                {soundedKeyDisplay && (
-                  <span
-                    data-testid="transpose-sounded-key-preview"
-                    className="font-semibold text-ink-primary"
-                  >
-                    Key {soundedKeyDisplay}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  data-testid="transpose-down-btn"
-                  disabled={semitones <= -11}
-                  onClick={() => stepSemitones(-1)}
-                  aria-label="Transpose down 1 semitone"
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[34px] md:min-w-[34px]"
-                >
-                  <Minus className="h-4 w-4" />
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="transpose-zero-btn"
-                  onClick={() => setSemitones(0)}
-                  title="Reset transpose to 0"
-                  className="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-border-subtle bg-canvas px-3 text-sm font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-2 md:min-h-[34px] md:text-xs"
-                >
-                  {semitones === 0 ? '0 (Original)' : `${signedSemi} semitone${Math.abs(semitones) === 1 ? '' : 's'}`}
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="transpose-up-btn"
-                  disabled={semitones >= 11}
-                  onClick={() => stepSemitones(1)}
-                  aria-label="Transpose up 1 semitone"
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[34px] md:min-w-[34px]"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
-
-              {startingNoteDisplay && (
-                <p
-                  data-testid="transpose-starting-note-preview"
-                  className="mt-1.5 text-[11px] text-ink-secondary"
-                >
-                  Starting Note:{' '}
-                  <strong className="font-medium text-ink-primary">{startingNoteDisplay}</strong>
-                </p>
-              )}
-            </div>
-
-            {/* Non-Destructive Capo Helper */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                <span className="font-medium uppercase tracking-wider text-ink-secondary">
-                  Capo Helper (Shapes)
-                </span>
-                {capoFret > 0 && shapeKeyDisplay && (
-                  <span
-                    data-testid="capo-shape-preview"
-                    className="font-semibold text-accent"
-                  >
-                    Play {shapeKeyDisplay} shapes
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap gap-1">
-                {CAPO_OPTIONS.map((fret) => {
-                  const active = capoFret === fret;
-                  return (
-                    <button
-                      key={fret}
-                      type="button"
-                      data-testid={`capo-helper-${fret}`}
-                      aria-pressed={active}
-                      onClick={() => setCapoFret(fret)}
-                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2 text-xs font-medium tabular-nums transition-colors md:min-h-[30px] md:min-w-[32px] ${
-                        active
-                          ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
-                          : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
-                      }`}
-                    >
-                      {fret === 0 ? 'Off' : fret}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="mt-1.5 text-[10.5px] leading-snug text-ink-muted">
-                Non-destructive shape preview. Does not shift Guitar Pro / MusicXML frets or PDFs.
-              </p>
-            </div>
-
-            {/* Lyrics & Chords Text Scale */}
-            <div className="border-t border-border-subtle pt-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
-                  Chart Text Size
-                </span>
-                <div
-                  role="radiogroup"
-                  aria-label="Chart text size"
-                  className="inline-flex rounded-md border border-border-subtle bg-canvas p-0.5"
-                >
-                  {TEXT_SCALES.map((scale) => (
-                    <button
-                      key={scale}
-                      type="button"
-                      role="radio"
-                      aria-checked={textScale === scale}
-                      data-testid={`text-scale-${scale}`}
-                      onClick={() => setTextScale(scale)}
-                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded px-2 text-xs font-medium transition-colors md:min-h-[28px] md:min-w-[30px] ${
-                        textScale === scale
-                          ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
-                          : 'text-ink-secondary hover:text-ink-primary'
-                      }`}
-                    >
-                      {TEXT_SCALE_LABELS[scale]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {bakeError && (
-              <div
-                role="alert"
-                className="flex items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-soft px-2.5 py-2 text-[11px] text-danger"
-              >
-                <span>{bakeError}</span>
-                <button
-                  type="button"
-                  onClick={clearBakeError}
-                  aria-label="Dismiss error"
-                  className="rounded p-0.5 hover:bg-surface-2"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            )}
-
-            {/* Bake Transpose & Reset Actions */}
-            <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
-              <button
-                type="button"
-                data-testid="bake-transpose-btn"
-                disabled={semitones === 0 || baking}
-                onClick={() => {
-                  void bakeTranspose().then((ok) => {
-                    if (ok) setOpen(false);
-                  });
-                }}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px]"
-              >
-                <Check className="h-3.5 w-3.5" />
-                <span>
-                  {baking
-                    ? 'Baking…'
-                    : semitones !== 0
-                      ? `Bake ${signedSemi} st`
-                      : 'Bake Transpose'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="transpose-reset-btn"
-                disabled={!hasActiveShift}
-                onClick={resetAll}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[34px]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reset</span>
-              </button>
-            </div>
+          <div className="mt-3">
+            <SongTransposeControls readOnly={readOnly} onBaked={() => setOpen(false)} />
           </div>
         </div>
       )}

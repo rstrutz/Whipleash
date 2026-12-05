@@ -473,6 +473,19 @@ class MetronomeEngine {
   }
 
   /**
+   * Live-updates time signature immediately (e.g. ephemeral Stage Mode meter change)
+   * without stopping an active click or requiring a persisted song BPM.
+   */
+  setLiveMeter(timeSignature?: string): void {
+    const nextMeter = parseTimeSignature(timeSignature);
+    if (nextMeter.label === this.meter.label) return;
+    this.meter = nextMeter;
+    const totalSteps = Math.max(1, nextMeter.numerator * this.prefs.subdivision);
+    this.currentStep = this.currentStep % totalSteps;
+    this.emitState();
+  }
+
+  /**
    * Synchronizes with the active song's BPM & Time Signature (including song-to-song switches):
    * - If running and next song has a BPM: smoothly adopts next BPM & meter on the next beat.
    * - If running and next song has NO BPM: stops cleanly.

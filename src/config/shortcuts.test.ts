@@ -55,6 +55,8 @@ describe('Phase 4: Frozen V2 Shortcuts Registry (shortcuts.ts)', () => {
     expect(matchShortcutAction(keyEvent({ key: ']' }), DEFAULT_OPTS)).toBe('EXPAND_ALL_BLOCKS');
     expect(matchShortcutAction(keyEvent({ key: 'p' }), DEFAULT_OPTS)).toBe('TOGGLE_POP_OUT');
     expect(matchShortcutAction(keyEvent({ key: 'm' }), DEFAULT_OPTS)).toBe('TOGGLE_METRONOME');
+    expect(matchShortcutAction(keyEvent({ key: 'g' }), DEFAULT_OPTS)).toBe('TOGGLE_STAGE_MODE');
+    expect(matchShortcutAction(keyEvent({ key: 'G' }), DEFAULT_OPTS)).toBe('TOGGLE_STAGE_MODE');
     expect(matchShortcutAction(keyEvent({ key: ' ' }), DEFAULT_OPTS)).toBe('TOGGLE_PLAYBACK');
     expect(matchShortcutAction(keyEvent({ key: '?', shiftKey: true }), DEFAULT_OPTS)).toBe(
       'OPEN_SHORTCUTS',
@@ -82,6 +84,7 @@ describe('Phase 4: Frozen V2 Shortcuts Registry (shortcuts.ts)', () => {
     expect(matchShortcutAction(keyEvent({ key: '[' }), typingOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: ']' }), typingOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: 'p' }), typingOpts)).toBeNull();
+    expect(matchShortcutAction(keyEvent({ key: 'g' }), typingOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: '?' }), typingOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: 'k', ctrlKey: true }), typingOpts)).toBe(
       'QUICK_SEARCH',
@@ -93,6 +96,7 @@ describe('Phase 4: Frozen V2 Shortcuts Registry (shortcuts.ts)', () => {
     const modalOpts: MatchShortcutOptions = { ...DEFAULT_OPTS, hasBlockingModal: true };
     expect(matchShortcutAction(keyEvent({ key: 'k', ctrlKey: true }), modalOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: 'm' }), modalOpts)).toBeNull();
+    expect(matchShortcutAction(keyEvent({ key: 'g' }), modalOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: ' ' }), modalOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: 'Escape' }), modalOpts)).toBe('DISMISS_OVERLAY');
   });

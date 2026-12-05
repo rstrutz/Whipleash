@@ -61,6 +61,7 @@ interface ScoreViewerCoreProps {
   songId: string;
   block: ScoreBlockType;
   mode: 'inline' | 'popout';
+  readOnly?: boolean;
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
@@ -117,6 +118,7 @@ export function ScoreViewerCore({
   songId,
   block,
   mode,
+  readOnly = false,
   headerSlotEl,
   initialReaderState,
   onReaderStateChange,
@@ -1030,21 +1032,23 @@ export function ScoreViewerCore({
                   {t.solo ? <Volume2 className="h-3.5 w-3.5" /> : 'S'}
                 </button>
 
-                <button
-                  type="button"
-                  data-testid={`score-track-default-${t.index}`}
-                  disabled={savingDefaultTrack}
-                  title={isDefault ? 'Saved default track' : 'Save as default track'}
-                  aria-label={isDefault ? 'Saved default track' : `Set ${t.name} as default track`}
-                  onClick={() => void handleSaveDefaultTrack(t.index)}
-                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors md:h-8 md:w-8 ${
-                    isDefault
-                      ? 'text-accent'
-                      : 'text-ink-muted hover:bg-canvas hover:text-ink-primary'
-                  }`}
-                >
-                  <Star className={`h-4 w-4 md:h-3.5 md:w-3.5 ${isDefault ? 'fill-current' : ''}`} />
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    data-testid={`score-track-default-${t.index}`}
+                    disabled={savingDefaultTrack}
+                    title={isDefault ? 'Saved default track' : 'Save as default track'}
+                    aria-label={isDefault ? 'Saved default track' : `Set ${t.name} as default track`}
+                    onClick={() => void handleSaveDefaultTrack(t.index)}
+                    className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors md:h-8 md:w-8 ${
+                      isDefault
+                        ? 'text-accent'
+                        : 'text-ink-muted hover:bg-canvas hover:text-ink-primary'
+                    }`}
+                  >
+                    <Star className={`h-4 w-4 md:h-3.5 md:w-3.5 ${isDefault ? 'fill-current' : ''}`} />
+                  </button>
+                )}
               </div>
             );
           })}
@@ -1066,15 +1070,15 @@ export function ScoreViewerCore({
       data-playing={String(isPlaying)}
       className={
         mode === 'inline'
-          ? 'flex min-w-0 flex-col rounded-lg border border-border-subtle bg-canvas'
-          : 'flex h-full min-h-0 min-w-0 flex-col bg-canvas'
+          ? 'flex min-w-0 flex-col rounded-lg border border-border-subtle bg-canvas print:block print:h-auto print:overflow-visible print:border-0 print:bg-white'
+          : 'flex h-full min-h-0 min-w-0 flex-col bg-canvas print:block print:h-auto print:overflow-visible print:border-0 print:bg-white'
       }
     >
       {headerSlotEl ? createPortal(headerControls, headerSlotEl) : null}
 
       {/* Compact Practice Controls Bar */}
       <div
-        className={`shrink-0 space-y-2 border-b border-border-subtle bg-surface-1/80 px-2.5 py-2 ${
+        className={`no-print shrink-0 space-y-2 border-b border-border-subtle bg-surface-1/80 px-2.5 py-2 ${
           mode === 'inline' ? 'rounded-t-lg' : ''
         }`}
       >
@@ -1416,10 +1420,11 @@ export function ScoreViewerCore({
       {/* Engraved Score Surface */}
       <div
         ref={scrollContainerRef}
+        data-stage-scroll-surface="true"
         onScroll={(e) => {
           onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop });
         }}
-        className={`alphatab-surface relative min-w-0 overflow-auto ${
+        className={`alphatab-surface relative min-w-0 overflow-auto print:block print:h-auto print:max-h-none print:overflow-visible print:bg-white print:p-0 ${
           mode === 'inline'
             ? 'max-h-[70dvh] min-h-[240px] w-full rounded-b-lg bg-canvas p-2'
             : 'min-h-0 flex-1 bg-canvas p-2'

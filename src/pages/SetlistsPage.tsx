@@ -1,17 +1,33 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Copy, ListMusic, Pencil, Plus, Share2, Trash2, Upload } from 'lucide-react';
+import {
+  Copy,
+  ListMusic,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Share2,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { useOverlay } from '../context/OverlayContext';
 import { useSetlists, useSongs } from '../db/hooks';
 import type { Setlist, Song } from '../db/schema';
 import { duplicateSetlist } from '../db/mutations';
+import { useIsDesktop } from '../hooks/useMediaQuery';
 import { formatUserError } from '../utils/errors';
+import {
+  analyzeSetlist,
+  formatSetDurationEnglish,
+  formatSongCountEnglish,
+} from '../utils/setlistIntelligence';
 import { ShareModal } from '../components/ShareModal';
 import { DeleteSetlistModal, SetlistModal } from '../components/setlists/SetlistModal';
 import { DropdownMenu, type DropdownMenuItem } from '../components/ui/DropdownMenu';
 
 export function SetlistsPage() {
   const navigate = useNavigate();
+  const isDesktop = useIsDesktop();
   const setlists = useSetlists();
   const songs = useSongs();
   const { triggerImportPicker } = useOverlay();
@@ -88,7 +104,7 @@ export function SetlistsPage() {
                 onClick={toggle}
                 aria-label="New setlist or import"
                 {...ariaProps}
-                className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
               >
                 <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                 <span>New Setlist</span>
@@ -141,18 +157,34 @@ export function SetlistsPage() {
           ) : (
             <div className="space-y-2.5">
               {setlists.map((setlist) => {
-                let songCount = 0;
-                let deletedCount = 0;
-                let dividerCount = 0;
-                for (const item of setlist.items) {
-                  if (item.type === 'divider') {
-                    dividerCount += 1;
-                  } else if (activeSongMap.has(item.songId)) {
-                    songCount += 1;
-                  } else {
-                    deletedCount += 1;
-                  }
-                }
+                const summary = analyzeSetlist(setlist, activeSongMap);
+                const dividerCount = setlist.items.filter((i) => i.type === 'divider').length;
+
+                const mobileRowOverflowItems: DropdownMenuItem[] = [
+                  {
+                    id: 'rename',
+                    label: 'Rename Setlist',
+                    icon: <Pencil className="h-3.5 w-3.5 text-ink-secondary" />,
+                    onSelect: () => {
+                      setEditingSetlist(setlist);
+                      setModalOpen(true);
+                    },
+                  },
+                  {
+                    id: 'duplicate',
+                    label: 'Duplicate Setlist',
+                    icon: <Copy className="h-3.5 w-3.5 text-ink-secondary" />,
+                    onSelect: () => void handleDuplicate(setlist.id),
+                  },
+                  {
+                    id: 'delete',
+                    label: 'Delete Setlist',
+                    icon: <Trash2 className="h-3.5 w-3.5" />,
+                    danger: true,
+                    separatorBefore: true,
+                    onSelect: () => setDeletingSetlist(setlist),
+                  },
+                ];
 
                 return (
                   <div
@@ -167,16 +199,21 @@ export function SetlistsPage() {
                         {setlist.name}
                       </h2>
                       <span className="shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[11px] text-ink-secondary tabular-nums ring-1 ring-border-subtle">
-                        {songCount} {songCount === 1 ? 'song' : 'songs'}
+                        {formatSongCountEnglish(summary.totalPlayableCount)}
                       </span>
+                      {summary.totalKnownDurationSeconds > 0 && (
+                        <span className="hidden shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[11px] text-ink-secondary tabular-nums ring-1 ring-border-subtle sm:inline">
+                          {formatSetDurationEnglish(summary.totalKnownDurationSeconds)}
+                        </span>
+                      )}
                       {dividerCount > 0 && (
-                        <span className="hidden shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[11px] text-accent tabular-nums ring-1 ring-accent-border sm:inline">
+                        <span className="hidden shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[11px] text-accent tabular-nums ring-1 ring-accent-border md:inline">
                           {dividerCount} {dividerCount === 1 ? 'section' : 'sections'}
                         </span>
                       )}
-                      {deletedCount > 0 && (
-                        <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-ink-secondary">
-                          {deletedCount} deleted
+                      {summary.deletedCount > 0 && (
+                        <span className="hidden shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-ink-secondary sm:inline">
+                          {summary.deletedCount} deleted
                         </span>
                       )}
                     </Link>
@@ -187,40 +224,62 @@ export function SetlistsPage() {
                         onClick={() => setSharingSetlistId(setlist.id)}
                         aria-label={`Share setlist ${setlist.name}`}
                         title="Share setlist"
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8"
                       >
-                        <Share2 className="h-3.5 w-3.5" />
+                        <Share2 className="h-4 w-4 md:h-3.5 md:w-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingSetlist(setlist);
-                          setModalOpen(true);
-                        }}
-                        aria-label={`Edit setlist ${setlist.name}`}
-                        title="Rename setlist"
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-8 md:w-8"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDuplicate(setlist.id)}
-                        aria-label={`Duplicate setlist ${setlist.name}`}
-                        title="Duplicate setlist"
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeletingSetlist(setlist)}
-                        aria-label={`Delete setlist ${setlist.name}`}
-                        title="Delete setlist"
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-danger md:h-8 md:w-8"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+
+                      {isDesktop ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSetlist(setlist);
+                              setModalOpen(true);
+                            }}
+                            aria-label={`Edit setlist ${setlist.name}`}
+                            title="Rename setlist"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDuplicate(setlist.id)}
+                            aria-label={`Duplicate setlist ${setlist.name}`}
+                            title="Duplicate setlist"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingSetlist(setlist)}
+                            aria-label={`Delete setlist ${setlist.name}`}
+                            title="Delete setlist"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-danger"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      ) : (
+                        <DropdownMenu
+                          align="right"
+                          menuLabel={`More actions for ${setlist.name}`}
+                          items={mobileRowOverflowItems}
+                          trigger={({ toggle, ariaProps }) => (
+                            <button
+                              type="button"
+                              onClick={toggle}
+                              aria-label={`More actions for ${setlist.name}`}
+                              {...ariaProps}
+                              className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                            >
+                              <MoreHorizontal className="h-4.5 w-4.5" />
+                            </button>
+                          )}
+                        />
+                      )}
                     </div>
                   </div>
                 );

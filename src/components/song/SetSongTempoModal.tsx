@@ -17,14 +17,20 @@ import { Modal } from '../ui/Modal';
 
 interface SetSongTempoModalProps {
   song: Song;
+  readOnly?: boolean;
   onClose: () => void;
 }
 
 /**
  * Song-Native Tempo setup modal opened when clicking Metronome or pressing `M`
  * on a song that has no `metadata.bpm` yet (strictly conditionally mounted when open).
+ * In Stage Mode (`readOnly`), starts an ephemeral session click with ZERO Dexie writes.
  */
-export function SetSongTempoModal({ song, onClose }: SetSongTempoModalProps) {
+export function SetSongTempoModal({
+  song,
+  readOnly = false,
+  onClose,
+}: SetSongTempoModalProps) {
   const initialMeter = parseTimeSignature(song.metadata.timeSignature).label;
   const [bpmDraft, setBpmDraft] = useState<string>(
     song.metadata.bpm !== undefined ? String(song.metadata.bpm) : String(DEFAULT_METRONOME_BPM),
@@ -66,6 +72,13 @@ export function SetSongTempoModal({ song, onClose }: SetSongTempoModalProps) {
     setErrorMsg(null);
 
     try {
+      if (readOnly) {
+        // Ephemeral Stage Mode click: NEVER write to Dexie or flip localDirty
+        await metronomeEngine.start(cleanBpm, cleanMeter);
+        onClose();
+        return;
+      }
+
       // Start Web Audio inside the direct user gesture before awaiting IndexedDB
       const startPromise = startAfterSave
         ? metronomeEngine.start(cleanBpm, cleanMeter)
@@ -78,7 +91,7 @@ export function SetSongTempoModal({ song, onClose }: SetSongTempoModalProps) {
       await startPromise;
       onClose();
     } catch (err) {
-      setErrorMsg(formatUserError(err, 'Failed to save song tempo.'));
+      setErrorMsg(formatUserError(err, readOnly ? 'Failed to start metronome.' : 'Failed to save song tempo.'));
     } finally {
       setSaving(false);
     }
@@ -88,8 +101,12 @@ export function SetSongTempoModal({ song, onClose }: SetSongTempoModalProps) {
     <Modal
       open
       onClose={onClose}
-      title="Set Song Tempo"
-      description={song.title}
+      title={readOnly ? 'Session Metronome' : 'Set Song Tempo'}
+      description={
+        readOnly
+          ? `${song.title} · Stage Mode (ephemeral, won't save to song)`
+          : song.title
+      }
       size="sm"
       mobileSheet
       initialFocusRef={bpmInputRef}
@@ -97,26 +114,30 @@ export function SetSongTempoModal({ song, onClose }: SetSongTempoModalProps) {
       testId="set-song-tempo-modal"
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <button
-            type="button"
-            data-testid="set-tempo-save-only-btn"
-            disabled={saving || !isBpmValid}
-            onClick={() => void commitTempo(false)}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:opacity-45 md:min-h-[36px]"
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>Save Only</span>
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              data-testid="set-tempo-save-only-btn"
+              disabled={saving || !isBpmValid}
+              onClick={() => void commitTempo(false)}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:opacity-45 md:min-h-[36px]"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>Save Only</span>
+            </button>
+          )}
 
           <button
             type="button"
-            data-testid="set-tempo-save-start-btn"
+            data-testid={readOnly ? 'set-tempo-start-ephemeral-btn' : 'set-tempo-save-start-btn'}
             disabled={saving || !isBpmValid}
             onClick={() => void commitTempo(true)}
             className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-45 sm:flex-initial md:min-h-[36px]"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
-            <span>{saving ? 'Saving…' : 'Save & Start'}</span>
+            <span>
+              {readOnly ? (saving ? 'Starting…' : 'Start Click') : saving ? 'Saving…' : 'Save & Start'}
+            </span>
           </button>
         </div>
       }

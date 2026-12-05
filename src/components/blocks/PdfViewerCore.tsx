@@ -97,6 +97,7 @@ function PdfPageSlot({
  */
 export function PdfViewerCore({
   mediaId,
+  title,
   mode,
   headerSlotEl,
   initialReaderState,
@@ -419,19 +420,30 @@ export function PdfViewerCore({
     <div
       className={
         mode === 'inline'
-          ? 'flex min-w-0 flex-col overflow-hidden rounded-lg border border-border-subtle bg-canvas'
-          : 'flex h-full min-h-0 min-w-0 flex-col bg-canvas'
+          ? 'flex min-w-0 flex-col overflow-hidden rounded-lg border border-border-subtle bg-canvas print:border-0 print:bg-white'
+          : 'flex h-full min-h-0 min-w-0 flex-col bg-canvas print:bg-white'
       }
     >
       {headerSlotEl ? createPortal(controls, headerSlotEl) : null}
 
+      {/* Clean 1-line attached-file note for @media print (virtualized canvases excluded) */}
+      <p
+        data-testid="pdf-print-note"
+        className="hidden py-1 text-xs text-black print:block"
+      >
+        Attached PDF: {mediaMeta?.name || title}
+        {numPages > 0 ? ` (${numPages} ${numPages === 1 ? 'page' : 'pages'})` : ''} — open in
+        Whipleash to view or print full PDF.
+      </p>
+
       <div
         ref={setScrollRoot}
+        data-stage-scroll-surface="true"
         onScroll={(e) => {
           onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop });
         }}
         data-night-paper={String(applyNightPaper)}
-        className={`${applyNightPaper ? 'pdf-night-paper ' : ''}${
+        className={`print:hidden ${applyNightPaper ? 'pdf-night-paper ' : ''}${
           mode === 'inline'
             ? 'max-h-[70dvh] min-h-[260px] w-full overflow-x-auto overflow-y-auto bg-inset p-3'
             : 'min-h-0 flex-1 overflow-x-auto overflow-y-auto bg-inset p-3'

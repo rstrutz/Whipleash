@@ -22,6 +22,7 @@ interface SortableBlockCardProps {
   isPoppedOut: boolean;
   popOutPaneLabel?: string | null;
   isDesktop: boolean;
+  readOnly?: boolean;
   onToggleCollapse: (blockId: string) => void;
   onDelete: (blockId: string) => void;
   onPopOut: (blockId: string) => void;
@@ -38,6 +39,7 @@ export function SortableBlockCard({
   isPoppedOut,
   popOutPaneLabel = null,
   isDesktop,
+  readOnly = false,
   onToggleCollapse,
   onDelete,
   onPopOut,
@@ -53,7 +55,7 @@ export function SortableBlockCard({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: block.id });
+  } = useSortable({ id: block.id, disabled: readOnly });
 
   const isUnknown = isUnknownSongBlock(block);
   const { Icon, label, badgeClass } = getElementMeta(block);
@@ -81,6 +83,14 @@ export function SortableBlockCard({
     }
   };
 
+  // Flush any pending block title edit immediately when entering Stage Mode readOnly lockout
+  useEffect(() => {
+    if (readOnly && titleDirtyRef.current) {
+      commitTitle();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly]);
+
   const cardStyle = {
     transform: CSS.Translate.toString(transform),
     transition,
@@ -94,7 +104,9 @@ export function SortableBlockCard({
       data-block-type={block.type}
       onPointerDownCapture={() => onInteract(block.id)}
       onFocusCapture={() => onInteract(block.id)}
-      className={`min-w-0 rounded-xl border bg-surface-1 transition-all ${
+      className={`min-w-0 rounded-xl border bg-surface-1 transition-all print:rounded-none print:border-0 print:border-b print:border-black print:bg-white print:shadow-none ${
+        isPoppedOut ? 'print:hidden ' : ''
+      }${
         isDragging
           ? 'border-accent-border opacity-35 shadow-lg ring-1 ring-accent-border'
           : isPoppedOut
@@ -103,22 +115,24 @@ export function SortableBlockCard({
       }`}
     >
       {/* Single Merged Card Header (zero stacked/double toolbars) */}
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-b border-border-subtle px-2 py-1.5 sm:px-2.5">
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          aria-label={`Drag to reorder ${block.title || defaultLabel}`}
-          title="Drag to reorder element"
-          style={{
-            touchAction: 'none',
-            userSelect: 'none',
-            WebkitUserSelect: 'none',
-          }}
-          className="grip-handle flex h-11 w-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary active:cursor-grabbing active:text-accent md:h-8 md:w-8"
-        >
-          <GripVertical className="h-4 w-4" />
-        </button>
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-b border-border-subtle px-2 py-1.5 sm:px-2.5 print:border-b print:border-black/40 print:px-0">
+        {!readOnly && (
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            aria-label={`Drag to reorder ${block.title || defaultLabel}`}
+            title="Drag to reorder element"
+            style={{
+              touchAction: 'none',
+              userSelect: 'none',
+              WebkitUserSelect: 'none',
+            }}
+            className="no-print grip-handle flex h-11 w-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary active:cursor-grabbing active:text-accent md:h-8 md:w-8"
+          >
+            <GripVertical className="h-4 w-4" />
+          </button>
+        )}
 
         <span
           title={label}
@@ -128,8 +142,8 @@ export function SortableBlockCard({
           <span className="hidden sm:inline">{label}</span>
         </span>
 
-        {isUnknown ? (
-          <span className="min-w-0 flex-1 truncate px-1.5 py-0.5 text-[13px] font-medium text-ink-secondary">
+        {isUnknown || readOnly ? (
+          <span className="min-w-0 flex-1 truncate px-1.5 py-0.5 text-[13px] font-semibold text-ink-primary">
             {block.title || defaultLabel}
           </span>
         ) : (
@@ -153,12 +167,12 @@ export function SortableBlockCard({
         )}
 
         {/* Merged Right Controls: Portaled Element Controls + Pop-Out + Collapse + Immediate Delete */}
-        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
+        <div className="no-print ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
           {!collapsed && !isPoppedOut && (
             <div ref={setHeaderSlotEl} className="flex min-w-0 max-w-full flex-wrap items-center gap-1" />
           )}
 
-          {!isPoppedOut ? (
+          {!isPoppedOut && (
             <button
               type="button"
               data-testid={`block-popout-btn-${block.id}`}
@@ -179,18 +193,6 @@ export function SortableBlockCard({
                 </>
               )}
             </button>
-          ) : (
-            <button
-              type="button"
-              data-testid={`block-header-dock-btn-${block.id}`}
-              onClick={() => onDockBlock(block.id)}
-              title="Dock back inline"
-              aria-label={`Dock ${block.title || defaultLabel} inline`}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-md bg-accent-soft px-2 py-1 text-[11px] font-medium text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px]"
-            >
-              <PanelRightClose className="h-3.5 w-3.5" />
-              <span>Dock</span>
-            </button>
           )}
 
           <button
@@ -208,16 +210,18 @@ export function SortableBlockCard({
             )}
           </button>
 
-          <button
-            type="button"
-            data-testid={`block-delete-btn-${block.id}`}
-            onClick={() => onDelete(block.id)}
-            aria-label={`Delete ${block.title || defaultLabel}`}
-            title="Delete element (5s Undo)"
-            className="flex h-11 w-11 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-danger-soft hover:text-danger md:h-7 md:w-7"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              data-testid={`block-delete-btn-${block.id}`}
+              onClick={() => onDelete(block.id)}
+              aria-label={`Delete ${block.title || defaultLabel}`}
+              title="Delete element (5s Undo)"
+              className="flex h-11 w-11 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-danger-soft hover:text-danger md:h-7 md:w-7"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 

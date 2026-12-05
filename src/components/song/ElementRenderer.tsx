@@ -71,6 +71,7 @@ export function ElementRenderer({
           song={song}
           block={block}
           defaultEdit={defaultEdit}
+          readOnly={readOnly}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}
@@ -82,6 +83,7 @@ export function ElementRenderer({
           song={song}
           block={block}
           defaultEdit={defaultEdit}
+          readOnly={readOnly}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}
@@ -93,6 +95,7 @@ export function ElementRenderer({
           song={song}
           block={block}
           defaultEdit={defaultEdit}
+          readOnly={readOnly}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}
@@ -104,6 +107,7 @@ export function ElementRenderer({
           song={song}
           block={block}
           defaultEdit={defaultEdit}
+          readOnly={readOnly}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}
@@ -115,6 +119,7 @@ export function ElementRenderer({
           song={song}
           block={block}
           mode={mode}
+          readOnly={readOnly}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}
@@ -138,6 +143,7 @@ export function ElementRenderer({
           song={song}
           block={block}
           defaultEdit={defaultEdit}
+          readOnly={readOnly}
           headerSlotEl={headerSlotEl}
         />
       );

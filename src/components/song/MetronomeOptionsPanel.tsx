@@ -28,6 +28,7 @@ const SUBDIVISION_OPTIONS: Array<{ value: MetronomeSubdivision; label: string }>
 
 interface MetronomeOptionsBodyProps {
   song: Song;
+  readOnly?: boolean;
   onClose?: () => void;
   showHeader?: boolean;
 }
@@ -43,6 +44,7 @@ interface MetronomeOptionsBodyProps {
  */
 export function MetronomeOptionsBody({
   song,
+  readOnly = false,
   onClose,
   showHeader = false,
 }: MetronomeOptionsBodyProps) {
@@ -53,7 +55,9 @@ export function MetronomeOptionsBody({
   );
 
   const [liveBpm, setLiveBpm] = useState<number>(
-    song.metadata.bpm ?? DEFAULT_METRONOME_BPM,
+    readOnly
+      ? snap.bpm
+      : (song.metadata.bpm ?? DEFAULT_METRONOME_BPM),
   );
   const [tapPulse, setTapPulse] = useState(false);
 
@@ -61,8 +65,12 @@ export function MetronomeOptionsBody({
   const quickTuneTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setLiveBpm(song.metadata.bpm ?? DEFAULT_METRONOME_BPM);
-  }, [song.id, song.metadata.bpm]);
+    if (readOnly) {
+      setLiveBpm(metronomeEngine.getSnapshot().bpm);
+    } else {
+      setLiveBpm(song.metadata.bpm ?? DEFAULT_METRONOME_BPM);
+    }
+  }, [song.id, song.metadata.bpm, readOnly]);
 
   const flushQuickTune = useCallback(() => {
     if (quickTuneTimerRef.current !== null) {
@@ -87,6 +95,7 @@ export function MetronomeOptionsBody({
     const next = clampBpm(liveBpm + delta);
     setLiveBpm(next);
     metronomeEngine.setLiveBpm(next);
+    if (readOnly) return;
     quickTunePendingRef.current = { songId: song.id, bpm: next };
     if (quickTuneTimerRef.current !== null) {
       window.clearTimeout(quickTuneTimerRef.current);
@@ -98,15 +107,22 @@ export function MetronomeOptionsBody({
 
   const { handleTapPointerDown } = useTapTempo({
     songId: song.id,
-    persistToSong: true,
+    persistToSong: !readOnly,
     onBpmSample: (sampled) => {
       setLiveBpm(sampled);
     },
   });
 
-  const activeMeter = parseTimeSignature(song.metadata.timeSignature).label;
+  const activeMeter = readOnly
+    ? snap.timeSignature
+    : parseTimeSignature(song.metadata.timeSignature).label;
 
   const handleSelectMeter = (nextSig: string) => {
+    if (readOnly) {
+      metronomeEngine.setLiveMeter(nextSig);
+      return;
+    }
+
     if (song.metadata.bpm === undefined) {
       // Never silently stamp a stale/default BPM onto an unset-BPM song
       metronomeEngine.syncSongTempo(undefined, nextSig);
@@ -137,7 +153,9 @@ export function MetronomeOptionsBody({
               <span className="tabular-nums">{activeMeter}</span>
             </p>
             <p className="text-[11px] text-ink-secondary">
-              Closing options never stops the click
+              {readOnly
+                ? "Stage Mode · Ephemeral (won't modify song)"
+                : 'Closing options never stops the click'}
             </p>
           </div>
           {onClose && (
@@ -344,6 +362,7 @@ export function MetronomeOptionsBody({
 
 interface MobileMetronomeOptionsSheetProps {
   song: Song;
+  readOnly?: boolean;
   onClose: () => void;
 }
 
@@ -352,6 +371,7 @@ interface MobileMetronomeOptionsSheetProps {
  */
 export function MobileMetronomeOptionsSheet({
   song,
+  readOnly = false,
   onClose,
 }: MobileMetronomeOptionsSheetProps) {
   return (
@@ -359,14 +379,18 @@ export function MobileMetronomeOptionsSheet({
       open
       onClose={onClose}
       title="Metronome Options"
-      description={`${song.title} · Closing never stops the click`}
+      description={
+        readOnly
+          ? `${song.title} · Stage Mode (ephemeral, won't modify song)`
+          : `${song.title} · Closing never stops the click`
+      }
       size="sm"
       mobileSheet
       modalId="metronome-options-sheet"
       testId="metronome-options-sheet"
     >
       <div className="pb-3 md:pb-0">
-        <MetronomeOptionsBody song={song} />
+        <MetronomeOptionsBody song={song} readOnly={readOnly} />
       </div>
     </Modal>
   );

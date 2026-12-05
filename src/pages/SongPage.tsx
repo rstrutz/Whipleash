@@ -28,6 +28,7 @@ import {
   PanelLeftOpen,
   Paperclip,
   Plus,
+  Printer,
   Share2,
   StickyNote,
   Trash2,
@@ -35,11 +36,10 @@ import {
   Upload,
   Video,
 } from 'lucide-react';
-import { useAllTags, useFolders, useSetlist, useSetlists, useSong, useSongs } from '../db/hooks';
+import { useAllTags, useFolders, useSetlist, useSong, useSongs } from '../db/hooks';
 import type { Setlist, Song, SongBlock } from '../db/schema';
 import {
   addSongBlock,
-  addSongsToSetlist,
   deleteSong,
   findActiveSetlistsReferencingSong,
   updateSongTitle,
@@ -48,7 +48,11 @@ import { formatFileSize, saveMediaFile } from '../db/media';
 import { LARGE_MEDIA_THRESHOLD_BYTES } from '../sync/syncMedia';
 import { useLibraryFilter } from '../context/LibraryFilterContext';
 import { useMusicPrefs } from '../context/MusicPrefsContext';
-import { useOverlay } from '../context/OverlayContext';
+import {
+  useOverlay,
+  useRegisterStageHudRestore,
+  useRegisterStageModeExit,
+} from '../context/OverlayContext';
 import { SongAudioPoolProvider } from '../context/SongAudioPoolContext';
 import { SongTransposeProvider, useSongTranspose } from '../context/SongTransposeContext';
 import { isTypingTarget } from '../config/shortcuts';
@@ -57,6 +61,7 @@ import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../hooks/useMediaObjectUrl';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { useSidebarState } from '../hooks/useSidebarState';
+import { useStagePedalEngine } from '../hooks/useStagePedalEngine';
 import type { BlockReaderState } from '../types/readerState';
 import {
   audioCoordinator,
@@ -69,6 +74,9 @@ import {
   readPopOutSplitRatio,
   writePopOutSplitRatio,
 } from '../utils/libraryState';
+import { readStagePedalMode, writeStagePedalMode, type StagePedalMode } from '../utils/stagePrefs';
+import type { StageScrollSurface } from '../utils/stagePedal';
+import { wakeLockController } from '../utils/wakeLock';
 import {
   computeLibraryTraversal,
   computeSetlistTraversal,
@@ -81,6 +89,7 @@ import { DropdownMenu, type DropdownMenuItem } from '../components/ui/DropdownMe
 import { Modal } from '../components/ui/Modal';
 import { AudioLoopUndoToast } from '../components/blocks/AudioSavedLoopsBar';
 import { BlockStack } from '../components/blocks/BlockStack';
+import { AddSongToSetlistModal } from '../components/setlists/AddSongToSetlistModal';
 import { MobileMetronomeOptionsSheet } from '../components/song/MetronomeOptionsPanel';
 import { ResizableSongSidebar } from '../components/song/ResizableSongSidebar';
 import { SetSongTempoModal } from '../components/song/SetSongTempoModal';
@@ -91,6 +100,7 @@ import {
   SongMetadataStrip,
 } from '../components/song/SongMetadataStrip';
 import { SongMetronomeSlot } from '../components/song/SongMetronomeSlot';
+import { StageHud } from '../components/song/StageHud';
 import { BakeTransposeUndoToast, SongTransposeTrigger } from '../components/song/SongTransposeBar';
 import { UniversalPopOut, type PopOutState } from '../components/song/UniversalPopOut';
 import {
@@ -112,6 +122,55 @@ const INITIAL_POPOUT_STATE: PopOutState = {
 interface SongLocationState {
   fromLibrary?: boolean;
   orderedSongIds?: string[];
+  startStage?: boolean;
+}
+
+function SongPrintHeader({
+  song,
+  activeGigCue,
+}: {
+  song: Song;
+  activeGigCue?: string;
+}) {
+  const { capoFret, soundedKeyDisplay, shapeKeyDisplay, startingNoteDisplay } =
+    useSongTranspose();
+  const meta = song.metadata;
+  const effectiveCapo = capoFret > 0 ? capoFret : meta.capo && meta.capo > 0 ? meta.capo : 0;
+
+  const bits: string[] = [];
+  if (meta.tuning) bits.push(meta.tuning);
+  if (meta.key) bits.push(`Key ${soundedKeyDisplay ?? meta.key}`);
+  if (effectiveCapo > 0) {
+    bits.push(
+      capoFret > 0 && shapeKeyDisplay
+        ? `Capo ${effectiveCapo} (Play ${shapeKeyDisplay})`
+        : `Capo ${effectiveCapo}`,
+    );
+  }
+  if (meta.bpm !== undefined) bits.push(`${meta.bpm} BPM`);
+  if (meta.timeSignature) bits.push(meta.timeSignature);
+  if (meta.duration) bits.push(meta.duration);
+  if (startingNoteDisplay) bits.push(`Start: ${startingNoteDisplay}`);
+
+  return (
+    <header
+      data-testid="song-print-header"
+      className="hidden border-b-2 border-black pb-3 mb-4 text-black print:block"
+    >
+      <div className="flex items-baseline justify-between gap-4">
+        <h1 className="text-2xl font-bold tracking-tight text-black">{song.title}</h1>
+        {meta.artist && <span className="text-sm font-medium text-black">{meta.artist}</span>}
+      </div>
+      {bits.length > 0 && (
+        <p className="mt-1 text-xs font-medium text-black">{bits.join(' · ')}</p>
+      )}
+      {activeGigCue && (
+        <p className="mt-1.5 border border-black px-2 py-1 text-xs font-bold text-black">
+          Cue: {activeGigCue}
+        </p>
+      )}
+    </header>
+  );
 }
 
 function MobileCompactSummaryLabel({
@@ -141,17 +200,26 @@ export function SongPage() {
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
   const { userSidebarOpen, toggleSidebar, sidebarWidth, setSidebarWidth } = useSidebarState();
-  const { showGlobalNotice, openImportFile, hasBlockingModal } = useOverlay();
+  const {
+    stageModeActive,
+    setStageModeActive,
+    showGlobalNotice,
+    openImportFile,
+    hasBlockingModal,
+  } = useOverlay();
 
   const fromSetlistId = searchParams.get('fromSetlist');
-  const activeItemId = searchParams.get('itemId');
+  const activeItemId = searchParams.get('item') ?? searchParams.get('itemId');
 
   const song = useSong(id);
   const activeSetlist = useSetlist(fromSetlistId ?? undefined);
-  const setlists = useSetlists();
   const folders = useFolders();
   const songs = useSongs();
   const allTags = useAllTags(songs);
+
+  // Stage Mode UI state (in-place zero-remount)
+  const [stageHudHidden, setStageHudHidden] = useState(false);
+  const [pedalMode, setPedalMode] = useState<StagePedalMode>(readStagePedalMode);
 
   const {
     activeFolderId,
@@ -193,6 +261,8 @@ export function SongPage() {
   const scoreInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mainScrollRef = useRef<HTMLDivElement>(null);
+  const popOutRootRef = useRef<HTMLDivElement>(null);
+  const lastInteractedSurfaceRef = useRef<StageScrollSurface>('main');
 
   // Universal Pop-Out state machine & Song-scoped reader continuity
   const [popOut, setPopOut] = useState<PopOutState>(INITIAL_POPOUT_STATE);
@@ -252,11 +322,39 @@ export function SongPage() {
     audioCoordinator.pauseChannel('media');
   }, [id, activeItemId]);
 
-  // Stop metronome cleanly if the navigated song does not exist
+  // Stop metronome & exit Stage Mode cleanly if the navigated song does not exist
   useEffect(() => {
     if (song === null) {
       metronomeEngine.stop();
+      wakeLockController.release();
+      setStageHudHidden(false);
+      setStageModeActive(false);
     }
+  }, [song, setStageModeActive]);
+
+  // Keep Metronome tempo synced across song-to-song transitions even when Stage HUD is hidden
+  const lastSyncedTempoRef = useRef<{
+    songId: string;
+    bpm: number | undefined;
+    timeSignature: string | undefined;
+  } | null>(null);
+  useEffect(() => {
+    if (!song) return;
+    const prev = lastSyncedTempoRef.current;
+    if (
+      prev &&
+      prev.songId === song.id &&
+      prev.bpm === song.metadata.bpm &&
+      prev.timeSignature === song.metadata.timeSignature
+    ) {
+      return;
+    }
+    lastSyncedTempoRef.current = {
+      songId: song.id,
+      bpm: song.metadata.bpm,
+      timeSignature: song.metadata.timeSignature,
+    };
+    metronomeEngine.syncSongTempo(song.metadata.bpm, song.metadata.timeSignature);
   }, [song]);
 
   // Keep lastMediaTargetId synchronized whenever an AudioBlock or ScoreBlock plays on 'media'
@@ -268,12 +366,81 @@ export function SongPage() {
     });
   }, []);
 
-  // Stop both media and click channels when leaving SongPage completely
+  // Stop both media and click channels + release Wake Lock & exit Stage Mode when leaving SongPage
   useEffect(() => {
     return () => {
       audioCoordinator.stopAll();
+      wakeLockController.release();
+      setStageModeActive(false);
     };
+  }, [setStageModeActive]);
+
+  // Stage Mode zero-remount entry & exit handlers
+  const enterStageMode = useCallback(() => {
+    // Acquire Screen Wake Lock synchronously inside the user gesture
+    wakeLockController.acquire();
+    flushTitle();
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setMobileInfoSheetOpen(false);
+    setMobileAddSheetOpen(false);
+    setMobileMoreSheetOpen(false);
+    setAddToSetlistOpen(false);
+    setShareOpen(false);
+    setConfirmDeleteOpen(false);
+    setSetTempoModalOpen(false);
+    setMetronomeOptionsOpen(false);
+    setStageHudHidden(false);
+    setStageModeActive(true);
+  }, [flushTitle, setStageModeActive]);
+
+  const exitStageMode = useCallback(() => {
+    wakeLockController.release();
+    setStageHudHidden(false);
+    setStageModeActive(false);
+    setSetTempoModalOpen(false);
+    setMetronomeOptionsOpen(false);
+    if (song) {
+      metronomeEngine.syncSongTempo(song.metadata.bpm, song.metadata.timeSignature);
+    }
+  }, [setStageModeActive, song]);
+
+  const handleToggleStageMode = useCallback(() => {
+    if (!song) return;
+    if (stageModeActive) {
+      exitStageMode();
+    } else {
+      enterStageMode();
+    }
+  }, [song, stageModeActive, enterStageMode, exitStageMode]);
+
+  const handleTogglePedalMode = useCallback(() => {
+    setPedalMode((prev) => writeStagePedalMode(prev === 'scroll' ? 'song' : 'scroll'));
   }, []);
+
+  // Auto-enter Stage Mode when navigated from SetlistDetailPage [Stage] (`location.state.startStage`)
+  useEffect(() => {
+    const locState = location.state as SongLocationState | null;
+    if (!locState?.startStage) return;
+    if (!wakeLockController.getSnapshot().wanted) {
+      wakeLockController.acquire();
+    }
+    setStageHudHidden(false);
+    setStageModeActive(true);
+    const { startStage: _consumed, ...restState } = locState;
+    void _consumed;
+    navigate(`${location.pathname}${location.search}`, {
+      replace: true,
+      state: Object.keys(restState).length > 0 ? restState : null,
+    });
+  }, [location.state, location.pathname, location.search, navigate, setStageModeActive]);
+
+  // Exact Esc Layers #6 & #7 wired into OverlayContext 7-layer unwind stack
+  useRegisterStageHudRestore(stageModeActive && stageHudHidden, () => {
+    setStageHudHidden(false);
+  });
+  useRegisterStageModeExit(stageModeActive, exitStageMode);
 
   // Reader continuity helpers
   const getReaderState = useCallback(
@@ -329,6 +496,7 @@ export function SongPage() {
   const handlePopOutBlock = useCallback(
     (blockId: string) => {
       lastInteractedBlockIdRef.current = blockId;
+      lastInteractedSurfaceRef.current = 'popout-primary';
       if (isDesktop) {
         setPopOut((prev) => {
           if (prev.mode === 'dual') {
@@ -366,6 +534,7 @@ export function SongPage() {
   const handleDockAll = useCallback(() => {
     setPopOut(INITIAL_POPOUT_STATE);
     setAutoCollapsedByPopOut(false);
+    lastInteractedSurfaceRef.current = 'main';
   }, []);
 
   const handleDockBlock = useCallback(
@@ -591,13 +760,31 @@ export function SongPage() {
     libraryOrderedSongs,
   ]);
 
+  // Resolve synced SetlistItem.note gig cue for active occurrence (duplicate-safe via itemId)
+  const activeGigCue = useMemo(() => {
+    if (!activeSetlist || !id) return undefined;
+    if (activeItemId) {
+      const exact = activeSetlist.items.find(
+        (it) => it.type === 'song' && it.id === activeItemId,
+      );
+      if (exact && exact.type === 'song' && exact.note) {
+        return exact.note;
+      }
+    }
+    const first = activeSetlist.items.find((it) => it.type === 'song' && it.songId === id);
+    return first && first.type === 'song' && first.note ? first.note : undefined;
+  }, [activeSetlist, id, activeItemId]);
+
   const navigateBack = useCallback(() => {
     flushTitle();
     audioCoordinator.stopAll();
+    wakeLockController.release();
+    setStageHudHidden(false);
+    setStageModeActive(false);
     setPopOut(INITIAL_POPOUT_STATE);
     setAutoCollapsedByPopOut(false);
     navigate(traversal?.backTo ?? '/library');
-  }, [flushTitle, navigate, traversal]);
+  }, [flushTitle, navigate, traversal, setStageModeActive]);
 
   const navigateToNeighbor = useCallback(
     (neighbor: TraversalNeighbor | null | undefined) => {
@@ -606,24 +793,41 @@ export function SongPage() {
       audioCoordinator.pauseChannel('media');
       setPopOut(INITIAL_POPOUT_STATE);
       setAutoCollapsedByPopOut(false);
+      lastInteractedSurfaceRef.current = 'main';
       navigate(neighbor.to);
     },
     [flushTitle, navigate],
   );
 
+  // 3-Profile Bluetooth Pedal Engine (active strictly inside Stage Mode)
+  useStagePedalEngine({
+    stageModeActive,
+    pedalMode,
+    popOut,
+    isDesktop,
+    lastInteractedSurfaceRef,
+    mainScrollRef,
+    popOutRootRef,
+    onPrevSong: () => navigateToNeighbor(traversal?.prev),
+    onNextSong: () => navigateToNeighbor(traversal?.next),
+  });
+
   // Shortcut `M`: Toggle Song-Native Metronome (or open SetSongTempoModal if BPM unset)
   const handleToggleMetronomeShortcut = useCallback(() => {
     if (!song) return;
-    if (metronomeEngine.getSnapshot().isPlaying) {
+    const snap = metronomeEngine.getSnapshot();
+    if (snap.isPlaying) {
       metronomeEngine.stop();
       return;
     }
     if (song.metadata.bpm !== undefined) {
-      void metronomeEngine.start(song.metadata.bpm, song.metadata.timeSignature);
+      const startBpm = stageModeActive ? snap.bpm : song.metadata.bpm;
+      const startSig = stageModeActive ? snap.timeSignature : song.metadata.timeSignature;
+      void metronomeEngine.start(startBpm, startSig);
     } else {
       setSetTempoModalOpen(true);
     }
-  }, [song]);
+  }, [song, stageModeActive]);
 
   // Shortcut `Space`: Deterministic 5-Step Media Playback Resolver (returns false on Step 5 to preserve scroll)
   const handleTogglePlaybackShortcut = useCallback((): boolean => {
@@ -659,7 +863,7 @@ export function SongPage() {
     PREV_SONG: () => navigateToNeighbor(traversal?.prev),
     NEXT_SONG: () => navigateToNeighbor(traversal?.next),
     TOGGLE_SIDEBAR: () => {
-      if (isDesktop) {
+      if (isDesktop && !stageModeActive) {
         handleSidebarToggleClick();
       }
     },
@@ -671,6 +875,7 @@ export function SongPage() {
     },
     TOGGLE_POP_OUT: handleTogglePopOutShortcut,
     TOGGLE_METRONOME: handleToggleMetronomeShortcut,
+    TOGGLE_STAGE_MODE: handleToggleStageMode,
     TOGGLE_PLAYBACK: handleTogglePlaybackShortcut,
   });
 
@@ -828,6 +1033,7 @@ export function SongPage() {
   );
 
   const handleWorkspaceDragEnter = (e: DragEvent) => {
+    if (stageModeActive) return;
     if (!Array.from(e.dataTransfer?.types ?? []).includes('Files')) return;
     e.preventDefault();
     workspaceDragDepthRef.current += 1;
@@ -835,12 +1041,14 @@ export function SongPage() {
   };
 
   const handleWorkspaceDragOver = (e: DragEvent) => {
+    if (stageModeActive) return;
     if (!Array.from(e.dataTransfer?.types ?? []).includes('Files')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   };
 
   const handleWorkspaceDragLeave = (e: DragEvent) => {
+    if (stageModeActive) return;
     if (!Array.from(e.dataTransfer?.types ?? []).includes('Files')) return;
     e.preventDefault();
     workspaceDragDepthRef.current = Math.max(0, workspaceDragDepthRef.current - 1);
@@ -850,6 +1058,7 @@ export function SongPage() {
   };
 
   const handleWorkspaceDrop = (e: DragEvent) => {
+    if (stageModeActive) return;
     if (!Array.from(e.dataTransfer?.types ?? []).includes('Files')) return;
     e.preventDefault();
     workspaceDragDepthRef.current = 0;
@@ -860,9 +1069,9 @@ export function SongPage() {
     }
   };
 
-  // Workspace-level paste auto-routing (files or YouTube URLs when not focused in an input)
+  // Workspace-level paste auto-routing (disabled in Stage Mode read-only lockout)
   useEffect(() => {
-    if (!song) return;
+    if (!song || stageModeActive) return;
     const onPaste = (e: ClipboardEvent) => {
       if (hasBlockingModal) return;
       if (isTypingTarget(document.activeElement) || isTypingTarget(e.target)) return;
@@ -897,7 +1106,7 @@ export function SongPage() {
 
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [song, hasBlockingModal, routeWorkspaceFiles, focusTopAfterInsert, showGlobalNotice]);
+  }, [song, stageModeActive, hasBlockingModal, routeWorkspaceFiles, focusTopAfterInsert, showGlobalNotice]);
 
   const handleRequestDeleteSong = async () => {
     if (!song) return;
@@ -933,21 +1142,11 @@ export function SongPage() {
     }
   };
 
-  const handleAddCurrentSongToSetlist = async (targetSetlist: Setlist) => {
-    if (!song) return;
-    setAddToSetlistOpen(false);
-    try {
-      await addSongsToSetlist(targetSetlist.id, [song.id], { [song.id]: song.title });
-      showGlobalNotice('success', `Added “${song.title}” to ${targetSetlist.name}.`);
-    } catch (err) {
-      setPageError(formatUserError(err, 'Failed to add song to setlist.'));
-    }
-  };
-
   const currentFolder =
     song?.folderId ? folders.find((f) => f.id === song.folderId) ?? null : null;
   const allTagSuggestions = allTags.map((t) => t.label);
-  const showDesktopSidebar = isDesktop && userSidebarOpen && !autoCollapsedByPopOut;
+  const showDesktopSidebar =
+    isDesktop && userSidebarOpen && !autoCollapsedByPopOut && !stageModeActive;
 
   const poppedOutBlockIds = useMemo(() => {
     const set = new Set<string>();
@@ -1082,6 +1281,13 @@ export function SongPage() {
           onSelect: () => setAddToSetlistOpen(true),
         },
         {
+          id: 'print-song',
+          label: 'Print Song Sheet',
+          icon: <Printer className="h-3.5 w-3.5 text-ink-secondary" />,
+          onSelect: () => window.print(),
+          testId: 'song-print-btn',
+        },
+        {
           id: 'delete-song',
           label: 'Move Song to Bin',
           icon: <Trash2 className="h-3.5 w-3.5" />,
@@ -1096,8 +1302,14 @@ export function SongPage() {
   const isDesktopNonFullscreenDual =
     isDesktop && popOut.mode === 'dual' && !popOut.isFullscreen;
 
+  const stageTopOffsetPx =
+    stageModeActive && !stageHudHidden ? (isDesktop ? 48 : 52) : 0;
+
   return (
-    <div className="flex h-full w-full overflow-hidden bg-canvas text-ink-primary">
+    <div
+      data-stage-mode={String(stageModeActive)}
+      className="print-flow-root flex h-full w-full overflow-hidden bg-canvas text-ink-primary"
+    >
       {showDesktopSidebar && id && (
         <ResizableSongSidebar
           activeSongId={id}
@@ -1113,7 +1325,7 @@ export function SongPage() {
         onDragOver={handleWorkspaceDragOver}
         onDragLeave={handleWorkspaceDragLeave}
         onDrop={handleWorkspaceDrop}
-        className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
+        className="print-flow-root relative flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
       >
         {song === undefined ? (
           <div className="flex flex-1 items-center justify-center text-xs text-ink-secondary">
@@ -1178,11 +1390,29 @@ export function SongPage() {
                 tabIndex={-1}
               />
 
-            {/* DESKTOP SONG HEADER (>= 768px) */}
-            {isDesktop ? (
+            {/* HEADER SLOT: Pinned Stage HUD OR Desktop/Mobile Song Header (Fixed JSX slot -> zero remount) */}
+            {stageModeActive ? (
+              <StageHud
+                song={song}
+                isDesktop={isDesktop}
+                hudHidden={stageHudHidden}
+                onHideHud={() => setStageHudHidden(true)}
+                onShowHud={() => setStageHudHidden(false)}
+                onExitStage={exitStageMode}
+                traversal={traversal}
+                onNavigateNeighbor={navigateToNeighbor}
+                activeGigCue={activeGigCue}
+                pedalMode={pedalMode}
+                onTogglePedalMode={handleTogglePedalMode}
+                metronomeOptionsOpen={metronomeOptionsOpen}
+                onOpenMetronomeOptions={() => setMetronomeOptionsOpen(true)}
+                onCloseMetronomeOptions={() => setMetronomeOptionsOpen(false)}
+                onRequestSetTempo={() => setSetTempoModalOpen(true)}
+              />
+            ) : isDesktop ? (
               <header
                 data-testid="desktop-song-header"
-                className="shrink-0 border-b border-border-subtle bg-surface-1"
+                className="no-print shrink-0 border-b border-border-subtle bg-surface-1"
               >
                 <div className="flex h-12 items-center justify-between gap-2 px-3 md:px-4">
                   {/* Left: Sidebar Toggle (B) + Back + Optional Cover Thumb + Editable Title */}
@@ -1294,16 +1524,14 @@ export function SongPage() {
                       <Share2 className="h-3.5 w-3.5" />
                     </button>
 
-                    {/* Phase 7 Stage Mode Slot */}
+                    {/* Phase 7 In-Place Stage Mode Trigger (G) */}
                     <button
                       type="button"
                       data-testid="song-stage-slot"
-                      onClick={() =>
-                        showGlobalNotice('success', 'Stage Mode & pedal support arrive in Phase 7.')
-                      }
-                      title="Stage Mode (Phase 7)"
-                      aria-label="Stage Mode (coming in Phase 7)"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-muted transition-colors hover:text-ink-primary"
+                      onClick={enterStageMode}
+                      title="Enter Stage Mode (G)"
+                      aria-label="Enter Stage Mode"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-accent-border hover:text-accent"
                     >
                       <Tv className="h-4 w-4" />
                     </button>
@@ -1393,7 +1621,7 @@ export function SongPage() {
               <>
                 <header
                   data-testid="mobile-song-header"
-                  className="shrink-0 border-b border-border-subtle bg-surface-1"
+                  className="no-print shrink-0 border-b border-border-subtle bg-surface-1"
                   style={{
                     paddingTop: 'env(safe-area-inset-top)',
                     paddingLeft: 'env(safe-area-inset-left)',
@@ -1489,11 +1717,9 @@ export function SongPage() {
                     <button
                       type="button"
                       data-testid="mobile-stage-slot"
-                      onClick={() =>
-                        showGlobalNotice('success', 'Stage Mode arrives in Phase 7.')
-                      }
-                      aria-label="Stage Mode (coming in Phase 7)"
-                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                      onClick={enterStageMode}
+                      aria-label="Enter Stage Mode"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent"
                     >
                       <Tv className="h-5 w-5" />
                     </button>
@@ -1541,34 +1767,48 @@ export function SongPage() {
             )}
 
             {/* Main Song Workspace + Universal Pop-Out */}
-            <div className="flex min-h-0 flex-1 overflow-hidden">
+            <div className="print-flow-root flex min-h-0 flex-1 overflow-hidden">
               {!isDesktopNonFullscreenDual && (
                 <div
                   ref={mainScrollRef}
-                  className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+                  data-stage-scroll-surface="true"
+                  onPointerDownCapture={() => {
+                    lastInteractedSurfaceRef.current = 'main';
+                  }}
+                  onFocusCapture={() => {
+                    lastInteractedSurfaceRef.current = 'main';
+                  }}
+                  className="print-flow-root min-h-0 min-w-0 flex-1 overflow-y-auto"
                   style={{ paddingBottom: 'calc(2.5rem + env(safe-area-inset-bottom))' }}
                 >
-                  {isDesktop ? (
-                    <SongMetadataStrip
-                      song={song}
-                      folders={folders}
-                      allTagSuggestions={allTagSuggestions}
-                      onOpenMetronomeOptions={() => setMetronomeOptionsOpen(true)}
-                    />
-                  ) : (
-                    <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-1/50 px-3 py-1.5">
-                      <SongTransposeTrigger compact align="left" />
-                      <CompactTapTempoButton
-                        songId={song.id}
-                        compact
-                        testId="mobile-strip-tap-tempo-btn"
-                      />
+                  <SongPrintHeader song={song} activeGigCue={activeGigCue} />
+
+                  {!stageModeActive && (
+                    <div className="no-print">
+                      {isDesktop ? (
+                        <SongMetadataStrip
+                          song={song}
+                          folders={folders}
+                          allTagSuggestions={allTagSuggestions}
+                          onOpenMetronomeOptions={() => setMetronomeOptionsOpen(true)}
+                        />
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-1/50 px-3 py-1.5">
+                          <SongTransposeTrigger compact align="left" />
+                          <CompactTapTempoButton
+                            songId={song.id}
+                            compact
+                            testId="mobile-strip-tap-tempo-btn"
+                          />
+                        </div>
+                      )}
                     </div>
                   )}
 
                   <BlockStack
                     song={song}
                     isDesktop={isDesktop}
+                    readOnly={stageModeActive}
                     isCollapsed={isCollapsed}
                     toggleCollapsed={toggleCollapsed}
                     poppedOutBlockIds={poppedOutBlockIds}
@@ -1602,6 +1842,9 @@ export function SongPage() {
                 song={song}
                 state={popOut}
                 isDesktop={isDesktop}
+                readOnly={stageModeActive}
+                stageTopOffsetPx={stageTopOffsetPx}
+                rootRef={popOutRootRef}
                 splitRatio={splitRatio}
                 onSplitRatioChange={handleSplitRatioChange}
                 sideWidthRatio={sideWidthRatio}
@@ -1614,6 +1857,9 @@ export function SongPage() {
                 onSwap={handleSwapPanes}
                 onDockAll={handleDockAll}
                 onInteractBlock={handleInteractBlock}
+                onInteractPane={(pane) => {
+                  lastInteractedSurfaceRef.current = pane;
+                }}
                 getReaderState={getReaderState}
                 updateReaderState={updateReaderState}
               />
@@ -1815,6 +2061,17 @@ export function SongPage() {
                     <ListMusic className="h-4 w-4 text-accent" />
                     <span>Add to Setlist</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMoreSheetOpen(false);
+                      window.setTimeout(() => window.print(), 60);
+                    }}
+                    className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                  >
+                    <Printer className="h-4 w-4 text-ink-secondary" />
+                    <span>Print Song Sheet</span>
+                  </button>
                   <div className="border-t border-border-subtle pt-2">
                     <button
                       type="button"
@@ -1833,41 +2090,15 @@ export function SongPage() {
               </Modal>
             )}
 
-            {/* Conditionally Mounted Add-to-Setlist Picker Modal */}
+            {/* Conditionally Mounted Add-to-Setlist Picker Modal (zero closed-modal live queries) */}
             {addToSetlistOpen && (
-              <Modal
-                open
+              <AddSongToSetlistModal
+                song={song}
                 onClose={() => setAddToSetlistOpen(false)}
-                title={`Add “${song.title}” to Setlist`}
-                size="sm"
-                mobileSheet
-                modalId="song-add-to-setlist-modal"
-              >
-                {!setlists || setlists.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-ink-secondary">
-                    No setlists yet. Create a setlist from the Setlists tab first.
-                  </p>
-                ) : (
-                  <div className="space-y-1.5">
-                    {setlists.map((sl) => (
-                      <button
-                        key={sl.id}
-                        type="button"
-                        onClick={() => void handleAddCurrentSongToSetlist(sl)}
-                        className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2"
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <ListMusic className="h-3.5 w-3.5 shrink-0 text-accent" />
-                          <span className="truncate">{sl.name}</span>
-                        </span>
-                        <span className="shrink-0 text-[11px] text-ink-secondary tabular-nums">
-                          {sl.items.filter((i) => i.type === 'song').length} songs
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </Modal>
+                onAdded={(setlistName) => {
+                  showGlobalNotice('success', `Added “${song.title}” to ${setlistName}.`);
+                }}
+              />
             )}
 
             {confirmDeleteOpen && (
@@ -1936,6 +2167,7 @@ export function SongPage() {
             {setTempoModalOpen && (
               <SetSongTempoModal
                 song={song}
+                readOnly={stageModeActive}
                 onClose={() => setSetTempoModalOpen(false)}
               />
             )}
@@ -1943,12 +2175,13 @@ export function SongPage() {
             {!isDesktop && metronomeOptionsOpen && (
               <MobileMetronomeOptionsSheet
                 song={song}
+                readOnly={stageModeActive}
                 onClose={() => setMetronomeOptionsOpen(false)}
               />
             )}
 
-            <BakeTransposeUndoToast />
-            <AudioLoopUndoToast />
+            {!stageModeActive && <BakeTransposeUndoToast />}
+            {!stageModeActive && <AudioLoopUndoToast />}
             </SongTransposeProvider>
           </SongAudioPoolProvider>
         )}

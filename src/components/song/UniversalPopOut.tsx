@@ -1,4 +1,11 @@
-import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
 import {
   ArrowLeftRight,
   ArrowUpDown,
@@ -36,6 +43,9 @@ interface UniversalPopOutProps {
   song: Song;
   state: PopOutState;
   isDesktop: boolean;
+  readOnly?: boolean;
+  stageTopOffsetPx?: number;
+  rootRef?: RefObject<HTMLDivElement | null>;
   splitRatio: number;
   onSplitRatioChange: (ratio: number) => void;
   sideWidthRatio: number;
@@ -48,6 +58,7 @@ interface UniversalPopOutProps {
   onSwap: () => void;
   onDockAll: () => void;
   onInteractBlock?: (blockId: string) => void;
+  onInteractPane?: (pane: 'popout-primary' | 'popout-secondary') => void;
   getReaderState: (blockId: string) => BlockReaderState | undefined;
   updateReaderState: (blockId: string, patch: Partial<BlockReaderState>) => void;
 }
@@ -62,6 +73,7 @@ interface PopOutPaneProps {
   isDual: boolean;
   isVerticalSplit: boolean;
   canSplit: boolean;
+  readOnly: boolean;
   availableBlocks: SongBlock[];
   onSwitchBlock: (blockId: string) => void;
   onOpenDualWith: (blockId: string) => void;
@@ -71,6 +83,7 @@ interface PopOutPaneProps {
   onClosePaneB: () => void;
   onDockAll: () => void;
   onInteractBlock?: (blockId: string) => void;
+  onInteractPane?: (pane: 'popout-primary' | 'popout-secondary') => void;
   initialReaderState?: BlockReaderState;
   onReaderStateChange: (patch: Partial<BlockReaderState>) => void;
   style?: React.CSSProperties;
@@ -86,6 +99,7 @@ function PopOutPane({
   isDual,
   isVerticalSplit,
   canSplit,
+  readOnly,
   availableBlocks,
   onSwitchBlock,
   onOpenDualWith,
@@ -95,6 +109,7 @@ function PopOutPane({
   onClosePaneB,
   onDockAll,
   onInteractBlock,
+  onInteractPane,
   initialReaderState,
   onReaderStateChange,
   style,
@@ -134,18 +149,25 @@ function PopOutPane({
     });
 
   const isFullBleedCanvas = block.type === 'pdf' || block.type === 'score';
+  const paneSurfaceKey = paneRole === 'paneB' ? 'popout-secondary' : 'popout-primary';
 
   return (
     <div
       data-testid={`popout-pane-${paneRole}`}
       data-popout-block-id={block.id}
       style={style}
-      onPointerDownCapture={() => onInteractBlock?.(block.id)}
-      onFocusCapture={() => onInteractBlock?.(block.id)}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
+      onPointerDownCapture={() => {
+        onInteractBlock?.(block.id);
+        onInteractPane?.(paneSurfaceKey);
+      }}
+      onFocusCapture={() => {
+        onInteractBlock?.(block.id);
+        onInteractPane?.(paneSurfaceKey);
+      }}
+      className="print-flow-root flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
     >
       {/* Single Merged Pane Header */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border-subtle bg-surface-1 px-2.5 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border-subtle bg-surface-1 px-2.5 py-1.5 print:border-b print:border-black print:bg-white print:px-0">
         <div className="flex min-w-0 items-center gap-1.5">
           {isDual && (
             <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-accent ring-1 ring-accent-border">
@@ -179,7 +201,7 @@ function PopOutPane({
           )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1">
+        <div className="no-print flex shrink-0 flex-wrap items-center gap-1">
           {/* Portaled Element Controls (PDF zoom/page/Night Paper, Edit/Read, Tab A-/A+, etc.) */}
           <div ref={setHeaderSlotEl} className="flex shrink-0 flex-wrap items-center gap-1" />
 
@@ -279,16 +301,18 @@ function PopOutPane({
 
       {/* Pane Body */}
       <div
+        data-stage-scroll-surface={isFullBleedCanvas ? undefined : 'true'}
         className={
           isFullBleedCanvas
-            ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
-            : 'min-h-0 flex-1 overflow-y-auto p-3 sm:p-4'
+            ? 'print-flow-root flex min-h-0 flex-1 flex-col overflow-hidden'
+            : 'print-flow-root min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 print:p-0 print:pt-2'
         }
       >
         <ElementRenderer
           song={song}
           block={block}
           mode="popout"
+          readOnly={readOnly}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}
@@ -311,6 +335,9 @@ export function UniversalPopOut({
   song,
   state,
   isDesktop,
+  readOnly = false,
+  stageTopOffsetPx = 0,
+  rootRef,
   splitRatio,
   onSplitRatioChange,
   sideWidthRatio,
@@ -323,6 +350,7 @@ export function UniversalPopOut({
   onSwap,
   onDockAll,
   onInteractBlock,
+  onInteractPane,
   getReaderState,
   updateReaderState,
 }: UniversalPopOutProps) {
@@ -457,7 +485,7 @@ export function UniversalPopOut({
       data-testid={isDual ? 'popout-dual-container' : 'popout-single-container'}
       data-orientation={isVerticalSplit ? 'vertical' : 'horizontal'}
       data-swapped={String(isDual && state.swapped)}
-      className={`flex min-h-0 min-w-0 flex-1 overflow-hidden ${
+      className={`print-flow-root flex min-h-0 min-w-0 flex-1 overflow-hidden ${
         isDual && isVerticalSplit ? 'flex-col' : 'flex-row'
       }`}
     >
@@ -473,6 +501,7 @@ export function UniversalPopOut({
         isDual={isDual}
         isVerticalSplit={isVerticalSplit}
         canSplit={canSplit}
+        readOnly={readOnly}
         availableBlocks={song.blocks}
         onSwitchBlock={onSelectPrimary}
         onOpenDualWith={onSelectSecondary}
@@ -482,6 +511,7 @@ export function UniversalPopOut({
         onClosePaneB={onClosePaneB}
         onDockAll={onDockAll}
         onInteractBlock={onInteractBlock}
+        onInteractPane={onInteractPane}
         initialReaderState={getReaderState(primaryBlock.id)}
         onReaderStateChange={(patch) => updateReaderState(primaryBlock.id, patch)}
         style={
@@ -512,7 +542,7 @@ export function UniversalPopOut({
             onPointerUp={endDualDrag}
             onPointerCancel={endDualDrag}
             onKeyDown={handleDualDividerKeyDown}
-            className={`group flex shrink-0 items-center justify-center touch-none focus:outline-none ${
+            className={`no-print group flex shrink-0 items-center justify-center touch-none focus:outline-none ${
               isVerticalSplit
                 ? 'h-3 w-full cursor-row-resize border-y border-border-subtle bg-surface-1'
                 : 'h-full w-2.5 cursor-col-resize border-x border-border-subtle bg-surface-1'
@@ -541,6 +571,7 @@ export function UniversalPopOut({
             isDual
             isVerticalSplit={isVerticalSplit}
             canSplit={canSplit}
+            readOnly={readOnly}
             availableBlocks={song.blocks}
             onSwitchBlock={onSelectSecondary}
             onOpenDualWith={onSelectSecondary}
@@ -550,6 +581,7 @@ export function UniversalPopOut({
             onClosePaneB={onClosePaneB}
             onDockAll={onDockAll}
             onInteractBlock={onInteractBlock}
+            onInteractPane={onInteractPane}
             initialReaderState={getReaderState(secondaryBlock.id)}
             onReaderStateChange={(patch) => updateReaderState(secondaryBlock.id, patch)}
             style={{
@@ -571,6 +603,7 @@ export function UniversalPopOut({
   // as child 1 so React preserves the subtree identity unconditionally.
   return (
     <div
+      ref={rootRef}
       role={isFullscreenOverlay ? 'dialog' : isDual ? 'region' : 'complementary'}
       aria-modal={isFullscreenOverlay ? true : undefined}
       aria-label={
@@ -589,19 +622,26 @@ export function UniversalPopOut({
       }
       className={
         isFullscreenOverlay
-          ? 'fixed inset-0 z-40 flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink-primary'
+          ? 'print-flow-root fixed inset-0 z-40 flex w-full flex-col overflow-hidden bg-canvas text-ink-primary'
           : isDual
-            ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas'
-            : 'relative flex h-full min-h-0 min-w-[300px] shrink-0 flex-col border-l border-border-subtle bg-canvas'
+            ? 'print-flow-root flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas'
+            : 'print-flow-root relative flex h-full min-h-0 min-w-[300px] shrink-0 flex-col border-l border-border-subtle bg-canvas print:border-0'
       }
       style={
         isFullscreenOverlay
-          ? {
-              paddingTop: 'env(safe-area-inset-top)',
-              paddingBottom: 'env(safe-area-inset-bottom)',
-              paddingLeft: 'env(safe-area-inset-left)',
-              paddingRight: 'env(safe-area-inset-right)',
-            }
+          ? stageTopOffsetPx > 0
+            ? {
+                top: `calc(${stageTopOffsetPx}px + env(safe-area-inset-top))`,
+                paddingBottom: 'env(safe-area-inset-bottom)',
+                paddingLeft: 'env(safe-area-inset-left)',
+                paddingRight: 'env(safe-area-inset-right)',
+              }
+            : {
+                paddingTop: 'env(safe-area-inset-top)',
+                paddingBottom: 'env(safe-area-inset-bottom)',
+                paddingLeft: 'env(safe-area-inset-left)',
+                paddingRight: 'env(safe-area-inset-right)',
+              }
           : isSideDesktop
             ? { width: `${Math.round(sideWidthRatio * 100)}%` }
             : undefined
@@ -631,7 +671,7 @@ export function UniversalPopOut({
               onSideWidthRatioChange(Math.max(0.3, sideWidthRatio - 0.04));
             }
           }}
-          className={`group absolute inset-y-0 -left-1.5 z-20 w-3 cursor-col-resize touch-none focus:outline-none ${
+          className={`no-print group absolute inset-y-0 -left-1.5 z-20 w-3 cursor-col-resize touch-none focus:outline-none ${
             draggingSide ? 'bg-accent-soft' : ''
           }`}
         >

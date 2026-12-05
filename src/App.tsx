@@ -285,6 +285,7 @@ function AuthenticatedAppWorkspace() {
                 <Route path="/home" element={<HomePage />} />
                 <Route path="/library" element={<LibraryPage />} />
                 <Route path="/songs/:id" element={<SongPage />} />
+                <Route path="/song/:id" element={<SongPage />} />
                 <Route path="/setlists" element={<SetlistsPage />} />
                 <Route path="/setlists/:setlistId" element={<SetlistDetailPage />} />
                 <Route path="/settings" element={<SettingsPage />} />

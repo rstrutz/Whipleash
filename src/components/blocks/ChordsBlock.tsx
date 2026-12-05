@@ -59,6 +59,7 @@ interface ChordsBlockProps {
   song: Song;
   block: ChordsBlockType;
   defaultEdit?: boolean;
+  readOnly?: boolean;
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
@@ -126,6 +127,7 @@ export function ChordsBlock({
   song,
   block,
   defaultEdit = false,
+  readOnly = false,
   headerSlotEl,
   initialReaderState,
   onReaderStateChange,
@@ -138,9 +140,10 @@ export function ChordsBlock({
     block.sections.length > 0 ? block.sections : [createEmptySection('Verse')],
   );
   const [isEditing, setIsEditing] = useState<boolean>(
-    defaultEdit ||
-      block.sections.length === 0 ||
-      block.sections.every((s) => s.items.length === 0),
+    !readOnly &&
+      (defaultEdit ||
+        block.sections.length === 0 ||
+        block.sections.every((s) => s.items.length === 0)),
   );
   const [activeSectionId, setActiveSectionId] = useState<string>(
     () => (block.sections[0]?.id ?? ''),
@@ -198,6 +201,15 @@ export function ChordsBlock({
 
   // Register flush hook so atomic Bake Transpose captures any pending edits
   useEffect(() => registerFlushBeforeBake(flush), [registerFlushBeforeBake, flush]);
+
+  // Flush & exit edit mode immediately on entering Stage Mode readOnly lockout
+  useEffect(() => {
+    if (!readOnly) return;
+    flush();
+    setBassPickerOpen(false);
+    setSelectedItemId(null);
+    setIsEditing(false);
+  }, [readOnly, flush]);
 
   // Sync external DB updates (e.g. Bake Transpose, Undo, Sync pull)
   useEffect(() => {
@@ -508,24 +520,26 @@ export function ChordsBlock({
         <span className="text-[11px] text-danger">{saveError ?? 'Save failed'}</span>
       )}
 
-      <button
-        type="button"
-        data-testid={`chords-toggle-edit-${block.id}`}
-        onClick={toggleMode}
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
-      >
-        {isEditing ? (
-          <>
-            <Eye className="h-3.5 w-3.5 text-accent" />
-            <span>View</span>
-          </>
-        ) : (
-          <>
-            <Pencil className="h-3.5 w-3.5 text-accent" />
-            <span>Edit</span>
-          </>
-        )}
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          data-testid={`chords-toggle-edit-${block.id}`}
+          onClick={toggleMode}
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+        >
+          {isEditing ? (
+            <>
+              <Eye className="h-3.5 w-3.5 text-accent" />
+              <span>View</span>
+            </>
+          ) : (
+            <>
+              <Pencil className="h-3.5 w-3.5 text-accent" />
+              <span>Edit</span>
+            </>
+          )}
+        </button>
+      )}
     </div>
   );
 
@@ -582,22 +596,31 @@ export function ChordsBlock({
 
       {!isEditing ? (
         !hasAnyItems ? (
-          <button
-            type="button"
-            onClick={() => setIsEditing(true)}
-            className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-6 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
-          >
-            Empty chord chart — click to open the tactile 2×6 chord builder.
-          </button>
+          readOnly ? (
+            <div className="w-full rounded-lg border border-border-subtle bg-inset px-4 py-4 text-center text-xs text-ink-muted">
+              No chords added yet.
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsEditing(true)}
+              className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-6 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
+            >
+              Empty chord chart — click to open the tactile 2×6 chord builder.
+            </button>
+          )
         ) : (
           <div
             ref={readContainerRef}
-            onDoubleClick={() => setIsEditing(true)}
+            onDoubleClick={() => {
+              if (readOnly) return;
+              setIsEditing(true);
+            }}
             onScroll={(e) =>
               onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop })
             }
-            title="Double-click to edit chord chart"
-            className="cursor-text space-y-4 rounded-lg p-1"
+            title={readOnly ? undefined : 'Double-click to edit chord chart'}
+            className={`${readOnly ? '' : 'cursor-text '}space-y-4 rounded-lg p-1`}
           >
             {sections.map((section) => {
               const rows = splitSectionIntoRows(section.items);

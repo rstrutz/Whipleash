@@ -9,6 +9,7 @@ import {
   File as FileIcon,
   Loader2,
   Share2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { db } from '../db';
 import { formatFileSize } from '../db/media';
@@ -18,7 +19,7 @@ import { useSongTranspose } from '../context/SongTransposeContext';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import {
   copyTextToClipboard,
-  formatSetlistPlainTextBasic,
+  formatSetlistPlainText,
   formatSongPlainTextBasic,
   sharePlainText,
 } from '../sync/plainTextShare';
@@ -31,6 +32,11 @@ import {
   type SharePreflightResult,
 } from '../sync/shareBundle';
 import { formatUserError } from '../utils/errors';
+import {
+  readSetlistExportConfig,
+  readSetlistExportOverrides,
+} from '../utils/setlistExportPrefs';
+import { SetlistPlainTextDesignerModal } from './setlists/SetlistPlainTextDesignerModal';
 import { Modal } from './ui/Modal';
 
 interface ShareModalProps {
@@ -67,6 +73,7 @@ function ShareModalContent({
 
   const [textCopied, setTextCopied] = useState(false);
   const [textNotice, setTextNotice] = useState<string | null>(null);
+  const [designerOpen, setDesignerOpen] = useState(false);
 
   const songShareData = useLiveQuery(async () => {
     if (target.kind !== 'song') return null;
@@ -95,7 +102,8 @@ function ShareModalContent({
     if (!setlist || setlist.deletedAt !== null) return null;
     const songMap = new Map<string, Song>();
     for (const s of songs) {
-      if (s.deletedAt === null && s.purgedAt == null) songMap.set(s.id, s);
+      // Include binned (soft-deleted, non-purged) songs so Deleted Songs export shows latest song.title
+      if (s.purgedAt == null) songMap.set(s.id, s);
     }
     return { setlist, songMap };
   }, [target]);
@@ -202,10 +210,14 @@ function ShareModalContent({
     if (target.kind === 'setlist' && setlistShareData) {
       return {
         title: setlistShareData.setlist.name,
-        text: formatSetlistPlainTextBasic(
+        text: formatSetlistPlainText(
           setlistShareData.setlist,
           setlistShareData.songMap,
-          chordNotation,
+          {
+            config: readSetlistExportConfig(),
+            itemOverrides: readSetlistExportOverrides(setlistShareData.setlist.id),
+            notation: chordNotation,
+          },
         ),
       };
     }
@@ -501,6 +513,18 @@ function ShareModalContent({
                 : 'Copy or send this setlist order as plain text for chat or email.'}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
+              {target.kind === 'setlist' && setlistShareData && (
+                <button
+                  type="button"
+                  data-testid="share-open-setlist-designer-btn"
+                  onClick={() => setDesignerOpen(true)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[34px]"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>Customize Plain Text</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 data-testid="share-copy-text-btn"
@@ -515,7 +539,7 @@ function ShareModalContent({
                 ) : (
                   <>
                     <Copy className="h-3.5 w-3.5" />
-                    <span>Copy Plain Text</span>
+                    <span>{target.kind === 'setlist' ? 'Quick Copy' : 'Copy Plain Text'}</span>
                   </>
                 )}
               </button>
@@ -537,6 +561,14 @@ function ShareModalContent({
           </section>
         )}
       </div>
+
+      {designerOpen && target.kind === 'setlist' && setlistShareData && (
+        <SetlistPlainTextDesignerModal
+          setlist={setlistShareData.setlist}
+          songMap={setlistShareData.songMap}
+          onClose={() => setDesignerOpen(false)}
+        />
+      )}
     </Modal>
   );
 }
