@@ -20,6 +20,7 @@ const IDS = {
   mediaPdf: '44444444-4444-4444-8444-444444444441',
   mediaAudio: '44444444-4444-4444-8444-444444444442',
   mediaCover: '44444444-4444-4444-8444-444444444443',
+  mediaScore: '44444444-4444-4444-8444-444444444444',
 };
 
 /**
@@ -218,10 +219,207 @@ function buildCoverPngBuffer() {
   ]);
 }
 
+/**
+ * Generates a tiny, valid, deterministic 2-track compressed MusicXML (.mxl) score
+ * (Electric Guitar Drop D + Bass Guitar, 4 bars in 4/4 at 124 BPM) with 2 staves per
+ * part (standard notation + TAB with <staff-details> tuning and <technical><string><fret>)
+ * so alphaTab renders Tab, Tab+Std, and Std cleanly and synthesizes MIDI audio.
+ */
+async function buildSampleMxlBuffer() {
+  const stdNoteXml = (step, octave, alter, duration = 1, type = 'quarter') => {
+    const alterTag = alter !== 0 ? `<alter>${alter}</alter>` : '';
+    return `
+      <note>
+        <pitch><step>${step}</step>${alterTag}<octave>${octave}</octave></pitch>
+        <duration>${duration}</duration>
+        <voice>1</voice>
+        <type>${type}</type>
+        <staff>1</staff>
+      </note>`;
+  };
+
+  const tabNoteXml = (step, octave, alter, str, fret, duration = 1, type = 'quarter') => {
+    const alterTag = alter !== 0 ? `<alter>${alter}</alter>` : '';
+    return `
+      <note>
+        <pitch><step>${step}</step>${alterTag}<octave>${octave}</octave></pitch>
+        <duration>${duration}</duration>
+        <voice>2</voice>
+        <type>${type}</type>
+        <staff>2</staff>
+        <notations>
+          <technical>
+            <string>${str}</string>
+            <fret>${fret}</fret>
+          </technical>
+        </notations>
+      </note>`;
+  };
+
+  const dualMeasureBody = (notes) => {
+    const totalDur = notes.reduce((acc, n) => acc + (n.duration ?? 1), 0);
+    const stdPart = notes
+      .map((n) => stdNoteXml(n.step, n.octave, n.alter, n.duration, n.type))
+      .join('');
+    const tabPart = notes
+      .map((n) => tabNoteXml(n.step, n.octave, n.alter, n.str, n.fret, n.duration, n.type))
+      .join('');
+    return `${stdPart}
+      <backup><duration>${totalDur}</duration></backup>${tabPart}`;
+  };
+
+  const guitarMeasures = [
+    // Bar 1: Dm riff (D3, F3, A3, D4)
+    `    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <staves>2</staves>
+        <key><fifths>-1</fifths><mode>minor</mode></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef number="1"><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>
+        <clef number="2"><sign>TAB</sign><line>5</line></clef>
+        <staff-details number="2">
+          <staff-lines>6</staff-lines>
+          <staff-tuning line="1"><tuning-step>D</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="5"><tuning-step>B</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="6"><tuning-step>E</tuning-step><tuning-octave>4</tuning-octave></staff-tuning>
+        </staff-details>
+      </attributes>
+      <direction placement="above">
+        <direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>124</per-minute></metronome></direction-type>
+        <sound tempo="124"/>
+      </direction>${dualMeasureBody([
+        { step: 'D', octave: 3, alter: 0, str: 4, fret: 0 },
+        { step: 'F', octave: 3, alter: 0, str: 4, fret: 3 },
+        { step: 'A', octave: 3, alter: 0, str: 3, fret: 2 },
+        { step: 'D', octave: 4, alter: 0, str: 2, fret: 3 },
+      ])}
+    </measure>`,
+    // Bar 2: Bbmaj7 arpeggio
+    `    <measure number="2">${dualMeasureBody([
+      { step: 'B', octave: 2, alter: -1, str: 5, fret: 1 },
+      { step: 'F', octave: 3, alter: 0, str: 4, fret: 3 },
+      { step: 'A', octave: 3, alter: 0, str: 3, fret: 2 },
+      { step: 'D', octave: 4, alter: 0, str: 2, fret: 3 },
+    ])}
+    </measure>`,
+    // Bar 3: Gm7 arpeggio
+    `    <measure number="3">${dualMeasureBody([
+      { step: 'G', octave: 2, alter: 0, str: 6, fret: 5 },
+      { step: 'D', octave: 3, alter: 0, str: 4, fret: 0 },
+      { step: 'F', octave: 3, alter: 0, str: 4, fret: 3 },
+      { step: 'B', octave: 3, alter: -1, str: 3, fret: 3 },
+    ])}
+    </measure>`,
+    // Bar 4: A7 turnaround
+    `    <measure number="4">${dualMeasureBody([
+      { step: 'A', octave: 2, alter: 0, str: 5, fret: 0 },
+      { step: 'E', octave: 3, alter: 0, str: 4, fret: 2 },
+      { step: 'G', octave: 3, alter: 0, str: 3, fret: 0 },
+      { step: 'C', octave: 4, alter: 1, str: 2, fret: 2 },
+    ])}
+    </measure>`,
+  ].join('\n');
+
+  const bassMeasures = [
+    `    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <staves>2</staves>
+        <key><fifths>-1</fifths><mode>minor</mode></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef number="1"><sign>F</sign><line>4</line><clef-octave-change>-1</clef-octave-change></clef>
+        <clef number="2"><sign>TAB</sign><line>5</line></clef>
+        <staff-details number="2">
+          <staff-lines>4</staff-lines>
+          <staff-tuning line="1"><tuning-step>D</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
+          <staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
+          <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+        </staff-details>
+      </attributes>${dualMeasureBody([
+        { step: 'D', octave: 2, alter: 0, str: 4, fret: 0, duration: 2, type: 'half' },
+        { step: 'D', octave: 2, alter: 0, str: 4, fret: 0, duration: 2, type: 'half' },
+      ])}
+    </measure>`,
+    `    <measure number="2">${dualMeasureBody([
+      { step: 'B', octave: 1, alter: -1, str: 3, fret: 1, duration: 2, type: 'half' },
+      { step: 'B', octave: 1, alter: -1, str: 3, fret: 1, duration: 2, type: 'half' },
+    ])}
+    </measure>`,
+    `    <measure number="3">${dualMeasureBody([
+      { step: 'G', octave: 1, alter: 0, str: 4, fret: 5, duration: 2, type: 'half' },
+      { step: 'G', octave: 1, alter: 0, str: 4, fret: 5, duration: 2, type: 'half' },
+    ])}
+    </measure>`,
+    `    <measure number="4">${dualMeasureBody([
+      { step: 'A', octave: 1, alter: 0, str: 3, fret: 0, duration: 2, type: 'half' },
+      { step: 'A', octave: 1, alter: 0, str: 3, fret: 0, duration: 2, type: 'half' },
+    ])}
+    </measure>`,
+  ].join('\n');
+
+  const scoreXml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <work><work-title>Neon Overdrive</work-title></work>
+  <identification>
+    <creator type="composer">The Static Collective</creator>
+  </identification>
+  <part-list>
+    <score-part id="P1">
+      <part-name>Electric Guitar (Drop D)</part-name>
+      <midi-instrument id="P1-I1">
+        <midi-channel>1</midi-channel>
+        <midi-program>30</midi-program>
+      </midi-instrument>
+    </score-part>
+    <score-part id="P2">
+      <part-name>Bass Guitar</part-name>
+      <midi-instrument id="P2-I1">
+        <midi-channel>2</midi-channel>
+        <midi-program>34</midi-program>
+      </midi-instrument>
+    </score-part>
+  </part-list>
+  <part id="P1">
+${guitarMeasures}
+  </part>
+  <part id="P2">
+${bassMeasures}
+  </part>
+</score-partwise>
+`;
+
+  const containerXml = `<?xml version="1.0" encoding="UTF-8"?>
+<container>
+  <rootfiles>
+    <rootfile full-path="score.xml" media-type="application/vnd.recordare.musicxml+xml"/>
+  </rootfiles>
+</container>
+`;
+
+  const mxlZip = new JSZip();
+  mxlZip.file('META-INF/container.xml', containerXml, {
+    compression: 'DEFLATE',
+    date: FIXED_DATE,
+  });
+  mxlZip.file('score.xml', scoreXml, {
+    compression: 'DEFLATE',
+    date: FIXED_DATE,
+  });
+
+  return mxlZip.generateAsync({ type: 'nodebuffer' });
+}
+
 async function main() {
   const pdfBuf = buildTwoPagePdfBuffer();
   const wavBuf = buildSampleWavBuffer();
   const coverBuf = buildCoverPngBuffer();
+  const mxlBuf = await buildSampleMxlBuffer();
 
   if (coverBuf.byteLength > 30 * 1024) {
     throw new Error(`Cover PNG exceeded 30 KB limit (${coverBuf.byteLength} bytes)`);
@@ -256,6 +454,14 @@ async function main() {
     coverMediaId: IDS.mediaCover,
     blocks: [
       {
+        id: 'b-score-mxl',
+        title: 'Main Riff & Bass Score',
+        type: 'score',
+        mediaId: IDS.mediaScore,
+        fileName: 'neon-overdrive-score.mxl',
+        defaultTrackIndex: 0,
+      },
+      {
         id: 'b-pdf-chart',
         title: 'Lead Sheet (2 Pages)',
         type: 'pdf',
@@ -276,7 +482,7 @@ async function main() {
         title: 'Lyrics & Cues',
         type: 'lyrics',
         content:
-          '### Verse 1\nStreetlights humming in the pouring rain\nAmp tubes glowing through the windowpane\n\n### Chorus\n**Hold the D minor** and let the delay trail ring.',
+          '### Verse 1\n[Dm7]Streetlights [Bbmaj7]humming in the **pouring** *rain*\n[Gm7]Amp tubes [A7]glowing through the windowpane\n\n### Chorus\n[Dm]Hold the **D minor** and [Bb]let the [A7]delay trail ring.',
       },
       {
         id: 'b-chords',
@@ -401,6 +607,12 @@ async function main() {
       mimeType: 'image/png',
       size: coverBuf.byteLength,
     },
+    {
+      mediaId: IDS.mediaScore,
+      name: 'neon-overdrive-score.mxl',
+      mimeType: 'application/vnd.recordare.musicxml',
+      size: mxlBuf.byteLength,
+    },
   ];
 
   const manifest = {
@@ -454,13 +666,14 @@ async function main() {
   zip.file(`media/${IDS.mediaPdf}.pdf`, pdfBuf, binOpts);
   zip.file(`media/${IDS.mediaAudio}.wav`, wavBuf, binOpts);
   zip.file(`media/${IDS.mediaCover}.png`, coverBuf, binOpts);
+  zip.file(`media/${IDS.mediaScore}.mxl`, mxlBuf, binOpts);
 
   const outBuf = await zip.generateAsync({ type: 'nodebuffer' });
   fs.mkdirSync(path.dirname(OUTPUT_PATH), { recursive: true });
   fs.writeFileSync(OUTPUT_PATH, outBuf);
 
   console.log(
-    `Generated ${path.relative(process.cwd(), OUTPUT_PATH)} (${outBuf.byteLength} bytes; pdf=${pdfBuf.byteLength}B, wav=${wavBuf.byteLength}B, cover=${coverBuf.byteLength}B)`,
+    `Generated ${path.relative(process.cwd(), OUTPUT_PATH)} (${outBuf.byteLength} bytes; pdf=${pdfBuf.byteLength}B, wav=${wavBuf.byteLength}B, cover=${coverBuf.byteLength}B, mxl=${mxlBuf.byteLength}B)`,
   );
 }
 

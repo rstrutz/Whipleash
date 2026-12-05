@@ -18,9 +18,21 @@ import {
   type SongStatus,
 } from '../../db/schema';
 import { removeSongCover, setSongCover, updateSong, updateSongMetadata } from '../../db/mutations';
+import { useMusicPrefs } from '../../context/MusicPrefsContext';
+import { useSongTranspose } from '../../context/SongTransposeContext';
 import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
+import {
+  formatKeyForDisplay,
+  normalizeKeyToCanonical,
+  type ChordNotation,
+} from '../../music/pitch';
+import {
+  formatStartingNoteForDisplay,
+  normalizeStartingNoteToCanonical,
+} from '../../music/startingNote';
 import { formatUserError } from '../../utils/errors';
 import { TagInput } from '../library/TagInput';
+import { SongTransposeTrigger } from './SongTransposeBar';
 
 interface SongMetadataStripProps {
   song: Song;
@@ -41,22 +53,24 @@ interface MetadataDraft {
   startingNote: string;
 }
 
-function toDraft(meta: SongMetadata): MetadataDraft {
+function toDraft(meta: SongMetadata, notation: ChordNotation): MetadataDraft {
   return {
     artist: meta.artist ?? '',
     tuning: meta.tuning ?? '',
-    key: meta.key ?? '',
+    key: meta.key ? (formatKeyForDisplay(meta.key, 0, notation) ?? meta.key) : '',
     bpm: meta.bpm !== undefined ? String(meta.bpm) : '',
     capo: meta.capo !== undefined ? String(meta.capo) : '',
     timeSignature: meta.timeSignature ?? '',
     instrument: meta.instrument ?? '',
     status: meta.status ?? '',
     duration: meta.duration ?? '',
-    startingNote: meta.startingNote ?? '',
+    startingNote: meta.startingNote
+      ? (formatStartingNoteForDisplay(meta.startingNote, 0, notation) ?? meta.startingNote)
+      : '',
   };
 }
 
-function toMetadata(draft: MetadataDraft): SongMetadata {
+function toMetadata(draft: MetadataDraft, notation: ChordNotation): SongMetadata {
   const bpmNum = draft.bpm.trim() === '' ? undefined : Number(draft.bpm);
   const capoNum = draft.capo.trim() === '' ? undefined : Number(draft.capo);
   const roundedBpm =
@@ -67,7 +81,7 @@ function toMetadata(draft: MetadataDraft): SongMetadata {
   return {
     artist: draft.artist.trim() || undefined,
     tuning: draft.tuning.trim() || undefined,
-    key: draft.key.trim() || undefined,
+    key: normalizeKeyToCanonical(draft.key, notation),
     bpm:
       roundedBpm !== undefined && roundedBpm >= 30 && roundedBpm <= 300
         ? roundedBpm
@@ -80,7 +94,7 @@ function toMetadata(draft: MetadataDraft): SongMetadata {
     instrument: draft.instrument.trim() || undefined,
     status: draft.status || undefined,
     duration: draft.duration.trim() || undefined,
-    startingNote: draft.startingNote.trim() || undefined,
+    startingNote: normalizeStartingNoteToCanonical(draft.startingNote, notation),
   };
 }
 
@@ -99,7 +113,12 @@ export function SongMetadataEditorBody({
   folders,
   allTagSuggestions,
 }: SongMetadataEditorBodyProps) {
-  const [draft, setDraft] = useState<MetadataDraft>(() => toDraft(song.metadata));
+  const { chordNotation } = useMusicPrefs();
+  const notationRef = useRef(chordNotation);
+  notationRef.current = chordNotation;
+  const [draft, setDraft] = useState<MetadataDraft>(() =>
+    toDraft(song.metadata, chordNotation),
+  );
   const [saveError, setSaveError] = useState<string | null>(null);
   const [coverBusy, setCoverBusy] = useState(false);
 
@@ -119,7 +138,10 @@ export function SongMetadataEditorBody({
     if (!dirtyRef.current) return;
     dirtyRef.current = false;
     setSaveError(null);
-    void updateSongMetadata(songIdRef.current, toMetadata(draftRef.current)).catch((err) => {
+    void updateSongMetadata(
+      songIdRef.current,
+      toMetadata(draftRef.current, notationRef.current),
+    ).catch((err) => {
       setSaveError(formatUserError(err, 'Failed to save song details.'));
     });
   }, []);
@@ -128,16 +150,16 @@ export function SongMetadataEditorBody({
     if (songIdRef.current !== song.id) {
       flushMetadata();
       songIdRef.current = song.id;
-      const next = toDraft(song.metadata);
+      const next = toDraft(song.metadata, chordNotation);
       draftRef.current = next;
       setDraft(next);
       setSaveError(null);
     } else if (!dirtyRef.current) {
-      const next = toDraft(song.metadata);
+      const next = toDraft(song.metadata, chordNotation);
       draftRef.current = next;
       setDraft(next);
     }
-  }, [song.id, song.metadata, flushMetadata]);
+  }, [song.id, song.metadata, chordNotation, flushMetadata]);
 
   useEffect(() => {
     const onVisChange = () => {
@@ -573,6 +595,13 @@ export function SongMetadataStrip({
 }: SongMetadataStripProps) {
   const [expanded, setExpanded] = useState(false);
   const { url: coverUrl } = useMediaObjectUrl(song.coverMediaId);
+  const {
+    semitones,
+    capoFret,
+    soundedKeyDisplay,
+    shapeKeyDisplay,
+    startingNoteDisplay,
+  } = useSongTranspose();
 
   useEffect(() => {
     setExpanded(false);
@@ -633,14 +662,31 @@ export function SongMetadataStrip({
           )}
 
           {meta.tuning && (
-            <span className="inline-flex items-center rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent ring-1 ring-accent-border">
+            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle">
               {meta.tuning}
             </span>
           )}
 
           {meta.key && (
-            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle">
-              Key {meta.key}
+            <span
+              data-testid="metadata-key-pill"
+              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ${
+                semitones !== 0
+                  ? 'bg-accent-soft text-accent ring-accent-border'
+                  : 'bg-surface-2 text-ink-primary ring-border-subtle'
+              }`}
+            >
+              Key {soundedKeyDisplay ?? meta.key}
+            </span>
+          )}
+
+          {capoFret > 0 && (
+            <span
+              data-testid="metadata-capo-helper-pill"
+              className="inline-flex items-center rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent ring-1 ring-accent-border"
+            >
+              Capo {capoFret}
+              {shapeKeyDisplay ? ` · Play ${shapeKeyDisplay}` : ''}
             </span>
           )}
 
@@ -650,9 +696,9 @@ export function SongMetadataStrip({
             </span>
           )}
 
-          {meta.capo !== undefined && (
+          {meta.capo !== undefined && meta.capo > 0 && (
             <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary tabular-nums ring-1 ring-border-subtle">
-              Capo {meta.capo}
+              Note: Capo {meta.capo}
             </span>
           )}
 
@@ -675,8 +721,15 @@ export function SongMetadataStrip({
           )}
 
           {meta.startingNote && (
-            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary ring-1 ring-border-subtle">
-              Start: {meta.startingNote}
+            <span
+              data-testid="metadata-starting-note-pill"
+              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs ring-1 ${
+                semitones !== 0
+                  ? 'bg-accent-soft font-medium text-accent ring-accent-border'
+                  : 'bg-surface-2 text-ink-secondary ring-border-subtle'
+              }`}
+            >
+              Start: {startingNoteDisplay ?? meta.startingNote}
             </span>
           )}
 
@@ -702,25 +755,29 @@ export function SongMetadataStrip({
           )}
         </div>
 
-        <button
-          type="button"
-          data-testid="desktop-edit-info-btn"
-          onClick={() => setExpanded((v) => !v)}
-          aria-expanded={expanded}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-            expanded
-              ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
-              : 'bg-surface-2 text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover'
-          }`}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span>{expanded ? 'Done' : 'Edit Info'}</span>
-          {expanded ? (
-            <ChevronUp className="h-3.5 w-3.5" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5" />
-          )}
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <SongTransposeTrigger />
+
+          <button
+            type="button"
+            data-testid="desktop-edit-info-btn"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+              expanded
+                ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                : 'bg-surface-2 text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>{expanded ? 'Done' : 'Edit Info'}</span>
+            {expanded ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
       </div>
 
       {expanded && (

@@ -14,6 +14,16 @@ const EXT_TO_MIME: Record<string, string> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   webp: 'image/webp',
+  gif: 'image/gif',
+  svg: 'image/svg+xml',
+  gp: 'application/x-guitar-pro',
+  gp3: 'application/x-guitar-pro',
+  gp4: 'application/x-guitar-pro',
+  gp5: 'application/x-guitar-pro',
+  gpx: 'application/x-guitar-pro',
+  mxl: 'application/vnd.recordare.musicxml',
+  musicxml: 'application/vnd.recordare.musicxml+xml',
+  xml: 'application/vnd.recordare.musicxml+xml',
 };
 
 const MIME_ALIASES: Record<string, string> = {

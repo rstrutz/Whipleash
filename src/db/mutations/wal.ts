@@ -1,6 +1,8 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
 import {
+  isChordsBlock,
   isTextContentBlock,
+  type ChordSection,
   type EpochMs,
   type SongMetadata,
 } from '../schema';
@@ -10,6 +12,13 @@ export const PENDING_FLUSHES_KEY = 'whipleash:pendingSongFlushes';
 
 export type PendingFlushEntry =
   | { kind: 'blockContent'; songId: string; blockId: string; content: string; updatedAt: EpochMs }
+  | {
+      kind: 'chordsSections';
+      songId: string;
+      blockId: string;
+      sections: ChordSection[];
+      updatedAt: EpochMs;
+    }
   | { kind: 'songTitle'; songId: string; title: string; updatedAt: EpochMs }
   | { kind: 'songMetadata'; songId: string; metadata: SongMetadata; updatedAt: EpochMs };
 
@@ -186,6 +195,20 @@ export async function replayPendingSongFlushes(
                 nextBlocks = existing.blocks.slice();
               }
               nextBlocks[idx] = { ...nextBlocks[idx], content: entry.content };
+              maxUpdatedAt = Math.max(maxUpdatedAt, entry.updatedAt);
+              changed = true;
+            }
+          } else if (
+            entry.kind === 'chordsSections' &&
+            typeof entry.blockId === 'string' &&
+            Array.isArray(entry.sections)
+          ) {
+            const idx = nextBlocks.findIndex((b) => b.id === entry.blockId);
+            if (idx !== -1 && isChordsBlock(nextBlocks[idx])) {
+              if (nextBlocks === existing.blocks) {
+                nextBlocks = existing.blocks.slice();
+              }
+              nextBlocks[idx] = { ...nextBlocks[idx], sections: entry.sections };
               maxUpdatedAt = Math.max(maxUpdatedAt, entry.updatedAt);
               changed = true;
             }

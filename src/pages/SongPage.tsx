@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+} from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -25,6 +33,7 @@ import {
   StickyNote,
   Trash2,
   Tv,
+  Upload,
   Video,
 } from 'lucide-react';
 import { useAllTags, useFolders, useSetlist, useSetlists, useSong, useSongs } from '../db/hooks';
@@ -38,8 +47,11 @@ import {
 } from '../db/mutations';
 import { saveMediaFile } from '../db/media';
 import { useLibraryFilter } from '../context/LibraryFilterContext';
+import { useMusicPrefs } from '../context/MusicPrefsContext';
 import { useOverlay } from '../context/OverlayContext';
 import { SongAudioPoolProvider } from '../context/SongAudioPoolContext';
+import { SongTransposeProvider, useSongTranspose } from '../context/SongTransposeContext';
+import { isTypingTarget } from '../config/shortcuts';
 import { useCollapsedBlocks } from '../hooks/useCollapsedBlocks';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../hooks/useMediaObjectUrl';
@@ -67,7 +79,13 @@ import { BlockStack } from '../components/blocks/BlockStack';
 import { ResizableSongSidebar } from '../components/song/ResizableSongSidebar';
 import { formatCompactSongSummary } from '../config/elementMeta';
 import { SongMetadataEditorBody, SongMetadataStrip } from '../components/song/SongMetadataStrip';
+import { BakeTransposeUndoToast, SongTransposeTrigger } from '../components/song/SongTransposeBar';
 import { UniversalPopOut, type PopOutState } from '../components/song/UniversalPopOut';
+import {
+  classifyWorkspaceFile,
+  classifyWorkspacePastedText,
+  isScoreFileName,
+} from '../utils/workspaceRouting';
 
 const MULTI_PANE_MIN_WIDTH = 1440;
 
@@ -84,6 +102,26 @@ interface SongLocationState {
   orderedSongIds?: string[];
 }
 
+function MobileCompactSummaryLabel({
+  song,
+  folder,
+}: {
+  song: Song;
+  folder: { name: string } | null;
+}) {
+  const { chordNotation } = useMusicPrefs();
+  const { semitones, capoFret } = useSongTranspose();
+  return (
+    <span className="truncate">
+      {formatCompactSongSummary(song, folder as never, {
+        semitones,
+        capoFret,
+        notation: chordNotation,
+      })}
+    </span>
+  );
+}
+
 export function SongPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
@@ -91,7 +129,7 @@ export function SongPage() {
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
   const { userSidebarOpen, toggleSidebar, sidebarWidth, setSidebarWidth } = useSidebarState();
-  const { showGlobalNotice } = useOverlay();
+  const { showGlobalNotice, openImportFile, hasBlockingModal } = useOverlay();
 
   const fromSetlistId = searchParams.get('fromSetlist');
   const activeItemId = searchParams.get('itemId');
@@ -131,9 +169,11 @@ export function SongPage() {
   const [titleDraft, setTitleDraft] = useState('');
   const [pageError, setPageError] = useState<string | null>(null);
 
-  // Element insertion & upload state
+  // Element insertion, upload & workspace drop state
   const [newlyAddedBlockId, setNewlyAddedBlockId] = useState<string | null>(null);
   const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
+  const [isDraggingWorkspaceFile, setIsDraggingWorkspaceFile] = useState(false);
+  const workspaceDragDepthRef = useRef(0);
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
   const scoreInputRef = useRef<HTMLInputElement>(null);
@@ -617,6 +657,52 @@ export function SongPage() {
     }
   };
 
+  const attachFileAsBlock = useCallback(
+    async (type: 'pdf' | 'audio' | 'score' | 'file', file: File) => {
+      if (!song) return;
+      if (type === 'score' && !isScoreFileName(file.name)) {
+        setPageError(
+          `“${file.name}” isn't a supported Guitar Pro (.gp/.gpx/.gp3–.gp5) or MusicXML (.mxl/.musicxml) file.`,
+        );
+        return;
+      }
+
+      setPageError(null);
+      setUploadingLabel(`Saving ${file.name}…`);
+      try {
+        const meta = await saveMediaFile(file);
+        const created =
+          type === 'pdf'
+            ? await addSongBlock(song.id, {
+                type: 'pdf',
+                title: meta.name,
+                mediaId: meta.mediaId,
+                fileName: meta.name,
+              })
+            : type === 'score'
+              ? await addSongBlock(song.id, {
+                  type: 'score',
+                  title: meta.name,
+                  mediaId: meta.mediaId,
+                  fileName: meta.name,
+                })
+              : await addSongBlock(song.id, {
+                  type,
+                  title: meta.name,
+                  mediaId: meta.mediaId,
+                  fileName: meta.name,
+                  mimeType: meta.mimeType,
+                });
+        focusTopAfterInsert(created.id);
+      } catch (err) {
+        setPageError(formatUserError(err, 'Failed to save file to local storage.'));
+      } finally {
+        setUploadingLabel(null);
+      }
+    },
+    [song, focusTopAfterInsert],
+  );
+
   const handleElementFileUpload = async (
     type: 'pdf' | 'audio' | 'score' | 'file',
     e: ChangeEvent<HTMLInputElement>,
@@ -624,40 +710,95 @@ export function SongPage() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !song) return;
+    await attachFileAsBlock(type, file);
+  };
 
-    setPageError(null);
-    setUploadingLabel(`Saving ${file.name}…`);
-    try {
-      const meta = await saveMediaFile(file);
-      const created =
-        type === 'pdf'
-          ? await addSongBlock(song.id, {
-              type: 'pdf',
-              title: meta.name,
-              mediaId: meta.mediaId,
-              fileName: meta.name,
-            })
-          : type === 'score'
-            ? await addSongBlock(song.id, {
-                type: 'score',
-                title: meta.name,
-                mediaId: meta.mediaId,
-                fileName: meta.name,
-              })
-            : await addSongBlock(song.id, {
-                type,
-                title: meta.name,
-                mediaId: meta.mediaId,
-                fileName: meta.name,
-                mimeType: meta.mimeType,
-              });
-      focusTopAfterInsert(created.id);
-    } catch (err) {
-      setPageError(formatUserError(err, 'Failed to save file to local storage.'));
-    } finally {
-      setUploadingLabel(null);
+  const routeWorkspaceFiles = useCallback(
+    async (files: File[]) => {
+      if (!song || files.length === 0) return;
+      for (const file of files) {
+        const kind = classifyWorkspaceFile(file);
+        if (kind === 'bundle') {
+          openImportFile(file, song.folderId);
+          return;
+        }
+        await attachFileAsBlock(kind, file);
+      }
+    },
+    [song, openImportFile, attachFileAsBlock],
+  );
+
+  const handleWorkspaceDragEnter = (e: DragEvent) => {
+    if (!Array.from(e.dataTransfer?.types ?? []).includes('Files')) return;
+    e.preventDefault();
+    workspaceDragDepthRef.current += 1;
+    setIsDraggingWorkspaceFile(true);
+  };
+
+  const handleWorkspaceDragOver = (e: DragEvent) => {
+    if (!Array.from(e.dataTransfer?.types ?? []).includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleWorkspaceDragLeave = (e: DragEvent) => {
+    if (!Array.from(e.dataTransfer?.types ?? []).includes('Files')) return;
+    e.preventDefault();
+    workspaceDragDepthRef.current = Math.max(0, workspaceDragDepthRef.current - 1);
+    if (workspaceDragDepthRef.current === 0) {
+      setIsDraggingWorkspaceFile(false);
     }
   };
+
+  const handleWorkspaceDrop = (e: DragEvent) => {
+    if (!Array.from(e.dataTransfer?.types ?? []).includes('Files')) return;
+    e.preventDefault();
+    workspaceDragDepthRef.current = 0;
+    setIsDraggingWorkspaceFile(false);
+    const files = Array.from(e.dataTransfer.files ?? []);
+    if (files.length > 0) {
+      void routeWorkspaceFiles(files);
+    }
+  };
+
+  // Workspace-level paste auto-routing (files or YouTube URLs when not focused in an input)
+  useEffect(() => {
+    if (!song) return;
+    const onPaste = (e: ClipboardEvent) => {
+      if (hasBlockingModal) return;
+      if (isTypingTarget(document.activeElement) || isTypingTarget(e.target)) return;
+
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (files.length > 0) {
+        e.preventDefault();
+        void routeWorkspaceFiles(files);
+        return;
+      }
+
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      const routed = classifyWorkspacePastedText(text);
+      if (routed && routed.kind === 'youtube') {
+        e.preventDefault();
+        setPageError(null);
+        void addSongBlock(song.id, {
+          type: 'youtube',
+          title: '',
+          url: routed.url,
+          ...(routed.startSeconds > 0 ? { startSeconds: routed.startSeconds } : {}),
+        })
+          .then((created) => {
+            focusTopAfterInsert(created.id);
+            showGlobalNotice('success', 'Added YouTube element from clipboard.');
+          })
+          .catch((err) => {
+            setPageError(formatUserError(err, 'Failed to add YouTube element.'));
+          });
+      }
+    };
+
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [song, hasBlockingModal, routeWorkspaceFiles, focusTopAfterInsert, showGlobalNotice]);
 
   const handleRequestDeleteSong = async () => {
     if (!song) return;
@@ -744,7 +885,7 @@ export function SongPage() {
       id: 'add-lyrics',
       sectionLabel: 'Primary',
       label: 'Lyrics',
-      description: 'Markdown verses & choruses',
+      description: 'ChordPro verses, inline chords & cues',
       icon: <FileText className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => void handleAddInlineElement('lyrics'),
       testId: 'add-element-lyrics',
@@ -752,7 +893,7 @@ export function SongPage() {
     {
       id: 'add-chords',
       label: 'Chords',
-      description: 'Structured chord chart (Phase 5 builder)',
+      description: 'Tactile 2×6 chromatic chord builder',
       icon: <Music className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />,
       onSelect: () => void handleAddInlineElement('chords'),
       testId: 'add-element-chords',
@@ -768,7 +909,7 @@ export function SongPage() {
     {
       id: 'add-score',
       label: 'Score',
-      description: 'Guitar Pro / MusicXML file (Phase 5 viewer)',
+      description: 'Interactive Guitar Pro / MusicXML viewer',
       icon: <FileMusic className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />,
       onSelect: () => scoreInputRef.current?.click(),
       testId: 'add-element-score',
@@ -868,7 +1009,13 @@ export function SongPage() {
         />
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+      <div
+        onDragEnter={handleWorkspaceDragEnter}
+        onDragOver={handleWorkspaceDragOver}
+        onDragLeave={handleWorkspaceDragLeave}
+        onDrop={handleWorkspaceDrop}
+        className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
+      >
         {song === undefined ? (
           <div className="flex flex-1 items-center justify-center text-xs text-ink-secondary">
             Loading song…
@@ -889,42 +1036,43 @@ export function SongPage() {
           </div>
         ) : (
           <SongAudioPoolProvider key={song.id} songId={song.id}>
-            {/* Hidden Element File Pickers */}
-            <input
-              ref={pdfInputRef}
-              type="file"
-              accept=".pdf,application/pdf"
-              onChange={(e) => void handleElementFileUpload('pdf', e)}
-              className="hidden"
-              aria-hidden="true"
-              tabIndex={-1}
-            />
-            <input
-              ref={audioInputRef}
-              type="file"
-              accept=".m4a,.mp3,.wav,.ogg,.flac,.aac,audio/*"
-              onChange={(e) => void handleElementFileUpload('audio', e)}
-              className="hidden"
-              aria-hidden="true"
-              tabIndex={-1}
-            />
-            <input
-              ref={scoreInputRef}
-              type="file"
-              accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.mxl,.xml"
-              onChange={(e) => void handleElementFileUpload('score', e)}
-              className="hidden"
-              aria-hidden="true"
-              tabIndex={-1}
-            />
-            <input
-              ref={fileInputRef}
-              type="file"
-              onChange={(e) => void handleElementFileUpload('file', e)}
-              className="hidden"
-              aria-hidden="true"
-              tabIndex={-1}
-            />
+            <SongTransposeProvider song={song} itemId={activeItemId}>
+              {/* Hidden Element File Pickers (permissive score accept on mobile touch devices) */}
+              <input
+                ref={pdfInputRef}
+                type="file"
+                accept=".pdf,application/pdf"
+                onChange={(e) => void handleElementFileUpload('pdf', e)}
+                className="hidden"
+                aria-hidden="true"
+                tabIndex={-1}
+              />
+              <input
+                ref={audioInputRef}
+                type="file"
+                accept=".m4a,.mp3,.wav,.ogg,.flac,.aac,audio/*"
+                onChange={(e) => void handleElementFileUpload('audio', e)}
+                className="hidden"
+                aria-hidden="true"
+                tabIndex={-1}
+              />
+              <input
+                ref={scoreInputRef}
+                type="file"
+                accept={isDesktop ? '.gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.mxl,.xml' : undefined}
+                onChange={(e) => void handleElementFileUpload('score', e)}
+                className="hidden"
+                aria-hidden="true"
+                tabIndex={-1}
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                onChange={(e) => void handleElementFileUpload('file', e)}
+                className="hidden"
+                aria-hidden="true"
+                tabIndex={-1}
+              />
 
             {/* DESKTOP SONG HEADER (>= 768px) */}
             {isDesktop ? (
@@ -1227,9 +1375,7 @@ export function SongPage() {
                       onClick={() => setMobileInfoSheetOpen(true)}
                       className="flex h-11 min-w-0 flex-1 items-center justify-between gap-1 rounded-lg px-2 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
                     >
-                      <span className="truncate">
-                        {formatCompactSongSummary(song, currentFolder)}
-                      </span>
+                      <MobileCompactSummaryLabel song={song} folder={currentFolder} />
                       <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                     </button>
 
@@ -1305,12 +1451,16 @@ export function SongPage() {
                   className="min-h-0 min-w-0 flex-1 overflow-y-auto"
                   style={{ paddingBottom: 'calc(2.5rem + env(safe-area-inset-bottom))' }}
                 >
-                  {isDesktop && (
+                  {isDesktop ? (
                     <SongMetadataStrip
                       song={song}
                       folders={folders}
                       allTagSuggestions={allTagSuggestions}
                     />
+                  ) : (
+                    <div className="flex items-center gap-2 border-b border-border-subtle bg-surface-1/50 px-3 py-1.5">
+                      <SongTransposeTrigger compact align="left" />
+                    </div>
                   )}
 
                   <BlockStack
@@ -1676,7 +1826,30 @@ export function SongPage() {
                 onClose={() => setShareOpen(false)}
               />
             )}
+
+            <BakeTransposeUndoToast />
+            </SongTransposeProvider>
           </SongAudioPoolProvider>
+        )}
+
+        {isDraggingWorkspaceFile && song && (
+          <div
+            data-testid="workspace-file-drop-overlay"
+            className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-canvas/90 p-6 backdrop-blur-xs"
+          >
+            <div className="flex max-w-sm flex-col items-center rounded-2xl border-2 border-dashed border-accent bg-surface-1 px-8 py-8 text-center shadow-2xl">
+              <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                <Upload className="h-6 w-6" />
+              </span>
+              <p className="text-sm font-semibold text-ink-primary">
+                Drop to attach to “{song.title}”
+              </p>
+              <p className="mt-1 text-xs text-ink-secondary">
+                Auto-routes Guitar Pro / MusicXML scores, PDFs, audio, images, or .whipleash bundles
+                to the top of your stack.
+              </p>
+            </div>
+          </div>
         )}
       </div>
     </div>

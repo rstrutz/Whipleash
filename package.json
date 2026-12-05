@@ -4,10 +4,14 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "sync:alphatab": "node scripts/sync-alphatab-assets.mjs",
+    "postinstall": "node scripts/sync-alphatab-assets.mjs",
+    "predev": "node scripts/sync-alphatab-assets.mjs",
     "dev": "vite",
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "test": "vitest run",
+    "prebuild": "node scripts/sync-alphatab-assets.mjs",
     "build": "vite build",
     "preview": "vite preview --port 4173 --strictPort",
     "check:precache": "node scripts/check-precache.mjs",
@@ -15,6 +19,7 @@
     "verify": "npm run lint && npm run typecheck && npx vitest run && npm run build && npm run check:precache && npm run check:guardrails"
   },
   "dependencies": {
+    "@coderline/alphatab": "^1.9.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",

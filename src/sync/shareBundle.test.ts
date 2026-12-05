@@ -278,17 +278,23 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
     expect(inspected.bundle.folders).toHaveLength(1);
     expect(inspected.bundle.songs).toHaveLength(2);
     expect(inspected.bundle.setlists).toHaveLength(1);
-    expect(inspected.bundle.mediaMetas).toHaveLength(3);
+    expect(inspected.bundle.mediaMetas).toHaveLength(4);
 
     const coverMeta = inspected.bundle.mediaMetas.find((m) => m.mimeType === 'image/png');
     expect(coverMeta).toBeDefined();
     expect(coverMeta!.size).toBeLessThanOrEqual(30 * 1024);
 
+    const scoreMeta = inspected.bundle.mediaMetas.find((m) =>
+      m.name.toLowerCase().endsWith('.mxl'),
+    );
+    expect(scoreMeta).toBeDefined();
+    expect(scoreMeta!.mimeType).toBe('application/vnd.recordare.musicxml');
+
     const imported = await importShareBundle(inspected.bundle, { database: testDb });
     expect(imported.importedFolderIds).toHaveLength(1);
     expect(imported.importedSongIds).toHaveLength(2);
     expect(imported.importedSetlistIds).toHaveLength(1);
-    expect(imported.importedMediaCount).toBe(3);
+    expect(imported.importedMediaCount).toBe(4);
 
     const importedSongs = await testDb.songs.toArray();
     expect(importedSongs.every((s) => s.folderId === imported.importedFolderIds[0])).toBe(true);

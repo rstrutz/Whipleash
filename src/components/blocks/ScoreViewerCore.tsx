@@ -1,0 +1,1473 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  ChevronDown,
+  FileWarning,
+  Loader2,
+  Pause,
+  Play,
+  Repeat,
+  RotateCcw,
+  SlidersHorizontal,
+  Star,
+  Timer,
+  Volume2,
+  VolumeX,
+  WifiOff,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import type * as AlphaTabTypes from '@coderline/alphatab/core';
+import type { ScoreBlock as ScoreBlockType } from '../../db/schema';
+import { updateSongBlock } from '../../db/mutations';
+import { useMusicPrefs } from '../../context/MusicPrefsContext';
+import { useRegisterDismissibleDropdown } from '../../context/OverlayContext';
+import { useTheme } from '../../context/ThemeContext';
+import { useIsDesktop } from '../../hooks/useMediaQuery';
+import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
+import type { BlockReaderState } from '../../types/readerState';
+import {
+  ALPHATAB_FONT_DIR,
+  loadAlphaTab,
+  type AlphaTabModule,
+} from '../../utils/alphaTabLoader';
+import { audioCoordinator } from '../../utils/audioCoordinator';
+import { formatUserError } from '../../utils/errors';
+import {
+  SCORE_SCALE_STEPS,
+  clampScoreScale,
+  type ScoreViewMode,
+} from '../../utils/musicPreferences';
+import {
+  SoundfontOfflineError,
+  fetchSoundfontBuffer,
+} from '../../utils/soundfontCache';
+import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
+
+const SPEED_OPTIONS = [0.5, 0.65, 0.75, 0.85, 1.0, 1.1, 1.25] as const;
+const RESIZE_DEBOUNCE_MS = 180;
+
+interface TrackSummary {
+  index: number;
+  name: string;
+  hasTab: boolean;
+  hasStd: boolean;
+  muted: boolean;
+  solo: boolean;
+}
+
+interface ScoreViewerCoreProps {
+  songId: string;
+  block: ScoreBlockType;
+  mode: 'inline' | 'popout';
+  headerSlotEl?: HTMLElement | null;
+  initialReaderState?: BlockReaderState;
+  onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
+}
+
+function mapViewModeToStaveProfile(
+  alphaTab: AlphaTabModule,
+  mode: ScoreViewMode,
+  trackHasTab: boolean,
+  trackHasStd = true,
+): AlphaTabTypes.StaveProfile {
+  if (!trackHasTab && trackHasStd) {
+    return alphaTab.StaveProfile.Score;
+  }
+  if (trackHasTab && !trackHasStd) {
+    return alphaTab.StaveProfile.Tab;
+  }
+  switch (mode) {
+    case 'tab':
+      return alphaTab.StaveProfile.Tab;
+    case 'standard':
+      return alphaTab.StaveProfile.Score;
+    case 'tab-and-standard':
+    default:
+      return alphaTab.StaveProfile.ScoreTab;
+  }
+}
+
+function applyThemeResources(
+  alphaTab: AlphaTabModule,
+  settings: AlphaTabTypes.Settings,
+  theme: 'dark' | 'light',
+): void {
+  const Color = alphaTab.model.Color;
+  const res = settings.display.resources;
+  if (theme === 'dark') {
+    res.mainGlyphColor = Color.fromJson('#F4F4F5') ?? res.mainGlyphColor;
+    res.secondaryGlyphColor = Color.fromJson('#A1A1AA') ?? res.secondaryGlyphColor;
+    res.staffLineColor = Color.fromJson('#52525B') ?? res.staffLineColor;
+    res.barSeparatorColor = Color.fromJson('#71717A') ?? res.barSeparatorColor;
+    res.scoreInfoColor = Color.fromJson('#F4F4F5') ?? res.scoreInfoColor;
+    res.barNumberColor = Color.fromJson('#F59E0B') ?? res.barNumberColor;
+  } else {
+    res.mainGlyphColor = Color.fromJson('#09090B') ?? res.mainGlyphColor;
+    res.secondaryGlyphColor = Color.fromJson('#3F3F46') ?? res.secondaryGlyphColor;
+    res.staffLineColor = Color.fromJson('#A1A1AA') ?? res.staffLineColor;
+    res.barSeparatorColor = Color.fromJson('#52525B') ?? res.barSeparatorColor;
+    res.scoreInfoColor = Color.fromJson('#09090B') ?? res.scoreInfoColor;
+    res.barNumberColor = Color.fromJson('#B45309') ?? res.barNumberColor;
+  }
+}
+
+export function ScoreViewerCore({
+  songId,
+  block,
+  mode,
+  headerSlotEl,
+  initialReaderState,
+  onReaderStateChange,
+}: ScoreViewerCoreProps) {
+  const { theme } = useTheme();
+  const isDesktop = useIsDesktop();
+  const { scoreScale, setScoreScale, scoreViewMode, setScoreViewMode } = useMusicPrefs();
+
+  // Single Dexie media query (Guardrail #7)
+  const {
+    url,
+    mediaMeta,
+    blobExists,
+    loading: loadingBlob,
+    error: blobError,
+  } = useMediaObjectUrl(block.mediaId);
+
+  const [engineLoading, setEngineLoading] = useState(true);
+  const [engineOfflineError, setEngineOfflineError] = useState(false);
+  const [renderError, setRenderError] = useState<string | null>(null);
+
+  // Score metadata & practice state (restored across Inline <-> Pop-Out via BlockReaderState)
+  const [tracks, setTracks] = useState<TrackSummary[]>([]);
+  const [activeTrackIndex, setActiveTrackIndex] = useState<number>(
+    initialReaderState?.scoreTrackIndex ?? block.defaultTrackIndex ?? 0,
+  );
+  const [viewMode, setViewMode] = useState<ScoreViewMode>(
+    initialReaderState?.scoreViewMode ?? scoreViewMode,
+  );
+  const [scale, setScale] = useState<number>(
+    clampScoreScale(initialReaderState?.scoreScale ?? scoreScale, isDesktop ? 1.0 : 0.85),
+  );
+  const [speed, setSpeed] = useState<number>(initialReaderState?.scoreSpeed ?? 1.0);
+  const [countIn, setCountIn] = useState<boolean>(initialReaderState?.scoreCountIn ?? false);
+  const [totalBars, setTotalBars] = useState<number>(0);
+  const [currentBar, setCurrentBar] = useState<number>(
+    initialReaderState?.scoreCurrentBar ?? 1,
+  );
+  const [loopStartBar, setLoopStartBar] = useState<number | null>(
+    initialReaderState?.scoreLoopStartBar ?? null,
+  );
+  const [loopEndBar, setLoopEndBar] = useState<number | null>(
+    initialReaderState?.scoreLoopEndBar ?? null,
+  );
+  const [loopEnabled, setLoopEnabled] = useState<boolean>(
+    initialReaderState?.scoreLoopEnabled ?? false,
+  );
+
+  // Stage 2 audio playback state
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [loadingSoundfont, setLoadingSoundfont] = useState(false);
+  const [soundfontOfflineNotice, setSoundfontOfflineNotice] = useState<string | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
+  // Popovers (strictly Esc Layer 1)
+  const [trackMenuOpen, setTrackMenuOpen] = useState(false);
+  const [practiceMenuOpen, setPracticeMenuOpen] = useState(false);
+  const [savingDefaultTrack, setSavingDefaultTrack] = useState(false);
+
+  const reactId = useId();
+  const controlsRowRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const mountNodeRef = useRef<HTMLDivElement | null>(null);
+  const apiRef = useRef<AlphaTabTypes.AlphaTabApi | null>(null);
+  const alphaTabModRef = useRef<AlphaTabModule | null>(null);
+  const scoreRef = useRef<AlphaTabTypes.model.Score | null>(null);
+  const soundfontReadyRef = useRef(false);
+  const stage2ActivatingRef = useRef<Promise<boolean> | null>(null);
+  const resizeTimerRef = useRef<number | null>(null);
+  const lastWidthRef = useRef<number>(0);
+  const restoredScrollRef = useRef(false);
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
+  const countInRef = useRef(countIn);
+  countInRef.current = countIn;
+  const activeTrackIndexRef = useRef(activeTrackIndex);
+  activeTrackIndexRef.current = activeTrackIndex;
+  const initialStateRef = useRef(initialReaderState);
+  const onReaderStateChangeRef = useRef(onReaderStateChange);
+  onReaderStateChangeRef.current = onReaderStateChange;
+  const handlePlayPauseRef = useRef<() => Promise<void>>(async () => {});
+
+  useRegisterDismissibleDropdown(
+    `score-track-menu-${reactId}`,
+    trackMenuOpen,
+    () => setTrackMenuOpen(false),
+  );
+
+  useRegisterDismissibleDropdown(
+    `score-practice-menu-${reactId}`,
+    practiceMenuOpen,
+    () => setPracticeMenuOpen(false),
+  );
+
+  // Close mobile Practice popover if viewport transitions to desktop
+  useEffect(() => {
+    if (isDesktop) {
+      setPracticeMenuOpen(false);
+    }
+  }, [isDesktop]);
+
+  // Close Track / Practice popovers on outside pointer click
+  useEffect(() => {
+    if (!trackMenuOpen && !practiceMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (controlsRowRef.current && !controlsRowRef.current.contains(e.target as Node)) {
+        setTrackMenuOpen(false);
+        setPracticeMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [trackMenuOpen, practiceMenuOpen]);
+
+  // Persist reader state continuity for Single-Instance Pop-Out & inline re-docking
+  useEffect(() => {
+    onReaderStateChangeRef.current?.({
+      scoreTrackIndex: activeTrackIndex,
+      scoreViewMode: viewMode,
+      scoreScale: scale,
+      scoreSpeed: speed,
+      scoreCurrentBar: currentBar,
+      scoreLoopStartBar: loopStartBar,
+      scoreLoopEndBar: loopEndBar,
+      scoreLoopEnabled: loopEnabled,
+      scoreCountIn: countIn,
+    });
+  }, [
+    activeTrackIndex,
+    viewMode,
+    scale,
+    speed,
+    currentBar,
+    loopStartBar,
+    loopEndBar,
+    loopEnabled,
+    countIn,
+  ]);
+
+  // Register on AudioCoordinator 'media' channel by raw block.id (Guardrail #15 + Phase 6 Space seam)
+  useEffect(() => {
+    return audioCoordinator.register(
+      block.id,
+      () => {
+        try {
+          apiRef.current?.pause();
+        } catch {
+          // Ignore pause errors on unmounting score
+        }
+      },
+      'media',
+      () => handlePlayPauseRef.current(),
+    );
+  }, [block.id]);
+
+  // Helper to apply A-B bar playback range onto alphaTab player
+  const syncLoopRangeToApi = useCallback(
+    (startBar: number | null, endBar: number | null, enabled: boolean) => {
+      const api = apiRef.current;
+      const score = scoreRef.current;
+      if (!api || !score || !soundfontReadyRef.current) return;
+
+      if (
+        enabled &&
+        startBar !== null &&
+        endBar !== null &&
+        score.masterBars.length > 0
+      ) {
+        const sIdx = Math.max(0, Math.min(score.masterBars.length - 1, startBar - 1));
+        const eIdx = Math.max(sIdx, Math.min(score.masterBars.length - 1, endBar - 1));
+        const startTick = score.masterBars[sIdx].start;
+        const endMaster = score.masterBars[eIdx];
+        const endTick = endMaster.start + endMaster.calculateDuration();
+        api.playbackRange = { startTick, endTick };
+        api.isLooping = true;
+      } else {
+        api.playbackRange = null;
+        api.isLooping = false;
+      }
+    },
+    [],
+  );
+
+  // Stage 1: Visual-First alphaTab initialization (ZERO SoundFont fetch!)
+  useEffect(() => {
+    if (!url || !mountNodeRef.current) return;
+
+    let cancelled = false;
+    setEngineLoading(true);
+    setEngineOfflineError(false);
+    setRenderError(null);
+    setSoundfontOfflineNotice(null);
+    setAudioError(null);
+    setIsPlaying(false);
+    soundfontReadyRef.current = false;
+    stage2ActivatingRef.current = null;
+    restoredScrollRef.current = false;
+
+    const mountEl = mountNodeRef.current;
+    mountEl.innerHTML = '';
+
+    void (async () => {
+      try {
+        const [alphaTab, response] = await Promise.all([
+          loadAlphaTab(),
+          fetch(url),
+        ]);
+        if (cancelled) return;
+
+        const arrayBuf = await response.arrayBuffer();
+        if (cancelled) return;
+        const scoreBytes = new Uint8Array(arrayBuf);
+        alphaTabModRef.current = alphaTab;
+
+        const settings = new alphaTab.Settings();
+        settings.core.useWorkers = true;
+        settings.core.fontDirectory = ALPHATAB_FONT_DIR;
+        settings.core.includeNoteBounds = true;
+        settings.display.scale = scaleRef.current;
+        settings.display.staveProfile = mapViewModeToStaveProfile(
+          alphaTab,
+          viewModeRef.current,
+          true,
+        );
+        // Strictly Stage 1: player disabled, NO soundFont URL!
+        settings.player.playerMode = alphaTab.PlayerMode.Disabled;
+        settings.player.soundFont = null;
+        settings.player.scrollMode = alphaTab.ScrollMode.OffScreen;
+        if (scrollContainerRef.current) {
+          settings.player.scrollElement = scrollContainerRef.current;
+        }
+        applyThemeResources(alphaTab, settings, themeRef.current);
+
+        const api = new alphaTab.AlphaTabApi(mountEl, settings);
+        apiRef.current = api;
+
+        api.error.on((err: unknown) => {
+          if (cancelled) return;
+          const msg = err instanceof Error ? err.message : String(err);
+          if (typeof navigator !== 'undefined' && !navigator.onLine && /worker|fetch|network|import/i.test(msg)) {
+            setEngineOfflineError(true);
+          } else {
+            setRenderError(msg || 'Unable to render this score file.');
+          }
+          setEngineLoading(false);
+        });
+
+        api.scoreLoaded.on((loadedScore) => {
+          if (cancelled) return;
+          scoreRef.current = loadedScore;
+          setTotalBars(loadedScore.masterBars.length);
+
+          const summary: TrackSummary[] = loadedScore.tracks.map((t, idx) => ({
+            index: idx,
+            name: t.name?.trim() || `Track ${idx + 1}`,
+            hasTab: t.staves.some((st) => st.showTablature),
+            hasStd: t.staves.some((st) => st.showStandardNotation),
+            muted: false,
+            solo: false,
+          }));
+          setTracks(summary);
+
+          const desiredIdx = Math.max(
+            0,
+            Math.min(
+              summary.length - 1,
+              activeTrackIndexRef.current,
+            ),
+          );
+          activeTrackIndexRef.current = desiredIdx;
+          setActiveTrackIndex(desiredIdx);
+
+          const targetTrack = summary[desiredIdx];
+          if (targetTrack) {
+            const profile = mapViewModeToStaveProfile(
+              alphaTab,
+              viewModeRef.current,
+              targetTrack.hasTab,
+              targetTrack.hasStd,
+            );
+            if (api.settings.display.staveProfile !== profile) {
+              api.settings.display.staveProfile = profile;
+              api.updateSettings();
+            }
+            if (loadedScore.tracks[desiredIdx]) {
+              api.renderTracks([loadedScore.tracks[desiredIdx]]);
+            }
+          }
+        });
+
+        api.renderFinished.on(() => {
+          if (cancelled) return;
+          setEngineLoading(false);
+          if (!restoredScrollRef.current && scrollContainerRef.current) {
+            restoredScrollRef.current = true;
+            const savedScroll = initialStateRef.current?.scrollTop;
+            if (typeof savedScroll === 'number' && savedScroll > 0) {
+              scrollContainerRef.current.scrollTop = savedScroll;
+            }
+          }
+        });
+
+        api.beatMouseDown.on((beat) => {
+          if (cancelled) return;
+          const barIdx = beat?.voice?.bar?.index;
+          if (typeof barIdx === 'number' && Number.isFinite(barIdx)) {
+            setCurrentBar(barIdx + 1);
+          }
+        });
+
+        api.playerStateChanged.on((args) => {
+          if (cancelled) return;
+          const playing = args.state === alphaTab.synth.PlayerState.Playing;
+          setIsPlaying(playing);
+          if (playing) {
+            audioCoordinator.notifyPlay(block.id);
+          } else {
+            audioCoordinator.notifyPause(block.id);
+          }
+        });
+
+        api.playerPositionChanged.on((args) => {
+          if (cancelled) return;
+          const score = scoreRef.current;
+          if (!score || score.masterBars.length === 0) return;
+          const tick = args.currentTick;
+          // Binary search active master bar for live bar readout
+          let lo = 0;
+          let hi = score.masterBars.length - 1;
+          while (lo < hi) {
+            const mid = (lo + hi + 1) >> 1;
+            if (score.masterBars[mid].start <= tick) {
+              lo = mid;
+            } else {
+              hi = mid - 1;
+            }
+          }
+          setCurrentBar(lo + 1);
+        });
+
+        const preferredTrack =
+          typeof activeTrackIndexRef.current === 'number'
+            ? [activeTrackIndexRef.current]
+            : [0];
+        const loadedOk = api.load(scoreBytes, preferredTrack);
+        if (!loadedOk && !cancelled) {
+          setRenderError('Unsupported or corrupted Guitar Pro / MusicXML score.');
+          setEngineLoading(false);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isOffline =
+          (typeof navigator !== 'undefined' && !navigator.onLine) ||
+          /Failed to fetch|ChunkLoadError|Importing a module script failed|network/i.test(msg);
+        if (isOffline && typeof navigator !== 'undefined' && !navigator.onLine) {
+          setEngineOfflineError(true);
+        } else {
+          setRenderError(formatUserError(err, 'Failed to load interactive score viewer.'));
+        }
+        setEngineLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      audioCoordinator.notifyPause(block.id);
+      const api = apiRef.current;
+      apiRef.current = null;
+      scoreRef.current = null;
+      soundfontReadyRef.current = false;
+      stage2ActivatingRef.current = null;
+      if (api) {
+        try {
+          api.destroy();
+        } catch {
+          // Ignore destroy errors during teardown
+        }
+      }
+    };
+  }, [url, block.id]);
+
+  // Re-apply theme engraving ink live on Dark Studio <-> Outdoor Light switch
+  useEffect(() => {
+    const api = apiRef.current;
+    const alphaTab = alphaTabModRef.current;
+    if (!api || !alphaTab) return;
+    applyThemeResources(alphaTab, api.settings, theme);
+    api.updateSettings();
+    api.render();
+  }, [theme]);
+
+  // 180ms debounced ResizeObserver for crisp container reflow (including Pop-Out / Split resize)
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    lastWidthRef.current = el.clientWidth;
+
+    const observer = new ResizeObserver((entries) => {
+      const nextWidth = Math.round(entries[0]?.contentRect.width ?? el.clientWidth);
+      if (nextWidth <= 0 || Math.abs(nextWidth - lastWidthRef.current) < 4) return;
+      if (resizeTimerRef.current !== null) {
+        window.clearTimeout(resizeTimerRef.current);
+      }
+      resizeTimerRef.current = window.setTimeout(() => {
+        resizeTimerRef.current = null;
+        lastWidthRef.current = nextWidth;
+        try {
+          apiRef.current?.render();
+        } catch {
+          // Ignore transient resize render error
+        }
+      }, RESIZE_DEBOUNCE_MS);
+    });
+
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (resizeTimerRef.current !== null) {
+        window.clearTimeout(resizeTimerRef.current);
+        resizeTimerRef.current = null;
+      }
+    };
+  }, [url]);
+
+  // Apply zoom scale changes
+  const handleScaleChange = useCallback(
+    (nextScale: number) => {
+      const clamped = clampScoreScale(nextScale, isDesktop ? 1.0 : 0.85);
+      setScale(clamped);
+      setScoreScale(clamped);
+      const api = apiRef.current;
+      if (api) {
+        api.settings.display.scale = clamped;
+        api.updateSettings();
+        api.render();
+      }
+    },
+    [isDesktop, setScoreScale],
+  );
+
+  // Apply Tab | Tab+Std | Std view filter
+  const handleViewModeChange = useCallback(
+    (nextMode: ScoreViewMode) => {
+      setViewMode(nextMode);
+      setScoreViewMode(nextMode);
+      const api = apiRef.current;
+      const alphaTab = alphaTabModRef.current;
+      if (!api || !alphaTab) return;
+      const trackInfo = tracks[activeTrackIndex];
+      const profile = mapViewModeToStaveProfile(
+        alphaTab,
+        nextMode,
+        trackInfo?.hasTab ?? true,
+        trackInfo?.hasStd ?? true,
+      );
+      api.settings.display.staveProfile = profile;
+      api.updateSettings();
+      api.render();
+    },
+    [tracks, activeTrackIndex, setScoreViewMode],
+  );
+
+  // Switch active visible track
+  const handleSelectTrack = useCallback(
+    (trackIdx: number) => {
+      setActiveTrackIndex(trackIdx);
+      setTrackMenuOpen(false);
+      const api = apiRef.current;
+      const alphaTab = alphaTabModRef.current;
+      const score = scoreRef.current;
+      if (!api || !alphaTab || !score || !score.tracks[trackIdx]) return;
+
+      const trackInfo = tracks[trackIdx];
+      const profile = mapViewModeToStaveProfile(
+        alphaTab,
+        viewMode,
+        trackInfo?.hasTab ?? true,
+        trackInfo?.hasStd ?? true,
+      );
+      if (api.settings.display.staveProfile !== profile) {
+        api.settings.display.staveProfile = profile;
+        api.updateSettings();
+      }
+      api.renderTracks([score.tracks[trackIdx]]);
+    },
+    [tracks, viewMode],
+  );
+
+  // Track Mute / Solo toggles (imperative alphaTab calls strictly outside React state updaters)
+  const handleToggleTrackMute = (trackIdx: number) => {
+    const target = tracksRef.current.find((t) => t.index === trackIdx);
+    if (!target) return;
+    const nextMuted = !target.muted;
+    setTracks((prev) =>
+      prev.map((t) => (t.index === trackIdx ? { ...t, muted: nextMuted } : t)),
+    );
+    const score = scoreRef.current;
+    const api = apiRef.current;
+    if (api && score?.tracks[trackIdx] && soundfontReadyRef.current) {
+      api.changeTrackMute([score.tracks[trackIdx]], nextMuted);
+    }
+  };
+
+  const handleToggleTrackSolo = (trackIdx: number) => {
+    const target = tracksRef.current.find((t) => t.index === trackIdx);
+    if (!target) return;
+    const nextSolo = !target.solo;
+    setTracks((prev) =>
+      prev.map((t) => (t.index === trackIdx ? { ...t, solo: nextSolo } : t)),
+    );
+    const score = scoreRef.current;
+    const api = apiRef.current;
+    if (api && score?.tracks[trackIdx] && soundfontReadyRef.current) {
+      api.changeTrackSolo([score.tracks[trackIdx]], nextSolo);
+    }
+  };
+
+  // Persist optional defaultTrackIndex onto ScoreBlock in Dexie
+  const handleSaveDefaultTrack = async (trackIdx: number) => {
+    if (savingDefaultTrack) return;
+    setSavingDefaultTrack(true);
+    try {
+      await updateSongBlock(songId, block.id, { defaultTrackIndex: trackIdx });
+    } catch (err) {
+      setAudioError(formatUserError(err, 'Failed to save default track.'));
+    } finally {
+      setSavingDefaultTrack(false);
+    }
+  };
+
+  // Speed & Count-In controls
+  const handleSpeedChange = (nextSpeed: number) => {
+    setSpeed(nextSpeed);
+    if (apiRef.current && soundfontReadyRef.current) {
+      apiRef.current.playbackSpeed = nextSpeed;
+    }
+  };
+
+  const handleToggleCountIn = () => {
+    const next = !countInRef.current;
+    setCountIn(next);
+    if (apiRef.current && soundfontReadyRef.current) {
+      apiRef.current.countInVolume = next ? 1 : 0;
+    }
+  };
+
+  // Thumb-safe Set A / Set B bar loop controls
+  const handleSetLoopA = () => {
+    const bar = Math.max(1, Math.min(totalBars || 1, currentBar));
+    let nextB = loopEndBar;
+    if (nextB !== null && nextB < bar) {
+      nextB = bar;
+      setLoopEndBar(nextB);
+    }
+    setLoopStartBar(bar);
+    if (nextB !== null) {
+      setLoopEnabled(true);
+      syncLoopRangeToApi(bar, nextB, true);
+    }
+  };
+
+  const handleSetLoopB = () => {
+    const bar = Math.max(1, Math.min(totalBars || 1, currentBar));
+    let nextA = loopStartBar ?? 1;
+    if (bar < nextA) {
+      nextA = bar;
+      setLoopStartBar(nextA);
+    }
+    setLoopEndBar(bar);
+    setLoopEnabled(true);
+    syncLoopRangeToApi(nextA, bar, true);
+  };
+
+  const handleToggleLoop = () => {
+    if (loopStartBar === null || loopEndBar === null) return;
+    const next = !loopEnabled;
+    setLoopEnabled(next);
+    syncLoopRangeToApi(loopStartBar, loopEndBar, next);
+  };
+
+  const handleClearLoop = () => {
+    setLoopStartBar(null);
+    setLoopEndBar(null);
+    setLoopEnabled(false);
+    syncLoopRangeToApi(null, null, false);
+  };
+
+  // Stage 2: Strictly on-demand SoundFont download + synthesizer activation on first Play tap
+  const ensureStage2PlayerReady = useCallback(async (): Promise<boolean> => {
+    if (soundfontReadyRef.current) return true;
+    if (stage2ActivatingRef.current) return stage2ActivatingRef.current;
+
+    const api = apiRef.current;
+    const alphaTab = alphaTabModRef.current;
+    if (!api || !alphaTab) return false;
+
+    const promise = (async (): Promise<boolean> => {
+      setLoadingSoundfont(true);
+      setSoundfontOfflineNotice(null);
+      setAudioError(null);
+
+      try {
+        // Fetch sonivox.sf2 strictly from whipleash-soundfont-v1 cache or network
+        const sfBytes = await fetchSoundfontBuffer();
+        if (!apiRef.current) return false;
+
+        // Enable synthesizer & cursors
+        api.settings.player.playerMode = alphaTab.PlayerMode.EnabledSynthesizer;
+        api.settings.player.enableCursor = true;
+        api.settings.player.scrollMode = alphaTab.ScrollMode.OffScreen;
+        if (scrollContainerRef.current) {
+          api.settings.player.scrollElement = scrollContainerRef.current;
+        }
+        api.updateSettings();
+
+        // Wait for soundFontLoaded + playerReady (with safe timeout)
+        await new Promise<void>((resolve, reject) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timeoutId);
+            offSf();
+            offReady();
+            resolve();
+          };
+          const timeoutId = window.setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            offSf();
+            offReady();
+            resolve();
+          }, 6000);
+
+          const offSf = api.soundFontLoaded.on(() => {
+            if (api.isReadyForPlayback) finish();
+          });
+          const offReady = api.playerReady.on(() => {
+            if (api.isReadyForPlayback) finish();
+          });
+
+          const ok = api.loadSoundFont(sfBytes, false);
+          if (!ok) {
+            window.clearTimeout(timeoutId);
+            offSf();
+            offReady();
+            settled = true;
+            reject(new Error('Synthesizer rejected SoundFont payload.'));
+            return;
+          }
+          if (api.isReadyForPlayback) {
+            finish();
+          }
+        });
+
+        soundfontReadyRef.current = true;
+
+        // Apply active practice parameters (speed, count-in, mute/solo, bar loop)
+        api.playbackSpeed = speedRef.current;
+        api.countInVolume = countInRef.current ? 1 : 0;
+
+        const score = scoreRef.current;
+        if (score) {
+          for (const t of tracks) {
+            const modelTrack = score.tracks[t.index];
+            if (!modelTrack) continue;
+            if (t.muted) api.changeTrackMute([modelTrack], true);
+            if (t.solo) api.changeTrackSolo([modelTrack], true);
+          }
+        }
+        syncLoopRangeToApi(loopStartBar, loopEndBar, loopEnabled);
+
+        return true;
+      } catch (err) {
+        if (err instanceof SoundfontOfflineError) {
+          setSoundfontOfflineNotice(err.message);
+        } else {
+          setAudioError(formatUserError(err, 'Failed to initialize score audio playback.'));
+        }
+        return false;
+      } finally {
+        setLoadingSoundfont(false);
+        stage2ActivatingRef.current = null;
+      }
+    })();
+
+    stage2ActivatingRef.current = promise;
+    return promise;
+  }, [tracks, loopStartBar, loopEndBar, loopEnabled, syncLoopRangeToApi]);
+
+  const handlePlayPause = async () => {
+    const api = apiRef.current;
+    if (!api || engineLoading || loadingSoundfont) return;
+
+    if (isPlaying) {
+      api.pause();
+      return;
+    }
+
+    const ready = await ensureStage2PlayerReady();
+    if (!ready || !apiRef.current) return;
+
+    try {
+      // Ensure loop & count-in settings are synced immediately prior to play
+      apiRef.current.playbackSpeed = speedRef.current;
+      apiRef.current.countInVolume = countInRef.current ? 1 : 0;
+      syncLoopRangeToApi(loopStartBar, loopEndBar, loopEnabled);
+      audioCoordinator.notifyPlay(block.id);
+      apiRef.current.play();
+    } catch (err) {
+      setAudioError(formatUserError(err, 'Unable to start score playback.'));
+    }
+  };
+  handlePlayPauseRef.current = handlePlayPause;
+
+  const activeTrack = tracks[activeTrackIndex];
+  const activeTrackHasTab = activeTrack?.hasTab ?? true;
+  const activeTrackHasStd = activeTrack?.hasStd ?? true;
+
+  const zoomIdx = useMemo(() => {
+    let best = 0;
+    let bestDist = Infinity;
+    SCORE_SCALE_STEPS.forEach((step, idx) => {
+      const dist = Math.abs(step - scale);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = idx;
+      }
+    });
+    return best;
+  }, [scale]);
+
+  const hasActivePracticeTweaks = speed !== 1 || countIn || loopEnabled;
+
+  const zoomControlsGroup = (
+    <div
+      role="group"
+      aria-label="Score zoom controls"
+      className="inline-flex items-center rounded-md border border-border-subtle bg-canvas"
+    >
+      <button
+        type="button"
+        data-testid="score-zoom-out"
+        onClick={() =>
+          handleScaleChange(SCORE_SCALE_STEPS[Math.max(0, zoomIdx - 1)])
+        }
+        disabled={zoomIdx === 0}
+        aria-label="Zoom out score"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[28px] md:min-w-[28px]"
+      >
+        <ZoomOut className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        data-testid="score-zoom-reset"
+        onClick={() => handleScaleChange(isDesktop ? 1.0 : 0.85)}
+        title="Reset score zoom"
+        className="inline-flex min-h-[44px] items-center justify-center border-x border-border-subtle px-2.5 py-0.5 text-[11px] font-medium text-ink-primary tabular-nums hover:bg-surface-2 md:min-h-[28px] md:px-1.5"
+      >
+        {Math.round(scale * 100)}%
+      </button>
+      <button
+        type="button"
+        data-testid="score-zoom-in"
+        onClick={() =>
+          handleScaleChange(
+            SCORE_SCALE_STEPS[Math.min(SCORE_SCALE_STEPS.length - 1, zoomIdx + 1)],
+          )
+        }
+        disabled={zoomIdx === SCORE_SCALE_STEPS.length - 1}
+        aria-label="Zoom in score"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[28px] md:min-w-[28px]"
+      >
+        <ZoomIn className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+
+  const headerControls = (
+    <div className="flex items-center gap-1">
+      {totalBars > 0 && (
+        <span
+          data-testid="score-bar-counter"
+          className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle"
+        >
+          Bar {currentBar}/{totalBars}
+        </span>
+      )}
+
+      {(isDesktop || mode === 'popout') && zoomControlsGroup}
+    </div>
+  );
+
+  const renderViewModeFilter = (fullWidth = false) => (
+    <div
+      role="radiogroup"
+      aria-label="Score notation view"
+      data-testid="score-view-mode-group"
+      className={`inline-flex shrink-0 rounded-lg border border-border-subtle bg-canvas p-0.5 ${
+        fullWidth ? 'w-full' : ''
+      }`}
+    >
+      {(
+        [
+          { id: 'tab', label: 'Tab' },
+          { id: 'tab-and-standard', label: 'Tab+Std' },
+          { id: 'standard', label: 'Std' },
+        ] as const
+      ).map((opt) => {
+        const disabled =
+          (!activeTrackHasTab && opt.id !== 'standard') ||
+          (!activeTrackHasStd && opt.id !== 'tab');
+        const active =
+          (!activeTrackHasTab && opt.id === 'standard') ||
+          (!activeTrackHasStd && opt.id === 'tab') ||
+          (activeTrackHasTab && activeTrackHasStd && viewMode === opt.id);
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            disabled={disabled}
+            data-testid={`score-view-${opt.id}`}
+            onClick={() => handleViewModeChange(opt.id)}
+            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-35 md:min-h-[30px] md:min-w-0 md:px-2 md:text-[11px] ${
+              fullWidth ? 'flex-1' : ''
+            } ${
+              active
+                ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                : 'text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const renderTrackPopover = () =>
+    trackMenuOpen &&
+    tracks.length > 0 && (
+      <div
+        role="menu"
+        aria-label="Score tracks"
+        data-testid="score-track-popover"
+        className="absolute inset-x-0 top-full z-50 mt-1.5 rounded-xl border border-border-subtle bg-surface-1 p-2 shadow-2xl sm:left-0 sm:right-auto sm:w-[320px]"
+      >
+        <p className="px-2 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+          Tracks ({tracks.length})
+        </p>
+        <div className="max-h-60 space-y-1 overflow-y-auto">
+          {tracks.map((t) => {
+            const isCurrent = t.index === activeTrackIndex;
+            const isDefault = block.defaultTrackIndex === t.index;
+            return (
+              <div
+                key={t.index}
+                className={`flex items-center gap-1 rounded-lg p-1 ${
+                  isCurrent ? 'bg-accent-soft ring-1 ring-accent-border' : 'hover:bg-surface-2'
+                }`}
+              >
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isCurrent}
+                  data-testid={`score-track-option-${t.index}`}
+                  onClick={() => handleSelectTrack(t.index)}
+                  className="min-h-[44px] min-w-0 flex-1 truncate rounded px-2 text-left text-xs font-medium text-ink-primary md:min-h-[32px]"
+                >
+                  {t.name}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid={`score-track-mute-${t.index}`}
+                  aria-pressed={t.muted}
+                  title={t.muted ? 'Unmute track' : 'Mute track'}
+                  onClick={() => handleToggleTrackMute(t.index)}
+                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-xs font-bold transition-colors md:h-8 md:w-8 md:text-[11px] ${
+                    t.muted
+                      ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
+                      : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
+                  }`}
+                >
+                  {t.muted ? <VolumeX className="h-3.5 w-3.5" /> : 'M'}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid={`score-track-solo-${t.index}`}
+                  aria-pressed={t.solo}
+                  title={t.solo ? 'Unsolo track' : 'Solo track'}
+                  onClick={() => handleToggleTrackSolo(t.index)}
+                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-xs font-bold transition-colors md:h-8 md:w-8 md:text-[11px] ${
+                    t.solo
+                      ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                      : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
+                  }`}
+                >
+                  {t.solo ? <Volume2 className="h-3.5 w-3.5" /> : 'S'}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid={`score-track-default-${t.index}`}
+                  disabled={savingDefaultTrack}
+                  title={isDefault ? 'Saved default track' : 'Save as default track'}
+                  aria-label={isDefault ? 'Saved default track' : `Set ${t.name} as default track`}
+                  onClick={() => void handleSaveDefaultTrack(t.index)}
+                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors md:h-8 md:w-8 ${
+                    isDefault
+                      ? 'text-accent'
+                      : 'text-ink-muted hover:bg-canvas hover:text-ink-primary'
+                  }`}
+                >
+                  <Star className={`h-4 w-4 md:h-3.5 md:w-3.5 ${isDefault ? 'fill-current' : ''}`} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+
+  if (
+    blobExists === false &&
+    mediaMeta &&
+    (mediaMeta.syncStatus === 'remote-only' || mediaMeta.syncStatus === 'error')
+  ) {
+    return <LargeMediaDownloadCard mediaMeta={mediaMeta} />;
+  }
+
+  return (
+    <div
+      data-testid={`score-viewer-${block.id}`}
+      data-playing={String(isPlaying)}
+      className={
+        mode === 'inline'
+          ? 'flex min-w-0 flex-col rounded-lg border border-border-subtle bg-canvas'
+          : 'flex h-full min-h-0 min-w-0 flex-col bg-canvas'
+      }
+    >
+      {headerSlotEl ? createPortal(headerControls, headerSlotEl) : null}
+
+      {/* Compact Practice Controls Bar */}
+      <div
+        className={`shrink-0 space-y-2 border-b border-border-subtle bg-surface-1/80 px-2.5 py-2 ${
+          mode === 'inline' ? 'rounded-t-lg' : ''
+        }`}
+      >
+        {/* Row 1: Play + Track Picker + (Desktop: View Filter | Mobile: Practice Popover Trigger) */}
+        <div
+          ref={controlsRowRef}
+          className="relative flex min-w-0 items-center gap-1.5 md:gap-2"
+        >
+          <button
+            type="button"
+            data-testid={`score-play-btn-${block.id}`}
+            disabled={engineLoading || loadingSoundfont || Boolean(renderError) || engineOfflineError}
+            onClick={() => void handlePlayPause()}
+            aria-label={isPlaying ? 'Pause score playback' : 'Play score audio'}
+            className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px] ${
+              isPlaying
+                ? 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
+                : 'bg-emerald-600 text-white hover:bg-emerald-500'
+            }`}
+          >
+            {loadingSoundfont ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Loading…</span>
+              </>
+            ) : isPlaying ? (
+              <>
+                <Pause className="h-4 w-4 fill-current" />
+                <span>Pause</span>
+              </>
+            ) : (
+              <>
+                <Play className="h-4 w-4 fill-current" />
+                <span>Play</span>
+              </>
+            )}
+          </button>
+
+          {/* Track Picker Trigger (anchored to full-width controlsRowRef so popover never clips at 375px) */}
+          <button
+            type="button"
+            data-testid={`score-track-picker-btn-${block.id}`}
+            disabled={tracks.length === 0}
+            onClick={() => {
+              setPracticeMenuOpen(false);
+              setTrackMenuOpen((v) => !v);
+            }}
+            aria-haspopup="menu"
+            aria-expanded={trackMenuOpen}
+            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-45 md:min-h-[34px] md:max-w-sm"
+          >
+            <span className="min-w-0 flex-1 truncate">
+              {activeTrack ? activeTrack.name : block.fileName || 'Loading tracks…'}
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+          </button>
+
+          {isDesktop ? (
+            <div className="ml-auto shrink-0">{renderViewModeFilter(false)}</div>
+          ) : (
+            <button
+              type="button"
+              data-testid={`score-practice-trigger-${block.id}`}
+              aria-haspopup="dialog"
+              aria-expanded={practiceMenuOpen}
+              aria-label="Score practice controls"
+              onClick={() => {
+                setTrackMenuOpen(false);
+                setPracticeMenuOpen((v) => !v);
+              }}
+              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-medium tabular-nums transition-colors ${
+                practiceMenuOpen || hasActivePracticeTweaks
+                  ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                  : 'border border-border-subtle bg-canvas text-ink-primary hover:bg-surface-2'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+              <span>{Math.round(speed * 100)}%</span>
+              <ChevronDown className="h-3 w-3 shrink-0 opacity-75" />
+            </button>
+          )}
+
+          {renderTrackPopover()}
+
+          {/* Mobile Layer-1 Practice Controls Popover (< md) */}
+          {!isDesktop && practiceMenuOpen && (
+            <div
+              role="dialog"
+              aria-label="Score practice controls"
+              data-testid="score-practice-popover"
+              className="absolute inset-x-0 top-full z-50 mt-1.5 space-y-3 rounded-xl border border-border-subtle bg-surface-1 p-3 shadow-2xl"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border-subtle pb-2">
+                <span className="text-xs font-semibold text-ink-primary">Practice &amp; View</span>
+                <button
+                  type="button"
+                  onClick={() => setPracticeMenuOpen(false)}
+                  aria-label="Close practice controls"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Notation View Filter */}
+              <div className="space-y-1.5">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Notation
+                </p>
+                {renderViewModeFilter(true)}
+              </div>
+
+              {/* Speed Grid (Zero Horizontal Clipping at 375px) */}
+              <div className="space-y-1.5">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Speed ({Math.round(speed * 100)}%)
+                </p>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {SPEED_OPTIONS.map((rate) => {
+                    const active = speed === rate;
+                    return (
+                      <button
+                        key={rate}
+                        type="button"
+                        data-testid={`score-speed-${Math.round(rate * 100)}`}
+                        aria-pressed={active}
+                        onClick={() => handleSpeedChange(rate)}
+                        className={`min-h-[44px] rounded-lg px-2 text-xs font-medium tabular-nums transition-colors ${
+                          active
+                            ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                            : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
+                        }`}
+                      >
+                        {Math.round(rate * 100)}%
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Count-In & Bar A-B Loop */}
+              <div className="space-y-1.5">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Count-In &amp; Bar Loop
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid={`score-countin-btn-${block.id}`}
+                    aria-pressed={countIn}
+                    onClick={handleToggleCountIn}
+                    title="1-bar MIDI Count-In before playback"
+                    className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg px-3 text-xs font-medium ring-1 transition-colors ${
+                      countIn
+                        ? 'bg-accent-soft text-accent ring-accent-border'
+                        : 'bg-canvas text-ink-secondary ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
+                    }`}
+                  >
+                    <Timer className="h-3.5 w-3.5" />
+                    <span>Count-In</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`score-loop-a-btn-${block.id}`}
+                    disabled={totalBars === 0}
+                    onClick={handleSetLoopA}
+                    className="min-h-[44px] rounded-lg bg-canvas px-3 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2 disabled:opacity-40"
+                  >
+                    Set A{loopStartBar !== null ? ` (B${loopStartBar})` : ''}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`score-loop-b-btn-${block.id}`}
+                    disabled={totalBars === 0}
+                    onClick={handleSetLoopB}
+                    className="min-h-[44px] rounded-lg bg-canvas px-3 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2 disabled:opacity-40"
+                  >
+                    Set B{loopEndBar !== null ? ` (B${loopEndBar})` : ''}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`score-loop-toggle-btn-${block.id}`}
+                    disabled={loopStartBar === null || loopEndBar === null}
+                    aria-pressed={loopEnabled}
+                    onClick={handleToggleLoop}
+                    className={`inline-flex min-h-[44px] items-center gap-1 rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-40 ${
+                      loopEnabled
+                        ? 'bg-accent-bg text-accent-fg'
+                        : 'bg-canvas text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2'
+                    }`}
+                  >
+                    <Repeat className="h-3.5 w-3.5" />
+                    <span>{loopEnabled ? 'Loop ON' : 'Loop'}</span>
+                  </button>
+                  {(loopStartBar !== null || loopEndBar !== null) && (
+                    <button
+                      type="button"
+                      data-testid={`score-loop-clear-btn-${block.id}`}
+                      onClick={handleClearLoop}
+                      aria-label="Clear bar loop"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Mobile Inline Zoom */}
+              {mode === 'inline' && (
+                <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2.5">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                    Score Zoom
+                  </span>
+                  {zoomControlsGroup}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Row 2: Speed (50%–125%) + Count-In + Thumb-Safe Bar A-B Loop (max 2 tidy rows) */}
+        {isDesktop && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {SPEED_OPTIONS.map((rate) => {
+                const active = speed === rate;
+                return (
+                  <button
+                    key={rate}
+                    type="button"
+                    data-testid={`score-speed-${Math.round(rate * 100)}`}
+                    aria-pressed={active}
+                    onClick={() => handleSpeedChange(rate)}
+                    className={`min-h-[28px] shrink-0 rounded-md px-2 text-[11px] font-medium tabular-nums transition-colors ${
+                      active
+                        ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                        : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
+                    }`}
+                  >
+                    {Math.round(rate * 100)}%
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              data-testid={`score-countin-btn-${block.id}`}
+              aria-pressed={countIn}
+              onClick={handleToggleCountIn}
+              title="1-bar MIDI Count-In before playback"
+              className={`inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium ring-1 transition-colors ${
+                countIn
+                  ? 'bg-accent-soft text-accent ring-accent-border'
+                  : 'bg-canvas text-ink-secondary ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
+              }`}
+            >
+              <Timer className="h-3.5 w-3.5" />
+              <span>Count-In</span>
+            </button>
+
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                data-testid={`score-loop-a-btn-${block.id}`}
+                disabled={totalBars === 0}
+                onClick={handleSetLoopA}
+                className="min-h-[28px] rounded-md bg-canvas px-2.5 text-[11px] font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2 disabled:opacity-40"
+              >
+                Set A{loopStartBar !== null ? ` (B${loopStartBar})` : ''}
+              </button>
+              <button
+                type="button"
+                data-testid={`score-loop-b-btn-${block.id}`}
+                disabled={totalBars === 0}
+                onClick={handleSetLoopB}
+                className="min-h-[28px] rounded-md bg-canvas px-2.5 text-[11px] font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2 disabled:opacity-40"
+              >
+                Set B{loopEndBar !== null ? ` (B${loopEndBar})` : ''}
+              </button>
+              <button
+                type="button"
+                data-testid={`score-loop-toggle-btn-${block.id}`}
+                disabled={loopStartBar === null || loopEndBar === null}
+                aria-pressed={loopEnabled}
+                onClick={handleToggleLoop}
+                className={`inline-flex min-h-[28px] items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                  loopEnabled
+                    ? 'bg-accent-bg text-accent-fg'
+                    : 'bg-canvas text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2'
+                }`}
+              >
+                <Repeat className="h-3 w-3" />
+                <span>{loopEnabled ? 'Loop ON' : 'Loop'}</span>
+              </button>
+              {(loopStartBar !== null || loopEndBar !== null) && (
+                <button
+                  type="button"
+                  data-testid={`score-loop-clear-btn-${block.id}`}
+                  onClick={handleClearLoop}
+                  aria-label="Clear bar loop"
+                  className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Honest Stage 2 Offline SoundFont Fallback Banner (visual score stays readable!) */}
+        {soundfontOfflineNotice && (
+          <div
+            role="alert"
+            data-testid="score-soundfont-offline-card"
+            className="flex items-start gap-2 rounded-lg border border-accent-border bg-accent-soft px-3 py-2 text-xs text-ink-primary"
+          >
+            <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+            <div>
+              <p className="font-semibold">Audio playback needs a quick online load once</p>
+              <p className="mt-0.5 text-[11px] text-ink-secondary">
+                {soundfontOfflineNotice} Your visual score remains fully readable offline.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {audioError && (
+          <div
+            role="alert"
+            className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
+          >
+            {audioError}
+          </div>
+        )}
+      </div>
+
+      {/* Engraved Score Surface */}
+      <div
+        ref={scrollContainerRef}
+        onScroll={(e) => {
+          onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop });
+        }}
+        className={`alphatab-surface relative min-w-0 overflow-auto ${
+          mode === 'inline'
+            ? 'max-h-[70dvh] min-h-[240px] w-full rounded-b-lg bg-canvas p-2'
+            : 'min-h-0 flex-1 bg-canvas p-2'
+        }`}
+      >
+        {loadingBlob ? (
+          <div className="flex h-48 items-center justify-center text-xs text-ink-secondary">
+            Loading score from local storage…
+          </div>
+        ) : engineOfflineError ? (
+          <div
+            data-testid="score-engine-offline-card"
+            className="flex flex-col items-center justify-center gap-2 py-12 text-center"
+          >
+            <WifiOff className="h-6 w-6 text-accent" />
+            <p className="text-sm font-medium text-ink-primary">
+              Needs a quick online load once to cache the score viewer offline
+            </p>
+            <p className="max-w-xs text-xs text-ink-secondary">
+              Open a score once while online so Whipleash can cache the engraving engine and
+              Bravura music font locally.
+            </p>
+          </div>
+        ) : blobError || renderError || !url ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+            <FileWarning className="h-6 w-6 text-danger" />
+            <p className="text-xs text-ink-secondary">
+              {blobError ?? renderError ?? 'Score file was not found in local IndexedDB storage.'}
+            </p>
+          </div>
+        ) : (
+          <>
+            {engineLoading && (
+              <div className="flex items-center justify-center gap-2 py-6 text-xs text-ink-secondary">
+                <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                <span>Engraving score…</span>
+              </div>
+            )}
+            <div
+              ref={mountNodeRef}
+              data-testid="score-alphatab-mount"
+              className="min-w-0 w-full"
+            />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default ScoreViewerCore;

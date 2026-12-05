@@ -1,7 +1,23 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
 import { cleanupUnusedLocalMedia } from '../media';
-import type { EpochMs, MediaMeta, Setlist, Song, SongMetadata } from '../schema';
+import {
+  isChordsBlock,
+  isLyricsBlock,
+  type EpochMs,
+  type MediaMeta,
+  type Setlist,
+  type Song,
+  type SongBlock,
+  type SongMetadata,
+} from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
+import {
+  shouldPreferFlatsForKey,
+  transposeChordSections,
+  transposeKeyString,
+} from '../../music/pitch';
+import { transposeStartingNote } from '../../music/startingNote';
+import { transposeChordPro } from '../../music/chordPro';
 import { processSongCoverImage, type CoverImagePipelineDeps } from '../../utils/coverImage';
 import { enforceBinCap } from './bin';
 import {
@@ -391,4 +407,108 @@ export async function removeSongCover(
   if (hadCover) {
     await cleanupUnusedLocalMedia(database);
   }
+}
+
+export interface SongTransposeSnapshot {
+  songId: string;
+  metadata: SongMetadata;
+  blocks: SongBlock[];
+}
+
+/**
+ * Atomically bakes a semitone transposition into canonical Anglo-American values across
+ * `metadata.key`, pitch-prefixed `metadata.startingNote`, every `ChordsBlock`, and every
+ * `LyricsBlock` inside ONE Dexie transaction. Never touches `.gp`/`.mxl` ScoreBlocks or PDFs.
+ * Returns the pre-bake snapshot so a 5-second Undo toast can restore it losslessly.
+ */
+export async function bakeSongTranspose(
+  songId: string,
+  semitones: number,
+  database: WhipleashDB = defaultDb,
+): Promise<SongTransposeSnapshot | null> {
+  const shift = Number.isFinite(semitones) ? Math.trunc(semitones) : 0;
+  if (shift === 0) return null;
+
+  const now = nextWalTimestamp();
+  let snapshot: SongTransposeSnapshot | null = null;
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(songId);
+    if (!song || song.deletedAt !== null || song.purgedAt != null) return;
+
+    snapshot = {
+      songId,
+      metadata: structuredClone(song.metadata),
+      blocks: structuredClone(song.blocks),
+    };
+
+    const nextKey = transposeKeyString(song.metadata.key, shift);
+    const preferFlats = shouldPreferFlatsForKey(nextKey);
+    const nextStartingNote = transposeStartingNote(
+      song.metadata.startingNote,
+      shift,
+      preferFlats,
+    );
+
+    const nextMetadata: SongMetadata = {
+      ...song.metadata,
+      ...(nextKey !== undefined ? { key: nextKey } : {}),
+      ...(nextStartingNote !== undefined ? { startingNote: nextStartingNote } : {}),
+    };
+
+    const nextBlocks: SongBlock[] = song.blocks.map((block) => {
+      if (isChordsBlock(block)) {
+        return {
+          ...block,
+          sections: transposeChordSections(block.sections, shift, preferFlats),
+        };
+      }
+      if (isLyricsBlock(block)) {
+        return {
+          ...block,
+          content: transposeChordPro(block.content, shift, preferFlats),
+        };
+      }
+      return block;
+    });
+
+    await database.songs.update(songId, {
+      metadata: sanitizeMetadata(nextMetadata),
+      blocks: nextBlocks,
+      updatedAt: now,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+
+  return snapshot;
+}
+
+/**
+ * Atomically restores a pre-bake SongTransposeSnapshot (used by the 5-second Undo toast).
+ */
+export async function restoreSongTransposeSnapshot(
+  snapshot: SongTransposeSnapshot,
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  const now = nextWalTimestamp();
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(snapshot.songId);
+    if (!song || song.deletedAt !== null || song.purgedAt != null) return;
+
+    await database.songs.update(snapshot.songId, {
+      metadata: sanitizeMetadata(snapshot.metadata),
+      blocks: snapshot.blocks,
+      updatedAt: now,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
 }

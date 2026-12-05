@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Eye, Pencil } from 'lucide-react';
+import { Check, Eye, Pencil, Plus } from 'lucide-react';
 import type { Song, TabBlock as TabBlockType } from '../../db/schema';
 import { useBlockContentAutoSave } from '../../hooks/useBlockContentAutoSave';
 import { useTabFontSize } from '../../hooks/useTabFontSize';
@@ -17,6 +17,32 @@ interface TabBlockProps {
 
 const MONOSPACE_STACK =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+
+function buildEmptyTabStaff(tuning?: string): string {
+  const lower = (tuning ?? '').trim().toLowerCase();
+  let strings: [string, string, string, string, string, string] = ['e', 'B', 'G', 'D', 'A', 'E'];
+
+  if (lower.includes('drop d')) {
+    strings = ['e', 'B', 'G', 'D', 'A', 'D'];
+  } else if (lower.includes('drop c#')) {
+    strings = ['d#', 'A#', 'F#', 'C#', 'G#', 'C#'];
+  } else if (lower.includes('drop c')) {
+    strings = ['d', 'A', 'F', 'C', 'G', 'C'];
+  } else if (lower === 'eb' || lower.includes('eb std') || lower.includes('half step')) {
+    strings = ['eb', 'Bb', 'Gb', 'Db', 'Ab', 'Eb'];
+  } else if (lower.includes('d std')) {
+    strings = ['d', 'A', 'F', 'C', 'G', 'D'];
+  } else if (lower.includes('dadgad')) {
+    strings = ['d', 'A', 'G', 'D', 'A', 'D'];
+  } else if (lower.includes('open g')) {
+    strings = ['d', 'B', 'G', 'D', 'G', 'D'];
+  }
+
+  const maxLabel = Math.max(...strings.map((s) => s.length));
+  return strings
+    .map((s) => `${s.padEnd(maxLabel, ' ')}|-----------------|-----------------|`)
+    .join('\n');
+}
 
 export function TabBlock({
   song,
@@ -69,6 +95,13 @@ export function TabBlock({
       setIsEditing(true);
       window.requestAnimationFrame(() => textareaRef.current?.focus());
     }
+  };
+
+  const handleInsertEmptyStaff = () => {
+    const staff = buildEmptyTabStaff(song.metadata.tuning);
+    const next = draft.trim().length === 0 ? staff : `${draft.trimEnd()}\n\n${staff}`;
+    handleChange(next);
+    window.requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
   const headerControls = (
@@ -139,33 +172,47 @@ export function TabBlock({
       {headerSlotEl ? createPortal(headerControls, headerSlotEl) : null}
 
       {isEditing ? (
-        <textarea
-          ref={textareaRef}
-          value={draft}
-          onChange={(e) => handleChange(e.target.value)}
-          onBlur={flush}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-              e.preventDefault();
-              exitEdit();
-            }
-          }}
-          wrap="off"
-          spellCheck={false}
-          autoCorrect="off"
-          autoCapitalize="off"
-          rows={10}
-          placeholder={`e|-----------------------------------|\nB|-----------------------------------|\nG|-----------------------------------|\nD|--2--2--5--2-----------------------|\nA|--2--2--5--2-----------------------|\nE|--0--0--3--0-----------------------|`}
-          aria-label="ASCII tab editor"
-          style={{
-            fontFamily: MONOSPACE_STACK,
-            whiteSpace: 'pre',
-            overflowX: 'auto',
-            overflowWrap: 'normal',
-            wordBreak: 'normal',
-          }}
-          className="min-h-[200px] w-full resize-y rounded-lg border border-border-subtle bg-canvas p-3 text-[13px] leading-snug text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
-        />
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              data-testid="tab-insert-empty-staff-btn"
+              onClick={handleInsertEmptyStaff}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3 py-1 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[30px]"
+            >
+              <Plus className="h-3.5 w-3.5 text-accent" />
+              <span>Insert Empty Staff{song.metadata.tuning ? ` (${song.metadata.tuning})` : ''}</span>
+            </button>
+          </div>
+
+          <textarea
+            ref={textareaRef}
+            value={draft}
+            onChange={(e) => handleChange(e.target.value)}
+            onBlur={flush}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                e.preventDefault();
+                exitEdit();
+              }
+            }}
+            wrap="off"
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
+            rows={10}
+            placeholder={`e|-----------------------------------|\nB|-----------------------------------|\nG|-----------------------------------|\nD|--2--2--5--2-----------------------|\nA|--2--2--5--2-----------------------|\nE|--0--0--3--0-----------------------|`}
+            aria-label="ASCII tab editor"
+            style={{
+              fontFamily: MONOSPACE_STACK,
+              whiteSpace: 'pre',
+              overflowX: 'auto',
+              overflowWrap: 'normal',
+              wordBreak: 'normal',
+            }}
+            className="min-h-[200px] w-full resize-y rounded-lg border border-border-subtle bg-canvas p-3 text-[13px] leading-snug text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+          />
+        </div>
       ) : draft.trim().length === 0 ? (
         <button
           type="button"

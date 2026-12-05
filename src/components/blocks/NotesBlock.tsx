@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Eye, Pencil } from 'lucide-react';
 import type { NotesBlock as NotesBlockType, Song } from '../../db/schema';
 import { useBlockContentAutoSave } from '../../hooks/useBlockContentAutoSave';
 import type { BlockReaderState } from '../../types/readerState';
+
+// Strictly lazy-loaded react-markdown for NotesBlock only
+const MarkdownRenderer = lazy(() => import('./MarkdownRenderer'));
 
 interface NotesBlockProps {
   song: Song;
@@ -101,7 +104,7 @@ export function NotesBlock({
   );
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-testid={`notes-block-${block.id}`}>
       {headerSlotEl ? createPortal(headerControls, headerSlotEl) : null}
 
       {isEditing ? (
@@ -117,7 +120,7 @@ export function NotesBlock({
             }
           }}
           rows={5}
-          placeholder="Amp settings, pedal cues, capo reminders, stage notes… (Cmd/Ctrl+Enter to finish)"
+          placeholder="Amp settings, pedal cues, Markdown lists, stage notes… (Cmd/Ctrl+Enter to finish)"
           aria-label="Notes element editor"
           className="min-h-[120px] w-full resize-y rounded-lg border border-border-subtle bg-canvas p-3 text-sm leading-relaxed text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
         />
@@ -143,9 +146,17 @@ export function NotesBlock({
             onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop })
           }
           title="Double-click to edit"
-          className="cursor-text whitespace-pre-wrap rounded-lg border border-border-subtle bg-canvas p-3 text-sm leading-relaxed text-ink-primary"
+          className="cursor-text rounded-lg border border-border-subtle bg-canvas p-3"
         >
-          {draft}
+          <Suspense
+            fallback={
+              <div className="whitespace-pre-wrap text-sm leading-relaxed text-ink-primary">
+                {draft}
+              </div>
+            }
+          >
+            <MarkdownRenderer content={draft} />
+          </Suspense>
         </div>
       )}
     </div>

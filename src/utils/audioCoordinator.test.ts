@@ -54,4 +54,44 @@ describe('2-channel AudioCoordinator seam (media vs click)', () => {
     expect(pauseClick).toHaveBeenCalledTimes(1);
     expect(audioCoordinator.getActiveId('click')).toBeNull();
   });
+
+  it('toggles registered players by raw block.id and active channel without cross-channel interference', async () => {
+    const pauseScore = vi.fn();
+    const toggleScore = vi.fn(async () => {
+      audioCoordinator.notifyPlay('block-score-42');
+    });
+    const pauseAudio = vi.fn();
+    const toggleAudio = vi.fn();
+    const pauseClick = vi.fn();
+    const toggleClick = vi.fn();
+
+    cleanups.push(
+      audioCoordinator.register('block-score-42', pauseScore, 'media', toggleScore),
+    );
+    cleanups.push(
+      audioCoordinator.register('block-audio-99', pauseAudio, 'media', toggleAudio),
+    );
+    cleanups.push(audioCoordinator.register('block-no-toggle', vi.fn(), 'media'));
+    cleanups.push(
+      audioCoordinator.register('metronome', pauseClick, 'click', toggleClick),
+    );
+
+    expect(audioCoordinator.toggle('missing-id')).toBe(false);
+    expect(audioCoordinator.toggle('block-no-toggle')).toBe(false);
+    expect(audioCoordinator.toggleActive('media')).toBe(false);
+
+    expect(audioCoordinator.toggle('block-score-42')).toBe(true);
+    await Promise.resolve();
+    expect(toggleScore).toHaveBeenCalledTimes(1);
+    expect(audioCoordinator.getActiveId('media')).toBe('block-score-42');
+
+    expect(audioCoordinator.toggleActive('media')).toBe(true);
+    expect(toggleScore).toHaveBeenCalledTimes(2);
+    expect(toggleAudio).not.toHaveBeenCalled();
+    expect(toggleClick).not.toHaveBeenCalled();
+
+    audioCoordinator.notifyPlay('metronome');
+    expect(audioCoordinator.toggleActive('click')).toBe(true);
+    expect(toggleClick).toHaveBeenCalledTimes(1);
+  });
 });

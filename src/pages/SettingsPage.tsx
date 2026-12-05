@@ -18,6 +18,7 @@ import {
   Loader2,
   LogOut,
   Moon,
+  Music,
   Palette,
   RefreshCw,
   Scale,
@@ -33,6 +34,7 @@ import { cleanupUnusedLocalMedia, formatFileSize } from '../db/media';
 import { isMediaBlock } from '../db/schema';
 import type { MediaCacheMode } from '../db/syncKV';
 import { useLibraryFilter } from '../context/LibraryFilterContext';
+import { useMusicPrefs } from '../context/MusicPrefsContext';
 import { useOverlay } from '../context/OverlayContext';
 import { useSync } from '../context/SyncContext';
 import { useTheme } from '../context/ThemeContext';
@@ -53,6 +55,12 @@ import {
   type BackupPreflightResult,
 } from '../sync/backupZip';
 import { formatUserError } from '../utils/errors';
+import {
+  checkSoundfontCached,
+  clearSoundfontCache,
+  downloadSoundfontToCache,
+  type SoundfontCacheStatus,
+} from '../utils/soundfontCache';
 import { Modal } from '../components/ui/Modal';
 
 interface StorageQuotaInfo {
@@ -89,6 +97,7 @@ function formatTimestamp(ms: number | null): string {
 
 export function SettingsPage() {
   const { theme, followSystem, setTheme, setFollowSystem } = useTheme();
+  const { chordNotation, setChordNotation } = useMusicPrefs();
   const { defaultRoute, setDefaultRoute } = useLibraryFilter();
   const { openBin, openRestoreFile, openImportFile } = useOverlay();
   const {
@@ -147,6 +156,15 @@ export function SettingsPage() {
   const [exportingZip, setExportingZip] = useState(false);
   const [zipNotice, setZipNotice] = useState<ActionNotice | null>(null);
 
+  // Quiet Stage 2 MIDI Soundbank cache state (whipleash-soundfont-v1)
+  const [soundfontStatus, setSoundfontStatus] = useState<SoundfontCacheStatus>({
+    supported: true,
+    cached: false,
+    sizeBytes: null,
+  });
+  const [soundfontBusy, setSoundfontBusy] = useState<'download' | 'clear' | null>(null);
+  const [soundfontNotice, setSoundfontNotice] = useState<ActionNotice | null>(null);
+
   const closeSwitchModal = useCallback(() => {
     if (switchingAccount) return;
     setSwitchModalOpen(false);
@@ -183,7 +201,52 @@ export function SettingsPage() {
 
   useEffect(() => {
     void refreshQuota();
+    void checkSoundfontCached().then(setSoundfontStatus);
   }, [refreshQuota]);
+
+  const handleDownloadSoundfont = async () => {
+    if (soundfontBusy) return;
+    setSoundfontBusy('download');
+    setSoundfontNotice(null);
+    try {
+      const sizeBytes = await downloadSoundfontToCache();
+      setSoundfontStatus({ supported: true, cached: true, sizeBytes });
+      await refreshQuota();
+      setSoundfontNotice({
+        kind: 'success',
+        message: `MIDI Soundbank cached offline (${formatFileSize(sizeBytes)}).`,
+      });
+    } catch (err) {
+      setSoundfontNotice({
+        kind: 'error',
+        message: formatUserError(err, 'Failed to download MIDI Soundbank.'),
+      });
+    } finally {
+      setSoundfontBusy(null);
+    }
+  };
+
+  const handleClearSoundfont = async () => {
+    if (soundfontBusy) return;
+    setSoundfontBusy('clear');
+    setSoundfontNotice(null);
+    try {
+      await clearSoundfontCache();
+      setSoundfontStatus({ supported: true, cached: false, sizeBytes: null });
+      await refreshQuota();
+      setSoundfontNotice({
+        kind: 'success',
+        message: 'MIDI Soundbank cleared from local cache.',
+      });
+    } catch (err) {
+      setSoundfontNotice({
+        kind: 'error',
+        message: formatUserError(err, 'Failed to clear MIDI Soundbank.'),
+      });
+    } finally {
+      setSoundfontBusy(null);
+    }
+  };
 
   const mediaStats = useLiveQuery(async () => {
     const [metas, blobKeys, songs] = await Promise.all([
@@ -617,6 +680,51 @@ export function SettingsPage() {
                   >
                     <Library className="h-3.5 w-3.5" />
                     <span>Library</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Chord Notation Toggle (International B/Bb vs European H/B) */}
+              <div className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-canvas p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-xs font-medium text-ink-primary">Chord Notation</p>
+                  <p className="mt-0.5 text-[11px] text-ink-secondary">
+                    Display &amp; export spelling only. Songs always sync canonically (B / Bb).
+                  </p>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Chord notation"
+                  data-testid="settings-chord-notation-toggle"
+                  className="inline-flex shrink-0 rounded-md border border-border-subtle bg-surface-1 p-0.5"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={chordNotation === 'intl'}
+                    data-testid="settings-notation-intl"
+                    onClick={() => setChordNotation('intl')}
+                    className={`inline-flex min-h-[44px] items-center gap-1 rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                      chordNotation === 'intl'
+                        ? 'bg-accent-bg text-accent-fg'
+                        : 'text-ink-secondary hover:text-ink-primary'
+                    }`}
+                  >
+                    <span>International (B / Bb)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={chordNotation === 'euro'}
+                    data-testid="settings-notation-euro"
+                    onClick={() => setChordNotation('euro')}
+                    className={`inline-flex min-h-[44px] items-center gap-1 rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                      chordNotation === 'euro'
+                        ? 'bg-accent-bg text-accent-fg'
+                        : 'text-ink-secondary hover:text-ink-primary'
+                    }`}
+                  >
+                    <span>European (H / B)</span>
                   </button>
                 </div>
               </div>
@@ -1138,6 +1246,85 @@ export function SettingsPage() {
                 </div>
               </div>
             </div>
+
+            {/* Quiet MIDI Soundbank Row (Stage 2 alphaTab sonivox.sf2 in whipleash-soundfont-v1) */}
+            <div
+              data-testid="settings-soundfont-row"
+              className="mt-3 flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-canvas p-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex min-w-0 items-start gap-2.5">
+                <Music className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-xs font-medium text-ink-primary">
+                      MIDI Soundbank (Guitar Pro / MusicXML Audio)
+                    </p>
+                    <span
+                      data-testid="settings-soundfont-status"
+                      className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ring-1 ${
+                        soundfontStatus.cached
+                          ? 'bg-success-soft text-success ring-success-border'
+                          : 'bg-surface-2 text-ink-secondary ring-border-subtle'
+                      }`}
+                    >
+                      {soundfontStatus.cached
+                        ? `Cached${soundfontStatus.sizeBytes ? ` · ${formatFileSize(soundfontStatus.sizeBytes)}` : ''}`
+                        : 'Not Downloaded'}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-ink-secondary">
+                    Visual scores work offline without this. Pre-download (~1.3 MB) for offline score
+                    audio synthesis.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                {!soundfontStatus.cached ? (
+                  <button
+                    type="button"
+                    data-testid="settings-soundfont-download-btn"
+                    disabled={!isOnline || soundfontBusy !== null}
+                    onClick={() => void handleDownloadSoundfont()}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px]"
+                  >
+                    {soundfontBusy === 'download' ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                        <span>Downloading…</span>
+                      </>
+                    ) : (
+                      <>
+                        <CloudDownload className="h-3.5 w-3.5 text-accent" />
+                        <span>Download</span>
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="settings-soundfont-clear-btn"
+                    disabled={soundfontBusy !== null}
+                    onClick={() => void handleClearSoundfont()}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 md:min-h-[32px]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Clear</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {soundfontNotice && (
+              <p
+                role={soundfontNotice.kind === 'error' ? 'alert' : 'status'}
+                className={`mt-2 text-xs ${
+                  soundfontNotice.kind === 'error' ? 'text-danger' : 'text-success'
+                }`}
+              >
+                {soundfontNotice.message}
+              </p>
+            )}
 
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button

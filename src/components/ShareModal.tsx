@@ -13,6 +13,8 @@ import {
 import { db } from '../db';
 import { formatFileSize } from '../db/media';
 import { isMediaBlock, type MediaSongBlock, type Song } from '../db/schema';
+import { useMusicPrefs } from '../context/MusicPrefsContext';
+import { useSongTranspose } from '../context/SongTransposeContext';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import {
   copyTextToClipboard,
@@ -46,6 +48,8 @@ function ShareModalContent({
 }) {
   const isDesktop = useIsDesktop();
   const isMobile = !isDesktop;
+  const { chordNotation } = useMusicPrefs();
+  const { semitones, capoFret } = useSongTranspose();
 
   const [skipAudio, setSkipAudio] = useState(false);
   const [autoSkipApplied, setAutoSkipApplied] = useState(false);
@@ -188,7 +192,11 @@ function ShareModalContent({
     if (target.kind === 'song' && songShareData?.song) {
       return {
         title: songShareData.song.title,
-        text: formatSongPlainTextBasic(songShareData.song),
+        text: formatSongPlainTextBasic(songShareData.song, {
+          semitones,
+          capoFret,
+          notation: chordNotation,
+        }),
       };
     }
     if (target.kind === 'setlist' && setlistShareData) {
@@ -197,6 +205,7 @@ function ShareModalContent({
         text: formatSetlistPlainTextBasic(
           setlistShareData.setlist,
           setlistShareData.songMap,
+          chordNotation,
         ),
       };
     }

@@ -4,6 +4,7 @@ import { AlertTriangle, Database, RefreshCw } from 'lucide-react';
 import { subscribeDbLifecycle, type DbLifecycleEvent } from './db';
 import { ensureSeeded } from './db/seed';
 import { LibraryFilterProvider, useLibraryFilter } from './context/LibraryFilterContext';
+import { MusicPrefsProvider } from './context/MusicPrefsContext';
 import { OverlayProvider, useOverlay } from './context/OverlayContext';
 import { SyncProvider } from './context/SyncContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -303,30 +304,32 @@ function AuthenticatedAppWorkspace() {
 export function App() {
   return (
     <ThemeProvider>
-      <ErrorBoundary variant="app">
-        <BrowserRouter>
-          <Routes>
-            {/* Standalone Zero-Dexie Legal Routes — render above/outside the DB boot gate */}
-            <Route
-              path="/privacy"
-              element={
-                <Suspense fallback={<PageFallback />}>
-                  <PrivacyPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="/terms"
-              element={
-                <Suspense fallback={<PageFallback />}>
-                  <TermsPage />
-                </Suspense>
-              }
-            />
-            <Route path="*" element={<AuthenticatedAppWorkspace />} />
-          </Routes>
-        </BrowserRouter>
-      </ErrorBoundary>
+      <MusicPrefsProvider>
+        <ErrorBoundary variant="app">
+          <BrowserRouter>
+            <Routes>
+              {/* Standalone Zero-Dexie Legal Routes — render above/outside the DB boot gate */}
+              <Route
+                path="/privacy"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <PrivacyPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/terms"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <TermsPage />
+                  </Suspense>
+                }
+              />
+              <Route path="*" element={<AuthenticatedAppWorkspace />} />
+            </Routes>
+          </BrowserRouter>
+        </ErrorBoundary>
+      </MusicPrefsProvider>
     </ThemeProvider>
   );
 }

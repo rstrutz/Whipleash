@@ -18,6 +18,13 @@ import {
   type Song,
   type SongBlock,
 } from '../db/schema';
+import {
+  formatKeyForDisplay,
+  shouldPreferFlatsForKey,
+  transposeKeyString,
+  type ChordNotation,
+} from '../music/pitch';
+import { formatStartingNoteForDisplay } from '../music/startingNote';
 
 export interface ElementMetaEntry {
   label: string;
@@ -67,7 +74,7 @@ const KNOWN_ELEMENT_META: Record<KnownSongBlockType, ElementMetaEntry> = {
     Icon: Video,
   },
   file: {
-    label: 'Attachment',
+    label: 'Image / File',
     badgeClass: 'bg-violet-500/15 text-violet-700 dark:text-violet-300 ring-violet-500/30',
     Icon: Paperclip,
   },
@@ -97,10 +104,36 @@ export function getElementDisplayTitle(block: SongBlock): string {
 /**
  * Compact 1-line summary for Slim Mobile Song Header Row 2 (`Info · Key/StartNote ▾`).
  */
-export function formatCompactSongSummary(song: Song, folder?: Folder | null): string {
+export function formatCompactSongSummary(
+  song: Song,
+  folder?: Folder | null,
+  transpose?: { semitones?: number; capoFret?: number; notation?: ChordNotation },
+): string {
+  const semitones = transpose?.semitones ?? 0;
+  const capoFret = transpose?.capoFret ?? 0;
+  const notation: ChordNotation = transpose?.notation ?? 'intl';
+  const shiftedKey = transposeKeyString(song.metadata.key, semitones);
+  const preferFlats = shouldPreferFlatsForKey(shiftedKey);
+
   const parts: string[] = [];
-  if (song.metadata.key) parts.push(song.metadata.key);
-  if (song.metadata.startingNote) parts.push(`Start ${song.metadata.startingNote}`);
+  if (song.metadata.key) {
+    const keyDisplay =
+      formatKeyForDisplay(song.metadata.key, semitones, notation, preferFlats) ??
+      song.metadata.key;
+    parts.push(capoFret > 0 ? `${keyDisplay} (Capo ${capoFret})` : keyDisplay);
+  } else if (capoFret > 0) {
+    parts.push(`Capo ${capoFret}`);
+  }
+  if (song.metadata.startingNote) {
+    const startDisplay =
+      formatStartingNoteForDisplay(
+        song.metadata.startingNote,
+        semitones,
+        notation,
+        preferFlats,
+      ) ?? song.metadata.startingNote;
+    parts.push(`Start ${startDisplay}`);
+  }
   if (song.metadata.tuning && parts.length < 2) parts.push(song.metadata.tuning);
   if (song.metadata.bpm !== undefined && parts.length < 2) parts.push(`${song.metadata.bpm} BPM`);
   if (parts.length === 0 && song.metadata.artist) parts.push(song.metadata.artist);

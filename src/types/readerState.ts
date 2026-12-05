@@ -1,7 +1,8 @@
+import type { ScoreViewMode } from '../utils/musicPreferences';
+
 /**
  * SongPage-scoped continuity state per blockId (survives inline <-> Pop-Out <->
  * Fullscreen <-> Dual Split transitions without resetting user reading position).
- * Extensible for Phase 5 Lyrics `showChords` and Score track state.
  */
 export interface BlockReaderState {
   pdfPage?: number;
@@ -9,4 +10,12 @@ export interface BlockReaderState {
   scrollTop?: number;
   showChords?: boolean;
   scoreTrackIndex?: number;
+  scoreViewMode?: ScoreViewMode;
+  scoreScale?: number;
+  scoreSpeed?: number;
+  scoreCurrentBar?: number;
+  scoreLoopStartBar?: number | null;
+  scoreLoopEndBar?: number | null;
+  scoreLoopEnabled?: boolean;
+  scoreCountIn?: boolean;
 }

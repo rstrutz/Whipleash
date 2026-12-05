@@ -1,8 +1,10 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
 import {
+  isChordsBlock,
   isTextContentBlock,
   isUnknownSongBlock,
   type AudioBlock,
+  type ChordSection,
   type ChordsBlock,
   type EpochMs,
   type FileBlock,
@@ -176,6 +178,52 @@ export async function updateSongBlockContent(
 
     const nextBlocks = song.blocks.slice();
     nextBlocks[idx] = { ...existing, content };
+
+    await database.songs.update(songId, {
+      blocks: nextBlocks,
+      updatedAt,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+
+  clearPendingFlush(walKey, updatedAt);
+}
+
+/**
+ * WAL-backed persistence for structured ChordsBlock sections (250ms debounced builder).
+ * Persists strictly canonical Anglo-American `CanonicalPitch` values (`B`/`Bb`).
+ */
+export async function updateChordsBlockSections(
+  songId: string,
+  blockId: string,
+  sections: ChordSection[],
+  updatedAt: EpochMs = nextWalTimestamp(),
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  const walKey = blockWalKey(songId, blockId);
+  stagePendingFlush(walKey, {
+    kind: 'chordsSections',
+    songId,
+    blockId,
+    sections,
+    updatedAt,
+  });
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(songId);
+    if (!song || song.deletedAt !== null) return;
+    const idx = song.blocks.findIndex((b) => b.id === blockId);
+    if (idx === -1) return;
+
+    const existing = song.blocks[idx];
+    if (!isChordsBlock(existing)) return;
+
+    const nextBlocks = song.blocks.slice();
+    nextBlocks[idx] = { ...existing, sections };
 
     await database.songs.update(songId, {
       blocks: nextBlocks,

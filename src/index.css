@@ -129,28 +129,30 @@
   }
 }
 
-/* Theme-aware subtle scrollbars */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
-}
+/* Theme-aware subtle scrollbars (in @layer base so Tailwind utilities like [scrollbar-width:none] win) */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 
-*::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
 
-*::-webkit-scrollbar-track {
-  background: transparent;
-}
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
 
-*::-webkit-scrollbar-thumb {
-  background-color: var(--scrollbar-thumb);
-  border-radius: 9999px;
-}
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
 
-*::-webkit-scrollbar-thumb:hover {
-  background-color: var(--scrollbar-thumb-hover);
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+  }
 }
 
 /* Explicit drag handle styling for @dnd-kit touch/pointer reliability */
@@ -164,4 +166,23 @@
 /* Dark Studio opt-in Night Paper mode for PDF sheet music (native white in Outdoor Light) */
 [data-theme="dark"] .pdf-night-paper canvas {
   filter: invert(0.92) hue-rotate(180deg) contrast(0.95);
+}
+
+/* alphaTab playback cursors & selection highlight using semantic accent tokens */
+.alphatab-surface .at-cursor-bar {
+  background: var(--accent-soft-bg);
+}
+
+.alphatab-surface .at-cursor-beat {
+  background: var(--accent-bg);
+  width: 3px;
+}
+
+.alphatab-surface .at-selection div {
+  background: var(--selection-bg);
+}
+
+.alphatab-surface .at-highlight * {
+  fill: var(--accent-text);
+  stroke: var(--accent-text);
 }

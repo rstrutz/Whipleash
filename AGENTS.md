@@ -28,5 +28,5 @@ Branch `v2` is strictly `schemaVersion: 2` native. All edits must preserve offli
 
 ## Session Handshake & Verification Gate
 - **`/plan` Handshake:** Every `/plan` must end with **Open Questions / Edge-Case Choices (max 5)**.
-- **`/goal` Verification:** Every `/goal` must run `npm run verify` (`lint`, `typecheck`, `vitest`, `build`, `check:precache`, `check:guardrails`) and end with a **5-Line Checkpoint Delta**.
+- **`/goal` Verification:** Every `/goal` must run `npm run verify` (`lint`, `typecheck`, `vitest`, `build`, `check:precache`, `check:guardrails`) and produce a clean, PDF-exportable **Phase Walkthrough Artifact** containing the **5-Line Checkpoint Delta** at the top, a concise grouped Summary of Changes, Verification Gate table, Hygiene checks, and 2–4 embedded `vite preview` Desktop (`1440×900`) & Mobile (`375×812`) screenshots.
 - **Test Fixtures:** Keep test `.whipleash.zip` fixtures strictly outside `public/` (under `tests/fixtures/`).

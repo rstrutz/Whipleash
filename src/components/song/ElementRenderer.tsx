@@ -1,19 +1,18 @@
-import { FileMusic, Info, Music } from 'lucide-react';
+import { Info } from 'lucide-react';
 import {
   isUnknownSongBlock,
-  type ChordsBlock,
-  type ScoreBlock,
   type Song,
   type SongBlock,
   type UnknownSongBlock,
 } from '../../db/schema';
 import type { BlockReaderState } from '../../types/readerState';
-import { ErrorBoundary } from '../ErrorBoundary';
 import { AudioBlock } from '../blocks/AudioBlock';
+import { ChordsBlock } from '../blocks/ChordsBlock';
 import { FileBlock } from '../blocks/FileBlock';
 import { LyricsBlock } from '../blocks/LyricsBlock';
 import { NotesBlock } from '../blocks/NotesBlock';
 import { PdfBlock } from '../blocks/PdfBlock';
+import { ScoreBlock } from '../blocks/ScoreBlock';
 import { TabBlock } from '../blocks/TabBlock';
 import { YouTubeBlock } from '../blocks/YouTubeBlock';
 
@@ -33,41 +32,6 @@ function UnknownElementCard({ block }: { block: UnknownSongBlock }) {
         </p>
       </div>
     </div>
-  );
-}
-
-function ChordsElementPlaceholder({ block }: { block: ChordsBlock }) {
-  return (
-    <div className="flex items-start gap-3 rounded-lg border border-border-subtle bg-canvas px-4 py-4 text-xs text-ink-secondary">
-      <Music className="mt-0.5 h-4 w-4 shrink-0 text-cyan-600 dark:text-cyan-400" />
-      <div className="min-w-0">
-        <p className="font-medium text-ink-primary">
-          Chord Chart ({block.sections.length}{' '}
-          {block.sections.length === 1 ? 'section' : 'sections'})
-        </p>
-        <p className="mt-1 text-[11px] text-ink-secondary">
-          Interactive chord builder, ChordPro paste, and transpose controls arrive in Phase 5.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function ScoreElementPlaceholder({ block }: { block: ScoreBlock }) {
-  return (
-    <ErrorBoundary variant="block" blockLabel="Score viewer">
-      <div className="flex items-start gap-3 rounded-lg border border-border-subtle bg-canvas px-4 py-4 text-xs text-ink-secondary">
-        <FileMusic className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-        <div className="min-w-0">
-          <p className="truncate font-medium text-ink-primary">
-            {block.fileName || 'Interactive Score'}
-          </p>
-          <p className="mt-1 text-[11px] text-ink-secondary">
-            Interactive Guitar Pro / MusicXML score viewer and audio playback arrive in Phase 5.
-          </p>
-        </div>
-      </div>
-    </ErrorBoundary>
   );
 }
 
@@ -122,7 +86,16 @@ export function ElementRenderer({
         />
       );
     case 'chords':
-      return <ChordsElementPlaceholder block={block} />;
+      return (
+        <ChordsBlock
+          song={song}
+          block={block}
+          defaultEdit={defaultEdit}
+          headerSlotEl={headerSlotEl}
+          initialReaderState={initialReaderState}
+          onReaderStateChange={onReaderStateChange}
+        />
+      );
     case 'tab':
       return (
         <TabBlock
@@ -135,7 +108,16 @@ export function ElementRenderer({
         />
       );
     case 'score':
-      return <ScoreElementPlaceholder block={block} />;
+      return (
+        <ScoreBlock
+          song={song}
+          block={block}
+          mode={mode}
+          headerSlotEl={headerSlotEl}
+          initialReaderState={initialReaderState}
+          onReaderStateChange={onReaderStateChange}
+        />
+      );
     case 'pdf':
       return (
         <PdfBlock

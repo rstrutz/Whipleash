@@ -153,9 +153,9 @@ export function SortableBlockCard({
         )}
 
         {/* Merged Right Controls: Portaled Element Controls + Pop-Out + Collapse + Immediate Delete */}
-        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
           {!collapsed && !isPoppedOut && (
-            <div ref={setHeaderSlotEl} className="flex shrink-0 flex-wrap items-center gap-1" />
+            <div ref={setHeaderSlotEl} className="flex min-w-0 max-w-full flex-wrap items-center gap-1" />
           )}
 
           {!isPoppedOut ? (

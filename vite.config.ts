@@ -4,6 +4,24 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('@coderline/alphatab')) {
+            return 'alphatab';
+          }
+          return undefined;
+        },
+        chunkFileNames(chunkInfo) {
+          if (chunkInfo.name === 'alphatab') {
+            return 'alphatab/alphatab-[hash].js';
+          }
+          return 'assets/[name]-[hash].js';
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -58,6 +76,34 @@ export default defineConfig({
               cacheName: 'whipleash-pdf-worker-v1',
               expiration: {
                 maxEntries: 4,
+                maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: ({ url }) => /^\/alphatab\/(?!.*\.sf2$)/i.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'whipleash-alphatab-engine-v1',
+              expiration: {
+                maxEntries: 16,
+                maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: ({ url }) => /^\/alphatab\/.*\.sf2$/i.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'whipleash-soundfont-v1',
+              expiration: {
+                maxEntries: 2,
                 maxAgeSeconds: 60 * 60 * 24 * 365,
               },
               cacheableResponse: {
