@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Link2, Pencil, WifiOff } from 'lucide-react';
 import type { Song, YoutubeBlock as YoutubeBlockType } from '../../db/schema';
 import { updateSongBlock } from '../../db/mutations';
+import { audioCoordinator } from '../../utils/audioCoordinator';
 import { formatSecondsClock, parseYouTubeUrl } from '../../utils/youtube';
 import { formatUserError } from '../../utils/errors';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
@@ -25,10 +26,39 @@ export function YouTubeBlock({
   const isOnline = useOnlineStatus();
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const pausedMediaOnceRef = useRef(false);
   const [isEditing, setIsEditing] = useState<boolean>(defaultEdit || !parsed);
   const [urlDraft, setUrlDraft] = useState(savedUrl);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Reset one-shot media pause guard whenever another 'media' source starts playing
+  useEffect(() => {
+    return audioCoordinator.subscribe((evt) => {
+      if (evt.channel === 'media' && evt.type === 'play') {
+        pausedMediaOnceRef.current = false;
+      }
+    });
+  }, []);
+
+  const pauseMediaOnce = useCallback(() => {
+    if (pausedMediaOnceRef.current) return;
+    pausedMediaOnceRef.current = true;
+    audioCoordinator.pauseChannel('media');
+  }, []);
+
+  // Also pause 'media' once when focus moves directly into the cross-origin YouTube iframe
+  useEffect(() => {
+    if (isEditing || !parsed || !isOnline) return;
+    const onWindowBlur = () => {
+      if (iframeRef.current && document.activeElement === iframeRef.current) {
+        pauseMediaOnce();
+      }
+    };
+    window.addEventListener('blur', onWindowBlur);
+    return () => window.removeEventListener('blur', onWindowBlur);
+  }, [isEditing, parsed, isOnline, pauseMediaOnce]);
 
   useEffect(() => {
     setUrlDraft(block.url.trim());
@@ -189,8 +219,14 @@ export function YouTubeBlock({
           </p>
         </div>
       ) : (
-        <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle bg-black">
+        <div
+          data-testid={`youtube-card-${block.id}`}
+          onPointerDownCapture={pauseMediaOnce}
+          onClick={pauseMediaOnce}
+          className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle bg-black"
+        >
           <iframe
+            ref={iframeRef}
             src={parsed.embedUrl}
             title={block.title.trim() || 'YouTube video'}
             loading="lazy"

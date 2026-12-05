@@ -1,5 +1,6 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
 import {
+  isAudioBlock,
   isChordsBlock,
   isTextContentBlock,
   isUnknownSongBlock,
@@ -12,6 +13,7 @@ import {
   type LyricsBlock,
   type NotesBlock,
   type PdfBlock,
+  type SavedAudioLoop,
   type ScoreBlock,
   type SongBlock,
   type TabBlock,
@@ -304,4 +306,54 @@ export async function reorderSongBlocks(
       value: serializeSyncKVValue<'hasUserEdited'>(true),
     });
   });
+}
+
+/**
+ * Atomically reads and updates an AudioBlock's `loops[]` inside a single Dexie rw transaction
+ * so rapid consecutive saves, renames, deletes, or undos never race or resurrect stale loops.
+ */
+export async function mutateSongBlockLoops(
+  songId: string,
+  blockId: string,
+  mutator: (currentLoops: SavedAudioLoop[]) => SavedAudioLoop[],
+  database: WhipleashDB = defaultDb,
+): Promise<SavedAudioLoop[] | null> {
+  const now = nextWalTimestamp();
+  let committedLoops: SavedAudioLoop[] | null = null;
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(songId);
+    if (!song || song.deletedAt !== null || song.purgedAt != null) return;
+    const idx = song.blocks.findIndex((b) => b.id === blockId);
+    if (idx === -1) return;
+
+    const current = song.blocks[idx];
+    if (!isAudioBlock(current)) return;
+
+    const prevLoops = current.loops ? current.loops.slice() : [];
+    const nextLoops = mutator(prevLoops);
+    committedLoops = nextLoops;
+
+    const updatedBlock: AudioBlock = { ...current };
+    if (nextLoops.length > 0) {
+      updatedBlock.loops = nextLoops;
+    } else {
+      delete updatedBlock.loops;
+    }
+
+    const nextBlocks = song.blocks.slice();
+    nextBlocks[idx] = updatedBlock;
+
+    await database.songs.update(songId, {
+      blocks: nextBlocks,
+      updatedAt: now,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+
+  return committedLoops;
 }

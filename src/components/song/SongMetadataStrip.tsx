@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import {
   ChevronDown,
   ChevronUp,
+  Gauge,
   ImagePlus,
   Loader2,
   SlidersHorizontal,
@@ -21,6 +22,7 @@ import { removeSongCover, setSongCover, updateSong, updateSongMetadata } from '.
 import { useMusicPrefs } from '../../context/MusicPrefsContext';
 import { useSongTranspose } from '../../context/SongTransposeContext';
 import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
+import { useTapTempo } from '../../hooks/useTapTempo';
 import {
   formatKeyForDisplay,
   normalizeKeyToCanonical,
@@ -38,6 +40,7 @@ interface SongMetadataStripProps {
   song: Song;
   folders: Folder[];
   allTagSuggestions: string[];
+  onOpenMetronomeOptions?: () => void;
 }
 
 interface MetadataDraft {
@@ -102,6 +105,7 @@ interface SongMetadataEditorBodyProps {
   song: Song;
   folders: Folder[];
   allTagSuggestions: string[];
+  onOpenMetronomeOptions?: () => void;
 }
 
 /**
@@ -112,6 +116,7 @@ export function SongMetadataEditorBody({
   song,
   folders,
   allTagSuggestions,
+  onOpenMetronomeOptions,
 }: SongMetadataEditorBodyProps) {
   const { chordNotation } = useMusicPrefs();
   const notationRef = useRef(chordNotation);
@@ -121,6 +126,7 @@ export function SongMetadataEditorBody({
   );
   const [saveError, setSaveError] = useState<string | null>(null);
   const [coverBusy, setCoverBusy] = useState(false);
+  const [tapFlash, setTapFlash] = useState(false);
 
   const coverInputRef = useRef<HTMLInputElement>(null);
   const { url: coverUrl } = useMediaObjectUrl(song.coverMediaId);
@@ -129,6 +135,16 @@ export function SongMetadataEditorBody({
   const draftRef = useRef(draft);
   const dirtyRef = useRef(false);
   const timerRef = useRef<number | null>(null);
+
+  const { handleTapPointerDown } = useTapTempo({
+    songId: song.id,
+    persistToSong: true,
+    onBpmSample: (sampled) => {
+      const next = { ...draftRef.current, bpm: String(sampled) };
+      draftRef.current = next;
+      setDraft(next);
+    },
+  });
 
   const flushMetadata = useCallback(() => {
     if (timerRef.current !== null) {
@@ -449,18 +465,50 @@ export function SongMetadataEditorBody({
           >
             BPM (30–300)
           </label>
-          <input
-            id="meta-bpm"
-            type="number"
-            min={30}
-            max={300}
-            inputMode="numeric"
-            value={draft.bpm}
-            onChange={(e) => schedulePatch((prev) => ({ ...prev, bpm: e.target.value }))}
-            onBlur={flushMetadata}
-            placeholder="e.g. 120"
-            className={`${inputClass} tabular-nums`}
-          />
+          <div className="flex items-center gap-1.5">
+            <input
+              id="meta-bpm"
+              type="number"
+              min={30}
+              max={300}
+              inputMode="numeric"
+              value={draft.bpm}
+              onChange={(e) => schedulePatch((prev) => ({ ...prev, bpm: e.target.value }))}
+              onBlur={flushMetadata}
+              placeholder="e.g. 120"
+              className={`${inputClass} min-w-0 flex-1 tabular-nums`}
+            />
+            <button
+              type="button"
+              data-testid="metadata-tap-tempo-btn"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                handleTapPointerDown();
+                setTapFlash(true);
+                window.setTimeout(() => setTapFlash(false), 110);
+              }}
+              className={`inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-3 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[34px] md:px-2.5 ${
+                tapFlash
+                  ? 'bg-accent-bg text-accent-fg'
+                  : 'bg-accent-soft text-accent ring-1 ring-accent-border hover:opacity-90'
+              }`}
+            >
+              Tap
+            </button>
+            {onOpenMetronomeOptions && (
+              <button
+                type="button"
+                data-testid="song-info-metronome-options-btn"
+                onClick={onOpenMetronomeOptions}
+                title="Metronome options"
+                aria-label="Metronome options"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[34px] md:min-w-0 md:px-2"
+              >
+                <Gauge className="h-4 w-4 shrink-0 text-accent md:h-3.5 md:w-3.5" />
+                <span>Options</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div>
@@ -585,6 +633,52 @@ export function SongMetadataEditorBody({
 }
 
 /**
+ * Compact 1-tap Tempo button used both beside the BPM pill in the collapsed Desktop
+ * SongMetadataStrip and in Mobile's slim utility bar beside Transpose (H6).
+ */
+export function CompactTapTempoButton({
+  songId,
+  compact = false,
+  testId = 'strip-tap-tempo-btn',
+}: {
+  songId: string;
+  compact?: boolean;
+  testId?: string;
+}) {
+  const [tapFlash, setTapFlash] = useState(false);
+  const { handleTapPointerDown } = useTapTempo({
+    songId,
+    persistToSong: true,
+  });
+
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-label="Tap tempo"
+      title="Tap steadily to set song BPM"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        handleTapPointerDown();
+        setTapFlash(true);
+        window.setTimeout(() => setTapFlash(false), 110);
+      }}
+      className={`inline-flex shrink-0 select-none items-center justify-center rounded-md font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        compact
+          ? 'min-h-[44px] min-w-[44px] px-3 py-1 text-xs md:min-h-[28px]'
+          : 'px-2 py-0.5 text-[11px]'
+      } ${
+        tapFlash
+          ? 'bg-accent-bg text-accent-fg'
+          : 'border border-border-strong bg-surface-1 text-accent hover:bg-surface-2'
+      }`}
+    >
+      {compact ? 'Tap BPM' : 'Tap'}
+    </button>
+  );
+}
+
+/**
  * Desktop Collapsible Song Metadata Strip (>= 768px).
  * On Mobile (< 768px), SongPage uses the slim Row 2 Info pill + Mobile Bottom Sheet.
  */
@@ -592,6 +686,7 @@ export function SongMetadataStrip({
   song,
   folders,
   allTagSuggestions,
+  onOpenMetronomeOptions,
 }: SongMetadataStripProps) {
   const [expanded, setExpanded] = useState(false);
   const { url: coverUrl } = useMediaObjectUrl(song.coverMediaId);
@@ -691,8 +786,11 @@ export function SongMetadataStrip({
           )}
 
           {meta.bpm !== undefined && (
-            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary tabular-nums ring-1 ring-border-subtle">
-              {meta.bpm} BPM
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary tabular-nums ring-1 ring-border-subtle">
+                {meta.bpm} BPM
+              </span>
+              <CompactTapTempoButton songId={song.id} testId="strip-tap-tempo-btn" />
             </span>
           )}
 
@@ -786,6 +884,7 @@ export function SongMetadataStrip({
             song={song}
             folders={folders}
             allTagSuggestions={allTagSuggestions}
+            onOpenMetronomeOptions={onOpenMetronomeOptions}
           />
         </div>
       )}

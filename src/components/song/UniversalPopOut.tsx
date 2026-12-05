@@ -47,6 +47,7 @@ interface UniversalPopOutProps {
   onClosePaneB: () => void;
   onSwap: () => void;
   onDockAll: () => void;
+  onInteractBlock?: (blockId: string) => void;
   getReaderState: (blockId: string) => BlockReaderState | undefined;
   updateReaderState: (blockId: string, patch: Partial<BlockReaderState>) => void;
 }
@@ -69,6 +70,7 @@ interface PopOutPaneProps {
   onSwap: () => void;
   onClosePaneB: () => void;
   onDockAll: () => void;
+  onInteractBlock?: (blockId: string) => void;
   initialReaderState?: BlockReaderState;
   onReaderStateChange: (patch: Partial<BlockReaderState>) => void;
   style?: React.CSSProperties;
@@ -92,6 +94,7 @@ function PopOutPane({
   onSwap,
   onClosePaneB,
   onDockAll,
+  onInteractBlock,
   initialReaderState,
   onReaderStateChange,
   style,
@@ -137,6 +140,8 @@ function PopOutPane({
       data-testid={`popout-pane-${paneRole}`}
       data-popout-block-id={block.id}
       style={style}
+      onPointerDownCapture={() => onInteractBlock?.(block.id)}
+      onFocusCapture={() => onInteractBlock?.(block.id)}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
     >
       {/* Single Merged Pane Header */}
@@ -317,6 +322,7 @@ export function UniversalPopOut({
   onClosePaneB,
   onSwap,
   onDockAll,
+  onInteractBlock,
   getReaderState,
   updateReaderState,
 }: UniversalPopOutProps) {
@@ -475,6 +481,7 @@ export function UniversalPopOut({
         onSwap={onSwap}
         onClosePaneB={onClosePaneB}
         onDockAll={onDockAll}
+        onInteractBlock={onInteractBlock}
         initialReaderState={getReaderState(primaryBlock.id)}
         onReaderStateChange={(patch) => updateReaderState(primaryBlock.id, patch)}
         style={
@@ -542,6 +549,7 @@ export function UniversalPopOut({
             onSwap={onSwap}
             onClosePaneB={onClosePaneB}
             onDockAll={onDockAll}
+            onInteractBlock={onInteractBlock}
             initialReaderState={getReaderState(secondaryBlock.id)}
             onReaderStateChange={(patch) => updateReaderState(secondaryBlock.id, patch)}
             style={{

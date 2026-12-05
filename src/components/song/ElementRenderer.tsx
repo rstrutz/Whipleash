@@ -40,6 +40,7 @@ interface ElementRendererProps {
   block: SongBlock;
   mode: 'inline' | 'popout';
   defaultEdit?: boolean;
+  readOnly?: boolean;
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
@@ -54,6 +55,7 @@ export function ElementRenderer({
   block,
   mode,
   defaultEdit = false,
+  readOnly = false,
   headerSlotEl = null,
   initialReaderState,
   onReaderStateChange,
@@ -129,7 +131,7 @@ export function ElementRenderer({
         />
       );
     case 'audio':
-      return <AudioBlock block={block} />;
+      return <AudioBlock song={song} block={block} readOnly={readOnly} />;
     case 'youtube':
       return (
         <YouTubeBlock

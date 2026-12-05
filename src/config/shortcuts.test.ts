@@ -3,6 +3,7 @@ import { act, createElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  isSpaceInteractiveTarget,
   matchShortcutAction,
   type MatchShortcutOptions,
   type MinimalKeyEvent,
@@ -48,11 +49,13 @@ describe('Phase 4: Frozen V2 Shortcuts Registry (shortcuts.ts)', () => {
     expect(matchShortcutAction(keyEvent({ key: 'S', shiftKey: true }), DEFAULT_OPTS)).toBeNull();
   });
 
-  it('matches all frozen V2 keyboard bindings', () => {
+  it('matches all frozen V2 keyboard bindings including Phase 6 M and Space', () => {
     expect(matchShortcutAction(keyEvent({ key: 'b' }), DEFAULT_OPTS)).toBe('TOGGLE_SIDEBAR');
     expect(matchShortcutAction(keyEvent({ key: '[' }), DEFAULT_OPTS)).toBe('COLLAPSE_ALL_BLOCKS');
     expect(matchShortcutAction(keyEvent({ key: ']' }), DEFAULT_OPTS)).toBe('EXPAND_ALL_BLOCKS');
     expect(matchShortcutAction(keyEvent({ key: 'p' }), DEFAULT_OPTS)).toBe('TOGGLE_POP_OUT');
+    expect(matchShortcutAction(keyEvent({ key: 'm' }), DEFAULT_OPTS)).toBe('TOGGLE_METRONOME');
+    expect(matchShortcutAction(keyEvent({ key: ' ' }), DEFAULT_OPTS)).toBe('TOGGLE_PLAYBACK');
     expect(matchShortcutAction(keyEvent({ key: '?', shiftKey: true }), DEFAULT_OPTS)).toBe(
       'OPEN_SHORTCUTS',
     );
@@ -89,7 +92,47 @@ describe('Phase 4: Frozen V2 Shortcuts Registry (shortcuts.ts)', () => {
   it('blocks Quick Search when a blocking modal is open, while still routing Esc', () => {
     const modalOpts: MatchShortcutOptions = { ...DEFAULT_OPTS, hasBlockingModal: true };
     expect(matchShortcutAction(keyEvent({ key: 'k', ctrlKey: true }), modalOpts)).toBeNull();
+    expect(matchShortcutAction(keyEvent({ key: 'm' }), modalOpts)).toBeNull();
+    expect(matchShortcutAction(keyEvent({ key: ' ' }), modalOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: 'Escape' }), modalOpts)).toBe('DISMISS_OVERLAY');
+  });
+
+  it('suppresses Space inside interactive elements (button/link/role=button) and while any Layer 1 popover is open', () => {
+    expect(
+      matchShortcutAction(keyEvent({ key: ' ' }), {
+        ...DEFAULT_OPTS,
+        isInteractiveForSpace: true,
+      }),
+    ).toBeNull();
+
+    expect(
+      matchShortcutAction(keyEvent({ key: ' ' }), {
+        ...DEFAULT_OPTS,
+        hasOpenLayer1: true,
+      }),
+    ).toBeNull();
+
+    expect(
+      matchShortcutAction(keyEvent({ key: ' ' }), {
+        ...DEFAULT_OPTS,
+        isTyping: true,
+      }),
+    ).toBeNull();
+
+    const btn = document.createElement('button');
+    const span = document.createElement('span');
+    btn.appendChild(span);
+    const link = document.createElement('a');
+    link.href = '#';
+    const roleBtn = document.createElement('div');
+    roleBtn.setAttribute('role', 'button');
+    const plainDiv = document.createElement('div');
+
+    expect(isSpaceInteractiveTarget(btn)).toBe(true);
+    expect(isSpaceInteractiveTarget(span)).toBe(true);
+    expect(isSpaceInteractiveTarget(link)).toBe(true);
+    expect(isSpaceInteractiveTarget(roleBtn)).toBe(true);
+    expect(isSpaceInteractiveTarget(plainDiv)).toBe(false);
   });
 });
 

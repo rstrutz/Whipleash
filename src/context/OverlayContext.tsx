@@ -25,6 +25,11 @@ export interface ImportRequest {
 
 interface OverlayContextValue {
   hasBlockingModal: boolean;
+  /** True whenever ANY Layer 1 modal, bottom sheet, dropdown, or popover is open (suppresses Space). */
+  hasOpenLayer1: boolean;
+  /** True while in-place Phase 7 Stage Mode is active (hides AppShell top bar & yields ←/→ pedals). */
+  stageModeActive: boolean;
+  setStageModeActive: (active: boolean) => void;
   quickSearchOpen: boolean;
   openQuickSearch: () => void;
   closeQuickSearch: () => void;
@@ -81,6 +86,8 @@ const OverlayContext = createContext<OverlayContextValue | null>(null);
 
 export function OverlayProvider({ children }: { children: ReactNode }) {
   const [blockingModalIds, setBlockingModalIds] = useState<string[]>([]);
+  const [layer1Count, setLayer1Count] = useState<number>(0);
+  const [stageModeActive, setStageModeActive] = useState(false);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [binOpen, setBinOpen] = useState(false);
@@ -105,7 +112,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
 
   quickSearchOpenRef.current = quickSearchOpen;
 
-  const syncBlockingIds = useCallback(() => {
+  const syncLayer1State = useCallback(() => {
+    setLayer1Count(layer1StackRef.current.length);
     setBlockingModalIds(
       layer1StackRef.current.filter((entry) => entry.kind === 'modal').map((entry) => entry.id),
     );
@@ -117,17 +125,14 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
         ...layer1StackRef.current.filter((entry) => entry.id !== id),
         { id, kind, onClose },
       ];
-      if (kind === 'modal') syncBlockingIds();
+      syncLayer1State();
 
       return () => {
-        const hadModal = layer1StackRef.current.some(
-          (entry) => entry.id === id && entry.kind === 'modal',
-        );
         layer1StackRef.current = layer1StackRef.current.filter((entry) => entry.id !== id);
-        if (hadModal) syncBlockingIds();
+        syncLayer1State();
       };
     },
-    [syncBlockingIds],
+    [syncLayer1State],
   );
 
   const registerBlockingModal = useCallback(
@@ -312,10 +317,14 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const hasBlockingModal = blockingModalIds.length > 0;
+  const hasOpenLayer1 = layer1Count > 0 || quickSearchOpen;
 
   const value = useMemo<OverlayContextValue>(
     () => ({
       hasBlockingModal,
+      hasOpenLayer1,
+      stageModeActive,
+      setStageModeActive,
       quickSearchOpen,
       openQuickSearch,
       closeQuickSearch,
@@ -354,6 +363,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     }),
     [
       hasBlockingModal,
+      hasOpenLayer1,
+      stageModeActive,
       quickSearchOpen,
       openQuickSearch,
       closeQuickSearch,

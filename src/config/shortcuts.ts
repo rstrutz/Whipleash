@@ -7,9 +7,11 @@ export type ShortcutActionId =
   | 'COLLAPSE_ALL_BLOCKS'
   | 'EXPAND_ALL_BLOCKS'
   | 'TOGGLE_POP_OUT'
+  | 'TOGGLE_METRONOME'
+  | 'TOGGLE_PLAYBACK'
   | 'DISMISS_OVERLAY';
 
-export type DisplayedShortcutId = ShortcutActionId | 'EXIT_INLINE_EDIT';
+export type DisplayedShortcutId = ShortcutActionId | 'EXIT_INLINE_EDIT' | 'AUDIO_SKIP_5S';
 
 export interface ShortcutDefinition {
   id: DisplayedShortcutId;
@@ -105,6 +107,28 @@ export function getShortcutDefinitions(): ShortcutDefinition[] {
       category: 'Song Workspace',
     },
     {
+      id: 'TOGGLE_METRONOME',
+      label: 'Toggle Metronome',
+      description: 'Start or stop the Song Metronome (or set song BPM if unset)',
+      keys: ['M'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'TOGGLE_PLAYBACK',
+      label: 'Play / Pause Media',
+      description:
+        'Pause active Audio/Score or toggle Pop-Out, last-interacted, or first Audio/Score track',
+      keys: ['Space'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'AUDIO_SKIP_5S',
+      label: 'Skip Audio ±5s',
+      description: 'Skip backward or forward 5 seconds while focused inside an Audio Deck',
+      keys: ['←', '→'],
+      category: 'Song Workspace',
+    },
+    {
       id: 'EXIT_INLINE_EDIT',
       label: 'Exit Inline Edit',
       description: 'Save and exit editing in Lyrics, Notes, or Tab editors',
@@ -177,9 +201,29 @@ export function getBlurrableActiveElement(): HTMLElement | null {
   return null;
 }
 
+export function isSpaceInteractiveTarget(target: EventTarget | null): boolean {
+  if (!target || typeof Element === 'undefined' || !(target instanceof Element)) {
+    return false;
+  }
+
+  const tag = target.tagName.toLowerCase();
+  if (tag === 'button' || tag === 'a') {
+    return true;
+  }
+
+  const role = target.getAttribute('role')?.toLowerCase();
+  if (role === 'button') {
+    return true;
+  }
+
+  return Boolean(target.closest('button, a, [role="button"]'));
+}
+
 export interface MatchShortcutOptions {
   isTyping: boolean;
+  isInteractiveForSpace?: boolean;
   hasBlockingModal: boolean;
+  hasOpenLayer1?: boolean;
   isQuickSearchOpen: boolean;
 }
 
@@ -233,6 +277,21 @@ export function matchShortcutAction(
     if (e.key === 'ArrowRight') return 'NEXT_SONG';
   }
 
+  // Space: Deterministic 5-Step Media Playback Resolver
+  // Strictly ignored in typing targets, buttons/links/role="button", or while ANY Layer 1 overlay is open
+  if (
+    e.key === ' ' &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.shiftKey
+  ) {
+    if (options.isInteractiveForSpace || (options.hasOpenLayer1 ?? options.hasBlockingModal)) {
+      return null;
+    }
+    return 'TOGGLE_PLAYBACK';
+  }
+
   // Collapse / Expand All Elements: [ / ]
   if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
     if (e.key === '[') return 'COLLAPSE_ALL_BLOCKS';
@@ -242,6 +301,7 @@ export function matchShortcutAction(
     // Frozen V2 single-key workspace bindings (`N` and `S` strictly retired)
     if (lower === 'b') return 'TOGGLE_SIDEBAR';
     if (lower === 'p') return 'TOGGLE_POP_OUT';
+    if (lower === 'm') return 'TOGGLE_METRONOME';
   }
 
   return null;

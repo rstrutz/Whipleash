@@ -1,13 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { audioCoordinator } from './audioCoordinator';
+import {
+  audioCoordinator,
+  resolveSpacePlaybackAction,
+  type SpaceResolverBlock,
+} from './audioCoordinator';
 
-describe('2-channel AudioCoordinator seam (media vs click)', () => {
+describe('Phase 6 Module #8: 2-channel AudioCoordinator & 5-step Space resolver', () => {
   const cleanups: Array<() => void> = [];
 
   afterEach(() => {
     while (cleanups.length > 0) {
       cleanups.pop()?.();
     }
+    audioCoordinator.stopAll();
   });
 
   it('enforces mutual exclusion within media channel without pausing click channel', () => {
@@ -93,5 +98,106 @@ describe('2-channel AudioCoordinator seam (media vs click)', () => {
     audioCoordinator.notifyPlay('metronome');
     expect(audioCoordinator.toggleActive('click')).toBe(true);
     expect(toggleClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('notifies subscribers on channel play/pause events and supports direct pause(id)', () => {
+    const events: Array<{ type: string; channel: string; id: string }> = [];
+    cleanups.push(audioCoordinator.subscribe((evt) => events.push(evt)));
+
+    const pauseAudio = vi.fn();
+    cleanups.push(audioCoordinator.register('audio-1', pauseAudio, 'media'));
+
+    audioCoordinator.notifyPlay('audio-1');
+    expect(audioCoordinator.pause('audio-1')).toBe(true);
+    expect(pauseAudio).toHaveBeenCalledTimes(1);
+    expect(audioCoordinator.getActiveId('media')).toBeNull();
+    expect(events).toEqual([
+      { type: 'play', channel: 'media', id: 'audio-1' },
+      { type: 'pause', channel: 'media', id: 'audio-1' },
+    ]);
+  });
+
+  it('resolves all 5 deterministic steps of Space playback priority accurately', () => {
+    const blocks: SpaceResolverBlock[] = [
+      { id: 'b-lyrics', type: 'lyrics' },
+      { id: 'b-score', type: 'score' },
+      { id: 'b-audio', type: 'audio' },
+      { id: 'b-pdf', type: 'pdf' },
+    ];
+
+    // Step 1: Active playing media source always wins (pauses it even if another block is popped out)
+    expect(
+      resolveSpacePlaybackAction({
+        activeMediaId: 'b-audio',
+        popOut: { mode: 'side', primaryId: 'b-score', secondaryId: null },
+        lastTargetId: 'b-score',
+        blocks,
+      }),
+    ).toEqual({ action: 'pause', targetId: 'b-audio', step: 1 });
+
+    // Step 2a: Active Pop-Out / Fullscreen primary pane (Pane A)
+    expect(
+      resolveSpacePlaybackAction({
+        activeMediaId: null,
+        popOut: { mode: 'fullscreen', primaryId: 'b-audio', secondaryId: null },
+        lastTargetId: 'b-score',
+        blocks,
+      }),
+    ).toEqual({ action: 'toggle', targetId: 'b-audio', step: 2 });
+
+    // Step 2b: Dual Split checks Pane A -> Pane B (if Pane A is non-media, falls to Pane B)
+    expect(
+      resolveSpacePlaybackAction({
+        activeMediaId: null,
+        popOut: { mode: 'dual', primaryId: 'b-lyrics', secondaryId: 'b-audio' },
+        lastTargetId: 'b-score',
+        blocks,
+      }),
+    ).toEqual({ action: 'toggle', targetId: 'b-audio', step: 2 });
+
+    // Step 2c: Dual Split with BOTH Pane A and Pane B playable prefers Pane A
+    expect(
+      resolveSpacePlaybackAction({
+        activeMediaId: null,
+        popOut: { mode: 'dual', primaryId: 'b-score', secondaryId: 'b-audio' },
+        lastTargetId: 'b-audio',
+        blocks,
+      }),
+    ).toEqual({ action: 'toggle', targetId: 'b-score', step: 2 });
+
+    // Step 3: Last-interacted AudioBlock or ScoreBlock when Pop-Out has no playable media
+    expect(
+      resolveSpacePlaybackAction({
+        activeMediaId: null,
+        popOut: { mode: 'side', primaryId: 'b-pdf', secondaryId: null },
+        lastTargetId: 'b-audio',
+        blocks,
+      }),
+    ).toEqual({ action: 'toggle', targetId: 'b-audio', step: 3 });
+
+    // Step 4: First AudioBlock or ScoreBlock in stack order when lastTargetId is null or stale
+    expect(
+      resolveSpacePlaybackAction({
+        activeMediaId: null,
+        popOut: { mode: 'closed', primaryId: null, secondaryId: null },
+        lastTargetId: 'deleted-or-prev-song-id',
+        blocks,
+      }),
+    ).toEqual({ action: 'toggle', targetId: 'b-score', step: 4 });
+
+    // Step 5: Song with zero AudioBlock or ScoreBlock -> noop (never prevents default scroll)
+    expect(
+      resolveSpacePlaybackAction({
+        activeMediaId: null,
+        popOut: { mode: 'closed', primaryId: null, secondaryId: null },
+        lastTargetId: null,
+        blocks: [
+          { id: 'b-lyrics', type: 'lyrics' },
+          { id: 'b-notes', type: 'notes' },
+          { id: 'b-yt', type: 'youtube' },
+          { id: 'b-future', type: 'audio', __unknownRaw: true },
+        ],
+      }),
+    ).toEqual({ action: 'noop', targetId: null, step: 5 });
   });
 });

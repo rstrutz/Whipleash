@@ -226,6 +226,43 @@ export async function updateSongMetadata(
   clearPendingFlush(walKey, updatedAt);
 }
 
+/**
+ * WAL-backed partial SongMetadata merge (used by Tap Tempo, Quick-Tune, and SetSongTempoModal).
+ * Merges inside a single Dexie transaction so concurrent edits to sibling fields are preserved.
+ */
+export async function patchSongMetadata(
+  songId: string,
+  patch: Partial<SongMetadata>,
+  updatedAt: EpochMs = nextWalTimestamp(),
+  database: WhipleashDB = defaultDb,
+): Promise<SongMetadata | null> {
+  let merged: SongMetadata | null = null;
+  const walKey = songMetadataWalKey(songId);
+
+  await database.transaction('rw', database.songs, database.syncKV, async () => {
+    const song = await database.songs.get(songId);
+    if (!song || song.deletedAt !== null || song.purgedAt != null) return;
+
+    merged = sanitizeMetadata({ ...song.metadata, ...patch });
+    stagePendingFlush(walKey, { kind: 'songMetadata', songId, metadata: merged, updatedAt });
+
+    await database.songs.update(songId, {
+      metadata: merged,
+      updatedAt,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+
+  if (merged) {
+    clearPendingFlush(walKey, updatedAt);
+  }
+  return merged;
+}
+
 export async function findActiveSetlistsReferencingSong(
   songId: string,
   database: WhipleashDB = defaultDb,

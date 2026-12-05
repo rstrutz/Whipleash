@@ -21,7 +21,6 @@ import {
   FileMusic,
   FileSpreadsheet,
   FileText,
-  Gauge,
   ListMusic,
   MoreHorizontal,
   Music,
@@ -45,7 +44,8 @@ import {
   findActiveSetlistsReferencingSong,
   updateSongTitle,
 } from '../db/mutations';
-import { saveMediaFile } from '../db/media';
+import { formatFileSize, saveMediaFile } from '../db/media';
+import { LARGE_MEDIA_THRESHOLD_BYTES } from '../sync/syncMedia';
 import { useLibraryFilter } from '../context/LibraryFilterContext';
 import { useMusicPrefs } from '../context/MusicPrefsContext';
 import { useOverlay } from '../context/OverlayContext';
@@ -58,7 +58,11 @@ import { useMediaObjectUrl } from '../hooks/useMediaObjectUrl';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { useSidebarState } from '../hooks/useSidebarState';
 import type { BlockReaderState } from '../types/readerState';
-import { audioCoordinator } from '../utils/audioCoordinator';
+import {
+  audioCoordinator,
+  resolveSpacePlaybackAction,
+} from '../utils/audioCoordinator';
+import { metronomeEngine } from '../utils/metronomeEngine';
 import { formatUserError } from '../utils/errors';
 import {
   filterAndSortLibrarySongs,
@@ -75,10 +79,18 @@ import { ShareModal } from '../components/ShareModal';
 import { SyncBanners } from '../components/sync/SyncBanners';
 import { DropdownMenu, type DropdownMenuItem } from '../components/ui/DropdownMenu';
 import { Modal } from '../components/ui/Modal';
+import { AudioLoopUndoToast } from '../components/blocks/AudioSavedLoopsBar';
 import { BlockStack } from '../components/blocks/BlockStack';
+import { MobileMetronomeOptionsSheet } from '../components/song/MetronomeOptionsPanel';
 import { ResizableSongSidebar } from '../components/song/ResizableSongSidebar';
+import { SetSongTempoModal } from '../components/song/SetSongTempoModal';
 import { formatCompactSongSummary } from '../config/elementMeta';
-import { SongMetadataEditorBody, SongMetadataStrip } from '../components/song/SongMetadataStrip';
+import {
+  CompactTapTempoButton,
+  SongMetadataEditorBody,
+  SongMetadataStrip,
+} from '../components/song/SongMetadataStrip';
+import { SongMetronomeSlot } from '../components/song/SongMetronomeSlot';
 import { BakeTransposeUndoToast, SongTransposeTrigger } from '../components/song/SongTransposeBar';
 import { UniversalPopOut, type PopOutState } from '../components/song/UniversalPopOut';
 import {
@@ -165,6 +177,8 @@ export function SongPage() {
   const [mobileInfoSheetOpen, setMobileInfoSheetOpen] = useState(false);
   const [mobileAddSheetOpen, setMobileAddSheetOpen] = useState(false);
   const [mobileMoreSheetOpen, setMobileMoreSheetOpen] = useState(false);
+  const [setTempoModalOpen, setSetTempoModalOpen] = useState(false);
+  const [metronomeOptionsOpen, setMetronomeOptionsOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [pageError, setPageError] = useState<string | null>(null);
@@ -186,6 +200,7 @@ export function SongPage() {
   const [splitRatio, setSplitRatio] = useState<number>(readPopOutSplitRatio);
   const [sideWidthRatio, setSideWidthRatio] = useState<number>(0.5);
   const lastInteractedBlockIdRef = useRef<string | null>(null);
+  const lastMediaTargetIdRef = useRef<string | null>(null);
   const readerStateMapRef = useRef<Map<string, BlockReaderState>>(new Map());
 
   // Title auto-save refs
@@ -226,13 +241,32 @@ export function SongPage() {
     setMobileInfoSheetOpen(false);
     setMobileAddSheetOpen(false);
     setMobileMoreSheetOpen(false);
+    setSetTempoModalOpen(false);
+    setMetronomeOptionsOpen(false);
     lastInteractedBlockIdRef.current = null;
+    lastMediaTargetIdRef.current = null;
     readerStateMapRef.current.clear();
     if (mainScrollRef.current) {
       mainScrollRef.current.scrollTop = 0;
     }
     audioCoordinator.pauseChannel('media');
   }, [id, activeItemId]);
+
+  // Stop metronome cleanly if the navigated song does not exist
+  useEffect(() => {
+    if (song === null) {
+      metronomeEngine.stop();
+    }
+  }, [song]);
+
+  // Keep lastMediaTargetId synchronized whenever an AudioBlock or ScoreBlock plays on 'media'
+  useEffect(() => {
+    return audioCoordinator.subscribe((evt) => {
+      if (evt.channel === 'media' && evt.type === 'play') {
+        lastMediaTargetIdRef.current = evt.id;
+      }
+    });
+  }, []);
 
   // Stop both media and click channels when leaving SongPage completely
   useEffect(() => {
@@ -443,9 +477,23 @@ export function SongPage() {
       if (lastInteractedBlockIdRef.current === deleted.id) {
         lastInteractedBlockIdRef.current = null;
       }
+      if (lastMediaTargetIdRef.current === deleted.id) {
+        lastMediaTargetIdRef.current = null;
+      }
       handleDockBlock(deleted.id);
     },
     [handleDockBlock],
+  );
+
+  const handleInteractBlock = useCallback(
+    (blockId: string) => {
+      lastInteractedBlockIdRef.current = blockId;
+      const target = song?.blocks.find((b) => b.id === blockId);
+      if (target && (target.type === 'audio' || target.type === 'score')) {
+        lastMediaTargetIdRef.current = blockId;
+      }
+    },
+    [song],
   );
 
   const handleSidebarToggleClick = useCallback(() => {
@@ -563,6 +611,49 @@ export function SongPage() {
     [flushTitle, navigate],
   );
 
+  // Shortcut `M`: Toggle Song-Native Metronome (or open SetSongTempoModal if BPM unset)
+  const handleToggleMetronomeShortcut = useCallback(() => {
+    if (!song) return;
+    if (metronomeEngine.getSnapshot().isPlaying) {
+      metronomeEngine.stop();
+      return;
+    }
+    if (song.metadata.bpm !== undefined) {
+      void metronomeEngine.start(song.metadata.bpm, song.metadata.timeSignature);
+    } else {
+      setSetTempoModalOpen(true);
+    }
+  }, [song]);
+
+  // Shortcut `Space`: Deterministic 5-Step Media Playback Resolver (returns false on Step 5 to preserve scroll)
+  const handleTogglePlaybackShortcut = useCallback((): boolean => {
+    if (!song) return false;
+    const resolution = resolveSpacePlaybackAction({
+      activeMediaId: audioCoordinator.getActiveId('media'),
+      popOut,
+      lastTargetId: lastMediaTargetIdRef.current,
+      blocks: song.blocks,
+    });
+
+    if (resolution.action === 'noop') {
+      return false;
+    }
+
+    if (resolution.action === 'pause') {
+      audioCoordinator.pause(resolution.targetId);
+      return true;
+    }
+
+    // Step 2 / 3 / 4: toggle target AudioBlock or ScoreBlock (including Stage 2 lazy init)
+    lastMediaTargetIdRef.current = resolution.targetId;
+    const toggled = audioCoordinator.toggle(resolution.targetId);
+    if (!toggled && isCollapsed(resolution.targetId)) {
+      // If a ScoreBlock was collapsed and thus unmounted, expand it so the user sees it immediately
+      setCollapsed(resolution.targetId, false);
+    }
+    return true;
+  }, [song, popOut, isCollapsed, setCollapsed]);
+
   // Frozen V2 Song Workspace shortcuts (`N` and `S` retired!)
   useShortcuts({
     PREV_SONG: () => navigateToNeighbor(traversal?.prev),
@@ -579,6 +670,8 @@ export function SongPage() {
       if (song) expandAll(song.blocks.map((b) => b.id));
     },
     TOGGLE_POP_OUT: handleTogglePopOutShortcut,
+    TOGGLE_METRONOME: handleToggleMetronomeShortcut,
+    TOGGLE_PLAYBACK: handleTogglePlaybackShortcut,
   });
 
   // Title sync & unmount flush
@@ -694,13 +787,19 @@ export function SongPage() {
                   mimeType: meta.mimeType,
                 });
         focusTopAfterInsert(created.id);
+        if (type === 'audio' && file.size > LARGE_MEDIA_THRESHOLD_BYTES) {
+          showGlobalNotice(
+            'success',
+            `Added ${file.name} (${formatFileSize(file.size)}). Tip: Converting large tracks to M4A or MP3 keeps offline storage and cloud sync fast.`,
+          );
+        }
       } catch (err) {
         setPageError(formatUserError(err, 'Failed to save file to local storage.'));
       } finally {
         setUploadingLabel(null);
       }
     },
-    [song, focusTopAfterInsert],
+    [song, focusTopAfterInsert, showGlobalNotice],
   );
 
   const handleElementFileUpload = async (
@@ -1035,7 +1134,12 @@ export function SongPage() {
             </Link>
           </div>
         ) : (
-          <SongAudioPoolProvider key={song.id} songId={song.id}>
+          <SongAudioPoolProvider
+            key={song.id}
+            song={song}
+            itemId={activeItemId}
+            songCoverUrl={songCoverUrl}
+          >
             <SongTransposeProvider song={song} itemId={activeItemId}>
               {/* Hidden Element File Pickers (permissive score accept on mobile touch devices) */}
               <input
@@ -1169,19 +1273,15 @@ export function SongPage() {
                       )}
                     />
 
-                    {/* Phase 6 Metronome Slot */}
-                    <button
-                      type="button"
-                      data-testid="song-metronome-slot"
-                      onClick={() =>
-                        showGlobalNotice('success', 'Built-in Metronome & Tap Tempo arrive in Phase 6.')
-                      }
-                      title="Metronome (Phase 6)"
-                      aria-label="Metronome (coming in Phase 6)"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-muted transition-colors hover:text-ink-primary"
-                    >
-                      <Gauge className="h-4 w-4" />
-                    </button>
+                    {/* Song-Native Metronome Slot (M) */}
+                    <SongMetronomeSlot
+                      song={song}
+                      isDesktop
+                      optionsOpen={metronomeOptionsOpen}
+                      onOpenOptions={() => setMetronomeOptionsOpen(true)}
+                      onCloseOptions={() => setMetronomeOptionsOpen(false)}
+                      onRequestSetTempo={() => setSetTempoModalOpen(true)}
+                    />
 
                     <button
                       type="button"
@@ -1331,17 +1431,14 @@ export function SongPage() {
                       className="min-w-0 flex-1 truncate rounded-md bg-transparent px-1.5 py-1 text-base font-semibold text-ink-primary focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent"
                     />
 
-                    <button
-                      type="button"
-                      data-testid="mobile-metronome-slot"
-                      onClick={() =>
-                        showGlobalNotice('success', 'Built-in Metronome arrives in Phase 6.')
-                      }
-                      aria-label="Metronome (coming in Phase 6)"
-                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary"
-                    >
-                      <Gauge className="h-5 w-5" />
-                    </button>
+                    <SongMetronomeSlot
+                      song={song}
+                      isDesktop={false}
+                      optionsOpen={metronomeOptionsOpen}
+                      onOpenOptions={() => setMetronomeOptionsOpen(true)}
+                      onCloseOptions={() => setMetronomeOptionsOpen(false)}
+                      onRequestSetTempo={() => setSetTempoModalOpen(true)}
+                    />
 
                     <button
                       type="button"
@@ -1456,10 +1553,16 @@ export function SongPage() {
                       song={song}
                       folders={folders}
                       allTagSuggestions={allTagSuggestions}
+                      onOpenMetronomeOptions={() => setMetronomeOptionsOpen(true)}
                     />
                   ) : (
-                    <div className="flex items-center gap-2 border-b border-border-subtle bg-surface-1/50 px-3 py-1.5">
+                    <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-1/50 px-3 py-1.5">
                       <SongTransposeTrigger compact align="left" />
+                      <CompactTapTempoButton
+                        songId={song.id}
+                        compact
+                        testId="mobile-strip-tap-tempo-btn"
+                      />
                     </div>
                   )}
 
@@ -1473,9 +1576,7 @@ export function SongPage() {
                     onPopOut={handlePopOutBlock}
                     onFocusPoppedOut={handleFocusPoppedOut}
                     onDockBlock={handleDockBlock}
-                    onInteractBlock={(blockId) => {
-                      lastInteractedBlockIdRef.current = blockId;
-                    }}
+                    onInteractBlock={handleInteractBlock}
                     onBlockDeleted={handleBlockDeleted}
                     getReaderState={getReaderState}
                     updateReaderState={updateReaderState}
@@ -1512,6 +1613,7 @@ export function SongPage() {
                 onClosePaneB={handleClosePaneB}
                 onSwap={handleSwapPanes}
                 onDockAll={handleDockAll}
+                onInteractBlock={handleInteractBlock}
                 getReaderState={getReaderState}
                 updateReaderState={updateReaderState}
               />
@@ -1533,6 +1635,10 @@ export function SongPage() {
                   song={song}
                   folders={folders}
                   allTagSuggestions={allTagSuggestions}
+                  onOpenMetronomeOptions={() => {
+                    setMobileInfoSheetOpen(false);
+                    setMetronomeOptionsOpen(true);
+                  }}
                 />
               </Modal>
             )}
@@ -1827,7 +1933,22 @@ export function SongPage() {
               />
             )}
 
+            {setTempoModalOpen && (
+              <SetSongTempoModal
+                song={song}
+                onClose={() => setSetTempoModalOpen(false)}
+              />
+            )}
+
+            {!isDesktop && metronomeOptionsOpen && (
+              <MobileMetronomeOptionsSheet
+                song={song}
+                onClose={() => setMetronomeOptionsOpen(false)}
+              />
+            )}
+
             <BakeTransposeUndoToast />
+            <AudioLoopUndoToast />
             </SongTransposeProvider>
           </SongAudioPoolProvider>
         )}

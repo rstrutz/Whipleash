@@ -239,6 +239,24 @@ describe('V2 runtime validators & forward-compat shield (validators.ts)', () => 
       { id: 'ok-1', label: 'A'.repeat(40), start: 1.2, end: 5.7 },
       { id: 'ok-2', label: 'Bridge', start: 0, end: 0.3 },
     ]);
+
+    // Outgoing serialization also sanitizes out-of-range / overly long SavedAudioLoop entries
+    const outgoing = toRemoteSongDTO({
+      ...validated.song,
+      localDirty: 1,
+      blocks: [
+        {
+          ...audioBlock,
+          loops: [
+            { id: 'out-1', label: '  Solo Section  ' + 'X'.repeat(50), start: 10.16, end: 18.84 },
+            { id: 'out-bad', label: 'Too short', start: 5.0, end: 5.25 },
+          ],
+        },
+      ],
+    });
+    expect((outgoing.blocks[0] as AudioBlock).loops).toEqual([
+      { id: 'out-1', label: ('Solo Section  ' + 'X'.repeat(50)).slice(0, 40), start: 10.2, end: 18.8 },
+    ]);
   });
 
   it('sanitizes SetlistItem.note (max 80 chars trimmed) and titleSnapshot, and rejects purgedAt on Setlist', () => {
