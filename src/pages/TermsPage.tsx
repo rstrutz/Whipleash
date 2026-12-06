@@ -67,9 +67,10 @@ export function TermsPage() {
               Whipleash does not host, monitor, or maintain backups of your files.
             </p>
             <p>
-              You are solely responsible for maintaining backups of your repertoire—especially before
-              clearing browser site data, switching devices, or performing software updates—and for
-              complying with your chosen cloud provider&apos;s terms of service and storage quotas.
+              You are solely responsible for maintaining backups of your repertoire, especially
+              before clearing browser site data, switching devices, or performing software updates,
+              and for complying with your chosen cloud provider&apos;s terms of service and storage
+              quotas.
             </p>
           </section>
 

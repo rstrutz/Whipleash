@@ -75,7 +75,7 @@ export function useMediaObjectUrl(mediaId: string | undefined): UseMediaObjectUr
         }
         if (!nextHandle) {
           setHandle(null);
-          setError('Local media data not found in IndexedDB.');
+          setError('Local media file was not found on this device.');
           setLoading(false);
           return;
         }
@@ -86,7 +86,7 @@ export function useMediaObjectUrl(mediaId: string | undefined): UseMediaObjectUr
       .catch((err) => {
         if (!active) return;
         setHandle(null);
-        setError(formatUserError(err, 'Failed to read local media from IndexedDB.'));
+        setError(formatUserError(err, 'Could not load local media file.'));
         setLoading(false);
       });
 

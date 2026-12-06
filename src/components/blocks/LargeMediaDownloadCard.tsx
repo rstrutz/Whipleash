@@ -84,10 +84,10 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
           <p className="truncate text-sm font-medium text-ink-primary">{mediaMeta.name}</p>
           <p className="mt-0.5 text-xs text-ink-secondary">
             {isErrorStatus
-              ? `Download interrupted (${sizeLabel}) — tap to retry`
+              ? `Download interrupted (${sizeLabel}). Tap to retry.`
               : isLargeFile
-                ? `Large file (${sizeLabel}) — skipped automatic download to save storage`
-                : `Cloud file (${sizeLabel}) — not yet cached on this device`}
+                ? `Large file (${sizeLabel}). Skipped automatic download to save storage.`
+                : `Cloud file (${sizeLabel}). Not yet downloaded on this device.`}
           </p>
           {errorMsg && (
             <p role="alert" className="mt-1 text-xs text-danger">
@@ -137,8 +137,8 @@ export function LargeMediaDownloadCard({ mediaMeta }: LargeMediaDownloadCardProp
                 <CloudDownload className="h-3.5 w-3.5" />
                 <span>
                   {isLargeFile
-                    ? `Large file (${sizeLabel}) — Tap to Download Offline`
-                    : 'Tap to Download Offline'}
+                    ? `Download (${sizeLabel})`
+                    : 'Download Offline'}
                 </span>
               </>
             )}

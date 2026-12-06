@@ -7,7 +7,8 @@
  * Two-Palette Sunlight-Grade Semantic Token System:
  * - Dark Studio (data-theme="dark"): warm studio dark, #0E0E11 base, #F59E0B brand/accent
  * - Outdoor High-Contrast Light (data-theme="light"): #FFFFFF base, #09090B ink (20:1),
- *   #3F3F46 secondary ink (>= 9.5:1), #D4D4D8 1px borders, #B45309 brand/accent (>= 5.0:1)
+ *   #3F3F46 secondary ink (>= 9.5:1), #D4D4D8 1px borders, #92400E accent text (>= 5.5:1),
+ *   #B45309 brand mark & CTA fill
  */
 :root,
 [data-theme="dark"] {
@@ -53,7 +54,7 @@
   --text-secondary: #3F3F46;
   --text-muted: #52525B;
   --brand-mark: #B45309;
-  --accent-text: #B45309;
+  --accent-text: #92400E;
   --accent-bg: #B45309;
   --accent-bg-hover: #92400E;
   --accent-fg: #FFFFFF;

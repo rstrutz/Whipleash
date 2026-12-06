@@ -626,7 +626,7 @@ export function LyricsBlock({
             }}
             className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-6 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
           >
-            Empty lyrics — click or double-click to write ChordPro lyrics or paste a chord sheet.
+            Empty lyrics. Click to write lyrics or paste a chord sheet.
           </button>
         )
       ) : (

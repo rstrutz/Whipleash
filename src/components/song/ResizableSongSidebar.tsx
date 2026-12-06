@@ -179,7 +179,7 @@ export function ResizableSongSidebar({
                     <div
                       key={item.id}
                       data-sidebar-divider={item.id}
-                      className="select-none border-y border-accent-border bg-accent-soft px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-accent"
+                      className="select-none border-b border-border-subtle bg-surface-2 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary"
                     >
                       {item.label}
                     </div>

@@ -428,7 +428,7 @@ export async function inspectBackupZip(file: File): Promise<InspectBackupZipResu
       ok: false,
       reason: 'is-share-bundle',
       file,
-      message: 'Detected a shared Whipleash bundle — handing off to Import Preview.',
+      message: 'Detected a shared Whipleash bundle. Opening Import Preview.',
     };
   }
 

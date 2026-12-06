@@ -132,7 +132,7 @@ export async function saveMediaFile(
   } catch (err) {
     if (isQuotaExceededError(err)) {
       throw new MediaQuotaError(
-        `Device storage is full — could not save "${file.name}". Free up space or clean up unused media in Settings.`,
+        `Device storage is full. Could not save "${file.name}". Free up space or clean up unused media in Settings.`,
       );
     }
     throw err;

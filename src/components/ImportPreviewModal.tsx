@@ -234,8 +234,8 @@ function ImportPreviewModalContent({
           )}
 
           <p className="text-[11px] leading-relaxed text-ink-secondary">
-            Imported items receive fresh unique IDs and media IDs — existing songs in your library
-            will never be overwritten.
+            Imported items are added as new copies, so existing songs in your library are never
+            overwritten.
           </p>
 
           {importError && (

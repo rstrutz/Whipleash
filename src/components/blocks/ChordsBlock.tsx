@@ -606,7 +606,7 @@ export function ChordsBlock({
               onClick={() => setIsEditing(true)}
               className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-6 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
             >
-              Empty chord chart — click to open the tactile 2×6 chord builder.
+              Empty chord chart. Click to add chords.
             </button>
           )
         ) : (

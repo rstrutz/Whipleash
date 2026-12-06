@@ -53,7 +53,7 @@ export function SongTransposeControls({
       <div>
         <div className="mb-1.5 flex items-center justify-between text-[11px]">
           <span className="font-medium uppercase tracking-wider text-ink-secondary">
-            Transpose (Semitones)
+            Transpose
           </span>
           {soundedKeyDisplay && (
             <span
@@ -85,7 +85,7 @@ export function SongTransposeControls({
             className="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-border-subtle bg-canvas px-3 text-sm font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-2 md:min-h-[34px] md:text-xs"
           >
             {semitones === 0
-              ? '0 (Original)'
+              ? 'Original'
               : `${signedSemi} semitone${Math.abs(semitones) === 1 ? '' : 's'}`}
           </button>
 
@@ -116,7 +116,7 @@ export function SongTransposeControls({
       <div>
         <div className="mb-1.5 flex items-center justify-between text-[11px]">
           <span className="font-medium uppercase tracking-wider text-ink-secondary">
-            Capo Helper (Shapes)
+            Capo
           </span>
           {capoFret > 0 && shapeKeyDisplay && (
             <span
@@ -149,8 +149,8 @@ export function SongTransposeControls({
             );
           })}
         </div>
-        <p className="mt-1.5 text-[10.5px] leading-snug text-ink-muted">
-          Non-destructive shape preview. Does not shift Guitar Pro / MusicXML frets or PDFs.
+        <p className="mt-1.5 text-[11px] leading-snug text-ink-muted">
+          Preview only. Does not change score tabs or PDFs.
         </p>
       </div>
 
@@ -326,8 +326,8 @@ export function SongTransposeTrigger({
             <div>
               <p className="text-xs font-semibold text-ink-primary">Transpose &amp; Capo</p>
               <p className="text-[11px] text-ink-secondary">
-                {chordNotation === 'euro' ? 'European (H / B)' : 'International (B / Bb)'} ·{' '}
-                {readOnly ? 'Stage preview only' : 'Preview only until baked'}
+                {chordNotation === 'euro' ? 'H / B' : 'B / Bb'} ·{' '}
+                {readOnly ? 'Stage preview only' : 'Preview until baked'}
               </p>
             </div>
             <button
@@ -362,7 +362,7 @@ export function BakeTransposeUndoToast() {
       role="status"
       aria-live="polite"
       data-testid="undo-bake-transpose-toast"
-      className="fixed left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-border-strong bg-surface-1 px-4 py-2.5 text-xs shadow-2xl"
+      className="fixed left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-border-strong bg-surface-1 px-4 py-2.5 text-xs shadow-2xl"
       style={{
         bottom: 'calc(1rem + env(safe-area-inset-bottom))',
       }}

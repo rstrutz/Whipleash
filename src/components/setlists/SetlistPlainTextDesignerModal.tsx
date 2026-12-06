@@ -181,7 +181,7 @@ export function SetlistPlainTextDesignerModal({
       open
       onClose={onClose}
       title="Plain-Text Setlist Designer"
-      description={`English-only gig text · ${chordNotation === 'euro' ? 'H / B' : 'B / Bb'} pitch spelling`}
+      description={`${chordNotation === 'euro' ? 'H / B' : 'B / Bb'} chord spelling`}
       size="lg"
       mobileSheet
       modalId="setlist-plain-text-designer"
@@ -216,7 +216,7 @@ export function SetlistPlainTextDesignerModal({
               {copied ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
-                  <span>Copied!</span>
+                  <span>Copied</span>
                 </>
               ) : (
                 <>
@@ -246,28 +246,24 @@ export function SetlistPlainTextDesignerModal({
           </pre>
         </section>
 
-        {/* Global Toggle Pills separated by crisp Setlist & Song Fields micro-labels */}
+        {/* Global Toggle Pills separated by Setlist & Song Fields labels */}
         <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
-              Include in Export
-            </h3>
-            <button
-              type="button"
-              data-testid="designer-reset-defaults-btn"
-              onClick={handleResetDefaults}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[26px] md:min-w-0 md:px-2 md:text-[11px]"
-            >
-              <RotateCcw className="h-3 w-3" />
-              <span>Defaults</span>
-            </button>
-          </div>
-
           <div className="space-y-2.5">
             <div className="space-y-1.5">
-              <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
-                Setlist
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Setlist
+                </p>
+                <button
+                  type="button"
+                  data-testid="designer-reset-defaults-btn"
+                  onClick={handleResetDefaults}
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[26px] md:min-w-0 md:px-2 md:text-[11px]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Defaults</span>
+                </button>
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {SETLIST_TOGGLES.map((t) => {
                   const active = config[t.key];

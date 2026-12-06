@@ -132,7 +132,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
   if (snapshot.error || !snapshot.url) {
     return (
       <div className="rounded-lg border border-border-subtle bg-canvas px-4 py-4 text-xs text-ink-secondary">
-        {snapshot.error ?? 'Audio data not found in local IndexedDB storage.'}
+        {snapshot.error ?? 'Audio file was not found in local storage.'}
       </div>
     );
   }

@@ -151,10 +151,8 @@ export function SortableSetlistRow({
         style={rowStyle}
         data-setlist-item-id={item.id}
         data-setlist-item-type="divider"
-        className={`flex min-h-[44px] items-center gap-1 rounded-lg border border-l-2 px-1 py-1 transition-opacity sm:gap-1.5 sm:px-1.5 ${
-          isDragging
-            ? 'opacity-35 border-accent border-l-accent bg-surface-2 text-ink-primary'
-            : 'border-border-strong border-l-accent bg-surface-2/80 text-ink-primary'
+        className={`flex min-h-[44px] items-center gap-1 bg-surface-2 px-1.5 py-1 text-ink-primary transition-opacity sm:gap-1.5 ${
+          isDragging ? 'opacity-35' : ''
         }`}
       >
         <button
@@ -212,7 +210,7 @@ export function SortableSetlistRow({
           {secLabelBits.length > 0 && (
             <span
               data-testid={`section-summary-${item.id}`}
-              className="inline-flex shrink-0 items-center rounded bg-canvas/90 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle sm:px-2"
+              className="inline-flex shrink-0 items-center px-1.5 text-[11px] font-medium text-ink-secondary tabular-nums"
             >
               <span className="sm:hidden">{compactSecBits.join(' · ')}</span>
               <span className="hidden sm:inline">{secLabelBits.join(' · ')}</span>
@@ -248,10 +246,8 @@ export function SortableSetlistRow({
         style={rowStyle}
         data-setlist-item-id={item.id}
         data-setlist-item-type={isBinned ? 'binned-song' : 'purged-song'}
-        className={`flex min-h-[48px] items-center gap-1.5 rounded-lg border px-1.5 py-1.5 ${
-          isDragging
-            ? 'opacity-35 border-accent bg-surface-2'
-            : 'border-border-subtle bg-surface-1/60'
+        className={`flex min-h-[48px] items-center gap-1.5 px-1.5 py-1.5 ${
+          isDragging ? 'opacity-35 bg-surface-2' : 'bg-surface-1/60'
         }`}
       >
         <button
@@ -317,10 +313,8 @@ export function SortableSetlistRow({
       style={rowStyle}
       data-setlist-item-id={item.id}
       data-setlist-item-type="song"
-      className={`group rounded-lg border transition-colors ${
-        isDragging
-          ? 'opacity-35 border-accent bg-surface-2'
-          : 'border-border-subtle bg-surface-1 hover:border-border-strong hover:bg-surface-2/60'
+      className={`group transition-colors ${
+        isDragging ? 'opacity-35 bg-surface-2' : 'bg-surface-1 hover:bg-surface-2/60'
       }`}
     >
       <div className="flex min-h-[48px] items-center gap-1 px-1.5 py-1.5">
@@ -372,27 +366,26 @@ export function SortableSetlistRow({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5 text-xs text-ink-secondary tabular-nums">
             {song.metadata.tuning && (
-              <span className="rounded bg-canvas px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary ring-1 ring-border-subtle">
-                {song.metadata.tuning}
-              </span>
+              <span className="font-medium text-ink-secondary">{song.metadata.tuning}</span>
             )}
             {keyDisplay && (
-              <span className="hidden rounded bg-canvas px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle sm:inline">
+              <span className="hidden sm:inline">
+                {song.metadata.tuning ? '· ' : ''}
                 {keyDisplay}
               </span>
             )}
             {song.metadata.duration && (
-              <span className="hidden font-mono text-[10.5px] text-ink-muted tabular-nums md:inline">
+              <span className="hidden text-ink-muted md:inline">
+                {song.metadata.tuning || keyDisplay ? '· ' : ''}
                 {song.metadata.duration}
               </span>
             )}
             {statusInfo && (
-              <span
-                className={`hidden rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 lg:inline ${statusInfo.badgeClass}`}
-              >
-                {statusInfo.label}
+              <span className="hidden items-center gap-1 lg:inline-flex">
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusInfo.dotClass}`} />
+                <span className="text-[11px] font-medium text-ink-secondary">{statusInfo.label}</span>
               </span>
             )}
           </div>

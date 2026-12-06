@@ -324,7 +324,7 @@ export function HomePage() {
               <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1 divide-y divide-border-subtle">
                 {!setlists || setlists.length === 0 ? (
                   <div className="px-4 py-6 text-center text-xs text-ink-secondary">
-                    No setlists yet — create one for your next gig or rehearsal.
+                    No setlists yet. Create one for your next gig or rehearsal.
                   </div>
                 ) : (
                   setlists.slice(0, 6).map((setlist) => {

@@ -39,7 +39,7 @@ export function DemoMediaOfflineCard({ fileName }: DemoMediaOfflineCardProps) {
             Demo media downloads on next online visit
           </p>
           <p className="mt-0.5 truncate text-xs text-ink-secondary">
-            {fileName} · Kept out of offline precache to keep initial loads fast.
+            {fileName} · Downloads automatically once you are back online.
           </p>
         </div>
       </div>

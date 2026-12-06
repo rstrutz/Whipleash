@@ -305,7 +305,7 @@ export function AudioLoopUndoToast() {
       role="status"
       aria-live="polite"
       data-testid="undo-delete-loop-toast"
-      className="fixed left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-border-strong bg-surface-1 px-4 py-2.5 text-xs shadow-2xl"
+      className="fixed left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-border-strong bg-surface-1 px-4 py-2.5 text-xs shadow-2xl"
       style={{
         bottom: 'calc(1rem + env(safe-area-inset-bottom))',
       }}

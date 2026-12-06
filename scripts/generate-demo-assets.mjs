@@ -9,8 +9,16 @@ import JSZip from 'jszip';
 const ROOT_DIR = process.cwd();
 const OUT_DIR = path.join(ROOT_DIR, 'public', 'demo-assets');
 const MAX_TOTAL_BYTES = 250 * 1024; // 250 KB hard budget
-const MAX_COVER_BYTES = 30 * 1024; // 30 KB Safari-safe cover budget
+const MAX_COVER_BYTES = 15 * 1024; // <= 15 KB matte thumbnail target (strictly <= 30 KB Safari cap)
 const FIXED_DATE = new Date('2026-01-15T12:00:00.000Z');
+
+const LEGACY_DEMO_FILES = [
+  'midnight-static-loop.m4a',
+  'midnight-static-chart.pdf',
+  'midnight-static-cover.png',
+  'amber-horizon-score.mxl',
+  'amber-horizon-cover.png',
+];
 
 function resolveFfmpegPath() {
   const candidates = [
@@ -32,16 +40,16 @@ function resolveFfmpegPath() {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Original 8.136s (4 bars @ 118 BPM) E-minor Groove -> AAC-LC .m4a
-//    Verse Groove: 0.00s - 4.07s (Em9 -> Cmaj7)
-//    Chorus Lift:  4.07s - 8.14s (Gmaj7 -> Dadd9)
+// 1. Wayfaring Stranger 4-Bar (8.571s @ 112 BPM) E-Minor Rehearsal Loop -> .m4a
+//    Verse Groove: 0.00s - 4.29s (Bar 1: Em, Bar 2: Am)
+//    Turnaround:   4.29s - 8.57s (Bar 3: C -> B7, Bar 4: Em)
 // ---------------------------------------------------------------------------
 
-function buildOriginalGrooveWav() {
+function buildWayfaringLoopWav() {
   const sampleRate = 44100;
-  const bpm = 118;
+  const bpm = 112;
   const beatSec = 60 / bpm;
-  const totalBeats = 16; // 4 bars of 4/4 (~8.1356s)
+  const totalBeats = 16; // 4 bars of 4/4 (~8.5714s)
   const durationSec = totalBeats * beatSec;
   const numSamples = Math.floor(sampleRate * durationSec);
   const dataSize = numSamples * 2;
@@ -53,7 +61,7 @@ function buildOriginalGrooveWav() {
   buffer.write('fmt ', 12);
   buffer.writeUInt32LE(16, 16);
   buffer.writeUInt16LE(1, 20); // PCM
-  buffer.writeUInt16LE(1, 22); // Mono (clean & compact)
+  buffer.writeUInt16LE(1, 22); // Mono
   buffer.writeUInt32LE(sampleRate, 24);
   buffer.writeUInt32LE(sampleRate * 2, 28);
   buffer.writeUInt16LE(2, 32);
@@ -61,16 +69,17 @@ function buildOriginalGrooveWav() {
   buffer.write('data', 36);
   buffer.writeUInt32LE(dataSize, 40);
 
-  // 4-bar original chord progression in E minor (E Std)
-  const chords = [
-    // Bar 1: Em9 (E2, B2, G3, D4, F#4)
-    { bass: 82.41, pad: [164.81, 196.0, 246.94, 293.66], arp: [329.63, 392.0, 493.88, 369.99] },
-    // Bar 2: Cmaj7 (C2, G2, E3, B3, D4)
-    { bass: 65.41, pad: [130.81, 196.0, 246.94, 329.63], arp: [261.63, 329.63, 392.0, 493.88] },
-    // Bar 3: Gmaj7 (G2, D3, B3, F#4) - Chorus lift
-    { bass: 98.0, pad: [196.0, 246.94, 293.66, 369.99], arp: [392.0, 493.88, 587.33, 739.99] },
-    // Bar 4: Dadd9 (D2, A2, F#3, E4) - Chorus resolve
-    { bass: 73.42, pad: [146.83, 220.0, 293.66, 369.99], arp: [293.66, 369.99, 440.0, 659.25] },
+  // 8 half-bar harmonic slots (2 beats each) in E minor:
+  // Bar 1: Em | Em   Bar 2: Am | Am   Bar 3: C | B7   Bar 4: Em | Em
+  const slots = [
+    { bass: 82.41, altBass: 123.47, chord: [164.81, 196.0, 246.94, 329.63] }, // Em (1-2)
+    { bass: 82.41, altBass: 123.47, chord: [164.81, 196.0, 246.94, 329.63] }, // Em (3-4)
+    { bass: 110.0, altBass: 82.41, chord: [164.81, 220.0, 261.63, 329.63] },  // Am (1-2)
+    { bass: 110.0, altBass: 82.41, chord: [164.81, 220.0, 261.63, 329.63] },  // Am (3-4)
+    { bass: 130.81, altBass: 98.0, chord: [164.81, 196.0, 261.63, 329.63] },  // C  (1-2)
+    { bass: 123.47, altBass: 92.5, chord: [185.0, 220.0, 246.94, 311.13] },   // B7 (3-4)
+    { bass: 82.41, altBass: 123.47, chord: [164.81, 196.0, 246.94, 329.63] }, // Em (1-2)
+    { bass: 82.41, altBass: 123.47, chord: [164.81, 196.0, 246.94, 329.63] }, // Em (3-4)
   ];
 
   const barSec = beatSec * 4;
@@ -78,80 +87,94 @@ function buildOriginalGrooveWav() {
 
   for (let i = 0; i < numSamples; i += 1) {
     const t = i / sampleRate;
+    const totalBeatPos = t / beatSec;
+    const slotIdx = Math.min(slots.length - 1, Math.floor(totalBeatPos / 2));
+    const slot = slots[slotIdx];
+
     const barIdx = Math.min(3, Math.floor(t / barSec));
     const barTime = t - barIdx * barSec;
     const beatInBar = barTime / beatSec;
-    const beatFrac = beatInBar - Math.floor(beatInBar);
+    const beatNum = Math.floor(beatInBar);
+    const beatFrac = beatInBar - beatNum;
     const eighthIdx = Math.floor(barTime / eighthSec);
     const eighthFrac = (barTime - eighthIdx * eighthSec) / eighthSec;
-    const chord = chords[barIdx];
-    const isChorus = barIdx >= 2;
+    const isTurnaround = barIdx >= 2;
 
-    // Warm electric-piano chord pad with gentle bar envelope
-    const barEnv =
-      Math.min(1, barTime / 0.035) * Math.min(1, Math.max(0, (barSec - barTime) / 0.08));
-    let padSum = 0;
-    for (let n = 0; n < chord.pad.length; n += 1) {
-      const f = chord.pad[n];
-      padSum +=
-        Math.sin(2 * Math.PI * f * t) * 0.65 +
-        Math.sin(2 * Math.PI * f * 2 * t) * (isChorus ? 0.16 : 0.09);
+    // Warm acoustic guitar strum/arpeggio bed
+    const strumBeat = beatNum === 0 || beatNum === 2;
+    const chordEnv = strumBeat
+      ? Math.exp(-beatFrac * 3.1) * Math.min(1, beatFrac * 32)
+      : Math.exp(-beatFrac * 4.5) * Math.min(1, beatFrac * 24) * 0.55;
+    let guitarSum = 0;
+    for (let n = 0; n < slot.chord.length; n += 1) {
+      const f = slot.chord[n];
+      guitarSum +=
+        Math.sin(2 * Math.PI * f * t) * 0.68 +
+        Math.sin(2 * Math.PI * f * 2 * t) * 0.22 +
+        Math.sin(2 * Math.PI * f * 3 * t) * 0.1;
     }
-    const pad = (padSum / chord.pad.length) * 0.34 * barEnv;
+    const guitar = (guitarSum / slot.chord.length) * (isTurnaround ? 0.34 : 0.29) * chordEnv;
 
-    // Warm bass pulse on beats 1 and 3 (and 4.5 pickup in chorus)
+    // Gentle acoustic fingerpick eighth-note pulse
+    const pickFreq = slot.chord[eighthIdx % slot.chord.length];
+    const pickEnv = Math.exp(-eighthFrac * 6.0) * Math.min(1, eighthFrac * 28);
+    const pick =
+      (Math.sin(2 * Math.PI * pickFreq * t) * 0.75 +
+        Math.sin(2 * Math.PI * pickFreq * 2 * t) * 0.25) *
+      0.13 *
+      pickEnv;
+
+    // Warm upright/electric bass root on beat 1, fifth on beat 3
+    const bassFreq = beatNum === 2 ? slot.altBass : slot.bass;
     const bassHit =
-      Math.floor(beatInBar) === 0 || Math.floor(beatInBar) === 2
-        ? Math.exp(-beatFrac * 3.8)
-        : isChorus && Math.floor(beatInBar) === 3 && beatFrac > 0.5
-          ? Math.exp(-(beatFrac - 0.5) * 6.0)
-          : 0.12;
+      beatNum === 0 || beatNum === 2
+        ? Math.exp(-beatFrac * 3.2) * Math.min(1, beatFrac * 36)
+        : 0.08;
     const bass =
-      (Math.sin(2 * Math.PI * chord.bass * t) * 0.78 +
-        Math.sin(2 * Math.PI * chord.bass * 2 * t) * 0.22) *
-      0.26 *
+      (Math.sin(2 * Math.PI * bassFreq * t) * 0.8 +
+        Math.sin(2 * Math.PI * bassFreq * 2 * t) * 0.2) *
+      0.32 *
       bassHit;
 
-    // Plucked clean guitar eighth-note arpeggio
-    const arpFreq = chord.arp[eighthIdx % chord.arp.length];
-    const arpEnv = Math.exp(-eighthFrac * (isChorus ? 4.2 : 5.2)) * Math.min(1, eighthFrac * 24);
-    const arp =
-      (Math.sin(2 * Math.PI * arpFreq * t) * 0.72 +
-        Math.sin(2 * Math.PI * arpFreq * 2 * t) * 0.2 +
-        Math.sin(2 * Math.PI * arpFreq * 3 * t) * 0.08) *
-      (isChorus ? 0.2 : 0.14) *
-      arpEnv;
-
-    // Subtle soft kick thump on beats 1 & 3 (pure sine pitch-drop, zero harsh clicks)
+    // Soft studio kick on 1 & 3
     let kick = 0;
-    if ((Math.floor(beatInBar) === 0 || Math.floor(beatInBar) === 2) && beatFrac < 0.28) {
+    if ((beatNum === 0 || beatNum === 2) && beatFrac < 0.24) {
       const kt = beatFrac * beatSec;
-      const kickFreq = 52 + 95 * Math.exp(-kt * 28);
-      kick = Math.sin(2 * Math.PI * kickFreq * kt) * Math.exp(-kt * 18) * (isChorus ? 0.22 : 0.15);
+      const kickFreq = 50 + 82 * Math.exp(-kt * 28);
+      kick = Math.sin(2 * Math.PI * kickFreq * kt) * Math.exp(-kt * 20) * 0.18;
     }
 
-    // Master fade-in & fade-out for seamless loop edges
+    // Subtle wood/rim click on beats 2 & 4
+    let rim = 0;
+    if ((beatNum === 1 || beatNum === 3) && beatFrac < 0.08) {
+      const rt = beatFrac * beatSec;
+      rim =
+        (Math.sin(2 * Math.PI * 820 * rt) * 0.6 + Math.sin(2 * Math.PI * 1420 * rt) * 0.4) *
+        Math.exp(-rt * 75) *
+        0.1;
+    }
+
     const masterEnv =
       Math.min(1, t / 0.02) * Math.min(1, Math.max(0, (durationSec - t) / 0.04));
 
-    const mixed = Math.tanh((pad + bass + arp + kick) * 1.15) * 0.85 * masterEnv;
+    const mixed = Math.tanh((guitar + pick + bass + kick + rim) * 1.1) * 0.86 * masterEnv;
     buffer.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(mixed * 32767))), 44 + i * 2);
   }
 
   return buffer;
 }
 
-function generateDemoM4a(outPath) {
+function generateWayfaringM4a(outPath) {
   const ffmpeg = resolveFfmpegPath();
   if (!ffmpeg) {
     throw new Error(
-      'ffmpeg is required to encode public/demo-assets/midnight-static-loop.m4a. Install ffmpeg or set FFMPEG_PATH.',
+      'ffmpeg is required to encode public/demo-assets/wayfaring-stranger-loop.m4a. Install ffmpeg or set FFMPEG_PATH.',
     );
   }
 
-  const tmpWav = path.join(os.tmpdir(), `whipleash-demo-${process.pid}.wav`);
+  const tmpWav = path.join(os.tmpdir(), `whipleash-wayfaring-${process.pid}.wav`);
   try {
-    fs.writeFileSync(tmpWav, buildOriginalGrooveWav());
+    fs.writeFileSync(tmpWav, buildWayfaringLoopWav());
     execFileSync(
       ffmpeg,
       [
@@ -174,9 +197,9 @@ function generateDemoM4a(outPath) {
         '-fflags',
         '+bitexact',
         '-metadata',
-        'title=Midnight Static (Demo)',
+        'title=Wayfaring Stranger (Backing Loop)',
         '-metadata',
-        'artist=Whipleash Demo',
+        'artist=Traditional',
         outPath,
       ],
       { stdio: 'inherit' },
@@ -189,82 +212,136 @@ function generateDemoM4a(outPath) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Compact 2-Page PDF 1.4 Lead Sheet (Midnight Static (Demo), E Std)
+// 2. Clean 1-Page Vector PDF 1.4 Band Lead Sheet (Wayfaring Stranger)
 // ---------------------------------------------------------------------------
 
-function buildDemoPdfBuffer() {
-  const page1Stream = [
+function buildWayfaringPdfBuffer() {
+  const pageStream = [
+    // Title block & top divider rule
+    '0.12 0.12 0.15 RG',
+    '1.2 w',
+    '54 714 m 558 714 l S',
+    '0.5 w',
+    '54 688 m 558 688 l S',
     'BT',
-    '/F1 22 Tf',
-    '54 724 Td',
-    '(Midnight Static \\(Demo\\) - Lead Chart) Tj',
+    '/F2 20 Tf',
+    '54 726 Td',
+    '(Wayfaring Stranger) Tj',
     '/F1 11 Tf',
-    '0 -24 Td',
-    '(Page 1 of 2  |  Tuning: E Std  |  Key: Em  |  118 BPM  |  4/4) Tj',
-    '/F1 12 Tf',
-    '0 -34 Td',
-    '([Verse 1 - 0:00 to 0:04]) Tj',
-    '/F1 11 Tf',
-    '0 -20 Td',
-    '(Em9      | Cmaj7    | Em9      | Cmaj7) Tj',
-    '0 -18 Td',
-    '(Streetlights humming on the wet concrete, tuning up before the doors open wide.) Tj',
-    '/F1 12 Tf',
-    '0 -32 Td',
-    '([Chorus - 0:04 to 0:08]) Tj',
-    '/F1 11 Tf',
-    '0 -20 Td',
-    '(Gmaj7    | Dadd9    | Em9      | Cmaj7) Tj',
-    '0 -18 Td',
-    '(Hold the pulse in midnight static, ring the open strings across the room.) Tj',
+    '372 2 Td',
+    '(Traditional) Tj',
     'ET',
-    '0.75 w',
-    '54 510 m 558 510 l S',
-    '54 492 m 558 492 l S',
-    '54 474 m 558 474 l S',
-    '54 456 m 558 456 l S',
-    '54 438 m 558 438 l S',
-  ].join('\n');
+    'BT',
+    '/F1 10 Tf',
+    '54 697 Td',
+    '(Tuning: E Std   |   Key: Em   |   Tempo: 112 BPM   |   Time: 4/4   |   Start: E4 vocal) Tj',
+    'ET',
 
-  const page2Stream = [
+    // Form & Dynamics bar
     'BT',
-    '/F1 22 Tf',
-    '54 724 Td',
-    '(Midnight Static \\(Demo\\) - Bridge & Stage Cues) Tj',
-    '/F1 11 Tf',
-    '0 -24 Td',
-    '(Page 2 of 2  |  Tip: Toggle Night Paper in Dark Studio or Pop Out side-by-side) Tj',
-    '/F1 12 Tf',
-    '0 -34 Td',
-    '([Bridge - Half-Time Feel]) Tj',
-    '/F1 11 Tf',
-    '0 -20 Td',
-    '(Am7      | Bm7      | Cmaj7    | Dsus4  D) Tj',
-    '/F1 12 Tf',
-    '0 -32 Td',
-    '([Outro - Clean Ring Out]) Tj',
-    '/F1 11 Tf',
-    '0 -20 Td',
-    '(Em9      | Cmaj7    | Gmaj7    | Em9 \\(let ring\\)) Tj',
-    '0 -32 Td',
-    '(Stage Cue: Tap G for Stage Mode, M for 118 BPM click, or use Saved Loops in Audio.) Tj',
+    '/F2 11 Tf',
+    '54 662 Td',
+    '(FORM:  Intro \\(4\\)  ->  Verse 1  ->  Chorus  ->  Verse 2  ->  Chorus  ->  Outro) Tj',
     'ET',
+
+    // Section 1: Intro & Verse
+    'BT',
+    '/F2 12 Tf',
+    '54 630 Td',
+    '(INTRO & VERSE \\(Acoustic & vocal, bass enters bar 5\\)) Tj',
+    '/F3 11 Tf',
+    '0 -22 Td',
+    '(| Em          | Am          | Em          | Em          |) Tj',
+    '0 -18 Td',
+    '(| Em          | Am          | C     B7    | Em          |) Tj',
+    '/F1 10 Tf',
+    '0 -22 Td',
+    '(I am a poor wayfaring stranger, traveling through this world of woe,) Tj',
+    '0 -15 Td',
+    '(Yet there is no sickness, toil, nor danger in that bright land to which I go.) Tj',
+    'ET',
+
+    // Section 2: Chorus
+    '0.75 0.75 0.78 RG',
+    '0.5 w',
+    '54 532 m 558 532 l S',
+    'BT',
+    '/F2 12 Tf',
+    '54 508 Td',
+    '(CHORUS \\(Full band in on pickup, steady brush snare\\)) Tj',
+    '/F3 11 Tf',
+    '0 -22 Td',
+    '(| G           | D           | G           | B7          |) Tj',
+    '0 -18 Td',
+    '(| Em          | Am          | C     B7    | Em          |) Tj',
+    '/F1 10 Tf',
+    '0 -22 Td',
+    '(I am going there to see my father, I am going there no more to roam,) Tj',
+    '0 -15 Td',
+    '(I am only going over Jordan, I am only going over home.) Tj',
+    'ET',
+
+    // Section 3: Turnaround & Outro
+    '0.75 0.75 0.78 RG',
+    '0.5 w',
+    '54 410 m 558 410 l S',
+    'BT',
+    '/F2 12 Tf',
+    '54 386 Td',
+    '(TURNAROUND & OUTRO \\(Half-time tag, hold final Em\\)) Tj',
+    '/F3 11 Tf',
+    '0 -22 Td',
+    '(| Em          | Am          | C     B7    | Em \\(hold\\)   |) Tj',
+    'ET',
+
+    // Band Cue Box
+    '0.12 0.12 0.15 RG',
     '0.75 w',
-    '54 510 m 558 510 l S',
-    '54 492 m 558 492 l S',
-    '54 474 m 558 474 l S',
-    '54 456 m 558 456 l S',
-    '54 438 m 558 438 l S',
+    '54 252 504 86 re S',
+    'BT',
+    '/F2 11 Tf',
+    '68 320 Td',
+    '(BAND CUES) Tj',
+    '/F1 10 Tf',
+    '0 -18 Td',
+    '(- Count-in: 4 bars acoustic guitar on Em at 112 BPM; vocal enters beat 1 of bar 5.) Tj',
+    '0 -16 Td',
+    '(- Vocals: 2-part harmony on "see my father" and "no more to roam".) Tj',
+    '0 -16 Td',
+    '(- Turnaround: Lock drums and bass on the C to B7 push into Em.) Tj',
+    '0 -16 Td',
+    '(- Ending: Drop to half-time on the final two lines and ring out on Em.) Tj',
+    'ET',
+
+    // Clean 5-line blank staff at bottom for pencil rehearsal notes
+    '0.55 0.55 0.60 RG',
+    '0.6 w',
+    '54 196 m 558 196 l S',
+    '54 186 m 558 186 l S',
+    '54 176 m 558 176 l S',
+    '54 166 m 558 166 l S',
+    '54 156 m 558 156 l S',
+    '54 196 m 54 156 l S',
+    '222 196 m 222 156 l S',
+    '390 196 m 390 156 l S',
+    '558 196 m 558 156 l S',
+
+    // Footer
+    'BT',
+    '/F1 9 Tf',
+    '54 72 Td',
+    '(Wayfaring Stranger  |  Band Lead Sheet  |  Page 1 of 1) Tj',
+    'ET',
   ].join('\n');
 
   const objects = [
     '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
-    '2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n',
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>\nendobj\n',
-    '4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>\nendobj\n',
-    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-    `6 0 obj\n<< /Length ${Buffer.byteLength(page1Stream, 'utf8')} >>\nstream\n${page1Stream}\nendstream\nendobj\n`,
-    `7 0 obj\n<< /Length ${Buffer.byteLength(page2Stream, 'utf8')} >>\nstream\n${page2Stream}\nendstream\nendobj\n`,
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> >> /Contents 7 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n',
+    `7 0 obj\n<< /Length ${Buffer.byteLength(pageStream, 'utf8')} >>\nstream\n${pageStream}\nendstream\nendobj\n`,
   ];
 
   const header = '%PDF-1.4\n';
@@ -291,57 +368,67 @@ function buildDemoPdfBuffer() {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Valid 8-Bar Drop D Compressed MusicXML (.mxl) Score (Amber Horizon (Demo))
+// 3. Note-Accurate 8-Bar Drop D Compressed MusicXML (.mxl)
+//    J.S. Bach — Cello Suite No. 1, Prelude (BWV 1007) in D Major (Drop D)
 // ---------------------------------------------------------------------------
 
-async function buildAmberHorizonMxlBuffer() {
-  const stdNote = (step, octave, alter, duration = 1, type = 'quarter') => {
-    const alterTag = alter !== 0 ? `<alter>${alter}</alter>` : '';
+async function buildBachCelloSuiteMxlBuffer() {
+  const beamXml = (posInBeat) => {
+    const state = posInBeat === 0 ? 'begin' : posInBeat === 3 ? 'end' : 'continue';
+    return `<beam number="1">${state}</beam><beam number="2">${state}</beam>`;
+  };
+
+  const stdNote = (n, idx) => {
+    const alterTag = n.alter !== 0 ? `<alter>${n.alter}</alter>` : '';
+    const accTag = n.accidental ? `<accidental>${n.accidental}</accidental>` : '';
     return `
       <note>
-        <pitch><step>${step}</step>${alterTag}<octave>${octave}</octave></pitch>
-        <duration>${duration}</duration>
+        <pitch><step>${n.step}</step>${alterTag}<octave>${n.octave}</octave></pitch>
+        <duration>1</duration>
         <voice>1</voice>
-        <type>${type}</type>
+        <type>16th</type>
+        ${accTag}
         <staff>1</staff>
+        ${beamXml(idx % 4)}
       </note>`;
   };
 
-  const tabNote = (step, octave, alter, str, fret, duration = 1, type = 'quarter') => {
-    const alterTag = alter !== 0 ? `<alter>${alter}</alter>` : '';
+  const tabNote = (n, idx) => {
+    const alterTag = n.alter !== 0 ? `<alter>${n.alter}</alter>` : '';
     return `
       <note>
-        <pitch><step>${step}</step>${alterTag}<octave>${octave}</octave></pitch>
-        <duration>${duration}</duration>
+        <pitch><step>${n.step}</step>${alterTag}<octave>${n.octave}</octave></pitch>
+        <duration>1</duration>
         <voice>2</voice>
-        <type>${type}</type>
+        <type>16th</type>
         <staff>2</staff>
+        ${beamXml(idx % 4)}
         <notations>
           <technical>
-            <string>${str}</string>
-            <fret>${fret}</fret>
+            <string>${n.str}</string>
+            <fret>${n.fret}</fret>
           </technical>
         </notations>
       </note>`;
   };
 
   const makeMeasure = (number, notes, attrsXml = '', directionXml = '') => {
-    const stdXml = notes.map((n) => stdNote(n.step, n.octave, n.alter)).join('');
-    const tabXml = notes.map((n) => tabNote(n.step, n.octave, n.alter, n.str, n.fret)).join('');
+    const stdXml = notes.map((n, idx) => stdNote(n, idx)).join('');
+    const tabXml = notes.map((n, idx) => tabNote(n, idx)).join('');
     return `
     <measure number="${number}">
       ${attrsXml}
       ${directionXml}
       ${stdXml}
-      <backup><duration>4</duration></backup>
+      <backup><duration>16</duration></backup>
       ${tabXml}
     </measure>`;
   };
 
   const guitarAttrs = `
       <attributes>
-        <divisions>1</divisions>
-        <key><fifths>-1</fifths></key>
+        <divisions>4</divisions>
+        <key><fifths>2</fifths></key>
         <time><beats>4</beats><beat-type>4</beat-type></time>
         <staves>2</staves>
         <clef number="1"><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>
@@ -357,181 +444,171 @@ async function buildAmberHorizonMxlBuffer() {
         </staff-details>
       </attributes>`;
 
-  const bassAttrs = `
-      <attributes>
-        <divisions>1</divisions>
-        <key><fifths>-1</fifths></key>
-        <time><beats>4</beats><beat-type>4</beat-type></time>
-        <staves>2</staves>
-        <clef number="1"><sign>F</sign><line>4</line><clef-octave-change>-1</clef-octave-change></clef>
-        <clef number="2"><sign>TAB</sign><line>5</line></clef>
-        <staff-details number="2">
-          <staff-lines>4</staff-lines>
-          <staff-tuning line="1"><tuning-step>D</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
-          <staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
-          <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
-          <staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
-        </staff-details>
-      </attributes>`;
-
   const tempoDir = `
       <direction placement="above">
         <direction-type>
-          <metronome><beat-unit>quarter</beat-unit><per-minute>96</per-minute></metronome>
+          <metronome><beat-unit>quarter</beat-unit><per-minute>88</per-minute></metronome>
         </direction-type>
-        <sound tempo="96"/>
+        <sound tempo="88"/>
       </direction>`;
 
-  // 8-bar original Drop D guitar motif (D5 -> C5 -> Bb5 -> A5 -> Dm9 -> G5 -> Bb5 -> D5)
-  const guitarBars = [
-    // Bar 1: Open Drop D pedal arpeggio
-    [
-      { step: 'D', octave: 2, alter: 0, str: 6, fret: 0 },
-      { step: 'A', octave: 2, alter: 0, str: 5, fret: 0 },
-      { step: 'D', octave: 3, alter: 0, str: 4, fret: 0 },
-      { step: 'A', octave: 3, alter: 0, str: 3, fret: 2 },
-    ],
-    // Bar 2: D5 melody climb
-    [
-      { step: 'D', octave: 2, alter: 0, str: 6, fret: 0 },
-      { step: 'F', octave: 3, alter: 0, str: 4, fret: 3 },
-      { step: 'G', octave: 3, alter: 0, str: 3, fret: 0 },
-      { step: 'A', octave: 3, alter: 0, str: 3, fret: 2 },
-    ],
-    // Bar 3: Bb5 -> C5 movement
-    [
-      { step: 'B', octave: 2, alter: -1, str: 5, fret: 1 },
-      { step: 'F', octave: 3, alter: 0, str: 4, fret: 3 },
-      { step: 'C', octave: 3, alter: 0, str: 5, fret: 3 },
-      { step: 'G', octave: 3, alter: 0, str: 3, fret: 0 },
-    ],
-    // Bar 4: A5 turnback
-    [
-      { step: 'A', octave: 2, alter: 0, str: 5, fret: 0 },
-      { step: 'E', octave: 3, alter: 0, str: 4, fret: 2 },
-      { step: 'G', octave: 3, alter: 0, str: 3, fret: 0 },
-      { step: 'E', octave: 3, alter: 0, str: 4, fret: 2 },
-    ],
-    // Bar 5: High horizon motif over Drop D
-    [
-      { step: 'D', octave: 2, alter: 0, str: 6, fret: 0 },
-      { step: 'D', octave: 4, alter: 0, str: 2, fret: 3 },
-      { step: 'C', octave: 4, alter: 0, str: 2, fret: 1 },
-      { step: 'A', octave: 3, alter: 0, str: 3, fret: 2 },
-    ],
-    // Bar 6: G5 lift
-    [
-      { step: 'G', octave: 2, alter: 0, str: 6, fret: 5 },
-      { step: 'D', octave: 3, alter: 0, str: 4, fret: 0 },
-      { step: 'B', octave: 3, alter: -1, str: 3, fret: 3 },
-      { step: 'A', octave: 3, alter: 0, str: 3, fret: 2 },
-    ],
-    // Bar 7: Bb5 -> C5 build
-    [
-      { step: 'B', octave: 2, alter: -1, str: 5, fret: 1 },
-      { step: 'D', octave: 3, alter: 0, str: 4, fret: 0 },
-      { step: 'C', octave: 3, alter: 0, str: 5, fret: 3 },
-      { step: 'E', octave: 3, alter: 0, str: 4, fret: 2 },
-    ],
-    // Bar 8: Final D5 resolution
-    [
-      { step: 'D', octave: 2, alter: 0, str: 6, fret: 0 },
-      { step: 'A', octave: 2, alter: 0, str: 5, fret: 0 },
-      { step: 'D', octave: 3, alter: 0, str: 4, fret: 0 },
-      { step: 'D', octave: 4, alter: 0, str: 2, fret: 3 },
-    ],
+  const N = (step, octave, alter, str, fret, accidental = '') => ({
+    step,
+    octave,
+    alter,
+    str,
+    fret,
+    accidental,
+  });
+
+  // Note-accurate 8-bar Drop D arrangement of BWV 1007 Prelude in D major
+  const bar1Half = [
+    N('D', 2, 0, 6, 0),
+    N('A', 2, 0, 5, 0),
+    N('F', 3, 1, 4, 4),
+    N('E', 3, 0, 4, 2),
+    N('F', 3, 1, 4, 4),
+    N('A', 2, 0, 5, 0),
+    N('F', 3, 1, 4, 4),
+    N('A', 2, 0, 5, 0),
   ];
 
-  // Matching 8-bar Drop D bass foundation
-  const bassBars = [
-    [
-      { step: 'D', octave: 1, alter: 0, str: 4, fret: 0 },
-      { step: 'D', octave: 1, alter: 0, str: 4, fret: 0 },
-      { step: 'A', octave: 1, alter: 0, str: 3, fret: 0 },
-      { step: 'D', octave: 2, alter: 0, str: 2, fret: 0 },
-    ],
-    [
-      { step: 'D', octave: 1, alter: 0, str: 4, fret: 0 },
-      { step: 'F', octave: 1, alter: 0, str: 4, fret: 3 },
-      { step: 'G', octave: 1, alter: 0, str: 4, fret: 5 },
-      { step: 'A', octave: 1, alter: 0, str: 3, fret: 0 },
-    ],
-    [
-      { step: 'B', octave: 1, alter: -1, str: 3, fret: 1 },
-      { step: 'B', octave: 1, alter: -1, str: 3, fret: 1 },
-      { step: 'C', octave: 2, alter: 0, str: 3, fret: 3 },
-      { step: 'C', octave: 2, alter: 0, str: 3, fret: 3 },
-    ],
-    [
-      { step: 'A', octave: 1, alter: 0, str: 3, fret: 0 },
-      { step: 'A', octave: 1, alter: 0, str: 3, fret: 0 },
-      { step: 'G', octave: 1, alter: 0, str: 4, fret: 5 },
-      { step: 'E', octave: 1, alter: 0, str: 4, fret: 2 },
-    ],
-    [
-      { step: 'D', octave: 1, alter: 0, str: 4, fret: 0 },
-      { step: 'D', octave: 2, alter: 0, str: 2, fret: 0 },
-      { step: 'C', octave: 2, alter: 0, str: 3, fret: 3 },
-      { step: 'A', octave: 1, alter: 0, str: 3, fret: 0 },
-    ],
-    [
-      { step: 'G', octave: 1, alter: 0, str: 4, fret: 5 },
-      { step: 'G', octave: 1, alter: 0, str: 4, fret: 5 },
-      { step: 'F', octave: 1, alter: 0, str: 4, fret: 3 },
-      { step: 'G', octave: 1, alter: 0, str: 4, fret: 5 },
-    ],
-    [
-      { step: 'B', octave: 1, alter: -1, str: 3, fret: 1 },
-      { step: 'F', octave: 1, alter: 0, str: 4, fret: 3 },
-      { step: 'C', octave: 2, alter: 0, str: 3, fret: 3 },
-      { step: 'G', octave: 1, alter: 0, str: 4, fret: 5 },
-    ],
-    [
-      { step: 'D', octave: 1, alter: 0, str: 4, fret: 0 },
-      { step: 'A', octave: 1, alter: 0, str: 3, fret: 0 },
-      { step: 'D', octave: 2, alter: 0, str: 2, fret: 0 },
-      { step: 'D', octave: 1, alter: 0, str: 4, fret: 0 },
-    ],
+  const bar2Half = [
+    N('D', 2, 0, 6, 0),
+    N('B', 2, 0, 5, 2),
+    N('G', 3, 0, 3, 0),
+    N('F', 3, 1, 4, 4),
+    N('G', 3, 0, 3, 0),
+    N('B', 2, 0, 5, 2),
+    N('G', 3, 0, 3, 0),
+    N('B', 2, 0, 5, 2),
   ];
 
-  const guitarMeasures = guitarBars
+  const bar3Half = [
+    N('D', 2, 0, 6, 0),
+    N('C', 3, 1, 5, 4),
+    N('G', 3, 0, 3, 0),
+    N('F', 3, 1, 4, 4),
+    N('G', 3, 0, 3, 0),
+    N('C', 3, 1, 5, 4),
+    N('G', 3, 0, 3, 0),
+    N('C', 3, 1, 5, 4),
+  ];
+
+  const bar4Half = [
+    N('D', 2, 0, 6, 0),
+    N('D', 3, 0, 5, 5),
+    N('F', 3, 1, 4, 4),
+    N('E', 3, 0, 4, 2),
+    N('F', 3, 1, 4, 4),
+    N('D', 3, 0, 5, 5),
+    N('F', 3, 1, 4, 4),
+    N('D', 3, 0, 5, 5),
+  ];
+
+  const bar5 = [
+    N('D', 2, 0, 6, 0),
+    N('B', 2, 0, 5, 2),
+    N('F', 3, 1, 4, 4),
+    N('E', 3, 0, 4, 2),
+    N('F', 3, 1, 4, 4),
+    N('D', 3, 0, 4, 0),
+    N('C', 3, 1, 5, 4),
+    N('D', 3, 0, 4, 0),
+    N('B', 2, 0, 5, 2),
+    N('D', 3, 0, 4, 0),
+    N('C', 3, 1, 5, 4),
+    N('D', 3, 0, 4, 0),
+    N('F', 2, 1, 6, 4),
+    N('A', 2, 0, 5, 0),
+    N('G', 2, 1, 6, 6, 'sharp'),
+    N('F', 2, 1, 6, 4),
+  ];
+
+  const bar6 = [
+    N('G', 2, 1, 6, 6, 'sharp'),
+    N('D', 3, 0, 4, 0),
+    N('E', 3, 0, 4, 2),
+    N('C', 3, 1, 5, 4),
+    N('D', 3, 0, 4, 0),
+    N('B', 2, 0, 5, 2),
+    N('C', 3, 1, 5, 4),
+    N('D', 3, 0, 4, 0),
+    N('E', 2, 0, 6, 2),
+    N('D', 3, 0, 4, 0),
+    N('C', 3, 1, 5, 4),
+    N('D', 3, 0, 4, 0),
+    N('B', 2, 0, 5, 2),
+    N('D', 3, 0, 4, 0),
+    N('C', 3, 1, 5, 4),
+    N('D', 3, 0, 4, 0),
+  ];
+
+  const bar7 = [
+    N('G', 2, 1, 6, 6, 'sharp'),
+    N('E', 3, 0, 4, 2),
+    N('A', 3, 0, 3, 2),
+    N('G', 3, 1, 3, 1, 'sharp'),
+    N('A', 3, 0, 3, 2),
+    N('E', 3, 0, 4, 2),
+    N('D', 3, 0, 4, 0),
+    N('E', 3, 0, 4, 2),
+    N('C', 3, 1, 5, 4),
+    N('E', 3, 0, 4, 2),
+    N('D', 3, 0, 4, 0),
+    N('E', 3, 0, 4, 2),
+    N('A', 2, 0, 5, 0),
+    N('C', 3, 1, 5, 4),
+    N('B', 2, 0, 5, 2),
+    N('A', 2, 0, 5, 0),
+  ];
+
+  const bar8Half = [
+    N('F', 2, 1, 6, 4),
+    N('A', 2, 0, 5, 0),
+    N('D', 3, 0, 4, 0),
+    N('C', 3, 1, 5, 4),
+    N('D', 3, 0, 4, 0),
+    N('A', 2, 0, 5, 0),
+    N('D', 3, 0, 4, 0),
+    N('A', 2, 0, 5, 0),
+  ];
+
+  const bars = [
+    [...bar1Half, ...bar1Half],
+    [...bar2Half, ...bar2Half],
+    [...bar3Half, ...bar3Half],
+    [...bar4Half, ...bar4Half],
+    bar5,
+    bar6,
+    bar7,
+    [...bar8Half, ...bar8Half],
+  ];
+
+  const guitarMeasures = bars
     .map((bar, idx) =>
       makeMeasure(idx + 1, bar, idx === 0 ? guitarAttrs : '', idx === 0 ? tempoDir : ''),
     )
     .join('\n');
 
-  const bassMeasures = bassBars
-    .map((bar, idx) => makeMeasure(idx + 1, bar, idx === 0 ? bassAttrs : ''))
-    .join('\n');
-
   const scoreXml = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
 <score-partwise version="3.1">
-  <work><work-title>Amber Horizon (Demo)</work-title></work>
+  <work><work-title>Cello Suite No. 1 (Prelude, BWV 1007)</work-title></work>
   <identification>
-    <creator type="composer">Whipleash Original Demo</creator>
+    <creator type="composer">J.S. Bach</creator>
   </identification>
   <part-list>
     <score-part id="P1">
-      <part-name>Guitar (Drop D)</part-name>
+      <part-name>Solo Guitar (Drop D)</part-name>
       <midi-instrument id="P1-I1">
         <midi-channel>1</midi-channel>
-        <midi-program>26</midi-program>
-      </midi-instrument>
-    </score-part>
-    <score-part id="P2">
-      <part-name>Bass (Drop D)</part-name>
-      <midi-instrument id="P2-I1">
-        <midi-channel>2</midi-channel>
-        <midi-program>34</midi-program>
+        <midi-program>25</midi-program>
       </midi-instrument>
     </score-part>
   </part-list>
   <part id="P1">
 ${guitarMeasures}
-  </part>
-  <part id="P2">
-${bassMeasures}
   </part>
 </score-partwise>`;
 
@@ -554,7 +631,7 @@ ${bassMeasures}
 }
 
 // ---------------------------------------------------------------------------
-// 4. Deterministic Original Cover Artwork PNGs (256x256, strictly <= 30 KB)
+// 4. Matte Studio Cover Thumbnails (256x256 PNG, <= 15 KB each, zero gradients)
 // ---------------------------------------------------------------------------
 
 const CRC_TABLE = (() => {
@@ -619,84 +696,134 @@ function buildCoverPng(width, height, pixelFn) {
   ]);
 }
 
-function buildMidnightStaticCover() {
-  return buildCoverPng(256, 256, (x, y, w, h) => {
-    const nx = x / w;
-    const ny = y / h;
-    // Deep studio slate-indigo base
-    let r = 14 + ny * 18;
-    let g = 16 + ny * 16;
-    let b = 28 + nx * 24 + ny * 22;
+/**
+ * Matte Studio Rack cover for Wayfaring Stranger:
+ * Flat charcoal surface, hairline frame, 4-bar chord grid lines, single matte amber marker.
+ */
+function buildWayfaringCover() {
+  return buildCoverPng(256, 256, (x, y) => {
+    // Matte charcoal base (#16161B)
+    let r = 22;
+    let g = 22;
+    let b = 27;
 
-    // Concentric acoustic/static rings
-    const dx = x - 128;
-    const dy = y - 128;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (Math.abs(dist - 76) < 4 || Math.abs(dist - 50) < 3) {
-      r = 245;
-      g = 158;
-      b = 11;
-    } else if (Math.abs(dist - 96) < 1.5) {
-      r = 92;
-      g = 104;
-      b = 148;
+    // Subtle inset panel (#1E1E25)
+    if (x >= 20 && x < 236 && y >= 20 && y < 236) {
+      r = 30;
+      g = 30;
+      b = 37;
     }
 
-    // Center stylized waveform bars
-    const barIdx = Math.floor((x - 76) / 14);
-    const barOffset = (x - 76) % 14;
-    const barHeights = [18, 34, 48, 28, 54, 38, 22, 14];
-    if (barIdx >= 0 && barIdx < barHeights.length && barOffset >= 0 && barOffset < 8) {
-      const halfH = barHeights[barIdx] / 2;
-      if (Math.abs(y - 128) <= halfH) {
-        r = 245;
-        g = 158;
-        b = 11;
+    // 1px hairline border around panel (#3C3C49)
+    if (
+      (x === 20 || x === 235) &&
+      y >= 20 &&
+      y < 236
+    ) {
+      return [60, 60, 73];
+    }
+    if (
+      (y === 20 || y === 235) &&
+      x >= 20 &&
+      x < 236
+    ) {
+      return [60, 60, 73];
+    }
+
+    // 5 crisp horizontal staff lines across middle
+    if (x >= 44 && x < 212) {
+      for (const sy of [92, 110, 128, 146, 164]) {
+        if (Math.abs(y - sy) <= 0.6) {
+          return [82, 82, 95];
+        }
       }
+      // Vertical measure barlines
+      if (y >= 92 && y <= 164 && (x === 44 || x === 100 || x === 156 || x === 211)) {
+        return [82, 82, 95];
+      }
+    }
+
+    // Clean matte amber beat/chord indicator dots (Em -> Am -> C/B7 -> Em)
+    const markers = [
+      [72, 146, 8],
+      [128, 128, 8],
+      [184, 110, 8],
+    ];
+    for (const [mx, my, rad] of markers) {
+      const dx = x - mx;
+      const dy = y - my;
+      if (dx * dx + dy * dy <= rad * rad) {
+        return [180, 83, 9];
+      }
+    }
+
+    // Matte top index bar
+    if (x >= 44 && x < 96 && y >= 48 && y < 56) {
+      return [244, 244, 245];
+    }
+    if (x >= 44 && x < 140 && y >= 64 && y < 68) {
+      return [113, 113, 122];
     }
 
     return [r, g, b];
   });
 }
 
-function buildAmberHorizonCover() {
-  return buildCoverPng(256, 256, (x, y, w, h) => {
-    const ny = y / h;
-    const horizon = 0.64;
+/**
+ * Matte Printed Music Stand cover for Cello Suite No. 1 (Prelude):
+ * Flat warm-slate card, 6-string fretboard lines, crisp Drop D arpeggio positions.
+ */
+function buildBachCover() {
+  return buildCoverPng(256, 256, (x, y) => {
+    // Matte warm charcoal base (#19191E)
+    let r = 25;
+    let g = 25;
+    let b = 30;
 
-    if (ny < horizon) {
-      // Dusk sky gradient into warm amber horizon
-      const t = ny / horizon;
-      let r = 18 + Math.pow(t, 2.2) * 195;
-      let g = 18 + Math.pow(t, 2.5) * 105;
-      let b = 26 + Math.pow(1 - t, 1.5) * 18;
-
-      // Glowing amber sun semicircle sitting on horizon
-      const dx = x - w / 2;
-      const dy = y - h * horizon;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < 56) {
-        r = 245;
-        g = 158 + (1 - dist / 56) * 42;
-        b = 11 + (1 - dist / 56) * 28;
-      }
-      return [r, g, b];
+    // Inner matte panel (#22222A)
+    if (x >= 20 && x < 236 && y >= 20 && y < 236) {
+      r = 34;
+      g = 34;
+      b = 42;
     }
 
-    // Dark studio stage floor below horizon with subtle amber reflection lines
-    const below = (ny - horizon) / (1 - horizon);
-    let r = 20 - below * 6;
-    let g = 18 - below * 5;
-    let b = 22 - below * 6;
+    // 1px hairline border (#3C3C49)
+    if (
+      ((x === 20 || x === 235) && y >= 20 && y < 236) ||
+      ((y === 20 || y === 235) && x >= 20 && x < 236)
+    ) {
+      return [60, 60, 73];
+    }
 
-    const lineSpacing = Math.floor((ny - horizon) * 32);
-    const localY = ((ny - horizon) * 32) % 1;
-    const dx = Math.abs(x - w / 2);
-    const maxReflectW = 68 * (1 - below * 0.55);
-    if (localY < 0.22 && dx < maxReflectW && lineSpacing % 2 === 0) {
-      r = 215 - below * 95;
-      g = 128 - below * 65;
-      b = 16;
+    // 6 horizontal guitar strings (Drop D thickest bottom string accented subtly)
+    if (x >= 44 && x < 212) {
+      const stringYs = [74, 96, 118, 140, 162, 184];
+      for (let s = 0; s < stringYs.length; s += 1) {
+        const sy = stringYs[s];
+        const halfThick = s === 5 ? 1.5 : 0.6;
+        if (Math.abs(y - sy) <= halfThick) {
+          return s === 5 ? [180, 83, 9] : [88, 88, 102];
+        }
+      }
+      // Vertical fret bars
+      if (y >= 74 && y <= 184 && (x === 44 || x === 86 || x === 128 || x === 170 || x === 211)) {
+        return [68, 68, 82];
+      }
+    }
+
+    // Clean BWV 1007 bar 1 note-head markers (6:0 -> 5:0 -> 4:4 -> 4:2)
+    const nodes = [
+      [65, 184, 7, [180, 83, 9]],
+      [107, 162, 7, [228, 228, 231]],
+      [149, 140, 7, [228, 228, 231]],
+      [191, 140, 7, [161, 161, 170]],
+    ];
+    for (const [nx, ny, rad, col] of nodes) {
+      const dx = x - nx;
+      const dy = y - ny;
+      if (dx * dx + dy * dy <= rad * rad) {
+        return col;
+      }
     }
 
     return [r, g, b];
@@ -706,17 +833,25 @@ function buildAmberHorizonCover() {
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
-  const m4aPath = path.join(OUT_DIR, 'midnight-static-loop.m4a');
-  const pdfPath = path.join(OUT_DIR, 'midnight-static-chart.pdf');
-  const msCoverPath = path.join(OUT_DIR, 'midnight-static-cover.png');
-  const mxlPath = path.join(OUT_DIR, 'amber-horizon-score.mxl');
-  const ahCoverPath = path.join(OUT_DIR, 'amber-horizon-cover.png');
+  // Remove obsolete legacy synthetic demo files if present
+  for (const legacyName of LEGACY_DEMO_FILES) {
+    const legacyPath = path.join(OUT_DIR, legacyName);
+    if (fs.existsSync(legacyPath)) {
+      fs.unlinkSync(legacyPath);
+    }
+  }
 
-  generateDemoM4a(m4aPath);
-  fs.writeFileSync(pdfPath, buildDemoPdfBuffer());
-  fs.writeFileSync(msCoverPath, buildMidnightStaticCover());
-  fs.writeFileSync(mxlPath, await buildAmberHorizonMxlBuffer());
-  fs.writeFileSync(ahCoverPath, buildAmberHorizonCover());
+  const m4aPath = path.join(OUT_DIR, 'wayfaring-stranger-loop.m4a');
+  const pdfPath = path.join(OUT_DIR, 'wayfaring-stranger-lead-sheet.pdf');
+  const wayfaringCoverPath = path.join(OUT_DIR, 'wayfaring-stranger-cover.png');
+  const mxlPath = path.join(OUT_DIR, 'cello-suite-prelude.mxl');
+  const bachCoverPath = path.join(OUT_DIR, 'cello-suite-prelude-cover.png');
+
+  generateWayfaringM4a(m4aPath);
+  fs.writeFileSync(pdfPath, buildWayfaringPdfBuffer());
+  fs.writeFileSync(wayfaringCoverPath, buildWayfaringCover());
+  fs.writeFileSync(mxlPath, await buildBachCelloSuiteMxlBuffer());
+  fs.writeFileSync(bachCoverPath, buildBachCover());
 
   const files = fs.readdirSync(OUT_DIR).sort();
   let totalBytes = 0;
@@ -728,7 +863,7 @@ async function main() {
       `[generate:demo-assets] public/demo-assets/${name}: ${stat.size} bytes (${(stat.size / 1024).toFixed(1)} KB)`,
     );
     if (name.endsWith('-cover.png') && stat.size > MAX_COVER_BYTES) {
-      throw new Error(`Cover ${name} exceeds 30 KB limit (${stat.size} bytes)`);
+      throw new Error(`Cover ${name} exceeds 15 KB matte thumbnail budget (${stat.size} bytes)`);
     }
   }
 

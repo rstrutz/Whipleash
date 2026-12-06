@@ -5,9 +5,9 @@ import {
   DEMO_FOLDER_ID,
   DEMO_MEDIA_ASSETS,
   DEMO_MEDIA_IDS,
-  DEMO_SETLIST_FRIDAY_ID,
-  DEMO_SONG_AMBER_ID,
-  DEMO_SONG_MIDNIGHT_ID,
+  DEMO_SETLIST_REHEARSAL_ID,
+  DEMO_SONG_BACH_ID,
+  DEMO_SONG_WAYFARING_ID,
 } from './demoPack';
 import {
   clearDemoContent,
@@ -36,7 +36,7 @@ function createMockFetch(mode: 'online' | 'offline'): typeof fetch {
   });
 }
 
-describe('Phase 8 Demo Pack Seeding & Clear Demo Content', () => {
+describe('Public-Domain Sample Pack Seeding & Clear Sample Songs', () => {
   let db: WhipleashDB;
 
   beforeEach(async () => {
@@ -65,15 +65,15 @@ describe('Phase 8 Demo Pack Seeding & Clear Demo Content', () => {
     expect(seededAt).toBe(1_700_000_000_000);
     expect(folders).toHaveLength(1);
     expect(folders[0].id).toBe(DEMO_FOLDER_ID);
-    expect(folders[0].name).toBe('Demo Repertoire');
+    expect(folders[0].name).toBe('Sample Songs');
     expect(folders[0].isSample).toBe(true);
     expect(folders[0].localDirty).toBe(0);
 
     expect(songs).toHaveLength(2);
-    const midnight = songs.find((s) => s.id === DEMO_SONG_MIDNIGHT_ID);
-    const amber = songs.find((s) => s.id === DEMO_SONG_AMBER_ID);
-    expect(midnight).toBeDefined();
-    expect(amber).toBeDefined();
+    const wayfaring = songs.find((s) => s.id === DEMO_SONG_WAYFARING_ID);
+    const bach = songs.find((s) => s.id === DEMO_SONG_BACH_ID);
+    expect(wayfaring).toBeDefined();
+    expect(bach).toBeDefined();
 
     for (const song of songs) {
       expect(song.id.startsWith('sample-')).toBe(true);
@@ -87,35 +87,44 @@ describe('Phase 8 Demo Pack Seeding & Clear Demo Content', () => {
       }
     }
 
-    // Verify Midnight Static (Demo) contract: E Std, Lyrics, Chords, .m4a + 2 Saved Loops, PDF, Notes, cover
-    expect(midnight!.metadata.tuning).toBe('E Std');
-    expect(midnight!.coverMediaId).toBe(DEMO_MEDIA_IDS.midnightCover);
-    expect(midnight!.blocks.map((b) => b.type)).toEqual([
+    // Verify Wayfaring Stranger (Band workflow): E Std, Em, 112 BPM, Lyrics (incl. B7), Chords, .m4a + 2 Saved Loops, PDF, Notes, cover
+    expect(wayfaring!.title).toBe('Wayfaring Stranger');
+    expect(wayfaring!.metadata.artist).toBe('Traditional');
+    expect(wayfaring!.metadata.tuning).toBe('E Std');
+    expect(wayfaring!.metadata.key).toBe('Em');
+    expect(wayfaring!.metadata.bpm).toBe(112);
+    expect(wayfaring!.coverMediaId).toBe(DEMO_MEDIA_IDS.wayfaringCover);
+    expect(wayfaring!.blocks.map((b) => b.type)).toEqual([
       'lyrics',
       'chords',
       'audio',
       'pdf',
       'notes',
     ]);
-    const audioBlock = midnight!.blocks.find(isAudioBlock);
-    expect(audioBlock?.fileName.endsWith('.m4a')).toBe(true);
+    const audioBlock = wayfaring!.blocks.find(isAudioBlock);
+    expect(audioBlock?.fileName).toBe('wayfaring-stranger-loop.m4a');
     expect(audioBlock?.loops).toHaveLength(2);
+    expect(audioBlock?.loops?.map((l) => l.label)).toEqual(['Verse Groove', 'Turnaround']);
 
-    // Verify Amber Horizon (Demo) contract: Drop D, .mxl Score, ASCII Tab, Notes, cover
-    expect(amber!.metadata.tuning).toBe('Drop D');
-    expect(amber!.coverMediaId).toBe(DEMO_MEDIA_IDS.amberCover);
-    expect(amber!.blocks.map((b) => b.type)).toEqual(['score', 'tab', 'notes']);
+    // Verify Cello Suite No. 1 (Prelude) (Solo workflow): Drop D, D, 88 BPM, .mxl Score, Tab, Chords, Notes, cover
+    expect(bach!.title).toBe('Cello Suite No. 1 (Prelude)');
+    expect(bach!.metadata.artist).toBe('J.S. Bach');
+    expect(bach!.metadata.tuning).toBe('Drop D');
+    expect(bach!.metadata.key).toBe('D');
+    expect(bach!.metadata.bpm).toBe(88);
+    expect(bach!.coverMediaId).toBe(DEMO_MEDIA_IDS.bachCover);
+    expect(bach!.blocks.map((b) => b.type)).toEqual(['score', 'tab', 'chords', 'notes']);
 
-    // Verify Friday Gig (Demo) Setlist
+    // Verify Rehearsal Setlist
     expect(setlists).toHaveLength(1);
-    expect(setlists[0].id).toBe(DEMO_SETLIST_FRIDAY_ID);
-    expect(setlists[0].name).toBe('Friday Gig (Demo)');
+    expect(setlists[0].id).toBe(DEMO_SETLIST_REHEARSAL_ID);
+    expect(setlists[0].name).toBe('Rehearsal Setlist');
     expect(setlists[0].isSample).toBe(true);
     expect(setlists[0].localDirty).toBe(0);
     const songItemIds = setlists[0].items
       .filter((i) => i.type === 'song')
       .map((i) => i.songId);
-    expect(songItemIds).toEqual([DEMO_SONG_MIDNIGHT_ID, DEMO_SONG_AMBER_ID]);
+    expect(songItemIds).toEqual([DEMO_SONG_WAYFARING_ID, DEMO_SONG_BACH_ID]);
 
     // Verify all 5 sample-* mediaMeta + mediaBlobs persisted cleanly
     expect(metas).toHaveLength(DEMO_MEDIA_ASSETS.length);
@@ -132,7 +141,7 @@ describe('Phase 8 Demo Pack Seeding & Clear Demo Content', () => {
     await runSeed({ database: db, fetchImpl: fetch2, now: () => 2000 });
     expect(fetch2).not.toHaveBeenCalled();
 
-    // Clear demo content locally, then re-run seed — must NOT resurrect cleared demo songs
+    // Clear sample songs locally, then re-run seed — must NOT resurrect cleared sample songs
     await clearDemoContent({ database: db, now: () => 3000 });
     await runSeed({ database: db, fetchImpl: fetch2, now: () => 4000 });
 
@@ -141,7 +150,7 @@ describe('Phase 8 Demo Pack Seeding & Clear Demo Content', () => {
     expect(await db.setlists.count()).toBe(0);
   });
 
-  it('seeds entities cleanly offline when demo assets fail to fetch, then hydrates later when online', async () => {
+  it('seeds entities cleanly offline when sample assets fail to fetch, then hydrates later when online', async () => {
     const offlineFetch = createMockFetch('offline');
     await runSeed({ database: db, fetchImpl: offlineFetch, now: () => 5000 });
 
@@ -158,10 +167,10 @@ describe('Phase 8 Demo Pack Seeding & Clear Demo Content', () => {
     expect(await db.mediaBlobs.count()).toBe(DEMO_MEDIA_ASSETS.length);
   });
 
-  it('Clear Demo Content hard-deletes pure-local samples straight from Dexie (skipping Bin) and unfiles user songs safely', async () => {
+  it('Clear Sample Songs hard-deletes pure-local samples straight from Dexie (skipping Bin) and unfiles user songs safely', async () => {
     await runSeed({ database: db, fetchImpl: createMockFetch('online'), now: () => 10_000 });
 
-    // User creates their own song inside Demo Repertoire folder with their own media
+    // User creates their own song inside Sample Songs folder with their own media
     const userSong: Song = {
       id: 'user-song-1',
       folderId: DEMO_FOLDER_ID,
@@ -223,18 +232,18 @@ describe('Phase 8 Demo Pack Seeding & Clear Demo Content', () => {
     expect(remainingBlobIds).toEqual(['user-media-1']);
   });
 
-  it('Clear Demo Content emits purgedAt stubs for synced Songs/Folders and deletedAt ONLY for synced Setlists', async () => {
+  it('Clear Sample Songs emits purgedAt stubs for synced Songs/Folders and deletedAt ONLY for synced Setlists', async () => {
     await runSeed({ database: db, fetchImpl: createMockFetch('online'), now: () => 20_000 });
 
-    // Simulate all demo items having been synced to cloud previously
+    // Simulate all sample items having been synced to cloud previously
     await setSyncKV(
       'syncRemoteIndex',
       {
         folders: { [DEMO_FOLDER_ID]: 20_000 },
-        setlists: { [DEMO_SETLIST_FRIDAY_ID]: 20_000 },
+        setlists: { [DEMO_SETLIST_REHEARSAL_ID]: 20_000 },
         songs: {
-          [DEMO_SONG_MIDNIGHT_ID]: { updatedAt: 20_000, remoteRev: 'rev-1' },
-          [DEMO_SONG_AMBER_ID]: { updatedAt: 19_000, remoteRev: 'rev-2' },
+          [DEMO_SONG_WAYFARING_ID]: { updatedAt: 20_000, remoteRev: 'rev-1' },
+          [DEMO_SONG_BACH_ID]: { updatedAt: 19_000, remoteRev: 'rev-2' },
         },
       },
       db,
@@ -274,7 +283,7 @@ describe('Phase 8 Demo Pack Seeding & Clear Demo Content', () => {
     expect(recoverableBinSongs).toHaveLength(0);
 
     // Synced Setlist gets deletedAt tombstone ONLY (NEVER purgedAt!)
-    const setlist = await db.setlists.get(DEMO_SETLIST_FRIDAY_ID);
+    const setlist = await db.setlists.get(DEMO_SETLIST_REHEARSAL_ID);
     expect(setlist?.deletedAt).toBe(25_000);
     expect(setlist?.localDirty).toBe(1);
     expect('purgedAt' in (setlist ?? {})).toBe(false);
@@ -285,7 +294,7 @@ describe('Phase 8 Demo Pack Seeding & Clear Demo Content', () => {
     expect(await getSyncKV('hasUserEdited', db)).toBe(true);
   });
 
-  it('restoreDemoContent revives cleared or purged demo songs cleanly', async () => {
+  it('restoreDemoContent revives cleared or purged sample songs cleanly', async () => {
     await runSeed({ database: db, fetchImpl: createMockFetch('online'), now: () => 30_000 });
     await clearDemoContent({ database: db, now: () => 31_000 });
     expect(await db.songs.count()).toBe(0);
@@ -302,9 +311,9 @@ describe('Phase 8 Demo Pack Seeding & Clear Demo Content', () => {
     expect(restored.hydratedMediaCount).toBe(DEMO_MEDIA_ASSETS.length);
     expect(restored.offlineMediaPending).toBe(0);
 
-    const midnight = await db.songs.get(DEMO_SONG_MIDNIGHT_ID);
-    expect(midnight?.deletedAt).toBeNull();
-    expect(midnight?.purgedAt).toBeUndefined();
-    expect(midnight?.blocks.filter(isMediaBlock)).toHaveLength(2);
+    const wayfaring = await db.songs.get(DEMO_SONG_WAYFARING_ID);
+    expect(wayfaring?.deletedAt).toBeNull();
+    expect(wayfaring?.purgedAt).toBeUndefined();
+    expect(wayfaring?.blocks.filter(isMediaBlock)).toHaveLength(2);
   });
 });

@@ -477,27 +477,29 @@ export function SetlistDetailPage() {
               {/* Desktop Setlist Intelligence Summary */}
               <div
                 data-testid="setlist-intelligence-summary"
-                className="flex flex-wrap items-center gap-2 text-[11.5px] text-ink-secondary tabular-nums"
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-secondary tabular-nums"
               >
                 <span className="font-semibold text-ink-primary">
                   {formatSongCountEnglish(analysis.totalPlayableCount)}
                 </span>
                 {analysis.totalKnownDurationSeconds > 0 && (
                   <span className="inline-flex items-center gap-1">
-                    <Clock className="h-3 w-3 text-accent" />
+                    <span aria-hidden="true" className="text-ink-muted">·</span>
+                    <Clock className="h-3 w-3 text-ink-muted" />
                     <span>{formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
                   </span>
                 )}
                 {analysis.totalMissingDurationCount > 0 && (
                   <span
                     data-testid="setlist-missing-duration-badge"
-                    className="rounded bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle"
+                    className="text-ink-muted"
                   >
-                    {formatMissingDurationEnglish(analysis.totalMissingDurationCount)}
+                    · {formatMissingDurationEnglish(analysis.totalMissingDurationCount)}
                   </span>
                 )}
                 {analysis.tuningSwitchCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-semibold text-accent ring-1 ring-accent-border">
+                  <span className="inline-flex items-center gap-1 font-semibold text-accent">
+                    <span aria-hidden="true" className="text-ink-muted">·</span>
                     <ArrowLeftRight className="h-3 w-3" />
                     <span>
                       {analysis.tuningSwitchCount}{' '}
@@ -593,15 +595,15 @@ export function SetlistDetailPage() {
                 items={orderedItems.map((i) => i.id)}
                 strategy={verticalListSortingStrategy}
               >
-                <div className="flex flex-col gap-2">
+                <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1 divide-y divide-border-subtle">
                   {analysis.items.map((entry) => {
                     const { item } = entry;
                     return (
-                      <div key={item.id} className="space-y-1.5">
+                      <div key={item.id} className="divide-y divide-border-subtle">
                         {entry.tuningSwitchBefore && (
                           <div
                             data-testid="tuning-switch-callout"
-                            className="flex items-center gap-2 rounded-md border border-accent-border bg-accent-soft px-3 py-1 text-[11px] font-semibold text-accent"
+                            className="flex items-center gap-2 bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent"
                           >
                             <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
                             <span>

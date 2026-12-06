@@ -230,7 +230,7 @@ export function YouTubeBlock({
             {block.title.trim() || 'YouTube Reference Video'}
           </p>
           <p className="mt-1 text-xs text-ink-secondary">
-            Offline — YouTube playback requires an internet connection.
+            Offline. YouTube playback requires an internet connection.
           </p>
           <p className="mt-2 max-w-full break-all rounded border border-border-subtle bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-secondary">
             {savedUrl}

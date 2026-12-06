@@ -538,7 +538,7 @@ export function AppShell({ children }: AppShellProps) {
               <div>
                 <p className="text-xs font-semibold text-ink-primary">Guide &amp; Shortcuts</p>
                 <p className="text-[11px] text-ink-secondary">
-                  Keyboard shortcuts and 7-layer Esc unwind guide
+                  Keyboard shortcuts and pedal controls
                 </p>
               </div>
             </button>

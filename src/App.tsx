@@ -186,9 +186,9 @@ function DbBootRecoveryScreen({
           Could not open local storage
         </h1>
         <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
-          Whipleash stores your songbook offline in your browser&apos;s IndexedDB database. This
-          usually happens in Private / Incognito browsing (such as Firefox Private Browsing), when
-          browser storage is completely full, or when cookies and site data are blocked.
+          Whipleash stores your songbook offline in your browser&apos;s local storage. This usually
+          happens in Private / Incognito browsing (such as Firefox Private Browsing), when device
+          storage is full, or when cookies and site data are blocked.
         </p>
 
         <ul className="mt-3 space-y-1.5 rounded-lg border border-border-subtle bg-canvas p-3 text-left text-xs text-ink-secondary">
@@ -245,7 +245,7 @@ function AuthenticatedAppWorkspace() {
         setBootError(
           formatUserError(
             err,
-            'IndexedDB could not be opened in this browser session.',
+            'Local storage could not be opened in this browser session.',
           ),
         );
         setBootState('error');
@@ -281,7 +281,7 @@ function AuthenticatedAppWorkspace() {
   if (bootState === 'error') {
     return (
       <DbBootRecoveryScreen
-        errorMessage={bootError ?? 'IndexedDB unavailable.'}
+        errorMessage={bootError ?? 'Local storage is unavailable.'}
         onRetry={handleRetry}
       />
     );

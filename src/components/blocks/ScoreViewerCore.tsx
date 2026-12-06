@@ -1458,7 +1458,7 @@ export function ScoreViewerCore({
           <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
             <FileWarning className="h-6 w-6 text-danger" />
             <p className="text-xs text-ink-secondary">
-              {blobError ?? renderError ?? 'Score file was not found in local IndexedDB storage.'}
+              {blobError ?? renderError ?? 'Score file was not found in local storage.'}
             </p>
           </div>
         ) : (

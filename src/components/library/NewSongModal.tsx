@@ -353,7 +353,7 @@ function NewSongModalContent() {
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-ink-primary">Cover Art</p>
                     <p className="truncate text-[11px] text-ink-secondary">
-                      {coverFile ? coverFile.name : 'Optional square thumbnail (≤ 30 KB)'}
+                      {coverFile ? coverFile.name : 'Optional square thumbnail'}
                     </p>
                   </div>
                 </div>

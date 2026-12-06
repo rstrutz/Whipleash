@@ -8,14 +8,13 @@ import {
   EyeOff,
   Footprints,
   LogOut,
+  Monitor,
   Moon,
   Music2,
   Search,
   SkipForward,
   Sun,
   SunMedium,
-  Zap,
-  ZapOff,
 } from 'lucide-react';
 import type { Song } from '../../db/schema';
 import { useMusicPrefs } from '../../context/MusicPrefsContext';
@@ -47,7 +46,14 @@ interface StageHudProps {
   onRequestSetTempo: () => void;
 }
 
-function getWakeLockMeta(status: WakeLockStatus): {
+const TEXT_SCALE_SHORT: Record<string, string> = {
+  sm: 'S',
+  md: 'M',
+  lg: 'L',
+  xl: 'XL',
+};
+
+function getScreenAwakeMeta(status: WakeLockStatus): {
   label: string;
   shortLabel: string;
   title: string;
@@ -57,42 +63,42 @@ function getWakeLockMeta(status: WakeLockStatus): {
   switch (status) {
     case 'active':
       return {
-        label: 'Screen Awake (Wake Lock Active)',
+        label: 'Screen staying awake',
         shortLabel: 'Awake',
-        title: 'Screen Wake Lock is active',
+        title: 'Screen will stay awake during Stage Mode',
         active: true,
         canRetry: false,
       };
     case 'reacquiring':
       return {
-        label: 'Reacquiring Wake Lock (tap screen)',
+        label: 'Keep screen awake (tap to resume)',
         shortLabel: 'Tap to wake',
-        title: 'Wake Lock paused — tap to keep screen awake',
+        title: 'Screen sleep lock paused. Tap to keep screen awake.',
         active: false,
         canRetry: true,
       };
     case 'denied':
       return {
-        label: 'Wake Lock Blocked (tap to retry)',
-        shortLabel: 'Wake Off',
-        title: 'Wake Lock was blocked by the browser — tap to retry',
+        label: 'Screen awake blocked (tap to retry)',
+        shortLabel: 'Sleep On',
+        title: 'Browser blocked keeping the screen awake. Tap to retry.',
         active: false,
         canRetry: true,
       };
     case 'unsupported':
       return {
-        label: 'Wake Lock Unsupported on This Browser',
-        shortLabel: 'No Wake API',
-        title: 'Screen Wake Lock API is unavailable on this browser',
+        label: 'Keep screen awake unavailable in this browser',
+        shortLabel: 'Auto-sleep',
+        title: 'This browser cannot prevent the screen from sleeping',
         active: false,
         canRetry: false,
       };
     case 'idle':
     default:
       return {
-        label: 'Wake Lock Inactive',
-        shortLabel: 'Wake Idle',
-        title: 'Tap to acquire Screen Wake Lock',
+        label: 'Screen awake inactive',
+        shortLabel: 'Sleep On',
+        title: 'Tap to keep the screen awake',
         active: false,
         canRetry: true,
       };
@@ -137,9 +143,9 @@ export function StageHud({
   const transposeSummaryLabel =
     transposeSummaryParts.length > 0
       ? transposeSummaryParts.join(' · ')
-      : `Text ${textScale.toUpperCase()}`;
+      : `Text ${TEXT_SCALE_SHORT[textScale] ?? textScale.toUpperCase()}`;
 
-  const wakeMeta = getWakeLockMeta(wakeLock.status);
+  const wakeMeta = getScreenAwakeMeta(wakeLock.status);
   const positionLabel =
     traversal && traversal.currentIndex >= 0 && traversal.total > 0
       ? `${traversal.currentIndex + 1} / ${traversal.total}`
@@ -210,26 +216,24 @@ export function StageHud({
               </h1>
 
               {song.metadata.tuning && (
-                <span className="hidden shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[11px] font-semibold text-ink-primary ring-1 ring-border-subtle lg:inline">
-                  {song.metadata.tuning}
+                <span className="hidden shrink-0 text-xs font-medium text-ink-secondary lg:inline">
+                  · {song.metadata.tuning}
                 </span>
               )}
 
               {song.metadata.key && (
                 <span
-                  className={`hidden shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ring-1 xl:inline ${
-                    semitones !== 0
-                      ? 'bg-accent-soft text-accent ring-accent-border'
-                      : 'bg-canvas text-ink-primary ring-border-subtle'
+                  className={`hidden shrink-0 text-xs font-medium xl:inline ${
+                    semitones !== 0 ? 'font-semibold text-accent' : 'text-ink-secondary'
                   }`}
                 >
-                  Key {soundedKeyDisplay ?? song.metadata.key}
+                  · Key {soundedKeyDisplay ?? song.metadata.key}
                 </span>
               )}
 
               {effectiveCapo > 0 && (
-                <span className="hidden shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent ring-1 ring-accent-border xl:inline">
-                  Capo {effectiveCapo}
+                <span className="hidden shrink-0 text-xs font-semibold text-accent xl:inline">
+                  · Capo {effectiveCapo}
                 </span>
               )}
 
@@ -302,9 +306,9 @@ export function StageHud({
               }`}
             >
               {wakeMeta.active ? (
-                <Zap className="h-3.5 w-3.5 shrink-0" />
+                <Sun className="h-3.5 w-3.5 shrink-0" />
               ) : (
-                <ZapOff className="h-3.5 w-3.5 shrink-0" />
+                <Monitor className="h-3.5 w-3.5 shrink-0" />
               )}
               <span className="hidden xl:inline">{wakeMeta.shortLabel}</span>
             </button>
@@ -480,7 +484,7 @@ export function StageHud({
               song.metadata.artist,
             ]
               .filter(Boolean)
-              .join(' — ') || undefined
+              .join(' · ') || undefined
           }
           size="sm"
           mobileSheet
@@ -501,44 +505,54 @@ export function StageHud({
               </div>
             )}
 
-            {/* Key / Tuning / Capo / BPM / Start Note Readout */}
-            <div className="flex flex-wrap gap-1.5 text-xs">
-              {song.metadata.tuning && (
-                <span className="rounded-md bg-surface-2 px-2 py-1 font-medium text-ink-primary ring-1 ring-border-subtle">
-                  {song.metadata.tuning}
-                </span>
-              )}
-              {song.metadata.key && (
-                <span
-                  className={`rounded-md px-2 py-1 font-medium ring-1 ${
-                    semitones !== 0
-                      ? 'bg-accent-soft text-accent ring-accent-border'
-                      : 'bg-surface-2 text-ink-primary ring-border-subtle'
-                  }`}
-                >
-                  Key {soundedKeyDisplay ?? song.metadata.key}
-                </span>
-              )}
-              {effectiveCapo > 0 && (
-                <span className="rounded-md bg-accent-soft px-2 py-1 font-medium text-accent ring-1 ring-accent-border">
-                  Capo {effectiveCapo}
-                  {capoFret > 0 && shapeKeyDisplay ? ` · Play ${shapeKeyDisplay}` : ''}
-                </span>
-              )}
-              {song.metadata.bpm !== undefined && (
-                <span className="rounded-md bg-surface-2 px-2 py-1 font-semibold text-ink-primary tabular-nums ring-1 ring-border-subtle">
-                  {song.metadata.bpm} BPM
-                  {song.metadata.timeSignature ? ` · ${song.metadata.timeSignature}` : ''}
-                </span>
-              )}
-              {startingNoteDisplay && (
-                <span className="rounded-md bg-surface-2 px-2 py-1 text-ink-secondary ring-1 ring-border-subtle">
-                  Start: {startingNoteDisplay}
-                </span>
-              )}
-              <span className="rounded-md bg-canvas px-2 py-1 text-[11px] text-ink-muted ring-1 ring-border-subtle">
-                {chordNotation === 'euro' ? 'H / B' : 'B / Bb'}
-              </span>
+            {/* Key / Tuning / Capo / BPM / Start Note Readout (Flat Inline Text) */}
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-secondary tabular-nums">
+              {[
+                song.metadata.tuning ? (
+                  <span key="tuning" className="font-medium text-ink-primary">
+                    {song.metadata.tuning}
+                  </span>
+                ) : null,
+                song.metadata.key ? (
+                  <span
+                    key="key"
+                    className={
+                      semitones !== 0 ? 'font-semibold text-accent' : 'font-medium text-ink-primary'
+                    }
+                  >
+                    Key {soundedKeyDisplay ?? song.metadata.key}
+                  </span>
+                ) : null,
+                effectiveCapo > 0 ? (
+                  <span key="capo" className="font-semibold text-accent">
+                    Capo {effectiveCapo}
+                    {capoFret > 0 && shapeKeyDisplay ? ` (Play ${shapeKeyDisplay})` : ''}
+                  </span>
+                ) : null,
+                song.metadata.bpm !== undefined ? (
+                  <span key="bpm" className="text-ink-primary">
+                    {song.metadata.bpm} BPM
+                    {song.metadata.timeSignature ? ` · ${song.metadata.timeSignature}` : ''}
+                  </span>
+                ) : null,
+                startingNoteDisplay ? (
+                  <span key="start">Start: {startingNoteDisplay}</span>
+                ) : null,
+                <span key="notation" className="text-ink-muted">
+                  {chordNotation === 'euro' ? 'H / B' : 'B / Bb'}
+                </span>,
+              ]
+                .filter(Boolean)
+                .map((item, idx) => (
+                  <span key={idx} className="inline-flex items-center gap-1.5">
+                    {idx > 0 && (
+                      <span aria-hidden="true" className="text-ink-muted">
+                        ·
+                      </span>
+                    )}
+                    {item}
+                  </span>
+                ))}
             </div>
 
             {/* Ephemeral Transpose / Capo / Text-Size Inline Expandable Panel (zero clipping inside sheet) */}
@@ -603,7 +617,7 @@ export function StageHud({
                   </span>
                   <span className="block text-[11px] text-ink-secondary">
                     {pedalMode === 'scroll'
-                      ? 'Scrolls active chart page by ~82%'
+                      ? 'Scrolls down one page at a time'
                       : 'Steps to Previous / Next song'}
                   </span>
                 </span>
@@ -628,9 +642,9 @@ export function StageHud({
             >
               <span className="flex items-center gap-2.5">
                 {wakeMeta.active ? (
-                  <Zap className="h-4 w-4 text-success" />
+                  <Sun className="h-4 w-4 text-success" />
                 ) : (
-                  <ZapOff className="h-4 w-4 text-accent" />
+                  <Monitor className="h-4 w-4 text-ink-secondary" />
                 )}
                 <span className="text-xs font-medium text-ink-primary">{wakeMeta.label}</span>
               </span>

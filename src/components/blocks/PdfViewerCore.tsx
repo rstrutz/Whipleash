@@ -438,7 +438,7 @@ export function PdfViewerCore({
         className="hidden py-1 text-xs text-black print:block"
       >
         Attached PDF: {mediaMeta?.name || title}
-        {numPages > 0 ? ` (${numPages} ${numPages === 1 ? 'page' : 'pages'})` : ''} — open in
+        {numPages > 0 ? ` (${numPages} ${numPages === 1 ? 'page' : 'pages'})` : ''}. Open in
         Whipleash to view or print full PDF.
       </p>
 
@@ -473,7 +473,7 @@ export function PdfViewerCore({
           <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
             <FileWarning className="h-6 w-6 text-danger" />
             <p className="text-xs text-ink-secondary">
-              {loadError ?? 'PDF data was not found in local IndexedDB storage.'}
+              {loadError ?? 'PDF file was not found in local storage.'}
             </p>
           </div>
         ) : (

@@ -590,6 +590,28 @@ export async function restoreDemoContent(
 
       const pack = buildDemoPackEntities(now, fetchedSizes, dirtyOverrides);
 
+      // Remove any obsolete legacy isSample items (e.g. from prior versions) not in the current pack
+      const currentFolderIds = new Set(pack.folders.map((f) => f.id));
+      const currentSongIds = new Set(pack.songs.map((s) => s.id));
+      const currentSetlistIds = new Set(pack.setlists.map((sl) => sl.id));
+      const [existingFolders, existingSongs, existingSetlists] = await Promise.all([
+        database.folders.toArray(),
+        database.songs.toArray(),
+        database.setlists.toArray(),
+      ]);
+      const staleFolderIds = existingFolders
+        .filter((f) => f.isSample === true && !currentFolderIds.has(f.id))
+        .map((f) => f.id);
+      const staleSongIds = existingSongs
+        .filter((s) => s.isSample === true && !currentSongIds.has(s.id))
+        .map((s) => s.id);
+      const staleSetlistIds = existingSetlists
+        .filter((sl) => sl.isSample === true && !currentSetlistIds.has(sl.id))
+        .map((sl) => sl.id);
+      if (staleFolderIds.length > 0) await database.folders.bulkDelete(staleFolderIds);
+      if (staleSongIds.length > 0) await database.songs.bulkDelete(staleSongIds);
+      if (staleSetlistIds.length > 0) await database.setlists.bulkDelete(staleSetlistIds);
+
       await database.folders.bulkPut(pack.folders);
       await database.songs.bulkPut(pack.songs);
       await database.setlists.bulkPut(pack.setlists);

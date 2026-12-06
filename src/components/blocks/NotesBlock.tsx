@@ -148,7 +148,7 @@ export function NotesBlock({
             }}
             className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-5 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
           >
-            Empty notes — click or double-click to add rehearsal or gear notes.
+            Empty notes. Click to add rehearsal or gear notes.
           </button>
         )
       ) : (

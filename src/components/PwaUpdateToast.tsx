@@ -71,7 +71,7 @@ export function PwaUpdateToast() {
 
   return (
     <div
-      className="pointer-events-none fixed right-4 z-50 flex flex-col items-end gap-2"
+      className="pointer-events-none fixed right-4 z-40 flex flex-col items-end gap-2"
       style={{ bottom: 'calc(4rem + env(safe-area-inset-bottom))' }}
     >
       {offlineReady && !needRefresh && (

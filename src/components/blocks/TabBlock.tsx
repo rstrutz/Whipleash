@@ -237,7 +237,7 @@ export function TabBlock({
             }}
             className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-6 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
           >
-            Empty tab — click or double-click to paste or write ASCII tablature.
+            Empty tab. Click to write or paste ASCII tablature.
           </button>
         )
       ) : (

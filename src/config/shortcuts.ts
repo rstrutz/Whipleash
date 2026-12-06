@@ -82,7 +82,7 @@ export function getShortcutDefinitions(): ShortcutDefinition[] {
     {
       id: 'TOGGLE_SIDEBAR',
       label: 'Toggle Song Sidebar',
-      description: 'Show or hide the desktop Left Song Sidebar (≥ 768px)',
+      description: 'Show or hide the left song list sidebar',
       keys: ['B'],
       category: 'Song Workspace',
     },
@@ -117,7 +117,7 @@ export function getShortcutDefinitions(): ShortcutDefinition[] {
     {
       id: 'TOGGLE_STAGE_MODE',
       label: 'Toggle Stage Mode',
-      description: 'Enter or exit read-only Stage Mode with Screen Wake Lock & pedal controls',
+      description: 'Enter or exit read-only Stage Mode with keep-screen-awake and pedal controls',
       keys: ['G'],
       category: 'Song Workspace',
     },

@@ -291,9 +291,9 @@ function ShareModalContent({
               </span>
             )}
           </div>
-          <p className="mt-1 text-[11.5px] leading-relaxed text-ink-secondary">
-            Portable offline bundle for bandmates — imports cleanly with fresh IDs so nothing in
-            their songbook is overwritten.
+          <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+            Portable offline bundle for bandmates. Imports as new copies so nothing in their
+            songbook is overwritten.
           </p>
 
           {preflightError && (
@@ -534,7 +534,7 @@ function ShareModalContent({
                 {textCopied ? (
                   <>
                     <Check className="h-3.5 w-3.5 text-success" />
-                    <span>Copied!</span>
+                    <span>Copied</span>
                   </>
                 ) : (
                   <>

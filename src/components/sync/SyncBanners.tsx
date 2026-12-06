@@ -63,7 +63,7 @@ export function SyncBanners() {
             <ShieldAlert className="h-4 w-4 shrink-0 text-danger" />
             <span>
               Cloud library uses a newer Whipleash format (v{schemaTooNewVersion}). Sync is paused
-              to avoid overwriting newer cloud data — reload or update Whipleash first.
+              to avoid overwriting newer cloud data. Reload or update Whipleash first.
             </span>
           </div>
           <button
@@ -137,7 +137,7 @@ export function SyncBanners() {
             <span>
               {providerLabel} session expired.
               {pausedMediaRemaining > 0
-                ? ` Already downloaded files are saved — ${pausedMediaRemaining} remaining.`
+                ? ` Already downloaded files are saved (${pausedMediaRemaining} remaining).`
                 : ' Reconnect to resume syncing.'}
             </span>
           </div>

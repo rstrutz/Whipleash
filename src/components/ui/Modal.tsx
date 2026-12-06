@@ -140,10 +140,9 @@ export function Modal({
       }
       const panel = panelRef.current;
       if (!panel) return;
-      const focusables = getFocusableElements(panel);
-      if (focusables.length > 0) {
-        focusables[0].focus();
-      } else {
+      try {
+        panel.focus({ preventScroll: true });
+      } catch {
         panel.focus();
       }
     });
@@ -185,7 +184,7 @@ export function Modal({
         e.preventDefault();
         last.focus();
       }
-    } else if (!active || active === last || !panel.contains(active)) {
+    } else if (!active || active === last || active === panel || !panel.contains(active)) {
       e.preventDefault();
       first.focus();
     }
@@ -241,7 +240,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label={`Close ${title}`}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-8 md:w-8"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-8 md:w-8"
           >
             <X className="h-4 w-4" />
           </button>
