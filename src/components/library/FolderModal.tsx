@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
-import { FOLDER_COLORS, type Folder } from '../../db/schema';
+import { AlertTriangle } from 'lucide-react';
+import { FOLDER_ICON_LIST } from '../../config/folderIcons';
+import type { Folder } from '../../db/schema';
 import { createFolder, deleteFolder, updateFolder } from '../../db/mutations';
-import { useRegisterBlockingModal } from '../../context/OverlayContext';
+import { formatUserError } from '../../utils/errors';
+import { Modal } from '../ui/Modal';
 
 interface FolderModalProps {
   open: boolean;
-  folder: Folder | null; // null = create mode, Folder = edit mode
+  folder: Folder | null;
   onClose: () => void;
   onSaved?: (folderId: string) => void;
 }
@@ -14,18 +16,17 @@ interface FolderModalProps {
 export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
-  const [color, setColor] = useState<string>(FOLDER_COLORS[0].hex);
+  const [icon, setIcon] = useState<string>('folder');
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setName(folder?.name ?? '');
-    setColor(folder?.color ?? FOLDER_COLORS[0].hex);
+    setIcon(folder?.icon ?? 'folder');
     setSaving(false);
-    window.setTimeout(() => inputRef.current?.focus(), 20);
+    setErrorMsg(null);
   }, [open, folder]);
-
-  useRegisterBlockingModal('folder-modal', open, onClose);
 
   if (!open) return null;
 
@@ -35,109 +36,113 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
     if (!trimmed || saving) return;
 
     setSaving(true);
+    setErrorMsg(null);
     try {
       if (folder) {
-        await updateFolder(folder.id, { name: trimmed, color });
+        await updateFolder(folder.id, { name: trimmed, icon });
         onSaved?.(folder.id);
       } else {
-        const created = await createFolder({ name: trimmed, color });
+        const created = await createFolder({ name: trimmed, icon });
         onSaved?.(created.id);
       }
       onClose();
+    } catch (err) {
+      setErrorMsg(formatUserError(err, 'Failed to save folder.'));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="folder-modal-title"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-xl border border-zinc-800 bg-[#111113] p-5 shadow-2xl"
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 id="folder-modal-title" className="text-sm font-semibold text-zinc-100">
-            {folder ? 'Edit Folder' : 'New Folder'}
-          </h2>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={folder ? 'Edit Folder' : 'New Folder'}
+      size="sm"
+      mobileSheet
+      modalId="folder-modal"
+      testId="folder-modal"
+      initialFocusRef={inputRef}
+      footer={
+        <div className="flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close modal"
-            className="rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
           >
-            <X className="h-4 w-4" />
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="folder-modal-form"
+            disabled={!name.trim() || saving}
+            className="min-h-[44px] rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
+          >
+            {saving ? 'Saving…' : folder ? 'Save Changes' : 'Create Folder'}
           </button>
         </div>
+      }
+    >
+      <form id="folder-modal-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <div>
+          <label
+            htmlFor="folder-name-input"
+            className="mb-1.5 block text-xs font-medium text-ink-secondary"
+          >
+            Folder Name
+          </label>
+          <input
+            ref={inputRef}
+            id="folder-name-input"
+            type="text"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Band, Covers, Acoustic…"
+            className="w-full rounded-md border border-border-subtle bg-canvas px-3 py-2 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+          />
+        </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label
-              htmlFor="folder-name-input"
-              className="mb-1.5 block text-xs font-medium text-zinc-400"
-            >
-              Folder Name
-            </label>
-            <input
-              ref={inputRef}
-              id="folder-name-input"
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Band, Covers, Acoustic…"
-              className="w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-            />
+        <div>
+          <span className="mb-2 block text-xs font-medium text-ink-secondary">
+            Icon ({FOLDER_ICON_LIST.length} choices)
+          </span>
+          <div
+            data-testid="folder-icon-picker"
+            className="grid grid-cols-5 gap-1.5"
+          >
+            {FOLDER_ICON_LIST.map(({ id, label, Icon }) => {
+              const selected = icon === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`folder-icon-opt-${id}`}
+                  onClick={() => setIcon(id)}
+                  aria-pressed={selected}
+                  aria-label={label}
+                  title={label}
+                  className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] font-medium transition-colors md:min-h-[42px] ${
+                    selected
+                      ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                      : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="max-w-full truncate leading-none">{label}</span>
+                </button>
+              );
+            })}
           </div>
+        </div>
 
-          <div>
-            <span className="mb-2 block text-xs font-medium text-zinc-400">Color</span>
-            <div className="flex flex-wrap items-center gap-2">
-              {FOLDER_COLORS.map((swatch) => {
-                const selected = color.toLowerCase() === swatch.hex.toLowerCase();
-                return (
-                  <button
-                    key={swatch.hex}
-                    type="button"
-                    onClick={() => setColor(swatch.hex)}
-                    title={swatch.name}
-                    aria-label={`Select color ${swatch.name}`}
-                    className={`flex h-7 w-7 items-center justify-center rounded-full transition-transform ${
-                      selected
-                        ? 'scale-110 ring-2 ring-zinc-100 ring-offset-2 ring-offset-[#111113]'
-                        : 'hover:scale-105'
-                    }`}
-                    style={{ backgroundColor: swatch.hex }}
-                  />
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!name.trim() || saving}
-              className="rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {folder ? 'Save Changes' : 'Create Folder'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        {errorMsg && (
+          <p role="alert" className="text-xs text-danger">
+            {errorMsg}
+          </p>
+        )}
+      </form>
+    </Modal>
   );
 }
 
@@ -155,78 +160,83 @@ export function DeleteFolderModal({
   onDeleted,
 }: DeleteFolderModalProps) {
   const [deleting, setDeleting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useRegisterBlockingModal('delete-folder-modal', Boolean(folder), onClose);
+  useEffect(() => {
+    setErrorMsg(null);
+    setDeleting(false);
+  }, [folder]);
 
   if (!folder) return null;
 
   const handleConfirm = async () => {
     if (deleting) return;
     setDeleting(true);
+    setErrorMsg(null);
     try {
       await deleteFolder(folder.id);
       onDeleted?.(folder.id);
       onClose();
+    } catch (err) {
+      setErrorMsg(formatUserError(err, 'Failed to delete folder.'));
     } finally {
       setDeleting(false);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="delete-folder-title"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-xl border border-zinc-800 bg-[#111113] p-5 shadow-2xl"
-      >
-        <div className="mb-3 flex items-start gap-3">
-          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
-            <AlertTriangle className="h-4 w-4" />
-          </span>
-          <div>
-            <h2 id="delete-folder-title" className="text-sm font-semibold text-zinc-100">
-              Delete folder “{folder.name}”?
-            </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-              {songCount === 0 ? (
-                'This folder is currently empty and will be removed.'
-              ) : (
-                <>
-                  <strong className="font-medium text-zinc-200">
-                    {songCount} {songCount === 1 ? 'song' : 'songs'}
-                  </strong>{' '}
-                  in this folder will <strong className="font-medium text-emerald-400">NOT</strong>{' '}
-                  be deleted. They will remain safe in <strong className="text-zinc-200">All Songs</strong> as{' '}
-                  <strong className="text-zinc-200">Unfiled</strong>.
-                </>
-              )}
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-5 flex items-center justify-end gap-2">
+    <Modal
+      open
+      onClose={onClose}
+      title={`Delete folder “${folder.name}”?`}
+      size="sm"
+      mobileSheet
+      modalId="delete-folder-modal"
+      footer={
+        <div className="flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
           >
             Cancel
           </button>
           <button
             type="button"
-            onClick={handleConfirm}
+            onClick={() => void handleConfirm()}
             disabled={deleting}
-            className="rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50"
+            className="min-h-[44px] rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50 md:min-h-[34px]"
           >
-            {deleting ? 'Deleting…' : 'Delete Folder'}
+            {deleting ? 'Moving to Bin…' : 'Move Folder to Bin'}
           </button>
         </div>
+      }
+    >
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger">
+          <AlertTriangle className="h-4 w-4" />
+        </span>
+        <div className="text-xs leading-relaxed text-ink-secondary">
+          {songCount === 0 ? (
+            <p>This empty folder will be moved to the Bin and can be restored later.</p>
+          ) : (
+            <p>
+              <strong className="font-medium text-ink-primary">
+                {songCount} {songCount === 1 ? 'song' : 'songs'}
+              </strong>{' '}
+              in this folder will <strong className="font-medium text-success">NOT</strong> be
+              deleted. They will stay safe in <strong className="text-ink-primary">All Songs</strong>{' '}
+              as <strong className="text-ink-primary">Unfiled</strong>, and will automatically
+              re-attach if you restore this folder from the Bin.
+            </p>
+          )}
+          {errorMsg && (
+            <p role="alert" className="mt-2 text-xs text-danger">
+              {errorMsg}
+            </p>
+          )}
+        </div>
       </div>
-    </div>
+    </Modal>
   );
 }

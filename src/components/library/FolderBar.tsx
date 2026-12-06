@@ -1,119 +1,152 @@
-import { FolderPlus, Pencil, Trash2 } from 'lucide-react';
+import { FolderPlus, Plus, Upload } from 'lucide-react';
+import { FolderIconGlyph } from '../../config/folderIcons';
 import type { Folder, Song } from '../../db/schema';
+import type { LibraryFolderFilter } from '../../utils/libraryState';
+import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 
 interface FolderBarProps {
   folders: Folder[];
   songs: Song[];
-  activeFolderId: 'all' | string;
-  onSelectFolder: (folderId: 'all' | string) => void;
+  activeFolderId: LibraryFolderFilter;
+  onSelectFolder: (folderId: LibraryFolderFilter) => void;
   onCreateFolder: () => void;
-  onEditFolder: (folder: Folder) => void;
-  onDeleteFolder: (folder: Folder) => void;
+  onImportBundle: () => void;
 }
 
+/**
+ * Tap-only FolderBar (Audit C4):
+ * - Strictly ZERO inline edit/delete icons inside folder pills.
+ * - Includes `All Songs`, `Unfiled`, custom-icon folder pills, and right-side `+` Dropdown.
+ */
 export function FolderBar({
   folders,
   songs,
   activeFolderId,
   onSelectFolder,
   onCreateFolder,
-  onEditFolder,
-  onDeleteFolder,
+  onImportBundle,
 }: FolderBarProps) {
   const countByFolder = new Map<string, number>();
+  let unfiledCount = 0;
+
   for (const song of songs) {
     if (song.folderId) {
       countByFolder.set(song.folderId, (countByFolder.get(song.folderId) ?? 0) + 1);
+    } else {
+      unfiledCount += 1;
     }
   }
 
+  const folderPlusItems: DropdownMenuItem[] = [
+    {
+      id: 'new-folder',
+      label: 'New Folder',
+      icon: <FolderPlus className="h-3.5 w-3.5 text-accent" />,
+      onSelect: onCreateFolder,
+      testId: 'folderbar-plus-new-folder',
+    },
+    {
+      id: 'import-bundle',
+      label: 'Import .whipleash',
+      icon: <Upload className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: onImportBundle,
+      separatorBefore: true,
+      testId: 'folderbar-plus-import',
+    },
+  ];
+
   return (
-    <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-      {/* All Songs */}
-      <button
-        type="button"
-        onClick={() => onSelectFolder('all')}
-        className={`inline-flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors ${
-          activeFolderId === 'all'
-            ? 'bg-[#18181b] text-zinc-100 ring-1 ring-amber-500/60'
-            : 'bg-[#111113] text-zinc-400 ring-1 ring-zinc-800/80 hover:bg-[#18181b] hover:text-zinc-200'
-        }`}
+    <div className="flex items-center gap-2">
+      <div
+        role="tablist"
+        aria-label="Song folders"
+        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5"
       >
-        <span>All Songs</span>
-        <span className="tabular-nums text-[11px] text-zinc-500">{songs.length}</span>
-      </button>
+        {/* All Songs */}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeFolderId === 'all'}
+          data-testid="folder-pill-all"
+          onClick={() => onSelectFolder('all')}
+          className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] ${
+            activeFolderId === 'all'
+              ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+              : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
+          }`}
+        >
+          <span>All Songs</span>
+          <span className="tabular-nums text-[11px] opacity-80">{songs.length}</span>
+        </button>
 
-      {/* Flat User Folders */}
-      {folders.map((folder) => {
-        const isActive = activeFolderId === folder.id;
-        const count = countByFolder.get(folder.id) ?? 0;
+        {/* Unfiled */}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeFolderId === 'unfiled'}
+          data-testid="folder-pill-unfiled"
+          onClick={() => onSelectFolder('unfiled')}
+          className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] ${
+            activeFolderId === 'unfiled'
+              ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+              : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
+          }`}
+        >
+          <span>Unfiled</span>
+          <span className="tabular-nums text-[11px] opacity-80">{unfiledCount}</span>
+        </button>
 
-        return (
-          <div
-            key={folder.id}
-            className={`group inline-flex shrink-0 items-center rounded-md transition-colors ${
-              isActive
-                ? 'bg-[#18181b] text-zinc-100 ring-1 ring-amber-500/60'
-                : 'bg-[#111113] text-zinc-400 ring-1 ring-zinc-800/80 hover:bg-[#18181b] hover:text-zinc-200'
-            }`}
-          >
+        {/* Tap-Only Custom-Icon Folders */}
+        {folders.map((folder) => {
+          const isActive = activeFolderId === folder.id;
+          const count = countByFolder.get(folder.id) ?? 0;
+
+          return (
             <button
+              key={folder.id}
               type="button"
+              role="tab"
+              aria-selected={isActive}
+              data-testid={`folder-pill-${folder.id}`}
               onClick={() => onSelectFolder(folder.id)}
-              className="inline-flex items-center gap-2 py-1.5 pl-2.5 pr-2 text-[13px] font-medium"
-            >
-              <span
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ backgroundColor: folder.color }}
-                aria-hidden="true"
-              />
-              <span className="max-w-[140px] truncate">{folder.name}</span>
-              <span className="tabular-nums text-[11px] text-zinc-500">{count}</span>
-            </button>
-
-            <div
-              className={`flex items-center gap-0.5 pr-1.5 transition-opacity ${
-                isActive ? 'opacity-100' : 'opacity-60 group-hover:opacity-100'
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] ${
+                isActive
+                  ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                  : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
               }`}
             >
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onEditFolder(folder);
-                }}
-                aria-label={`Edit folder ${folder.name}`}
-                title="Rename / change color"
-                className="rounded p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
-              >
-                <Pencil className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDeleteFolder(folder);
-                }}
-                aria-label={`Delete folder ${folder.name}`}
-                title="Delete folder"
-                className="rounded p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-rose-400"
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
-            </div>
-          </div>
-        );
-      })}
+              <FolderIconGlyph
+                icon={folder.icon}
+                className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-accent' : 'text-ink-muted'}`}
+              />
+              <span className="max-w-[140px] truncate">{folder.name}</span>
+              <span className="tabular-nums text-[11px] opacity-80">{count}</span>
+            </button>
+          );
+        })}
+      </div>
 
-      {/* Create Folder */}
-      <button
-        type="button"
-        onClick={onCreateFolder}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-dashed border-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-[#18181b] hover:text-zinc-200"
-      >
-        <FolderPlus className="h-3.5 w-3.5" />
-        <span>New Folder</span>
-      </button>
+      {/* Right-Side Unified + Dropdown: New Folder · Import .whipleash */}
+      <DropdownMenu
+        align="right"
+        menuLabel="Folder actions"
+        menuTestId="folderbar-plus-menu"
+        items={folderPlusItems}
+        trigger={({ toggle, ariaProps }) => (
+          <button
+            type="button"
+            data-testid="folderbar-plus-btn"
+            onClick={toggle}
+            aria-label="New folder or import"
+            title="New Folder or Import .whipleash"
+            {...ariaProps}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-dashed border-border-strong bg-canvas text-ink-secondary transition-colors hover:border-accent hover:bg-surface-2 hover:text-accent md:h-[34px] md:w-auto md:gap-1 md:px-2.5"
+          >
+            <Plus className="h-4 w-4" />
+            <span className="hidden text-xs font-medium md:inline">Folder</span>
+          </button>
+        )}
+      />
     </div>
   );
 }

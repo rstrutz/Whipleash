@@ -1,0 +1,689 @@
+import {
+  useCallback,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
+import {
+  ArrowLeftRight,
+  ArrowUpDown,
+  ChevronDown,
+  Columns2,
+  Maximize2,
+  Minimize2,
+  PanelRightClose,
+  Rows2,
+  X,
+} from 'lucide-react';
+import type { Song, SongBlock } from '../../db/schema';
+import {
+  useRegisterDualSplitPaneB,
+  useRegisterPopOutFullscreen,
+  useRegisterSideReader,
+} from '../../context/OverlayContext';
+import { useIsLandscape } from '../../hooks/useMediaQuery';
+import type { BlockReaderState } from '../../types/readerState';
+import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
+import { getElementDisplayTitle, getElementMeta } from '../../config/elementMeta';
+import { ElementRenderer } from './ElementRenderer';
+
+export type PopOutMode = 'closed' | 'side' | 'fullscreen' | 'dual';
+
+export interface PopOutState {
+  mode: PopOutMode;
+  isFullscreen: boolean;
+  primaryId: string | null;
+  secondaryId: string | null;
+  swapped: boolean;
+}
+
+interface UniversalPopOutProps {
+  song: Song;
+  state: PopOutState;
+  isDesktop: boolean;
+  readOnly?: boolean;
+  stageTopOffsetPx?: number;
+  rootRef?: RefObject<HTMLDivElement | null>;
+  splitRatio: number;
+  onSplitRatioChange: (ratio: number) => void;
+  sideWidthRatio: number;
+  onSideWidthRatioChange: (ratio: number) => void;
+  onEnterFullscreen: () => void;
+  onExitFullscreen: () => void;
+  onSelectPrimary: (blockId: string) => void;
+  onSelectSecondary: (blockId: string) => void;
+  onClosePaneB: () => void;
+  onSwap: () => void;
+  onDockAll: () => void;
+  onInteractBlock?: (blockId: string) => void;
+  onInteractPane?: (pane: 'popout-primary' | 'popout-secondary') => void;
+  getReaderState: (blockId: string) => BlockReaderState | undefined;
+  updateReaderState: (blockId: string, patch: Partial<BlockReaderState>) => void;
+}
+
+interface PopOutPaneProps {
+  song: Song;
+  block: SongBlock;
+  paneRole: 'single' | 'paneA' | 'paneB';
+  otherPaneBlockId: string | null;
+  isDesktop: boolean;
+  isFullscreen: boolean;
+  isDual: boolean;
+  isVerticalSplit: boolean;
+  canSplit: boolean;
+  readOnly: boolean;
+  availableBlocks: SongBlock[];
+  onSwitchBlock: (blockId: string) => void;
+  onOpenDualWith: (blockId: string) => void;
+  onEnterFullscreen: () => void;
+  onExitFullscreen: () => void;
+  onSwap: () => void;
+  onClosePaneB: () => void;
+  onDockAll: () => void;
+  onInteractBlock?: (blockId: string) => void;
+  onInteractPane?: (pane: 'popout-primary' | 'popout-secondary') => void;
+  initialReaderState?: BlockReaderState;
+  onReaderStateChange: (patch: Partial<BlockReaderState>) => void;
+  style?: React.CSSProperties;
+}
+
+function PopOutPane({
+  song,
+  block,
+  paneRole,
+  otherPaneBlockId,
+  isDesktop,
+  isFullscreen,
+  isDual,
+  isVerticalSplit,
+  canSplit,
+  readOnly,
+  availableBlocks,
+  onSwitchBlock,
+  onOpenDualWith,
+  onEnterFullscreen,
+  onExitFullscreen,
+  onSwap,
+  onClosePaneB,
+  onDockAll,
+  onInteractBlock,
+  onInteractPane,
+  initialReaderState,
+  onReaderStateChange,
+  style,
+}: PopOutPaneProps) {
+  const [headerSlotEl, setHeaderSlotEl] = useState<HTMLDivElement | null>(null);
+  const meta = getElementMeta(block);
+  const Icon = meta.Icon;
+  const title = getElementDisplayTitle(block);
+
+  const splitCandidateItems: DropdownMenuItem[] = availableBlocks
+    .filter((b) => b.id !== block.id)
+    .map((b) => {
+      const m = getElementMeta(b);
+      const CandidateIcon = m.Icon;
+      return {
+        id: `split-${b.id}`,
+        label: getElementDisplayTitle(b),
+        description: m.label,
+        icon: <CandidateIcon className="h-3.5 w-3.5 text-ink-secondary" />,
+        onSelect: () => onOpenDualWith(b.id),
+        testId: `split-pick-${b.id}`,
+      };
+    });
+
+  const switchCandidateItems: DropdownMenuItem[] = availableBlocks
+    .filter((b) => b.id !== block.id && b.id !== otherPaneBlockId)
+    .map((b) => {
+      const m = getElementMeta(b);
+      const CandidateIcon = m.Icon;
+      return {
+        id: `switch-${b.id}`,
+        label: getElementDisplayTitle(b),
+        description: m.label,
+        icon: <CandidateIcon className="h-3.5 w-3.5 text-ink-secondary" />,
+        onSelect: () => onSwitchBlock(b.id),
+      };
+    });
+
+  const isFullBleedCanvas = block.type === 'pdf' || block.type === 'score';
+  const paneSurfaceKey = paneRole === 'paneB' ? 'popout-secondary' : 'popout-primary';
+
+  return (
+    <div
+      data-testid={`popout-pane-${paneRole}`}
+      data-popout-block-id={block.id}
+      style={style}
+      onPointerDownCapture={() => {
+        onInteractBlock?.(block.id);
+        onInteractPane?.(paneSurfaceKey);
+      }}
+      onFocusCapture={() => {
+        onInteractBlock?.(block.id);
+        onInteractPane?.(paneSurfaceKey);
+      }}
+      className="print-flow-root flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
+    >
+      {/* Single Merged Pane Header */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border-subtle bg-surface-1 px-2.5 py-1.5 print:border-b print:border-black print:bg-white print:px-0">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {isDual && (
+            <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-accent ring-1 ring-accent-border">
+              {paneRole === 'paneA' ? 'A' : 'B'}
+            </span>
+          )}
+
+          {switchCandidateItems.length > 0 ? (
+            <DropdownMenu
+              align="left"
+              menuLabel="Switch element in pane"
+              items={switchCandidateItems}
+              trigger={({ toggle, ariaProps }) => (
+                <button
+                  type="button"
+                  onClick={toggle}
+                  {...ariaProps}
+                  className="inline-flex min-h-[44px] min-w-0 max-w-[200px] items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-2 md:min-h-[28px] md:px-1.5"
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  <span className="truncate">{title}</span>
+                  <ChevronDown className="h-3 w-3 shrink-0 text-ink-muted" />
+                </button>
+              )}
+            />
+          ) : (
+            <span className="inline-flex min-w-0 max-w-[200px] items-center gap-1.5 px-1 text-xs font-semibold text-ink-primary">
+              <Icon className="h-3.5 w-3.5 shrink-0 text-accent" />
+              <span className="truncate">{title}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="no-print flex shrink-0 flex-wrap items-center gap-1">
+          {/* Portaled Element Controls (PDF zoom/page/Night Paper, Edit/Read, Tab A-/A+, etc.) */}
+          <div ref={setHeaderSlotEl} className="flex shrink-0 flex-wrap items-center gap-1" />
+
+          {/* Split 50/50 Picker (Single Pane Only, hidden when song has < 2 elements) */}
+          {!isDual && canSplit && splitCandidateItems.length > 0 && (
+            <DropdownMenu
+              align="right"
+              menuLabel="Split 50/50 with another element"
+              menuTestId="popout-split-menu"
+              items={splitCandidateItems}
+              trigger={({ toggle, ariaProps }) => (
+                <button
+                  type="button"
+                  data-testid="popout-split-btn"
+                  onClick={toggle}
+                  title="Split 50/50 with another element"
+                  {...ariaProps}
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+                >
+                  {!isDesktop && isVerticalSplit ? (
+                    <Rows2 className="h-3.5 w-3.5 text-accent" />
+                  ) : (
+                    <Columns2 className="h-3.5 w-3.5 text-accent" />
+                  )}
+                  <span className="hidden sm:inline">Split 50/50</span>
+                </button>
+              )}
+            />
+          )}
+
+          {/* Dual Split CSS Swap Button (on Pane A header) */}
+          {isDual && paneRole === 'paneA' && (
+            <button
+              type="button"
+              data-testid="popout-swap-btn"
+              onClick={onSwap}
+              title={isVerticalSplit ? 'Swap top & bottom panes' : 'Swap left & right panes'}
+              aria-label={isVerticalSplit ? 'Swap top and bottom panes' : 'Swap left and right panes'}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+            >
+              {isVerticalSplit ? (
+                <ArrowUpDown className="h-3.5 w-3.5 text-accent" />
+              ) : (
+                <ArrowLeftRight className="h-3.5 w-3.5 text-accent" />
+              )}
+              <span>Swap</span>
+            </button>
+          )}
+
+          {/* Desktop Fullscreen Toggle (Single Pane or Pane A) */}
+          {isDesktop && paneRole !== 'paneB' && (
+            <button
+              type="button"
+              data-testid="popout-fullscreen-btn"
+              onClick={isFullscreen ? onExitFullscreen : onEnterFullscreen}
+              title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Full Screen'}
+              aria-label={isFullscreen ? 'Exit full screen' : 'Enter full screen'}
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary md:min-h-[28px]"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden xl:inline">{isFullscreen ? 'Exit Full' : 'Full'}</span>
+            </button>
+          )}
+
+          {/* Pane B Close Button (returns to single pane) */}
+          {paneRole === 'paneB' ? (
+            <button
+              type="button"
+              data-testid="popout-close-pane-b-btn"
+              onClick={onClosePaneB}
+              title="Close Split Pane B (Esc)"
+              aria-label="Close second split pane"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary md:min-h-[28px] md:min-w-0 md:px-2"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Close</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="popout-dock-btn"
+              onClick={onDockAll}
+              title={isDesktop ? 'Dock back inline' : 'Close full screen'}
+              aria-label={isDesktop ? 'Dock back inline' : 'Close full screen'}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px] md:min-w-0 md:px-2"
+            >
+              <PanelRightClose className="h-3.5 w-3.5" />
+              <span>{isDesktop ? 'Dock' : 'Done'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Pane Body */}
+      <div
+        data-stage-scroll-surface={isFullBleedCanvas ? undefined : 'true'}
+        className={
+          isFullBleedCanvas
+            ? 'print-flow-root flex min-h-0 flex-1 flex-col overflow-hidden'
+            : 'print-flow-root min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 print:p-0 print:pt-2'
+        }
+      >
+        <ElementRenderer
+          song={song}
+          block={block}
+          mode="popout"
+          readOnly={readOnly}
+          headerSlotEl={headerSlotEl}
+          initialReaderState={initialReaderState}
+          onReaderStateChange={onReaderStateChange}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Single-Instance Universal Pop-Out supporting ALL 9 song element types:
+ * - Desktop Side Reader (resizable left drag edge)
+ * - Desktop & Mobile Fullscreen
+ * - Orientation-Aware 50/50 Dual Split (Desktop & Mobile Landscape Horizontal;
+ *   Mobile Portrait Vertical Top/Bottom)
+ * - Pure CSS `order` Swap (ZERO React unmount/remount or media reset)
+ * - Exact 1-layer-per-press Esc unwind registered with OverlayContext
+ */
+export function UniversalPopOut({
+  song,
+  state,
+  isDesktop,
+  readOnly = false,
+  stageTopOffsetPx = 0,
+  rootRef,
+  splitRatio,
+  onSplitRatioChange,
+  sideWidthRatio,
+  onSideWidthRatioChange,
+  onEnterFullscreen,
+  onExitFullscreen,
+  onSelectPrimary,
+  onSelectSecondary,
+  onClosePaneB,
+  onSwap,
+  onDockAll,
+  onInteractBlock,
+  onInteractPane,
+  getReaderState,
+  updateReaderState,
+}: UniversalPopOutProps) {
+  const isLandscape = useIsLandscape();
+  const dualContainerRef = useRef<HTMLDivElement>(null);
+  const [draggingDual, setDraggingDual] = useState(false);
+  const [draggingSide, setDraggingSide] = useState(false);
+  const sideDragStartRef = useRef<{ startX: number; startRatio: number } | null>(null);
+
+  const primaryBlock = state.primaryId
+    ? song.blocks.find((b) => b.id === state.primaryId) ?? null
+    : null;
+  const secondaryBlock =
+    state.mode === 'dual' && state.secondaryId
+      ? song.blocks.find((b) => b.id === state.secondaryId) ?? null
+      : null;
+
+  const isOpen = state.mode !== 'closed' && primaryBlock !== null;
+  const isDual = state.mode === 'dual' && primaryBlock !== null && secondaryBlock !== null;
+
+  // Exact 7-Layer Esc Unwind registrations:
+  // Desktop: Fullscreen (L3) -> Close Pane B (L4) -> Dock Side Reader (L5)
+  // Mobile: Close Pane B when Dual (L4) -> Exit Fullscreen when single (L3)
+  const layer3Active = isOpen && (isDesktop ? state.isFullscreen : !isDual);
+  const layer4Active = isOpen && isDual;
+  const layer5Active = isOpen && isDesktop;
+
+  useRegisterPopOutFullscreen(layer3Active, isDesktop ? onExitFullscreen : onDockAll);
+  useRegisterDualSplitPaneB(layer4Active, onClosePaneB);
+  useRegisterSideReader(layer5Active, onDockAll);
+
+  // Mobile Portrait (< 768px & portrait) splits Vertically Top/Bottom for full 375px readability;
+  // Mobile Landscape & Desktop (>= 768px) split Horizontally Left/Right
+  const isVerticalSplit = !isDesktop && !isLandscape;
+  const canSplit = song.blocks.length >= 2;
+
+  // Dual Split Divider Dragging
+  const updateDualFromPointer = useCallback(
+    (clientX: number, clientY: number) => {
+      const container = dualContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      if (isVerticalSplit) {
+        if (rect.height <= 0) return;
+        const ratio = (clientY - rect.top) / rect.height;
+        onSplitRatioChange(ratio);
+      } else {
+        if (rect.width <= 0) return;
+        const ratio = (clientX - rect.left) / rect.width;
+        onSplitRatioChange(ratio);
+      }
+    },
+    [isVerticalSplit, onSplitRatioChange],
+  );
+
+  const handleDualDividerPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDraggingDual(true);
+    document.body.style.cursor = isVerticalSplit ? 'row-resize' : 'col-resize';
+    document.body.style.userSelect = 'none';
+  };
+
+  const handleDualDividerPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!draggingDual) return;
+    updateDualFromPointer(e.clientX, e.clientY);
+  };
+
+  const endDualDrag = () => {
+    if (!draggingDual) return;
+    setDraggingDual(false);
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  };
+
+  const handleDualDividerKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (isVerticalSplit) {
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        onSplitRatioChange(splitRatio - 0.05);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        onSplitRatioChange(splitRatio + 0.05);
+      }
+    } else {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        onSplitRatioChange(splitRatio - 0.05);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        onSplitRatioChange(splitRatio + 0.05);
+      }
+    }
+  };
+
+  // Desktop Side Reader Left-Edge Drag Resizing
+  const handleSideDividerPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    sideDragStartRef.current = { startX: e.clientX, startRatio: sideWidthRatio };
+    setDraggingSide(true);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  };
+
+  const handleSideDividerPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!sideDragStartRef.current) return;
+    const viewportW = Math.max(window.innerWidth, 640);
+    // Dragging left increases Side Reader width; dragging right narrows it
+    const deltaRatio = (sideDragStartRef.current.startX - e.clientX) / viewportW;
+    const next = Math.min(0.7, Math.max(0.3, sideDragStartRef.current.startRatio + deltaRatio));
+    onSideWidthRatioChange(Math.round(next * 1000) / 1000);
+  };
+
+  const endSideDrag = () => {
+    if (!sideDragStartRef.current) return;
+    sideDragStartRef.current = null;
+    setDraggingSide(false);
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  };
+
+  if (!isOpen || !primaryBlock) {
+    return null;
+  }
+
+  // Render content inside a STABLE container so Single <-> Dual <-> Swap transitions
+  // NEVER unmount/remount Pane A (preserves PDF canvases, audio, and scroll position)
+  const content = (
+    <div
+      ref={dualContainerRef}
+      data-testid={isDual ? 'popout-dual-container' : 'popout-single-container'}
+      data-orientation={isVerticalSplit ? 'vertical' : 'horizontal'}
+      data-swapped={String(isDual && state.swapped)}
+      className={`print-flow-root flex min-h-0 min-w-0 flex-1 overflow-hidden ${
+        isDual && isVerticalSplit ? 'flex-col' : 'flex-row'
+      }`}
+    >
+      {/* Pane A — fixed JSX position & key={primaryBlock.id}; zero remount across Single <-> Dual <-> Swap! */}
+      <PopOutPane
+        key={primaryBlock.id}
+        song={song}
+        block={primaryBlock}
+        paneRole={isDual ? 'paneA' : 'single'}
+        otherPaneBlockId={isDual && secondaryBlock ? secondaryBlock.id : null}
+        isDesktop={isDesktop}
+        isFullscreen={state.isFullscreen}
+        isDual={isDual}
+        isVerticalSplit={isVerticalSplit}
+        canSplit={canSplit}
+        readOnly={readOnly}
+        availableBlocks={song.blocks}
+        onSwitchBlock={onSelectPrimary}
+        onOpenDualWith={onSelectSecondary}
+        onEnterFullscreen={onEnterFullscreen}
+        onExitFullscreen={onExitFullscreen}
+        onSwap={onSwap}
+        onClosePaneB={onClosePaneB}
+        onDockAll={onDockAll}
+        onInteractBlock={onInteractBlock}
+        onInteractPane={onInteractPane}
+        initialReaderState={getReaderState(primaryBlock.id)}
+        onReaderStateChange={(patch) => updateReaderState(primaryBlock.id, patch)}
+        style={
+          isDual
+            ? {
+                order: state.swapped ? 3 : 1,
+                flex: `${state.swapped ? 1 - splitRatio : splitRatio} 1 0%`,
+              }
+            : undefined
+        }
+      />
+
+      {isDual && secondaryBlock && (
+        <>
+          {/* Draggable Orientation-Aware Split Divider (order: 2) */}
+          <div
+            role="separator"
+            tabIndex={0}
+            aria-label={isVerticalSplit ? 'Resize top and bottom panes' : 'Resize left and right panes'}
+            aria-orientation={isVerticalSplit ? 'horizontal' : 'vertical'}
+            aria-valuemin={25}
+            aria-valuemax={75}
+            aria-valuenow={Math.round(splitRatio * 100)}
+            data-testid="popout-dual-divider"
+            style={{ order: 2 }}
+            onPointerDown={handleDualDividerPointerDown}
+            onPointerMove={handleDualDividerPointerMove}
+            onPointerUp={endDualDrag}
+            onPointerCancel={endDualDrag}
+            onKeyDown={handleDualDividerKeyDown}
+            className={`no-print group flex shrink-0 items-center justify-center touch-none focus:outline-none ${
+              isVerticalSplit
+                ? 'h-3 w-full cursor-row-resize border-y border-border-subtle bg-surface-1'
+                : 'h-full w-2.5 cursor-col-resize border-x border-border-subtle bg-surface-1'
+            } ${draggingDual ? 'bg-accent-soft' : ''}`}
+          >
+            <span
+              className={`rounded-full transition-colors ${
+                isVerticalSplit ? 'h-1 w-10' : 'h-10 w-1'
+              } ${
+                draggingDual
+                  ? 'bg-accent'
+                  : 'bg-border-strong group-hover:bg-accent group-focus-visible:bg-accent'
+              }`}
+            />
+          </div>
+
+          {/* Pane B — fixed JSX position & key={secondaryBlock.id}; pure CSS order swap! */}
+          <PopOutPane
+            key={secondaryBlock.id}
+            song={song}
+            block={secondaryBlock}
+            paneRole="paneB"
+            otherPaneBlockId={primaryBlock.id}
+            isDesktop={isDesktop}
+            isFullscreen={state.isFullscreen}
+            isDual
+            isVerticalSplit={isVerticalSplit}
+            canSplit={canSplit}
+            readOnly={readOnly}
+            availableBlocks={song.blocks}
+            onSwitchBlock={onSelectSecondary}
+            onOpenDualWith={onSelectSecondary}
+            onEnterFullscreen={onEnterFullscreen}
+            onExitFullscreen={onExitFullscreen}
+            onSwap={onSwap}
+            onClosePaneB={onClosePaneB}
+            onDockAll={onDockAll}
+            onInteractBlock={onInteractBlock}
+            onInteractPane={onInteractPane}
+            initialReaderState={getReaderState(secondaryBlock.id)}
+            onReaderStateChange={(patch) => updateReaderState(secondaryBlock.id, patch)}
+            style={{
+              order: state.swapped ? 1 : 3,
+              flex: `${state.swapped ? splitRatio : 1 - splitRatio} 1 0%`,
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
+
+  const isFullscreenOverlay = state.isFullscreen || !isDesktop;
+  const isSideDesktop = !isFullscreenOverlay && !isDual;
+
+  // Render ONE stable <div> root across Side Reader, Desktop Dual, and Fullscreen
+  // so PDF canvases and Phase 5 alphaTab scores NEVER unmount/remount on mode transitions.
+  // Keep {content} strictly as child 0 and place the absolute-positioned left drag handle
+  // as child 1 so React preserves the subtree identity unconditionally.
+  return (
+    <div
+      ref={rootRef}
+      role={isFullscreenOverlay ? 'dialog' : isDual ? 'region' : 'complementary'}
+      aria-modal={isFullscreenOverlay ? true : undefined}
+      aria-label={
+        isFullscreenOverlay
+          ? `Universal Pop-Out: ${getElementDisplayTitle(primaryBlock)}`
+          : isDual
+            ? 'Dual Split Element Reader'
+            : 'Universal Side Reader'
+      }
+      data-testid={
+        isFullscreenOverlay
+          ? 'universal-popout-fullscreen'
+          : isDual
+            ? 'universal-popout-dual-desktop'
+            : 'universal-popout-side-desktop'
+      }
+      className={
+        isFullscreenOverlay
+          ? 'print-flow-root fixed inset-0 z-40 flex w-full flex-col overflow-hidden bg-canvas text-ink-primary'
+          : isDual
+            ? 'print-flow-root flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas'
+            : 'print-flow-root relative flex h-full min-h-0 min-w-[300px] shrink-0 flex-col border-l border-border-subtle bg-canvas print:border-0'
+      }
+      style={
+        isFullscreenOverlay
+          ? stageTopOffsetPx > 0
+            ? {
+                top: `calc(${stageTopOffsetPx}px + env(safe-area-inset-top))`,
+                paddingBottom: 'env(safe-area-inset-bottom)',
+                paddingLeft: 'env(safe-area-inset-left)',
+                paddingRight: 'env(safe-area-inset-right)',
+              }
+            : {
+                paddingTop: 'env(safe-area-inset-top)',
+                paddingBottom: 'env(safe-area-inset-bottom)',
+                paddingLeft: 'env(safe-area-inset-left)',
+                paddingRight: 'env(safe-area-inset-right)',
+              }
+          : isSideDesktop
+            ? { width: `${Math.round(sideWidthRatio * 100)}%` }
+            : undefined
+      }
+    >
+      {content}
+
+      {isSideDesktop && (
+        <div
+          role="separator"
+          tabIndex={0}
+          aria-label="Resize Side Reader panel"
+          aria-orientation="vertical"
+          aria-valuemin={30}
+          aria-valuemax={70}
+          aria-valuenow={Math.round(sideWidthRatio * 100)}
+          onPointerDown={handleSideDividerPointerDown}
+          onPointerMove={handleSideDividerPointerMove}
+          onPointerUp={endSideDrag}
+          onPointerCancel={endSideDrag}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              onSideWidthRatioChange(Math.min(0.7, sideWidthRatio + 0.04));
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              onSideWidthRatioChange(Math.max(0.3, sideWidthRatio - 0.04));
+            }
+          }}
+          className={`no-print group absolute inset-y-0 -left-1.5 z-20 w-3 cursor-col-resize touch-none focus:outline-none ${
+            draggingSide ? 'bg-accent-soft' : ''
+          }`}
+        >
+          <div
+            className={`touch-resize-handle mx-auto h-full w-0.5 transition-colors ${
+              draggingSide
+                ? 'bg-accent'
+                : 'bg-transparent group-hover:bg-accent group-focus-visible:bg-accent'
+            }`}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

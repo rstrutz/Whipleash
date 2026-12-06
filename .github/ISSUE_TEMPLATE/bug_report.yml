@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a bug or offline/sync regression in Whipleash V2
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open song...
+        2. Tap ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser & Platform
+      options:
+        - Chrome / Edge (Desktop)
+        - Chrome (Android)
+        - Safari (macOS)
+        - Safari (iOS / iPadOS)
+        - Firefox (Desktop)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: sync
+    attributes:
+      label: Cloud Sync Mode
+      options:
+        - Local-Only (No cloud connected)
+        - Dropbox (PKCE App Folder)
+        - Google Drive (drive.file)
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Console errors or screenshots (optional)
+      description: Please do NOT paste OAuth tokens or private cloud credentials.

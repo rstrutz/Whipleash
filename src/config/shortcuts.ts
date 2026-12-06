@@ -1,84 +1,150 @@
 export type ShortcutActionId =
   | 'QUICK_SEARCH'
+  | 'OPEN_SHORTCUTS'
   | 'PREV_SONG'
   | 'NEXT_SONG'
-  | 'BACK_TO_LIST'
   | 'TOGGLE_SIDEBAR'
-  | 'TOGGLE_QUICK_NOTE'
-  | 'TOGGLE_PDF_READER'
+  | 'COLLAPSE_ALL_BLOCKS'
+  | 'EXPAND_ALL_BLOCKS'
+  | 'TOGGLE_POP_OUT'
+  | 'TOGGLE_METRONOME'
+  | 'TOGGLE_STAGE_MODE'
+  | 'TOGGLE_PLAYBACK'
   | 'DISMISS_OVERLAY';
 
+export type DisplayedShortcutId = ShortcutActionId | 'EXIT_INLINE_EDIT' | 'AUDIO_SKIP_5S';
+
 export interface ShortcutDefinition {
-  id: ShortcutActionId;
+  id: DisplayedShortcutId;
   label: string;
   description: string;
   keys: string[];
   category: 'Navigation' | 'Song Workspace' | 'General';
 }
 
+export function isApplePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & {
+    userAgentData?: { platform?: string };
+  };
+  const platform =
+    nav.userAgentData?.platform || navigator.platform || navigator.userAgent || '';
+  return /mac|iphone|ipad|ipod/i.test(platform);
+}
+
+export function formatQuickSearchShortcut(): string {
+  return isApplePlatform() ? '⌘K' : 'Ctrl+K';
+}
+
 /**
- * Single centralized registry of all Whipleash keyboard shortcuts.
- * Kept isolated here for straightforward future customization.
+ * Single centralized registry of all frozen Whipleash V2 keyboard shortcuts.
+ * Note: Legacy `N` and `S` shortcuts are permanently retired.
  */
-export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
-  {
-    id: 'QUICK_SEARCH',
-    label: 'Quick Search',
-    description: 'Search songs by Title, Artist, or Tags from anywhere',
-    keys: ['Ctrl / ⌘', 'K'],
-    category: 'General',
-  },
-  {
-    id: 'DISMISS_OVERLAY',
-    label: 'Dismiss Layer',
-    description:
-      'Unwinds 1 layer per press: blur field → modal → search → Quick Note → PDF reader',
-    keys: ['Esc'],
-    category: 'General',
-  },
-  {
-    id: 'PREV_SONG',
-    label: 'Previous Song',
-    description: 'Step to previous song in active Setlist or Library list',
-    keys: ['[', 'Shift + ←'],
-    category: 'Navigation',
-  },
-  {
-    id: 'NEXT_SONG',
-    label: 'Next Song',
-    description: 'Step to next song in active Setlist or Library list',
-    keys: [']', 'Shift + →'],
-    category: 'Navigation',
-  },
-  {
-    id: 'BACK_TO_LIST',
-    label: 'Back to List',
-    description: 'Return directly to the active Setlist or Library view',
-    keys: ['B'],
-    category: 'Navigation',
-  },
-  {
-    id: 'TOGGLE_SIDEBAR',
-    label: 'Toggle Sidebar',
-    description: 'Show or hide the desktop Left Song List sidebar (>= 768px)',
-    keys: ['S'],
-    category: 'Song Workspace',
-  },
-  {
-    id: 'TOGGLE_QUICK_NOTE',
-    label: 'Toggle Quick Note',
-    description: 'Open or close the per-song Quick-Note slide-over drawer',
-    keys: ['N'],
-    category: 'Song Workspace',
-  },
-  {
-    id: 'TOGGLE_PDF_READER',
-    label: 'Toggle PDF Side Reader',
-    description: 'Open or dock the Pop-Out PDF Side Reader (last-used or first PDF)',
-    keys: ['P'],
-    category: 'Song Workspace',
-  },
-];
+export function getShortcutDefinitions(): ShortcutDefinition[] {
+  const apple = isApplePlatform();
+  return [
+    {
+      id: 'QUICK_SEARCH',
+      label: 'Quick Search',
+      description: 'Search songs by Title, Artist, or Tags from anywhere',
+      keys: [apple ? '⌘K' : 'Ctrl+K'],
+      category: 'General',
+    },
+    {
+      id: 'OPEN_SHORTCUTS',
+      label: 'Guide & Shortcuts',
+      description: 'Open this keyboard shortcuts and controls reference',
+      keys: ['?'],
+      category: 'General',
+    },
+    {
+      id: 'DISMISS_OVERLAY',
+      label: 'Dismiss Layer',
+      description:
+        'Unwinds 1 layer per press: Modal/Dropdown → Blur Input → Exit Fullscreen → Close Split Pane B → Dock Side Reader → Stage HUD → Exit Stage',
+      keys: ['Esc'],
+      category: 'General',
+    },
+    {
+      id: 'PREV_SONG',
+      label: 'Previous Song',
+      description: 'Step to previous song in active Setlist or Library order',
+      keys: ['Shift + ←'],
+      category: 'Navigation',
+    },
+    {
+      id: 'NEXT_SONG',
+      label: 'Next Song',
+      description: 'Step to next song in active Setlist or Library order',
+      keys: ['Shift + →'],
+      category: 'Navigation',
+    },
+    {
+      id: 'TOGGLE_SIDEBAR',
+      label: 'Toggle Song Sidebar',
+      description: 'Show or hide the desktop Left Song Sidebar (≥ 768px)',
+      keys: ['B'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'COLLAPSE_ALL_BLOCKS',
+      label: 'Collapse All Elements',
+      description: 'Collapse every element card in the current song',
+      keys: ['['],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'EXPAND_ALL_BLOCKS',
+      label: 'Expand All Elements',
+      description: 'Expand every element card in the current song',
+      keys: [']'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'TOGGLE_POP_OUT',
+      label: 'Toggle Side Pop-Out',
+      description: 'Pop out or dock the last-interacted (or top) song element',
+      keys: ['P'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'TOGGLE_METRONOME',
+      label: 'Toggle Metronome',
+      description: 'Start or stop the Song Metronome (or set song BPM if unset)',
+      keys: ['M'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'TOGGLE_STAGE_MODE',
+      label: 'Toggle Stage Mode',
+      description: 'Enter or exit read-only Stage Mode with Screen Wake Lock & pedal controls',
+      keys: ['G'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'TOGGLE_PLAYBACK',
+      label: 'Play / Pause Media',
+      description:
+        'Pause active Audio/Score or toggle Pop-Out, last-interacted, or first Audio/Score track',
+      keys: ['Space'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'AUDIO_SKIP_5S',
+      label: 'Skip Audio ±5s',
+      description: 'Skip backward or forward 5 seconds while focused inside an Audio Deck',
+      keys: ['←', '→'],
+      category: 'Song Workspace',
+    },
+    {
+      id: 'EXIT_INLINE_EDIT',
+      label: 'Exit Inline Edit',
+      description: 'Save and exit editing in Lyrics, Notes, or Tab editors',
+      keys: [apple ? '⌘ + Enter' : 'Ctrl + Enter'],
+      category: 'Song Workspace',
+    },
+  ];
+}
 
 export interface MinimalKeyEvent {
   key: string;
@@ -91,9 +157,6 @@ export interface MinimalKeyEvent {
   keyCode?: number;
 }
 
-/**
- * Pure element typing-target check used by both document.activeElement and event.target.
- */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!target || typeof Element === 'undefined' || !(target instanceof Element)) {
     return false;
@@ -125,10 +188,6 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return false;
 }
 
-/**
- * Returns the currently focused input/textarea/select/contenteditable element
- * for Deterministic Esc Layer 1 blurring.
- */
 export function getBlurrableActiveElement(): HTMLElement | null {
   if (typeof document === 'undefined') return null;
   const active = document.activeElement;
@@ -150,36 +209,49 @@ export function getBlurrableActiveElement(): HTMLElement | null {
   return null;
 }
 
+export function isSpaceInteractiveTarget(target: EventTarget | null): boolean {
+  if (!target || typeof Element === 'undefined' || !(target instanceof Element)) {
+    return false;
+  }
+
+  const tag = target.tagName.toLowerCase();
+  if (tag === 'button' || tag === 'a') {
+    return true;
+  }
+
+  const role = target.getAttribute('role')?.toLowerCase();
+  if (role === 'button') {
+    return true;
+  }
+
+  return Boolean(target.closest('button, a, [role="button"]'));
+}
+
 export interface MatchShortcutOptions {
   isTyping: boolean;
+  isInteractiveForSpace?: boolean;
   hasBlockingModal: boolean;
+  hasOpenLayer1?: boolean;
   isQuickSearchOpen: boolean;
 }
 
-/**
- * Pure shortcut matcher enforcing all mandatory safety, modifier, IME, repeat,
- * typing-target, and modal-blocking guards.
- */
 export function matchShortcutAction(
   e: MinimalKeyEvent,
   options: MatchShortcutOptions,
 ): ShortcutActionId | null {
-  // 1. IME guard: abort ALL shortcuts during IME composition
   if (e.isComposing === true || e.keyCode === 229) {
     return null;
   }
 
-  // 2. Escape is always recognized (single-layer unwind handled by OverlayContext)
+  // Esc always routes through the centralized 7-layer unwind stack
   if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey) {
     return 'DISMISS_OVERLAY';
   }
 
-  // 3. Blocking modal guard: while any blocking modal is open, ONLY Esc is active
   if (options.hasBlockingModal) {
     return null;
   }
 
-  // 4. Quick Search (Cmd/Ctrl + K) — allowed even while typing (unless blocking modal open)
   if (
     (e.metaKey || e.ctrlKey) &&
     !e.altKey &&
@@ -190,41 +262,55 @@ export function matchShortcutAction(
     return 'QUICK_SEARCH';
   }
 
-  // 5. While Quick Search overlay is open, ignore navigation/workspace shortcuts
   if (options.isQuickSearchOpen) {
     return null;
   }
 
-  // 6. Repeat guard for all navigation & toggle shortcuts
   if (e.repeat) {
     return null;
   }
 
-  // 7. Typing-target isolation: abort all single-key & Shift+Arrow shortcuts
   if (options.isTyping) {
     return null;
   }
 
-  // 8. Bracket shortcuts ([ / ]): allow AltGr / Option / Shift for non-US keyboard layouts
-  if (!e.metaKey && !e.ctrlKey) {
-    if (e.key === '[') return 'PREV_SONG';
-    if (e.key === ']') return 'NEXT_SONG';
+  // `?` opens Guide / Shortcuts (allow shiftKey since '?' requires Shift on most layouts)
+  if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    return 'OPEN_SHORTCUTS';
   }
 
-  // 9. Shift + ArrowLeft / ArrowRight
+  // Prev / Next Song: Shift + Left / Right
   if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
     if (e.key === 'ArrowLeft') return 'PREV_SONG';
     if (e.key === 'ArrowRight') return 'NEXT_SONG';
   }
 
-  // 10. Letter shortcuts (b, s, n, p): strictly NO meta/ctrl/alt/shift modifiers
-  // Uses toLowerCase() so Caps Lock still matches cleanly without colliding with Cmd/Ctrl+S/P/B/N
+  // Space: Deterministic 5-Step Media Playback Resolver
+  // Strictly ignored in typing targets, buttons/links/role="button", or while ANY Layer 1 overlay is open
+  if (
+    e.key === ' ' &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.shiftKey
+  ) {
+    if (options.isInteractiveForSpace || (options.hasOpenLayer1 ?? options.hasBlockingModal)) {
+      return null;
+    }
+    return 'TOGGLE_PLAYBACK';
+  }
+
+  // Collapse / Expand All Elements: [ / ]
   if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    if (e.key === '[') return 'COLLAPSE_ALL_BLOCKS';
+    if (e.key === ']') return 'EXPAND_ALL_BLOCKS';
+
     const lower = e.key.toLowerCase();
-    if (lower === 'b') return 'BACK_TO_LIST';
-    if (lower === 's') return 'TOGGLE_SIDEBAR';
-    if (lower === 'n') return 'TOGGLE_QUICK_NOTE';
-    if (lower === 'p') return 'TOGGLE_PDF_READER';
+    // Frozen V2 single-key workspace bindings (`N` and `S` strictly retired)
+    if (lower === 'b') return 'TOGGLE_SIDEBAR';
+    if (lower === 'p') return 'TOGGLE_POP_OUT';
+    if (lower === 'm') return 'TOGGLE_METRONOME';
+    if (lower === 'g') return 'TOGGLE_STAGE_MODE';
   }
 
   return null;

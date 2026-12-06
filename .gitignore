@@ -16,6 +16,7 @@ node_modules
 dist
 dist-ssr
 *.local
+public/alphatab/
 
 # Environment variables
 .env
@@ -26,6 +27,8 @@ dist-ssr
 .vite
 .cache
 coverage
+playwright-report
+test-results
 *.tsbuildinfo
 
 # Editor directories and files

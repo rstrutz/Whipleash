@@ -1,0 +1,99 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Length 671 >>
+stream
+BT
+/F1 22 Tf
+54 724 Td
+(Midnight Static \(Demo\) - Lead Chart) Tj
+/F1 11 Tf
+0 -24 Td
+(Page 1 of 2  |  Tuning: E Std  |  Key: Em  |  118 BPM  |  4/4) Tj
+/F1 12 Tf
+0 -34 Td
+([Verse 1 - 0:00 to 0:04]) Tj
+/F1 11 Tf
+0 -20 Td
+(Em9      | Cmaj7    | Em9      | Cmaj7) Tj
+0 -18 Td
+(Streetlights humming on the wet concrete, tuning up before the doors open wide.) Tj
+/F1 12 Tf
+0 -32 Td
+([Chorus - 0:04 to 0:08]) Tj
+/F1 11 Tf
+0 -20 Td
+(Gmaj7    | Dadd9    | Em9      | Cmaj7) Tj
+0 -18 Td
+(Hold the pulse in midnight static, ring the open strings across the room.) Tj
+ET
+0.75 w
+54 510 m 558 510 l S
+54 492 m 558 492 l S
+54 474 m 558 474 l S
+54 456 m 558 456 l S
+54 438 m 558 438 l S
+endstream
+endobj
+7 0 obj
+<< /Length 628 >>
+stream
+BT
+/F1 22 Tf
+54 724 Td
+(Midnight Static \(Demo\) - Bridge & Stage Cues) Tj
+/F1 11 Tf
+0 -24 Td
+(Page 2 of 2  |  Tip: Toggle Night Paper in Dark Studio or Pop Out side-by-side) Tj
+/F1 12 Tf
+0 -34 Td
+([Bridge - Half-Time Feel]) Tj
+/F1 11 Tf
+0 -20 Td
+(Am7      | Bm7      | Cmaj7    | Dsus4  D) Tj
+/F1 12 Tf
+0 -32 Td
+([Outro - Clean Ring Out]) Tj
+/F1 11 Tf
+0 -20 Td
+(Em9      | Cmaj7    | Gmaj7    | Em9 \(let ring\)) Tj
+0 -32 Td
+(Stage Cue: Tap G for Stage Mode, M for 118 BPM click, or use Saved Loops in Audio.) Tj
+ET
+0.75 w
+54 510 m 558 510 l S
+54 492 m 558 492 l S
+54 474 m 558 474 l S
+54 456 m 558 456 l S
+54 438 m 558 438 l S
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000000373 00000 n 
+0000000443 00000 n 
+0000001165 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1844
+%%EOF

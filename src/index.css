@@ -1,9 +1,101 @@
 @import "tailwindcss";
 
-@theme {
-  --color-studio-canvas: #09090b;
-  --color-studio-panel: #111113;
-  --color-studio-elevated: #18181b;
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+/*
+ * Two-Palette Sunlight-Grade Semantic Token System:
+ * - Dark Studio (data-theme="dark"): warm studio dark, #0E0E11 base, #F59E0B brand/accent
+ * - Outdoor High-Contrast Light (data-theme="light"): #FFFFFF base, #09090B ink (20:1),
+ *   #3F3F46 secondary ink (>= 9.5:1), #D4D4D8 1px borders, #B45309 brand/accent (>= 5.0:1)
+ */
+:root,
+[data-theme="dark"] {
+  --bg-base: #0E0E11;
+  --bg-surface-1: #16161B;
+  --bg-surface-2: #22222A;
+  --bg-surface-hover: #2C2C36;
+  --bg-inset: #0A0A0D;
+  --border-subtle: #272730;
+  --border-strong: #3C3C49;
+  --text-primary: #F4F4F5;
+  --text-secondary: #A1A1AA;
+  --text-muted: #9898A3;
+  --brand-mark: #F59E0B;
+  --accent-text: #F59E0B;
+  --accent-bg: #F59E0B;
+  --accent-bg-hover: #FBBF24;
+  --accent-fg: #09090B;
+  --accent-soft-bg: rgba(245, 158, 11, 0.16);
+  --accent-soft-border: rgba(245, 158, 11, 0.42);
+  --danger-text: #FDA4AF;
+  --danger-soft-bg: rgba(244, 63, 94, 0.14);
+  --danger-border: rgba(244, 63, 94, 0.42);
+  --success-text: #34D399;
+  --success-soft-bg: rgba(16, 185, 129, 0.14);
+  --success-border: rgba(16, 185, 129, 0.36);
+  --scrollbar-thumb: #32323D;
+  --scrollbar-thumb-hover: #4A4A5A;
+  --selection-bg: rgba(245, 158, 11, 0.30);
+  --selection-text: #FEF3C7;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg-base: #FFFFFF;
+  --bg-surface-1: #F4F4F5;
+  --bg-surface-2: #E4E4E7;
+  --bg-surface-hover: #D9D9DF;
+  --bg-inset: #FAFAFA;
+  --border-subtle: #D4D4D8;
+  --border-strong: #A1A1AA;
+  --text-primary: #09090B;
+  --text-secondary: #3F3F46;
+  --text-muted: #52525B;
+  --brand-mark: #B45309;
+  --accent-text: #B45309;
+  --accent-bg: #B45309;
+  --accent-bg-hover: #92400E;
+  --accent-fg: #FFFFFF;
+  --accent-soft-bg: rgba(180, 83, 9, 0.12);
+  --accent-soft-border: rgba(180, 83, 9, 0.38);
+  --danger-text: #BE123C;
+  --danger-soft-bg: rgba(225, 29, 72, 0.10);
+  --danger-border: rgba(225, 29, 72, 0.36);
+  --success-text: #047857;
+  --success-soft-bg: rgba(5, 150, 105, 0.11);
+  --success-border: rgba(5, 150, 105, 0.36);
+  --scrollbar-thumb: #C4C4CC;
+  --scrollbar-thumb-hover: #9E9EA9;
+  --selection-bg: rgba(180, 83, 9, 0.22);
+  --selection-text: #09090B;
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-canvas: var(--bg-base);
+  --color-surface-1: var(--bg-surface-1);
+  --color-surface-2: var(--bg-surface-2);
+  --color-surface-hover: var(--bg-surface-hover);
+  --color-inset: var(--bg-inset);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-ink-primary: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+  --color-brand-mark: var(--brand-mark);
+  --color-accent: var(--accent-text);
+  --color-accent-bg: var(--accent-bg);
+  --color-accent-bg-hover: var(--accent-bg-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft-bg);
+  --color-accent-border: var(--accent-soft-border);
+  --color-danger: var(--danger-text);
+  --color-danger-soft: var(--danger-soft-bg);
+  --color-danger-border: var(--danger-border);
+  --color-success: var(--success-text);
+  --color-success-soft: var(--success-soft-bg);
+  --color-success-border: var(--success-border);
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -15,12 +107,16 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    background-color: #09090b;
-    color: #f4f4f5;
-    color-scheme: dark;
+    background-color: var(--bg-base);
+    color: var(--text-primary);
     overscroll-behavior: none;
     overflow: hidden;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  ::selection {
+    background-color: var(--selection-bg);
+    color: var(--selection-text);
   }
 
   /* iOS Safari auto-zoom safety net (paired with explicit max-md:text-base on all controls) */
@@ -33,28 +129,30 @@
   }
 }
 
-/* Subtle dark-studio scrollbars */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: #27272a transparent;
-}
+/* Theme-aware subtle scrollbars (in @layer base so Tailwind utilities like [scrollbar-width:none] win) */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 
-*::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
 
-*::-webkit-scrollbar-track {
-  background: transparent;
-}
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
 
-*::-webkit-scrollbar-thumb {
-  background-color: #27272a;
-  border-radius: 9999px;
-}
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
 
-*::-webkit-scrollbar-thumb:hover {
-  background-color: #3f3f46;
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+  }
 }
 
 /* Explicit drag handle styling for @dnd-kit touch/pointer reliability */
@@ -65,3 +163,142 @@
   -webkit-touch-callout: none;
 }
 
+/* Cross-platform iPadOS / touch-tablet parity (V2-D4): zero hover-only dead ends */
+@media (hover: none), (pointer: coarse) {
+  .touch-reveal {
+    opacity: 1 !important;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .touch-resize-handle {
+    background-color: var(--border-strong);
+  }
+}
+
+/* Dark Studio opt-in Night Paper mode for PDF sheet music (native white in Outdoor Light) */
+[data-theme="dark"] .pdf-night-paper canvas {
+  filter: invert(0.92) hue-rotate(180deg) contrast(0.95);
+}
+
+/* alphaTab playback cursors & selection highlight using semantic accent tokens */
+.alphatab-surface .at-cursor-bar {
+  background: var(--accent-soft-bg);
+}
+
+.alphatab-surface .at-cursor-beat {
+  background: var(--accent-bg);
+  width: 3px;
+}
+
+.alphatab-surface .at-selection div {
+  background: var(--selection-bg);
+}
+
+.alphatab-surface .at-highlight * {
+  fill: var(--accent-text);
+  stroke: var(--accent-text);
+}
+
+/*
+ * Zero-Library @media print Gig Sheets (Firefox / Safari / Chrome Safe):
+ * - Forces block flow + height: auto + overflow: visible on root/shell wrappers
+ *   so Firefox never clips Page 2+ behind flex / 100dvh / overflow: hidden.
+ * - Pure high-contrast B&W semantic tokens with ZERO Sync LED (V2-D7).
+ * - Preserves native alphaTab SVG scores (inverting Dark Studio light ink to crisp black).
+ */
+@page {
+  margin: 12mm;
+}
+
+@media print {
+  :root,
+  [data-theme="dark"],
+  [data-theme="light"] {
+    --bg-base: #ffffff !important;
+    --bg-surface-1: #ffffff !important;
+    --bg-surface-2: #f4f4f5 !important;
+    --bg-surface-hover: #f4f4f5 !important;
+    --bg-inset: #ffffff !important;
+    --border-subtle: #000000 !important;
+    --border-strong: #000000 !important;
+    --text-primary: #000000 !important;
+    --text-secondary: #18181b !important;
+    --text-muted: #27272a !important;
+    --brand-mark: #000000 !important;
+    --accent-text: #000000 !important;
+    --accent-bg: #000000 !important;
+    --accent-bg-hover: #000000 !important;
+    --accent-fg: #ffffff !important;
+    --accent-soft-bg: #f4f4f5 !important;
+    --accent-soft-border: #000000 !important;
+    color-scheme: light !important;
+  }
+
+  html,
+  body,
+  #root,
+  .print-shell-root,
+  .print-flow-root {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    width: 100% !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding-bottom: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* Strictly hide global chrome, Sync LED (V2-D7), modals, toasts, and interactive toolbars */
+  .no-print,
+  [data-testid="desktop-top-bar"],
+  [data-testid="mobile-top-bar"],
+  [data-testid="mobile-bottom-nav"],
+  [data-testid="desktop-bin-pill"],
+  [data-testid="sync-banners"],
+  [data-testid="sync-status-led"],
+  [data-testid="global-notice-toast"],
+  [data-testid="pwa-offline-ready-toast"],
+  [data-testid="pwa-update-toast"],
+  [data-testid="db-lifecycle-banner"] {
+    display: none !important;
+  }
+
+  /* Native alphaTab score engraving expands cleanly with crisp dark vector ink (zero Dark Studio invert washout) */
+  .alphatab-surface {
+    display: block !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .alphatab-surface svg {
+    filter: none !important;
+  }
+
+  .alphatab-surface svg [fill]:not([fill="none"]):not([fill="transparent"]),
+  .alphatab-surface svg text {
+    fill: #111111 !important;
+  }
+
+  .alphatab-surface svg [stroke]:not([stroke="none"]):not([stroke="transparent"]) {
+    stroke: #111111 !important;
+  }
+
+  .alphatab-surface .at-cursor-bar,
+  .alphatab-surface .at-cursor-beat,
+  .alphatab-surface .at-selection {
+    display: none !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}

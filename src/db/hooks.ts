@@ -7,7 +7,7 @@ export function useFolders(): Folder[] {
   const folders = useLiveQuery(async () => {
     const all = await db.folders.toArray();
     return all
-      .filter((f) => f.deletedAt === null)
+      .filter((f) => f.deletedAt === null && f.purgedAt == null)
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
   }, []);
 
@@ -17,8 +17,45 @@ export function useFolders(): Folder[] {
 export function useSongs(): Song[] | undefined {
   return useLiveQuery(async () => {
     const all = await db.songs.toArray();
-    return all.filter((s) => s.deletedAt === null);
+    return all.filter((s) => s.deletedAt === null && s.purgedAt == null);
   }, []);
+}
+
+/**
+ * Resolves a map of specific Song records (including soft-deleted/binned and purged stubs)
+ * by ID so SetlistDetailPage can render smart `[Restore]` + `[✕]` vs purged placeholders.
+ */
+export function useSongsByIds(songIds: readonly string[]): Map<string, Song> | undefined {
+  const key = useMemo(() => {
+    const unique = Array.from(new Set(songIds)).sort();
+    return unique.join(',');
+  }, [songIds]);
+
+  return useLiveQuery(async () => {
+    const map = new Map<string, Song>();
+    if (!key) return map;
+    const ids = key.split(',');
+    const records = await db.songs.bulkGet(ids);
+    for (const rec of records) {
+      if (rec) map.set(rec.id, rec);
+    }
+    return map;
+  }, [key]);
+}
+
+export function useBinCount(enabled = true): number {
+  return (
+    useLiveQuery(async () => {
+      if (!enabled) return 0;
+      const [songs, folders] = await Promise.all([
+        db.songs.toArray(),
+        db.folders.toArray(),
+      ]);
+      const binnedSongs = songs.filter((s) => s.deletedAt !== null && s.purgedAt == null).length;
+      const binnedFolders = folders.filter((f) => f.deletedAt !== null && f.purgedAt == null).length;
+      return binnedSongs + binnedFolders;
+    }, [enabled]) ?? 0
+  );
 }
 
 /**
@@ -31,7 +68,7 @@ export function useSong(id: string | undefined): Song | null | undefined {
   return useLiveQuery(async () => {
     if (!id) return null;
     const song = await db.songs.get(id);
-    if (!song || song.deletedAt !== null) return null;
+    if (!song || song.deletedAt !== null || song.purgedAt != null) return null;
     return song;
   }, [id]);
 }
@@ -87,4 +124,54 @@ export function useAllTags(songs: Song[] | undefined): TagSummary[] {
       a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }),
     );
   }, [songs]);
+}
+
+export interface DemoContentSummary {
+  hasDemoContent: boolean;
+  demoSongCount: number;
+  demoFolderCount: number;
+  demoSetlistCount: number;
+  hasAllDemoSongs: boolean;
+}
+
+export function useDemoContentSummary(enabled = true): DemoContentSummary | undefined {
+  return useLiveQuery(async () => {
+    if (!enabled) {
+      return {
+        hasDemoContent: false,
+        demoSongCount: 0,
+        demoFolderCount: 0,
+        demoSetlistCount: 0,
+        hasAllDemoSongs: false,
+      };
+    }
+
+    const [folders, songs, setlists] = await Promise.all([
+      db.folders.toArray(),
+      db.songs.toArray(),
+      db.setlists.toArray(),
+    ]);
+
+    const demoFolders = folders.filter(
+      (f) => f.isSample === true && f.purgedAt == null,
+    );
+    const demoSongs = songs.filter(
+      (s) => s.isSample === true && s.purgedAt == null,
+    );
+    const activeDemoSongs = demoSongs.filter((s) => s.deletedAt === null);
+    const demoSetlists = setlists.filter(
+      (sl) => sl.isSample === true && sl.deletedAt === null,
+    );
+
+    return {
+      hasDemoContent:
+        demoFolders.length > 0 || demoSongs.length > 0 || demoSetlists.length > 0,
+      demoSongCount: activeDemoSongs.length,
+      demoFolderCount: demoFolders.filter((f) => f.deletedAt === null).length,
+      demoSetlistCount: demoSetlists.length,
+      hasAllDemoSongs:
+        activeDemoSongs.some((s) => s.id === 'sample-song-midnight-static') &&
+        activeDemoSongs.some((s) => s.id === 'sample-song-amber-horizon'),
+    };
+  }, [enabled]);
 }

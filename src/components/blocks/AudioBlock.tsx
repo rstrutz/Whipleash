@@ -1,22 +1,36 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { Pause, Play, Repeat, RotateCcw } from 'lucide-react';
-import { db } from '../../db';
-import type { SongBlock } from '../../db/schema';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import {
-  formatFileSize,
-  getMediaObjectUrl,
-  type MediaObjectUrlHandle,
-} from '../../db/media';
-import { audioCoordinator } from '../../utils/audioCoordinator';
+  AlertCircle,
+  ChevronDown,
+  Download,
+  Pause,
+  Play,
+  Repeat,
+  RotateCcw,
+  RotateCw,
+} from 'lucide-react';
+import type { AudioBlock as AudioBlockType, SavedAudioLoop, Song } from '../../db/schema';
+import { mutateSongBlockLoops } from '../../db/mutations';
+import { extractLowerExtension, formatFileSize } from '../../db/media';
+import { useOverlay, useRegisterDismissibleDropdown } from '../../context/OverlayContext';
+import {
+  AUDIO_SPEED_PRESETS,
+  useSongAudioChannel,
+  useSongAudioPool,
+} from '../../context/SongAudioPoolContext';
+import { formatUserError } from '../../utils/errors';
+import { isDemoMediaId } from '../../db/demoPack';
+import { AudioLoopTray } from './AudioLoopTray';
+import { AudioSavedLoopsBar, RemoteAudioLoopsPreview } from './AudioSavedLoopsBar';
+import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
 interface AudioBlockProps {
-  block: SongBlock;
+  song: Song;
+  block: AudioBlockType;
+  /** Phase 7 Stage Mode seam: hides loop Edit toggle and A-B editing tray while keeping playback & 1-tap loop chips active. */
+  readOnly?: boolean;
 }
-
-const SPEED_PRESETS = [0.5, 0.6, 0.75, 0.85, 1.0, 1.1, 1.25] as const;
-const MIN_LOOP_SPAN_SECONDS = 0.5;
 
 function safeTime(val: number): number {
   return Number.isFinite(val) && val >= 0 ? val : 0;
@@ -29,299 +43,146 @@ function formatAudioTime(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-function formatPreciseTime(seconds: number): string {
-  const s = safeTime(seconds);
-  const mins = Math.floor(s / 60);
-  const secs = s % 60;
-  return `${mins}:${secs < 10 ? '0' : ''}${secs.toFixed(1)}`;
+function formatCompactSpeed(rate: number): string {
+  const rounded = Math.round(rate * 100) / 100;
+  return `${rounded}×`;
 }
 
-function applyPitchPreservingRate(audio: HTMLAudioElement, rate: number): void {
-  audio.playbackRate = rate;
-  audio.preservesPitch = true;
-  (
-    audio as HTMLAudioElement & {
-      webkitPreservesPitch?: boolean;
-      mozPreservesPitch?: boolean;
-    }
-  ).webkitPreservesPitch = true;
-  (
-    audio as HTMLAudioElement & {
-      mozPreservesPitch?: boolean;
-    }
-  ).mozPreservesPitch = true;
+function isTextEditableTarget(target: EventTarget | null): boolean {
+  if (!target || !(target instanceof HTMLElement)) return false;
+  const tag = target.tagName.toLowerCase();
+  if (tag === 'textarea' || tag === 'select') return true;
+  if (tag === 'input') {
+    const type = (target as HTMLInputElement).type.toLowerCase();
+    return type !== 'range' && type !== 'button' && type !== 'submit';
+  }
+  return target.isContentEditable || Boolean(target.closest('[contenteditable="true"]'));
 }
 
 /**
- * Normalizes A-B loop bounds:
- * - Auto-swaps if B < A
- * - Enforces >= 0.5s minimum span whenever track duration permits
+ * Modular Practice Audio Studio Deck bound to SongAudioPoolContext:
+ * - Zero duplicate useLiveQuery calls (Guardrail #7)
+ * - Compact 375px 5-button transport: [↺5s] [▶] [5s↻] [1×▾] [A–B] (>= 44x44px mobile targets)
+ * - Amber [A ━━━ B] scrubber + collapsible ±0.5s A-B nudge tray + 1-tap Saved Loops + 5s Undo
+ * - Focus-scoped unmodified ← / → (±5s skip) strictly inside this deck (never global)
+ * - Real <audio onError> codec fallback card (never UA-banning .ogg)
  */
-export function normalizeLoopRange(
-  rawA: number,
-  rawB: number,
-  maxDuration: number,
-): [number, number] {
-  const dur = safeTime(maxDuration);
-  let lo = safeTime(Math.min(rawA, rawB));
-  let hi = safeTime(Math.max(rawA, rawB));
+export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
+  const { snapshot, controls } = useSongAudioChannel(block.id);
+  const { recordDeletedLoopUndo } = useSongAudioPool();
+  const { stageModeActive } = useOverlay();
 
-  if (dur > 0) {
-    lo = Math.min(lo, dur);
-    hi = Math.min(hi, dur);
+  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const [abTrayOpen, setAbTrayOpen] = useState(false);
+  const [loopError, setLoopError] = useState<string | null>(null);
+
+  const speedContainerRef = useRef<HTMLDivElement>(null);
+  const reactId = useId();
+  const speedPopoverId = `audio-speed-popover-${reactId}`;
+
+  useRegisterDismissibleDropdown(speedPopoverId, speedMenuOpen, () => setSpeedMenuOpen(false));
+
+  useEffect(() => {
+    if (!speedMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (speedContainerRef.current && !speedContainerRef.current.contains(e.target as Node)) {
+        setSpeedMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [speedMenuOpen]);
+
+  const { mediaMeta, blobExists } = snapshot;
+  const fileName = mediaMeta?.name ?? block.fileName ?? 'Audio Track';
+  const fileSize = mediaMeta?.size;
+  const ext = extractLowerExtension(fileName) || 'audio';
+  const savedLoops = block.loops ?? [];
+
+  if (blobExists === false && isDemoMediaId(block.mediaId)) {
+    return (
+      <div>
+        <DemoMediaOfflineCard fileName={fileName} />
+        <RemoteAudioLoopsPreview loops={block.loops} />
+      </div>
+    );
   }
 
-  if (hi - lo < MIN_LOOP_SPAN_SECONDS) {
-    if (dur <= 0) {
-      hi = lo + MIN_LOOP_SPAN_SECONDS;
-    } else if (dur <= MIN_LOOP_SPAN_SECONDS) {
-      lo = 0;
-      hi = dur;
-    } else if (lo + MIN_LOOP_SPAN_SECONDS <= dur) {
-      hi = lo + MIN_LOOP_SPAN_SECONDS;
-    } else {
-      hi = dur;
-      lo = Math.max(0, dur - MIN_LOOP_SPAN_SECONDS);
-    }
-  }
-
-  return [lo, hi];
-}
-
-export function AudioBlock({ block }: AudioBlockProps) {
-  const mediaMeta = useLiveQuery(
-    () => (block.mediaId ? db.mediaMeta.get(block.mediaId) : undefined),
-    [block.mediaId],
-  );
-  const isRemoteOnly = Boolean(
+  if (
+    blobExists === false &&
     mediaMeta &&
-      (mediaMeta.syncStatus === 'skipped-large' || mediaMeta.syncStatus === 'remote-only'),
-  );
+    (mediaMeta.syncStatus === 'remote-only' || mediaMeta.syncStatus === 'error')
+  ) {
+    return (
+      <div>
+        <LargeMediaDownloadCard mediaMeta={mediaMeta} />
+        <RemoteAudioLoopsPreview loops={block.loops} />
+      </div>
+    );
+  }
 
-  const [mediaHandle, setMediaHandle] = useState<MediaObjectUrlHandle | null>(null);
-  const [loading, setLoading] = useState(Boolean(block.mediaId));
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  if (snapshot.loading) {
+    return (
+      <div className="rounded-lg border border-border-subtle bg-canvas px-4 py-5 text-xs text-ink-secondary">
+        Loading audio from local storage…
+      </div>
+    );
+  }
 
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [metadataLoaded, setMetadataLoaded] = useState(false);
-  const [duration, setDuration] = useState(0);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [playbackRate, setPlaybackRate] = useState<number>(1.0);
+  if (snapshot.error || !snapshot.url) {
+    return (
+      <div className="rounded-lg border border-border-subtle bg-canvas px-4 py-4 text-xs text-ink-secondary">
+        {snapshot.error ?? 'Audio data not found in local IndexedDB storage.'}
+      </div>
+    );
+  }
 
-  const [loopA, setLoopA] = useState<number | null>(null);
-  const [loopB, setLoopB] = useState<number | null>(null);
-  const [loopEnabled, setLoopEnabled] = useState(false);
+  if (snapshot.codecError) {
+    return (
+      <div
+        role="alert"
+        data-testid="audio-codec-error-card"
+        className="flex flex-col gap-3 rounded-lg border border-accent-border bg-canvas p-4 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent">
+            <AlertCircle className="h-4.5 w-4.5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-ink-primary">
+              Unsupported audio format on this device
+            </p>
+            <p className="mt-0.5 truncate text-xs text-ink-secondary">
+              {fileName}
+              {fileSize !== undefined ? ` · ${formatFileSize(fileSize)}` : ''}
+            </p>
+          </div>
+        </div>
 
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const rafIdRef = useRef<number | null>(null);
-  const playbackRateRef = useRef<number>(1.0);
-  const loopARef = useRef<number | null>(null);
-  const loopBRef = useRef<number | null>(null);
-  const loopEnabledRef = useRef<boolean>(false);
+        <a
+          href={snapshot.url}
+          download={fileName}
+          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
+        >
+          <Download className="h-3.5 w-3.5 text-success" />
+          <span>Download Raw File</span>
+        </a>
+      </div>
+    );
+  }
 
-  playbackRateRef.current = playbackRate;
-  loopARef.current = loopA;
-  loopBRef.current = loopB;
-  loopEnabledRef.current = loopEnabled;
+  const {
+    isPlaying,
+    metadataLoaded,
+    duration,
+    currentTime,
+    playbackRate,
+    loopA,
+    loopB,
+    loopEnabled,
+    activeLoopId,
+  } = snapshot;
 
-  // Load media Object URL from Dexie and revoke strictly on unmount / mediaId change
-  useEffect(() => {
-    let active = true;
-    let currentHandle: MediaObjectUrlHandle | null = null;
-
-    setLoading(true);
-    setErrorMsg(null);
-    setIsPlaying(false);
-    setMetadataLoaded(false);
-    setDuration(0);
-    setCurrentTime(0);
-    setLoopA(null);
-    setLoopB(null);
-    setLoopEnabled(false);
-
-    if (!block.mediaId || isRemoteOnly) {
-      setMediaHandle(null);
-      setLoading(false);
-      setErrorMsg(block.mediaId ? null : 'No audio file attached.');
-      return;
-    }
-
-    void getMediaObjectUrl(block.mediaId).then((handle) => {
-      if (!active) {
-        handle?.revoke();
-        return;
-      }
-      if (!handle) {
-        setMediaHandle(null);
-        setErrorMsg('Audio data not found in local IndexedDB storage.');
-        setLoading(false);
-        return;
-      }
-      currentHandle = handle;
-      setMediaHandle(handle);
-      setLoading(false);
-    });
-
-    return () => {
-      active = false;
-      currentHandle?.revoke();
-    };
-  }, [block.mediaId, isRemoteOnly, mediaMeta?.syncStatus]);
-
-  // Register with app-wide AudioCoordinator so only one track plays at a time
-  useEffect(() => {
-    const unregister = audioCoordinator.register(block.id, () => {
-      const audio = audioRef.current;
-      if (audio && !audio.paused) {
-        audio.pause();
-      }
-      setIsPlaying(false);
-    });
-
-    return () => {
-      const audio = audioRef.current;
-      if (audio && !audio.paused) {
-        audio.pause();
-      }
-      unregister();
-    };
-  }, [block.id]);
-
-  // MANDATORY rAF tight polling loop for accurate A-B looping (no 250ms timeupdate overshoot)
-  useEffect(() => {
-    if (rafIdRef.current !== null) {
-      window.cancelAnimationFrame(rafIdRef.current);
-      rafIdRef.current = null;
-    }
-
-    if (!isPlaying || !loopEnabled || loopA === null || loopB === null) {
-      return;
-    }
-
-    const tick = () => {
-      const audio = audioRef.current;
-      if (!audio || audio.paused) {
-        rafIdRef.current = null;
-        return;
-      }
-      const a = loopARef.current;
-      const b = loopBRef.current;
-      const now = safeTime(audio.currentTime);
-
-      if (loopEnabledRef.current && a !== null && b !== null && now >= b) {
-        audio.currentTime = a;
-        setCurrentTime(a);
-      } else {
-        setCurrentTime(now);
-      }
-
-      rafIdRef.current = window.requestAnimationFrame(tick);
-    };
-
-    rafIdRef.current = window.requestAnimationFrame(tick);
-
-    return () => {
-      if (rafIdRef.current !== null) {
-        window.cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
-    };
-  }, [isPlaying, loopEnabled, loopA, loopB]);
-
-  const togglePlay = useCallback(async () => {
-    const audio = audioRef.current;
-    if (!audio || !mediaHandle) return;
-
-    if (!audio.paused) {
-      audio.pause();
-      return;
-    }
-
-    audioCoordinator.notifyPlay(block.id);
-    applyPitchPreservingRate(audio, playbackRateRef.current);
-
-    if (
-      loopEnabledRef.current &&
-      loopARef.current !== null &&
-      loopBRef.current !== null
-    ) {
-      const t = safeTime(audio.currentTime);
-      if (t < loopARef.current || t >= loopBRef.current) {
-        audio.currentTime = loopARef.current;
-        setCurrentTime(loopARef.current);
-      }
-    }
-
-    try {
-      await audio.play();
-    } catch {
-      setIsPlaying(false);
-    }
-  }, [block.id, mediaHandle]);
-
-  const handleSpeedSelect = (rate: number) => {
-    setPlaybackRate(rate);
-    const audio = audioRef.current;
-    if (audio) {
-      applyPitchPreservingRate(audio, rate);
-    }
-  };
-
-  const handleScrub = (nextVal: number) => {
-    const audio = audioRef.current;
-    const clamped = Math.min(duration, safeTime(nextVal));
-    setCurrentTime(clamped);
-    if (audio && metadataLoaded) {
-      audio.currentTime = clamped;
-    }
-  };
-
-  const handleSetA = () => {
-    const audio = audioRef.current;
-    const t = safeTime(audio ? audio.currentTime : currentTime);
-    if (loopB !== null) {
-      const [a, b] = normalizeLoopRange(t, loopB, duration);
-      setLoopA(a);
-      setLoopB(b);
-    } else {
-      setLoopA(t);
-    }
-  };
-
-  const handleSetB = () => {
-    const audio = audioRef.current;
-    const t = safeTime(audio ? audio.currentTime : currentTime);
-    if (loopA !== null) {
-      const [a, b] = normalizeLoopRange(loopA, t, duration);
-      setLoopA(a);
-      setLoopB(b);
-    } else {
-      setLoopB(t);
-    }
-  };
-
-  const handleToggleLoop = () => {
-    if (loopA === null || loopB === null) return;
-    const nextEnabled = !loopEnabled;
-    setLoopEnabled(nextEnabled);
-
-    if (nextEnabled && audioRef.current) {
-      const t = safeTime(audioRef.current.currentTime);
-      if (t < loopA || t >= loopB) {
-        audioRef.current.currentTime = loopA;
-        setCurrentTime(loopA);
-      }
-    }
-  };
-
-  const handleClearLoop = () => {
-    setLoopA(null);
-    setLoopB(null);
-    setLoopEnabled(false);
-  };
-
-  const fileName = mediaHandle?.meta.fileName ?? block.fileName ?? 'Audio Track';
-  const fileSize = mediaHandle?.meta.size ?? block.fileSize;
   const safeDuration = duration > 0 && Number.isFinite(duration) ? duration : 0;
   const progressPct =
     safeDuration > 0 ? Math.min(100, Math.max(0, (currentTime / safeDuration) * 100)) : 0;
@@ -343,155 +204,137 @@ export function AudioBlock({ block }: AudioBlockProps) {
       ? Math.min(100, Math.max(0, (loopB / safeDuration) * 100))
       : null;
 
-  if (isRemoteOnly && mediaMeta) {
-    return <LargeMediaDownloadCard mediaMeta={mediaMeta} />;
-  }
+  const handleSaveLoop = async (label: string, start: number, end: number) => {
+    setLoopError(null);
+    const newLoop: SavedAudioLoop = {
+      id: crypto.randomUUID(),
+      label,
+      start,
+      end,
+    };
+    try {
+      await mutateSongBlockLoops(song.id, block.id, (loops) => [...loops, newLoop]);
+    } catch (err) {
+      setLoopError(formatUserError(err, 'Failed to save loop preset.'));
+    }
+  };
 
-  if (loading) {
-    return (
-      <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-5 text-xs text-zinc-500">
-        Loading audio from IndexedDB…
-      </div>
-    );
-  }
+  const handleRenameLoop = async (loopId: string, nextLabel: string) => {
+    setLoopError(null);
+    try {
+      await mutateSongBlockLoops(song.id, block.id, (loops) =>
+        loops.map((l) => (l.id === loopId ? { ...l, label: nextLabel } : l)),
+      );
+    } catch (err) {
+      setLoopError(formatUserError(err, 'Failed to rename loop preset.'));
+    }
+  };
 
-  if (errorMsg || !mediaHandle) {
-    return (
-      <div className="rounded-lg border border-zinc-800 bg-[#09090b] px-4 py-4 text-xs text-zinc-400">
-        {errorMsg ?? 'Unable to load audio track.'}
-      </div>
-    );
-  }
+  const handleDeleteLoop = async (loop: SavedAudioLoop, index: number) => {
+    setLoopError(null);
+    if (activeLoopId === loop.id) {
+      // Disarm active loop while keeping audio rolling uninterrupted
+      controls.disarmLoopKeepPlaying();
+    }
+    try {
+      await mutateSongBlockLoops(song.id, block.id, (loops) =>
+        loops.filter((l) => l.id !== loop.id),
+      );
+      recordDeletedLoopUndo({
+        songId: song.id,
+        blockId: block.id,
+        loop,
+        index,
+      });
+    } catch (err) {
+      setLoopError(formatUserError(err, 'Failed to delete loop preset.'));
+    }
+  };
+
+  // Focus-scoped unmodified Left / Right (±5s skip) strictly inside this AudioBlock
+  // Yields immediately in Phase 7 Stage Mode so Bluetooth foot pedals never get swallowed.
+  const handleDeckKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (stageModeActive || e.defaultPrevented) return;
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (isTextEditableTarget(e.target)) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    controls.skipBy(e.key === 'ArrowLeft' ? -5 : 5);
+  };
+
+  const hasLoopState = loopEnabled || loopA !== null || loopB !== null;
 
   return (
-    <div className="space-y-3 rounded-lg border border-zinc-800/90 bg-[#09090b] p-3.5">
-      {/* Hidden native audio element wired strictly to MediaBlob ObjectURL */}
-      <audio
-        ref={audioRef}
-        src={mediaHandle.url}
-        preload="metadata"
-        onLoadedMetadata={(e) => {
-          const audio = e.currentTarget;
-          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
-          setDuration(dur);
-          setMetadataLoaded(dur > 0);
-          applyPitchPreservingRate(audio, playbackRateRef.current);
-        }}
-        onDurationChange={(e) => {
-          const audio = e.currentTarget;
-          if (Number.isFinite(audio.duration) && audio.duration > 0) {
-            setDuration(audio.duration);
-            setMetadataLoaded(true);
-          }
-        }}
-        onPlay={() => {
-          audioCoordinator.notifyPlay(block.id);
-          setIsPlaying(true);
-        }}
-        onPause={() => {
-          audioCoordinator.notifyPause(block.id);
-          setIsPlaying(false);
-        }}
-        onTimeUpdate={(e) => {
-          // Background-tab fallback for A-B loop & standard playback time readout
-          const audio = e.currentTarget;
-          const t = safeTime(audio.currentTime);
-          if (
-            loopEnabledRef.current &&
-            loopARef.current !== null &&
-            loopBRef.current !== null &&
-            t >= loopBRef.current
-          ) {
-            audio.currentTime = loopARef.current;
-            setCurrentTime(loopARef.current);
-            return;
-          }
-          setCurrentTime(t);
-        }}
-        onEnded={(e) => {
-          const audio = e.currentTarget;
-          if (
-            loopEnabledRef.current &&
-            loopARef.current !== null &&
-            loopBRef.current !== null
-          ) {
-            audio.currentTime = loopARef.current;
-            setCurrentTime(loopARef.current);
-            applyPitchPreservingRate(audio, playbackRateRef.current);
-            void audio.play().catch(() => setIsPlaying(false));
-            return;
-          }
-          audioCoordinator.notifyPause(block.id);
-          setIsPlaying(false);
-        }}
-      />
-
-      {/* Top Transport Row: Play/Pause + Track Name + Time Readout */}
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => void togglePlay()}
-          aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
-            isPlaying
-              ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400'
-              : 'bg-emerald-500 text-zinc-950 hover:bg-emerald-400'
-          }`}
-        >
-          {isPlaying ? (
-            <Pause className="h-4 w-4 fill-current" />
-          ) : (
-            <Play className="ml-0.5 h-4 w-4 fill-current" />
-          )}
-        </button>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-xs font-medium text-zinc-200">{fileName}</span>
-            <span className="shrink-0 font-mono text-xs text-zinc-300 tabular-nums">
-              {formatAudioTime(currentTime)} / {formatAudioTime(safeDuration)}
-            </span>
-          </div>
-          <div className="mt-0.5 flex items-center gap-2 text-[10.5px] text-zinc-500">
-            <span className="uppercase">{mediaHandle.meta.ext || 'audio'}</span>
+    <>
+      <p className="hidden py-1 text-xs text-black print:block">
+        Attached Audio: {fileName}
+        {savedLoops.length > 0
+          ? ` (Loops: ${savedLoops.map((l) => l.label || 'Loop').join(', ')})`
+          : ''}
+      </p>
+      <div
+        tabIndex={-1}
+        data-testid={`audio-player-${block.id}`}
+        data-playing={String(isPlaying)}
+        onKeyDown={handleDeckKeyDown}
+        className="no-print space-y-2.5 rounded-lg border border-border-subtle bg-canvas p-3 focus:outline-none sm:p-3.5"
+      >
+      {/* Track Meta & Live Clock Row */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-xs font-medium text-ink-primary">{fileName}</p>
+          <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-secondary">
+            <span className="uppercase">{ext}</span>
             {fileSize !== undefined && (
-              <span className="tabular-nums">{formatFileSize(fileSize)}</span>
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">{formatFileSize(fileSize)}</span>
+              </>
             )}
-            <span className="text-zinc-600">·</span>
-            <span className="tabular-nums">{playbackRate}x pitch-locked</span>
-          </div>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">{formatCompactSpeed(playbackRate)} pitch-locked</span>
+          </p>
         </div>
+
+        <span
+          data-testid={`audio-clock-${block.id}`}
+          className="shrink-0 font-mono text-xs font-medium text-ink-primary tabular-nums"
+        >
+          {formatAudioTime(currentTime)} / {formatAudioTime(safeDuration)}
+        </span>
       </div>
 
-      {/* Scrubbable Timeline Slider with Highlighted [A–B] Range Overlay */}
-      <div className="relative flex h-7 items-center">
-        {/* Track Background */}
-        <div className="pointer-events-none relative h-2 w-full overflow-hidden rounded-full bg-zinc-800">
-          {/* Played Fill */}
+      {/* Amber [A ━━━ B] Scrubbable Timeline */}
+      <div
+        data-testid={`audio-scrubber-${block.id}`}
+        className="relative flex h-11 items-center md:h-8"
+      >
+        <div className="pointer-events-none relative h-2 w-full overflow-hidden rounded-full bg-surface-2">
           <div
-            className="absolute inset-y-0 left-0 bg-emerald-500/70"
+            data-testid={`audio-progress-fill-${block.id}`}
+            className="absolute inset-y-0 left-0 bg-ink-secondary/70"
             style={{ width: `${progressPct}%` }}
           />
-          {/* Highlighted [A–B] Loop Range Overlay */}
           {loopRangeStyle && (
             <div
               data-testid="audio-ab-range-overlay"
-              className={`absolute inset-y-0 border-x border-amber-400 ${
-                loopEnabled ? 'bg-amber-400/45' : 'bg-amber-400/20'
+              className={`absolute inset-y-0 border-x-2 border-accent ${
+                loopEnabled ? 'bg-accent/45' : 'bg-accent/20'
               }`}
               style={loopRangeStyle}
             />
           )}
-          {/* Single A or B Marker Ticks */}
           {markerAPct !== null && (
             <div
-              className="absolute inset-y-0 w-0.5 bg-amber-300"
+              className="absolute inset-y-0 w-0.5 bg-accent"
               style={{ left: `${markerAPct}%` }}
             />
           )}
           {markerBPct !== null && (
             <div
-              className="absolute inset-y-0 w-0.5 bg-amber-300"
+              className="absolute inset-y-0 w-0.5 bg-accent"
               style={{ left: `${markerBPct}%` }}
             />
           )}
@@ -501,100 +344,181 @@ export function AudioBlock({ block }: AudioBlockProps) {
           type="range"
           min={0}
           max={safeDuration > 0 ? safeDuration : 1}
-          step={0.01}
+          step={0.05}
           value={safeDuration > 0 ? Math.min(currentTime, safeDuration) : 0}
           disabled={!metadataLoaded}
-          onChange={(e) => handleScrub(Number(e.target.value))}
+          onChange={(e) => controls.scrub(Number(e.target.value))}
           aria-label="Audio timeline scrubber"
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed max-md:text-base"
+          className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed max-md:text-base"
         />
 
-        {/* Visual Thumb */}
         <div
-          className="pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-zinc-950 bg-zinc-100 shadow"
+          className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-canvas bg-ink-primary shadow peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-canvas"
           style={{ left: `${progressPct}%` }}
         />
       </div>
 
-      {/* Speed Control Presets */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2.5">
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
-            Speed
-          </span>
-          {SPEED_PRESETS.map((rate) => {
-            const active = playbackRate === rate;
-            return (
-              <button
-                key={rate}
-                type="button"
-                onClick={() => handleSpeedSelect(rate)}
-                aria-pressed={active}
-                className={`rounded px-2 py-1 text-[11px] font-medium tabular-nums transition-colors ${
-                  active
-                    ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50'
-                    : 'bg-[#18181b] text-zinc-400 ring-1 ring-zinc-800 hover:bg-zinc-800 hover:text-zinc-200'
-                }`}
-              >
-                {rate}x
-              </button>
-            );
-          })}
+      {/* Compact 375px Single-Row 5-Button Transport: [↺5s] [▶] [5s↻] [1×▾] [A–B] */}
+      <div
+        data-testid={`audio-transport-row-${block.id}`}
+        className="flex items-center justify-between gap-1.5"
+      >
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid={`audio-skip-back-${block.id}`}
+            disabled={!metadataLoaded}
+            onClick={() => controls.skipBy(-5)}
+            aria-label="Skip back 5 seconds"
+            title="Skip back 5s (←)"
+            className="inline-flex h-11 min-w-[44px] items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 md:h-9 md:min-w-[42px]"
+          >
+            <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+            <span>5s</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid={`audio-play-toggle-${block.id}`}
+            onClick={() => void controls.togglePlay()}
+            aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
+            className="inline-flex h-11 w-12 shrink-0 items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas md:h-10 md:w-10"
+          >
+            {isPlaying ? (
+              <Pause className="h-4.5 w-4.5 fill-current" />
+            ) : (
+              <Play className="ml-0.5 h-4.5 w-4.5 fill-current" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            data-testid={`audio-skip-fwd-${block.id}`}
+            disabled={!metadataLoaded}
+            onClick={() => controls.skipBy(5)}
+            aria-label="Skip forward 5 seconds"
+            title="Skip forward 5s (→)"
+            className="inline-flex h-11 min-w-[44px] items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 md:h-9 md:min-w-[42px]"
+          >
+            <span>5s</span>
+            <RotateCw className="h-3.5 w-3.5 shrink-0" />
+          </button>
         </div>
-      </div>
 
-      {/* A-B Looping Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-0.5 text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
-            A-B Loop
-          </span>
-
-          <button
-            type="button"
-            onClick={handleSetA}
-            disabled={!metadataLoaded}
-            className="rounded-md bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 disabled:opacity-40"
-          >
-            Set A{loopA !== null ? ` (${formatPreciseTime(loopA)})` : ''}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSetB}
-            disabled={!metadataLoaded}
-            className="rounded-md bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 disabled:opacity-40"
-          >
-            Set B{loopB !== null ? ` (${formatPreciseTime(loopB)})` : ''}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleLoop}
-            disabled={loopA === null || loopB === null}
-            aria-pressed={loopEnabled}
-            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-              loopEnabled
-                ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400'
-                : 'bg-[#18181b] text-zinc-300 ring-1 ring-zinc-800 hover:bg-zinc-800'
-            }`}
-          >
-            <Repeat className="h-3.5 w-3.5" />
-            <span>{loopEnabled ? 'Loop ON' : 'Loop OFF'}</span>
-          </button>
-
-          {(loopA !== null || loopB !== null) && (
+        <div className="flex items-center gap-1.5">
+          {/* Speed Popover Trigger [1×▾] */}
+          <div ref={speedContainerRef} className="relative">
             <button
               type="button"
-              onClick={handleClearLoop}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+              data-testid={`audio-speed-trigger-${block.id}`}
+              aria-haspopup="menu"
+              aria-expanded={speedMenuOpen}
+              aria-controls={speedMenuOpen ? speedPopoverId : undefined}
+              onClick={() => setSpeedMenuOpen((v) => !v)}
+              className={`inline-flex h-11 min-w-[48px] items-center justify-center gap-0.5 rounded-lg border px-2 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:px-2.5 ${
+                playbackRate !== 1.0 || speedMenuOpen
+                  ? 'border-border-strong bg-surface-1 text-accent hover:bg-surface-2'
+                  : 'border-border-subtle bg-surface-2 text-ink-primary hover:bg-surface-hover'
+              }`}
             >
-              <RotateCcw className="h-3 w-3" />
-              <span>Clear</span>
+              <span>{formatCompactSpeed(playbackRate)}</span>
+              <ChevronDown className="h-3 w-3 shrink-0 opacity-80" />
+            </button>
+
+            {speedMenuOpen && (
+              <div
+                id={speedPopoverId}
+                role="menu"
+                aria-label="Audio playback speed"
+                data-testid={`audio-speed-popover-${block.id}`}
+                className="absolute right-0 top-full z-40 mt-1.5 w-48 rounded-xl border border-border-subtle bg-surface-1 p-2 shadow-2xl"
+              >
+                <p className="px-1.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Speed (Pitch-Locked)
+                </p>
+                <div className="grid grid-cols-3 gap-1">
+                  {AUDIO_SPEED_PRESETS.map((rate) => {
+                    const active = playbackRate === rate;
+                    return (
+                      <button
+                        key={rate}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        data-testid={`audio-speed-opt-${Math.round(rate * 100)}`}
+                        onClick={() => {
+                          controls.setSpeed(rate);
+                          setSpeedMenuOpen(false);
+                        }}
+                        className={`min-h-[44px] rounded-md px-1.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] ${
+                          active
+                            ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                            : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
+                        }`}
+                      >
+                        {rate}×
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* A-B Loop Tray Toggle [A–B] (hidden in readOnly Stage Mode) */}
+          {!readOnly && (
+            <button
+              type="button"
+              data-testid={`audio-ab-toggle-${block.id}`}
+              aria-expanded={abTrayOpen}
+              aria-pressed={loopEnabled}
+              onClick={() => setAbTrayOpen((v) => !v)}
+              className={`inline-flex h-11 min-w-[48px] items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:px-2.5 ${
+                loopEnabled
+                  ? 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
+                  : abTrayOpen || hasLoopState
+                    ? 'border border-border-strong bg-surface-1 text-accent hover:bg-surface-2'
+                    : 'border border-border-subtle bg-surface-2 text-ink-primary hover:bg-surface-hover'
+              }`}
+            >
+              <Repeat className="h-3.5 w-3.5 shrink-0" />
+              <span>A–B</span>
             </button>
           )}
         </div>
       </div>
-    </div>
+
+      {loopError && (
+        <p role="alert" className="text-xs text-danger">
+          {loopError}
+        </p>
+      )}
+
+      {/* 1-Tap Saved Loops Chips */}
+      <AudioSavedLoopsBar
+        blockId={block.id}
+        loops={savedLoops}
+        activeLoopId={activeLoopId}
+        loopEnabled={loopEnabled}
+        readOnly={readOnly}
+        onActivateLoop={(loop) => void controls.activateSavedLoop(loop)}
+        onDisarmLoop={controls.disarmLoopKeepPlaying}
+        onRenameLoop={handleRenameLoop}
+        onDeleteLoop={handleDeleteLoop}
+      />
+
+      {/* Collapsible Inline A-B Nudge & Save Tray */}
+      {!readOnly && abTrayOpen && (
+        <AudioLoopTray
+          blockId={block.id}
+          snapshot={snapshot}
+          controls={controls}
+          savedLoops={savedLoops}
+          readOnly={readOnly}
+          onSaveLoop={handleSaveLoop}
+        />
+      )}
+      </div>
+    </>
   );
 }

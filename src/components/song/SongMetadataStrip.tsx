@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Gauge,
+  ImagePlus,
+  Loader2,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
+import { FolderIconGlyph } from '../../config/folderIcons';
+import { STATUS_STYLE } from '../../config/statusStyles';
 import {
   SONG_STATUS_OPTIONS,
   TUNING_PRESETS,
@@ -8,13 +18,29 @@ import {
   type SongMetadata,
   type SongStatus,
 } from '../../db/schema';
-import { updateSong } from '../../db/mutations';
+import { removeSongCover, setSongCover, updateSong, updateSongMetadata } from '../../db/mutations';
+import { useMusicPrefs } from '../../context/MusicPrefsContext';
+import { useSongTranspose } from '../../context/SongTransposeContext';
+import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
+import { useTapTempo } from '../../hooks/useTapTempo';
+import {
+  formatKeyForDisplay,
+  normalizeKeyToCanonical,
+  type ChordNotation,
+} from '../../music/pitch';
+import {
+  formatStartingNoteForDisplay,
+  normalizeStartingNoteToCanonical,
+} from '../../music/startingNote';
+import { formatUserError } from '../../utils/errors';
 import { TagInput } from '../library/TagInput';
+import { SongTransposeTrigger } from './SongTransposeBar';
 
 interface SongMetadataStripProps {
   song: Song;
   folders: Folder[];
   allTagSuggestions: string[];
+  onOpenMetronomeOptions?: () => void;
 }
 
 interface MetadataDraft {
@@ -24,72 +50,101 @@ interface MetadataDraft {
   bpm: string;
   capo: string;
   timeSignature: string;
-  instrumentRole: string;
+  instrument: string;
   status: '' | SongStatus;
   duration: string;
+  startingNote: string;
 }
 
-function toDraft(meta: SongMetadata): MetadataDraft {
+function toDraft(meta: SongMetadata, notation: ChordNotation): MetadataDraft {
   return {
     artist: meta.artist ?? '',
     tuning: meta.tuning ?? '',
-    key: meta.key ?? '',
+    key: meta.key ? (formatKeyForDisplay(meta.key, 0, notation) ?? meta.key) : '',
     bpm: meta.bpm !== undefined ? String(meta.bpm) : '',
     capo: meta.capo !== undefined ? String(meta.capo) : '',
     timeSignature: meta.timeSignature ?? '',
-    instrumentRole: meta.instrumentRole ?? '',
+    instrument: meta.instrument ?? '',
     status: meta.status ?? '',
     duration: meta.duration ?? '',
+    startingNote: meta.startingNote
+      ? (formatStartingNoteForDisplay(meta.startingNote, 0, notation) ?? meta.startingNote)
+      : '',
   };
 }
 
-function toMetadata(draft: MetadataDraft): SongMetadata {
+function toMetadata(draft: MetadataDraft, notation: ChordNotation): SongMetadata {
   const bpmNum = draft.bpm.trim() === '' ? undefined : Number(draft.bpm);
   const capoNum = draft.capo.trim() === '' ? undefined : Number(draft.capo);
+  const roundedBpm =
+    bpmNum !== undefined && Number.isFinite(bpmNum) ? Math.round(bpmNum) : undefined;
+  const roundedCapo =
+    capoNum !== undefined && Number.isFinite(capoNum) ? Math.round(capoNum) : undefined;
 
   return {
     artist: draft.artist.trim() || undefined,
     tuning: draft.tuning.trim() || undefined,
-    key: draft.key.trim() || undefined,
-    bpm: bpmNum !== undefined && Number.isFinite(bpmNum) && bpmNum > 0 ? Math.round(bpmNum) : undefined,
+    key: normalizeKeyToCanonical(draft.key, notation),
+    bpm:
+      roundedBpm !== undefined && roundedBpm >= 30 && roundedBpm <= 300
+        ? roundedBpm
+        : undefined,
     capo:
-      capoNum !== undefined && Number.isFinite(capoNum) && capoNum >= 0 && capoNum <= 15
-        ? Math.round(capoNum)
+      roundedCapo !== undefined && roundedCapo >= 0 && roundedCapo <= 15
+        ? roundedCapo
         : undefined,
     timeSignature: draft.timeSignature.trim() || undefined,
-    instrumentRole: draft.instrumentRole.trim() || undefined,
+    instrument: draft.instrument.trim() || undefined,
     status: draft.status || undefined,
     duration: draft.duration.trim() || undefined,
+    startingNote: normalizeStartingNoteToCanonical(draft.startingNote, notation),
   };
 }
 
-const STATUS_PILL: Record<SongStatus, { label: string; className: string }> = {
-  ready: {
-    label: 'Ready',
-    className: 'bg-emerald-500/15 text-emerald-400 ring-emerald-500/30',
-  },
-  learning: {
-    label: 'Learning',
-    className: 'bg-amber-500/15 text-amber-300 ring-amber-500/30',
-  },
-  idea: {
-    label: 'Idea',
-    className: 'bg-zinc-800 text-zinc-300 ring-zinc-700',
-  },
-};
+interface SongMetadataEditorBodyProps {
+  song: Song;
+  folders: Folder[];
+  allTagSuggestions: string[];
+  onOpenMetronomeOptions?: () => void;
+}
 
-export function SongMetadataStrip({
+/**
+ * Shared metadata editor body mounted both inside Desktop collapsible
+ * SongMetadataStrip and inside Mobile's `<Modal mobileSheet>` Info sheet.
+ */
+export function SongMetadataEditorBody({
   song,
   folders,
   allTagSuggestions,
-}: SongMetadataStripProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [draft, setDraft] = useState<MetadataDraft>(() => toDraft(song.metadata));
+  onOpenMetronomeOptions,
+}: SongMetadataEditorBodyProps) {
+  const { chordNotation } = useMusicPrefs();
+  const notationRef = useRef(chordNotation);
+  notationRef.current = chordNotation;
+  const [draft, setDraft] = useState<MetadataDraft>(() =>
+    toDraft(song.metadata, chordNotation),
+  );
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [tapFlash, setTapFlash] = useState(false);
+
+  const coverInputRef = useRef<HTMLInputElement>(null);
+  const { url: coverUrl } = useMediaObjectUrl(song.coverMediaId);
 
   const songIdRef = useRef(song.id);
   const draftRef = useRef(draft);
   const dirtyRef = useRef(false);
   const timerRef = useRef<number | null>(null);
+
+  const { handleTapPointerDown } = useTapTempo({
+    songId: song.id,
+    persistToSong: true,
+    onBpmSample: (sampled) => {
+      const next = { ...draftRef.current, bpm: String(sampled) };
+      draftRef.current = next;
+      setDraft(next);
+    },
+  });
 
   const flushMetadata = useCallback(() => {
     if (timerRef.current !== null) {
@@ -98,37 +153,44 @@ export function SongMetadataStrip({
     }
     if (!dirtyRef.current) return;
     dirtyRef.current = false;
-    void updateSong(songIdRef.current, { metadata: toMetadata(draftRef.current) });
+    setSaveError(null);
+    void updateSongMetadata(
+      songIdRef.current,
+      toMetadata(draftRef.current, notationRef.current),
+    ).catch((err) => {
+      setSaveError(formatUserError(err, 'Failed to save song details.'));
+    });
   }, []);
 
-  // Reset collapse state and sync draft whenever switching songs
   useEffect(() => {
     if (songIdRef.current !== song.id) {
       flushMetadata();
       songIdRef.current = song.id;
-      const next = toDraft(song.metadata);
+      const next = toDraft(song.metadata, chordNotation);
       draftRef.current = next;
       setDraft(next);
-      setExpanded(false);
+      setSaveError(null);
     } else if (!dirtyRef.current) {
-      const next = toDraft(song.metadata);
+      const next = toDraft(song.metadata, chordNotation);
       draftRef.current = next;
       setDraft(next);
     }
-  }, [song.id, song.metadata, flushMetadata]);
+  }, [song.id, song.metadata, chordNotation, flushMetadata]);
 
-  // Flush pending edits on visibilitychange, pagehide, and unmount
   useEffect(() => {
     const onVisChange = () => {
       if (document.visibilityState === 'hidden') flushMetadata();
     };
     const onPageHide = () => flushMetadata();
+    const onBeforeUnload = () => flushMetadata();
 
     document.addEventListener('visibilitychange', onVisChange);
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
       flushMetadata();
     };
   }, [flushMetadata]);
@@ -153,11 +215,499 @@ export function SongMetadataStrip({
     }
   };
 
+  const handleCoverFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || coverBusy) return;
+
+    setCoverBusy(true);
+    setSaveError(null);
+    try {
+      await setSongCover(song.id, file);
+    } catch (err) {
+      setSaveError(formatUserError(err, 'Failed to set song cover image.'));
+    } finally {
+      setCoverBusy(false);
+    }
+  };
+
+  const handleRemoveCover = async () => {
+    if (coverBusy || !song.coverMediaId) return;
+    setCoverBusy(true);
+    setSaveError(null);
+    try {
+      await removeSongCover(song.id);
+    } catch (err) {
+      setSaveError(formatUserError(err, 'Failed to remove song cover image.'));
+    } finally {
+      setCoverBusy(false);
+    }
+  };
+
+  const inputClass =
+    'w-full rounded-lg border border-border-subtle bg-surface-1 px-2.5 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base';
+
+  return (
+    <div className="space-y-4">
+      {saveError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
+        >
+          {saveError}
+        </div>
+      )}
+
+      {/* Song Cover Art Control (<= 30 KB Safari-Safe Pipeline) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-1 p-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border-subtle bg-canvas text-ink-muted">
+            {coverUrl ? (
+              <img
+                src={coverUrl}
+                alt={`${song.title} cover preview`}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <ImagePlus className="h-5 w-5" />
+            )}
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-ink-primary">Cover Art</p>
+            <p className="text-[11px] text-ink-secondary">
+              Auto-cropped square thumbnail (≤ 30 KB, syncs offline).
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <input
+            ref={coverInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            onChange={(e) => void handleCoverFileChange(e)}
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+          />
+          <button
+            type="button"
+            data-testid="song-cover-upload-btn"
+            disabled={coverBusy}
+            onClick={() => coverInputRef.current?.click()}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:opacity-50"
+          >
+            {coverBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+            ) : (
+              <ImagePlus className="h-3.5 w-3.5 text-accent" />
+            )}
+            <span>{song.coverMediaId ? 'Change Cover' : 'Set Cover'}</span>
+          </button>
+
+          {song.coverMediaId && (
+            <button
+              type="button"
+              data-testid="song-cover-remove-btn"
+              disabled={coverBusy}
+              onClick={() => void handleRemoveCover()}
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-danger-soft hover:text-danger disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Remove</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div>
+          <label
+            htmlFor="meta-folder"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            Folder
+          </label>
+          <select
+            id="meta-folder"
+            value={song.folderId ?? ''}
+            onChange={(e) => {
+              setSaveError(null);
+              void updateSong(song.id, { folderId: e.target.value || null }).catch((err) => {
+                setSaveError(formatUserError(err, 'Failed to update folder.'));
+              });
+            }}
+            className={inputClass}
+          >
+            <option value="">Unfiled</option>
+            {folders.map((folder) => (
+              <option key={folder.id} value={folder.id}>
+                {folder.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor="meta-artist"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            Artist
+          </label>
+          <input
+            id="meta-artist"
+            type="text"
+            value={draft.artist}
+            onChange={(e) => schedulePatch((prev) => ({ ...prev, artist: e.target.value }))}
+            onBlur={flushMetadata}
+            placeholder="Band or songwriter"
+            className={inputClass}
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="meta-status"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            Status
+          </label>
+          <select
+            id="meta-status"
+            value={draft.status}
+            onChange={(e) =>
+              schedulePatch(
+                (prev) => ({ ...prev, status: e.target.value as '' | SongStatus }),
+                true,
+              )
+            }
+            className={inputClass}
+          >
+            <option value="">None</option>
+            {SONG_STATUS_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="sm:col-span-2 lg:col-span-3">
+          <label
+            htmlFor="meta-tuning"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            Tuning
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex flex-wrap gap-1">
+              {TUNING_PRESETS.map((preset) => {
+                const active = draft.tuning.trim().toLowerCase() === preset.toLowerCase();
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() =>
+                      schedulePatch(
+                        (prev) => ({
+                          ...prev,
+                          tuning: active ? '' : preset,
+                        }),
+                        true,
+                      )
+                    }
+                    className={`rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                      active
+                        ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                        : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
+            <input
+              id="meta-tuning"
+              type="text"
+              value={draft.tuning}
+              onChange={(e) => schedulePatch((prev) => ({ ...prev, tuning: e.target.value }))}
+              onBlur={flushMetadata}
+              placeholder="Or custom tuning…"
+              className={`${inputClass} sm:w-44`}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="meta-key"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            Key
+          </label>
+          <input
+            id="meta-key"
+            type="text"
+            value={draft.key}
+            onChange={(e) => schedulePatch((prev) => ({ ...prev, key: e.target.value }))}
+            onBlur={flushMetadata}
+            placeholder="e.g. Am, F#m, D"
+            className={inputClass}
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="meta-bpm"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            BPM (30–300)
+          </label>
+          <div className="flex items-center gap-1.5">
+            <input
+              id="meta-bpm"
+              type="number"
+              min={30}
+              max={300}
+              inputMode="numeric"
+              value={draft.bpm}
+              onChange={(e) => schedulePatch((prev) => ({ ...prev, bpm: e.target.value }))}
+              onBlur={flushMetadata}
+              placeholder="e.g. 120"
+              className={`${inputClass} min-w-0 flex-1 tabular-nums`}
+            />
+            <button
+              type="button"
+              data-testid="metadata-tap-tempo-btn"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                handleTapPointerDown();
+                setTapFlash(true);
+                window.setTimeout(() => setTapFlash(false), 110);
+              }}
+              className={`inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-3 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[34px] md:px-2.5 ${
+                tapFlash
+                  ? 'bg-accent-bg text-accent-fg'
+                  : 'bg-accent-soft text-accent ring-1 ring-accent-border hover:opacity-90'
+              }`}
+            >
+              Tap
+            </button>
+            {onOpenMetronomeOptions && (
+              <button
+                type="button"
+                data-testid="song-info-metronome-options-btn"
+                onClick={onOpenMetronomeOptions}
+                title="Metronome options"
+                aria-label="Metronome options"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[34px] md:min-w-0 md:px-2"
+              >
+                <Gauge className="h-4 w-4 shrink-0 text-accent md:h-3.5 md:w-3.5" />
+                <span>Options</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="meta-capo"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            Capo (0–15)
+          </label>
+          <input
+            id="meta-capo"
+            type="number"
+            min={0}
+            max={15}
+            inputMode="numeric"
+            value={draft.capo}
+            onChange={(e) => schedulePatch((prev) => ({ ...prev, capo: e.target.value }))}
+            onBlur={flushMetadata}
+            placeholder="0–15"
+            className={`${inputClass} tabular-nums`}
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="meta-time-sig"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            Time Signature
+          </label>
+          <input
+            id="meta-time-sig"
+            type="text"
+            value={draft.timeSignature}
+            onChange={(e) =>
+              schedulePatch((prev) => ({ ...prev, timeSignature: e.target.value }))
+            }
+            onBlur={flushMetadata}
+            placeholder="e.g. 4/4, 6/8"
+            className={inputClass}
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="meta-instrument"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            Instrument
+          </label>
+          <input
+            id="meta-instrument"
+            type="text"
+            value={draft.instrument}
+            onChange={(e) => schedulePatch((prev) => ({ ...prev, instrument: e.target.value }))}
+            onBlur={flushMetadata}
+            placeholder="e.g. Lead Guitar, Bass"
+            className={inputClass}
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="meta-duration"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            Duration (m:ss)
+          </label>
+          <input
+            id="meta-duration"
+            type="text"
+            value={draft.duration}
+            onChange={(e) => schedulePatch((prev) => ({ ...prev, duration: e.target.value }))}
+            onBlur={flushMetadata}
+            placeholder="e.g. 3:45"
+            className={`${inputClass} tabular-nums`}
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="meta-starting-note"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            Starting Note
+          </label>
+          <input
+            id="meta-starting-note"
+            type="text"
+            value={draft.startingNote}
+            onChange={(e) =>
+              schedulePatch((prev) => ({ ...prev, startingNote: e.target.value }))
+            }
+            onBlur={flushMetadata}
+            placeholder="e.g. F#4 (vocal)"
+            className={inputClass}
+          />
+        </div>
+
+        <div className="sm:col-span-2 lg:col-span-3">
+          <label
+            htmlFor="meta-tags"
+            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+          >
+            Tags
+          </label>
+          <TagInput
+            id="meta-tags"
+            value={song.tags}
+            onChange={(nextTags) => {
+              setSaveError(null);
+              void updateSong(song.id, { tags: nextTags }).catch((err) => {
+                setSaveError(formatUserError(err, 'Failed to update tags.'));
+              });
+            }}
+            suggestions={allTagSuggestions}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Compact 1-tap Tempo button used both beside the BPM pill in the collapsed Desktop
+ * SongMetadataStrip and in Mobile's slim utility bar beside Transpose (H6).
+ */
+export function CompactTapTempoButton({
+  songId,
+  compact = false,
+  testId = 'strip-tap-tempo-btn',
+}: {
+  songId: string;
+  compact?: boolean;
+  testId?: string;
+}) {
+  const [tapFlash, setTapFlash] = useState(false);
+  const { handleTapPointerDown } = useTapTempo({
+    songId,
+    persistToSong: true,
+  });
+
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-label="Tap tempo"
+      title="Tap steadily to set song BPM"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        handleTapPointerDown();
+        setTapFlash(true);
+        window.setTimeout(() => setTapFlash(false), 110);
+      }}
+      className={`inline-flex shrink-0 select-none items-center justify-center rounded-md font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        compact
+          ? 'min-h-[44px] min-w-[44px] px-3 py-1 text-xs md:min-h-[28px]'
+          : 'px-2 py-0.5 text-[11px]'
+      } ${
+        tapFlash
+          ? 'bg-accent-bg text-accent-fg'
+          : 'border border-border-strong bg-surface-1 text-accent hover:bg-surface-2'
+      }`}
+    >
+      {compact ? 'Tap BPM' : 'Tap'}
+    </button>
+  );
+}
+
+/**
+ * Desktop Collapsible Song Metadata Strip (>= 768px).
+ * On Mobile (< 768px), SongPage uses the slim Row 2 Info pill + Mobile Bottom Sheet.
+ */
+export function SongMetadataStrip({
+  song,
+  folders,
+  allTagSuggestions,
+  onOpenMetronomeOptions,
+}: SongMetadataStripProps) {
+  const [expanded, setExpanded] = useState(false);
+  const { url: coverUrl } = useMediaObjectUrl(song.coverMediaId);
+  const {
+    semitones,
+    capoFret,
+    soundedKeyDisplay,
+    shapeKeyDisplay,
+    startingNoteDisplay,
+  } = useSongTranspose();
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [song.id]);
+
   const currentFolder = song.folderId
     ? folders.find((f) => f.id === song.folderId) ?? null
     : null;
 
   const meta = song.metadata;
+  const statusInfo = meta.status ? STATUS_STYLE[meta.status] : null;
   const hasAnyPopulatedInfo = Boolean(
     currentFolder ||
       meta.artist ||
@@ -166,410 +716,176 @@ export function SongMetadataStrip({
       meta.bpm !== undefined ||
       meta.capo !== undefined ||
       meta.timeSignature ||
-      meta.instrumentRole ||
+      meta.instrument ||
       meta.status ||
       meta.duration ||
+      meta.startingNote ||
       song.tags.length > 0,
   );
-
-  const toggleExpanded = () => {
-    if (expanded) {
-      flushMetadata();
-    }
-    setExpanded((v) => !v);
-  };
 
   return (
     <section
       aria-label="Song metadata"
-      className="border-b border-zinc-800/80 bg-[#111113]/60"
+      className="border-b border-border-subtle bg-surface-1/60"
     >
-      {/* Collapsed Summary Strip + Toggle */}
       <div className="flex items-start justify-between gap-3 px-4 py-2.5 md:px-6">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          {/* Folder pill */}
+          {coverUrl && (
+            <img
+              src={coverUrl}
+              alt={`${song.title} cover`}
+              data-testid="song-cover-thumbnail"
+              className="mr-1 h-8 w-8 shrink-0 rounded-md border border-border-subtle object-cover"
+            />
+          )}
+
           {currentFolder ? (
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2 py-0.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: currentFolder.color }}
-              />
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle">
+              <FolderIconGlyph icon={currentFolder.icon} className="h-3 w-3 text-accent" />
               {currentFolder.name}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-md bg-[#18181b]/70 px-2 py-0.5 text-xs text-zinc-500 ring-1 ring-zinc-800/80">
+            <span className="inline-flex items-center rounded-md bg-surface-2/70 px-2 py-0.5 text-xs text-ink-secondary ring-1 ring-border-subtle">
               Unfiled
             </span>
           )}
 
           {meta.artist && (
-            <span className="inline-flex items-center rounded-md bg-[#18181b] px-2 py-0.5 text-xs text-zinc-200 ring-1 ring-zinc-800">
+            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-primary ring-1 ring-border-subtle">
               {meta.artist}
             </span>
           )}
 
           {meta.tuning && (
-            <span className="inline-flex items-center rounded-md bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/25">
+            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle">
               {meta.tuning}
             </span>
           )}
 
           {meta.key && (
-            <span className="inline-flex items-center rounded-md bg-[#18181b] px-2 py-0.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800">
-              Key {meta.key}
+            <span
+              data-testid="metadata-key-pill"
+              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ${
+                semitones !== 0
+                  ? 'bg-accent-soft text-accent ring-accent-border'
+                  : 'bg-surface-2 text-ink-primary ring-border-subtle'
+              }`}
+            >
+              Key {soundedKeyDisplay ?? meta.key}
+            </span>
+          )}
+
+          {capoFret > 0 && (
+            <span
+              data-testid="metadata-capo-helper-pill"
+              className="inline-flex items-center rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent ring-1 ring-accent-border"
+            >
+              Capo {capoFret}
+              {shapeKeyDisplay ? ` · Play ${shapeKeyDisplay}` : ''}
             </span>
           )}
 
           {meta.bpm !== undefined && (
-            <span className="inline-flex items-center rounded-md bg-[#18181b] px-2 py-0.5 text-xs text-zinc-300 tabular-nums ring-1 ring-zinc-800">
-              {meta.bpm} BPM
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary tabular-nums ring-1 ring-border-subtle">
+                {meta.bpm} BPM
+              </span>
+              <CompactTapTempoButton songId={song.id} testId="strip-tap-tempo-btn" />
             </span>
           )}
 
-          {meta.capo !== undefined && (
-            <span className="inline-flex items-center rounded-md bg-[#18181b] px-2 py-0.5 text-xs text-zinc-300 tabular-nums ring-1 ring-zinc-800">
-              Capo {meta.capo}
+          {meta.capo !== undefined && meta.capo > 0 && (
+            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary tabular-nums ring-1 ring-border-subtle">
+              Note: Capo {meta.capo}
             </span>
           )}
 
           {meta.timeSignature && (
-            <span className="inline-flex items-center rounded-md bg-[#18181b] px-2 py-0.5 text-xs text-zinc-300 tabular-nums ring-1 ring-zinc-800">
+            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary tabular-nums ring-1 ring-border-subtle">
               {meta.timeSignature}
             </span>
           )}
 
-          {meta.instrumentRole && (
-            <span className="inline-flex items-center rounded-md bg-[#18181b] px-2 py-0.5 text-xs text-zinc-300 ring-1 ring-zinc-800">
-              {meta.instrumentRole}
+          {meta.instrument && (
+            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary ring-1 ring-border-subtle">
+              {meta.instrument}
             </span>
           )}
 
           {meta.duration && (
-            <span className="inline-flex items-center rounded-md bg-[#18181b] px-2 py-0.5 text-xs text-zinc-300 tabular-nums ring-1 ring-zinc-800">
+            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary tabular-nums ring-1 ring-border-subtle">
               {meta.duration}
             </span>
           )}
 
-          {meta.status && (
+          {meta.startingNote && (
             <span
-              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ${STATUS_PILL[meta.status].className}`}
+              data-testid="metadata-starting-note-pill"
+              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs ring-1 ${
+                semitones !== 0
+                  ? 'bg-accent-soft font-medium text-accent ring-accent-border'
+                  : 'bg-surface-2 text-ink-secondary ring-border-subtle'
+              }`}
             >
-              {STATUS_PILL[meta.status].label}
+              Start: {startingNoteDisplay ?? meta.startingNote}
+            </span>
+          )}
+
+          {statusInfo && (
+            <span
+              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ${statusInfo.badgeClass}`}
+            >
+              {statusInfo.label}
             </span>
           )}
 
           {song.tags.map((tag) => (
             <span
               key={tag.toLowerCase()}
-              className="inline-flex items-center rounded-md bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-400 ring-1 ring-zinc-800"
+              className="inline-flex items-center rounded-md bg-canvas px-2 py-0.5 text-[11px] text-ink-secondary ring-1 ring-border-subtle"
             >
               #{tag}
             </span>
           ))}
 
           {!hasAnyPopulatedInfo && (
-            <span className="text-xs text-zinc-500">No song details yet</span>
+            <span className="text-xs text-ink-secondary">No song details yet</span>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={toggleExpanded}
-          aria-expanded={expanded}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-            expanded
-              ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40'
-              : 'bg-[#18181b] text-zinc-300 ring-1 ring-zinc-800 hover:bg-zinc-800 hover:text-zinc-100'
-          }`}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span>{expanded ? 'Done' : 'Edit Info'}</span>
-          {expanded ? (
-            <ChevronUp className="h-3.5 w-3.5" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5" />
-          )}
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <SongTransposeTrigger />
+
+          <button
+            type="button"
+            data-testid="desktop-edit-info-btn"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+              expanded
+                ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                : 'bg-surface-2 text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>{expanded ? 'Done' : 'Edit Info'}</span>
+            {expanded ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Expanded Compact Form Grid */}
       {expanded && (
-        <div className="border-t border-zinc-800/70 bg-[#0d0d10] px-4 py-4 md:px-6">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {/* Folder */}
-            <div>
-              <label
-                htmlFor="meta-folder"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
-              >
-                Folder
-              </label>
-              <select
-                id="meta-folder"
-                value={song.folderId ?? ''}
-                onChange={(e) => {
-                  void updateSong(song.id, { folderId: e.target.value || null });
-                }}
-                className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-              >
-                <option value="">Unfiled</option>
-                {folders.map((folder) => (
-                  <option key={folder.id} value={folder.id}>
-                    {folder.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Artist */}
-            <div>
-              <label
-                htmlFor="meta-artist"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
-              >
-                Artist
-              </label>
-              <input
-                id="meta-artist"
-                type="text"
-                value={draft.artist}
-                onChange={(e) =>
-                  schedulePatch((prev) => ({ ...prev, artist: e.target.value }))
-                }
-                onBlur={flushMetadata}
-                placeholder="Band or songwriter"
-                className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-              />
-            </div>
-
-            {/* Status */}
-            <div>
-              <label
-                htmlFor="meta-status"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
-              >
-                Status
-              </label>
-              <select
-                id="meta-status"
-                value={draft.status}
-                onChange={(e) =>
-                  schedulePatch(
-                    (prev) => ({ ...prev, status: e.target.value as '' | SongStatus }),
-                    true,
-                  )
-                }
-                className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-              >
-                <option value="">None</option>
-                {SONG_STATUS_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Tuning (Presets + Custom Input) */}
-            <div className="sm:col-span-2 lg:col-span-3">
-              <label
-                htmlFor="meta-tuning"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
-              >
-                Tuning
-              </label>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div className="flex flex-wrap gap-1">
-                  {TUNING_PRESETS.map((preset) => {
-                    const active = draft.tuning.trim().toLowerCase() === preset.toLowerCase();
-                    return (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() =>
-                          schedulePatch(
-                            (prev) => ({
-                              ...prev,
-                              tuning: active ? '' : preset,
-                            }),
-                            true,
-                          )
-                        }
-                        className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
-                          active
-                            ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/60'
-                            : 'bg-[#18181b] text-zinc-400 ring-1 ring-zinc-800 hover:bg-zinc-800 hover:text-zinc-200'
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    );
-                  })}
-                </div>
-                <input
-                  id="meta-tuning"
-                  type="text"
-                  value={draft.tuning}
-                  onChange={(e) =>
-                    schedulePatch((prev) => ({ ...prev, tuning: e.target.value }))
-                  }
-                  onBlur={flushMetadata}
-                  placeholder="Or custom tuning…"
-                  className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 sm:w-44 max-md:text-base"
-                />
-              </div>
-            </div>
-
-            {/* Key */}
-            <div>
-              <label
-                htmlFor="meta-key"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
-              >
-                Key
-              </label>
-              <input
-                id="meta-key"
-                type="text"
-                value={draft.key}
-                onChange={(e) =>
-                  schedulePatch((prev) => ({ ...prev, key: e.target.value }))
-                }
-                onBlur={flushMetadata}
-                placeholder="e.g. Am, F#m, D"
-                className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-              />
-            </div>
-
-            {/* BPM */}
-            <div>
-              <label
-                htmlFor="meta-bpm"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
-              >
-                BPM
-              </label>
-              <input
-                id="meta-bpm"
-                type="number"
-                min={20}
-                max={350}
-                inputMode="numeric"
-                value={draft.bpm}
-                onChange={(e) =>
-                  schedulePatch((prev) => ({ ...prev, bpm: e.target.value }))
-                }
-                onBlur={flushMetadata}
-                placeholder="e.g. 120"
-                className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 tabular-nums placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-              />
-            </div>
-
-            {/* Capo (0–15) */}
-            <div>
-              <label
-                htmlFor="meta-capo"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
-              >
-                Capo (0–15)
-              </label>
-              <input
-                id="meta-capo"
-                type="number"
-                min={0}
-                max={15}
-                inputMode="numeric"
-                value={draft.capo}
-                onChange={(e) =>
-                  schedulePatch((prev) => ({ ...prev, capo: e.target.value }))
-                }
-                onBlur={flushMetadata}
-                placeholder="0–15"
-                className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 tabular-nums placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-              />
-            </div>
-
-            {/* Time Signature */}
-            <div>
-              <label
-                htmlFor="meta-time-sig"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
-              >
-                Time Signature
-              </label>
-              <input
-                id="meta-time-sig"
-                type="text"
-                value={draft.timeSignature}
-                onChange={(e) =>
-                  schedulePatch((prev) => ({ ...prev, timeSignature: e.target.value }))
-                }
-                onBlur={flushMetadata}
-                placeholder="e.g. 4/4, 6/8"
-                className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-              />
-            </div>
-
-            {/* Instrument / Role */}
-            <div>
-              <label
-                htmlFor="meta-role"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
-              >
-                Instrument / Role
-              </label>
-              <input
-                id="meta-role"
-                type="text"
-                value={draft.instrumentRole}
-                onChange={(e) =>
-                  schedulePatch((prev) => ({ ...prev, instrumentRole: e.target.value }))
-                }
-                onBlur={flushMetadata}
-                placeholder="e.g. Lead Guitar, Bass"
-                className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-              />
-            </div>
-
-            {/* Duration */}
-            <div>
-              <label
-                htmlFor="meta-duration"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
-              >
-                Duration (m:ss)
-              </label>
-              <input
-                id="meta-duration"
-                type="text"
-                value={draft.duration}
-                onChange={(e) =>
-                  schedulePatch((prev) => ({ ...prev, duration: e.target.value }))
-                }
-                onBlur={flushMetadata}
-                placeholder="e.g. 3:45"
-                className="w-full rounded-md border border-zinc-800 bg-[#18181b] px-2.5 py-1.5 text-sm text-zinc-100 tabular-nums placeholder:text-zinc-600 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-              />
-            </div>
-
-            {/* Tag Editor */}
-            <div className="sm:col-span-2 lg:col-span-3">
-              <label
-                htmlFor="meta-tags"
-                className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
-              >
-                Tags
-              </label>
-              <TagInput
-                id="meta-tags"
-                value={song.tags}
-                onChange={(nextTags) => {
-                  void updateSong(song.id, { tags: nextTags });
-                }}
-                suggestions={allTagSuggestions}
-              />
-            </div>
-          </div>
+        <div className="border-t border-border-subtle bg-canvas/80 px-4 py-4 md:px-6">
+          <SongMetadataEditorBody
+            song={song}
+            folders={folders}
+            allTagSuggestions={allTagSuggestions}
+            onOpenMetronomeOptions={onOpenMetronomeOptions}
+          />
         </div>
       )}
     </section>

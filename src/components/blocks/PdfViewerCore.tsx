@@ -1,26 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Document, Page } from 'react-pdf';
-import {
-  FileWarning,
-  Maximize2,
-  Minimize2,
-  X,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
+import { FileWarning, Moon, WifiOff, ZoomIn, ZoomOut } from 'lucide-react';
 import '../../utils/pdfWorker';
-import { getMediaObjectUrl, type MediaObjectUrlHandle } from '../../db/media';
+import { useTheme } from '../../context/ThemeContext';
+import { useIsDesktop } from '../../hooks/useMediaQuery';
+import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
+import type { BlockReaderState } from '../../types/readerState';
+import { readPdfNightPaper, writePdfNightPaper } from '../../utils/libraryState';
+import { isDemoMediaId } from '../../db/demoPack';
+import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
+import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
 interface PdfViewerCoreProps {
   mediaId: string;
   title: string;
-  mode: 'inline' | 'side' | 'mobile';
-  onPopOut?: () => void;
-  onDockInline?: () => void;
+  mode: 'inline' | 'popout';
+  headerSlotEl?: HTMLElement | null;
+  initialReaderState?: BlockReaderState;
+  onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
 }
 
 const ZOOM_STEPS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
-const DEFAULT_ASPECT_RATIO = 1.414; // Standard A4 / sheet music fallback
+const DEFAULT_ASPECT_RATIO = 1.414;
 const RESIZE_DEBOUNCE_MS = 180;
 
 interface PdfPageSlotProps {
@@ -28,9 +30,9 @@ interface PdfPageSlotProps {
   width: number;
   aspectRatio: number;
   devicePixelRatio: number;
-  scrollRoot: HTMLDivElement | null;
+  shouldRender: boolean;
+  registerPageNode: (pageNumber: number, node: HTMLDivElement | null) => void;
   onRatioMeasured: (pageNumber: number, ratio: number) => void;
-  onVisibilityChange: (pageNumber: number, ratio: number) => void;
 }
 
 function PdfPageSlot({
@@ -38,79 +40,34 @@ function PdfPageSlot({
   width,
   aspectRatio,
   devicePixelRatio,
-  scrollRoot,
+  shouldRender,
+  registerPageNode,
   onRatioMeasured,
-  onVisibilityChange,
 }: PdfPageSlotProps) {
-  const slotRef = useRef<HTMLDivElement>(null);
-  // Mount page 1 immediately for instant first paint; virtualize others via IntersectionObserver
-  const [shouldRender, setShouldRender] = useState(pageNumber === 1);
-
-  useEffect(() => {
-    const el = slotRef.current;
-    if (!el || !scrollRoot) return;
-
-    // 1) Virtualization observer: mount canvases only within 400px of viewport
-    const mountObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          setShouldRender(entry.isIntersecting);
-        }
-      },
-      {
-        root: scrollRoot,
-        rootMargin: '400px 0px',
-        threshold: 0,
-      },
-    );
-    mountObserver.observe(el);
-
-    // 2) Active page counter observer: track which page occupies the viewport
-    const pageObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          onVisibilityChange(
-            pageNumber,
-            entry.isIntersecting ? entry.intersectionRatio : 0,
-          );
-        }
-      },
-      {
-        root: scrollRoot,
-        threshold: [0, 0.25, 0.5, 0.75, 1],
-      },
-    );
-    pageObserver.observe(el);
-
-    return () => {
-      mountObserver.disconnect();
-      pageObserver.disconnect();
-    };
-  }, [pageNumber, scrollRoot, onVisibilityChange]);
-
   const placeholderHeight = Math.max(120, Math.round(width * aspectRatio));
 
   return (
     <div
-      ref={slotRef}
+      ref={(el) => registerPageNode(pageNumber, el)}
       data-pdf-page={pageNumber}
       style={{
         width: `${width}px`,
         minHeight: `${placeholderHeight}px`,
       }}
-      className="relative mx-auto flex shrink-0 items-center justify-center overflow-hidden rounded border border-zinc-800/80 bg-[#141418] shadow-md"
+      className="relative mx-auto flex shrink-0 items-center justify-center overflow-hidden rounded border border-border-subtle bg-white shadow-md"
     >
       {shouldRender ? (
         <Page
           pageNumber={pageNumber}
           width={width}
           devicePixelRatio={devicePixelRatio}
+          suspense={false}
           renderTextLayer={false}
           renderAnnotationLayer={false}
           loading={
             <div
               style={{ width: `${width}px`, height: `${placeholderHeight}px` }}
-              className="flex items-center justify-center text-xs text-zinc-500"
+              className="flex items-center justify-center bg-surface-1 text-xs text-ink-secondary"
             >
               Rendering page {pageNumber}…
             </div>
@@ -124,7 +81,7 @@ function PdfPageSlot({
       ) : (
         <div
           style={{ width: `${width}px`, height: `${placeholderHeight}px` }}
-          className="flex items-center justify-center text-xs text-zinc-600 tabular-nums"
+          className="flex items-center justify-center bg-surface-1 text-xs text-ink-muted tabular-nums"
         >
           Page {pageNumber}
         </div>
@@ -133,78 +90,180 @@ function PdfPageSlot({
   );
 }
 
+/**
+ * Hardened V2 PDF viewer (Audit C6):
+ * - Strictly 2 shared IntersectionObserver instances across ALL pages (mount + active page)
+ * - iOS/mobile canvas zoom pressure guard capping DPR at high zoom
+ * - Preserves page, zoom, and scrollTop across Inline <-> Pop-Out via SongPage ReaderState map
+ * - Dark Studio opt-in "Night Paper" toggle (native crisp white in Outdoor Light)
+ */
 export function PdfViewerCore({
   mediaId,
   title,
   mode,
-  onPopOut,
-  onDockInline,
+  headerSlotEl,
+  initialReaderState,
+  onReaderStateChange,
 }: PdfViewerCoreProps) {
-  const [mediaHandle, setMediaHandle] = useState<MediaObjectUrlHandle | null>(null);
-  const [loadingBlob, setLoadingBlob] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { theme } = useTheme();
+  const isDesktop = useIsDesktop();
+  const {
+    url,
+    mediaMeta,
+    blobExists,
+    loading: loadingBlob,
+    error: blobError,
+  } = useMediaObjectUrl(mediaId);
+
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [offlineWorkerError, setOfflineWorkerError] = useState(false);
 
   const [numPages, setNumPages] = useState<number>(0);
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [zoomIndex, setZoomIndex] = useState<number>(1); // 100%
+  const [currentPage, setCurrentPage] = useState<number>(initialReaderState?.pdfPage ?? 1);
+  const [zoomIndex, setZoomIndex] = useState<number>(() => {
+    const idx = initialReaderState?.pdfZoomIndex;
+    return typeof idx === 'number' && idx >= 0 && idx < ZOOM_STEPS.length ? idx : 1;
+  });
+  const [nightPaper, setNightPaper] = useState<boolean>(readPdfNightPaper);
   const [baseWidth, setBaseWidth] = useState<number>(480);
   const [defaultRatio, setDefaultRatio] = useState<number>(DEFAULT_ASPECT_RATIO);
   const [pageRatios, setPageRatios] = useState<Record<number, number>>({});
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
-
-  const visibilityMapRef = useRef<Map<number, number>>(new Map());
-  const resizeTimerRef = useRef<number | null>(null);
-
-  const zoom = ZOOM_STEPS[zoomIndex];
-  const cappedDpr = useMemo(
-    () => (typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1),
-    [],
+  const [mountedPages, setMountedPages] = useState<Set<number>>(
+    () => new Set([initialReaderState?.pdfPage ?? 1]),
   );
 
-  // Load PDF Blob Object URL from Dexie and revoke strictly on mediaId change or unmount
-  useEffect(() => {
-    let active = true;
-    let currentHandle: MediaObjectUrlHandle | null = null;
+  const pageNodesRef = useRef<Map<number, HTMLDivElement>>(new Map());
+  const mountObserverRef = useRef<IntersectionObserver | null>(null);
+  const pageObserverRef = useRef<IntersectionObserver | null>(null);
+  const visibilityMapRef = useRef<Map<number, number>>(new Map());
+  const resizeTimerRef = useRef<number | null>(null);
+  const restoredScrollRef = useRef(false);
+  const initialStateRef = useRef(initialReaderState);
+  const onReaderStateChangeRef = useRef(onReaderStateChange);
+  onReaderStateChangeRef.current = onReaderStateChange;
 
-    setLoadingBlob(true);
-    setLoadError(null);
+  const zoom = ZOOM_STEPS[zoomIndex];
+
+  // Reset strictly when mediaId changes
+  useEffect(() => {
+    setParseError(null);
+    setOfflineWorkerError(false);
     setNumPages(0);
-    setCurrentPage(1);
     setPageRatios({});
     visibilityMapRef.current.clear();
+    restoredScrollRef.current = false;
+  }, [mediaId]);
 
-    void getMediaObjectUrl(mediaId).then((handle) => {
-      if (!active) {
-        handle?.revoke();
-        return;
-      }
-      if (!handle) {
-        setMediaHandle(null);
-        setLoadError('PDF data was not found in local IndexedDB storage.');
-        setLoadingBlob(false);
-        return;
-      }
-      currentHandle = handle;
-      setMediaHandle(handle);
-      setLoadingBlob(false);
-    });
+  // Persist zoom changes to SongPage ReaderState map
+  useEffect(() => {
+    onReaderStateChangeRef.current?.({ pdfZoomIndex: zoomIndex });
+  }, [zoomIndex]);
+
+  // Persist currentPage changes to SongPage ReaderState map
+  useEffect(() => {
+    if (numPages > 0) {
+      onReaderStateChangeRef.current?.({ pdfPage: currentPage });
+    }
+  }, [currentPage, numPages]);
+
+  // Strictly 2 shared IntersectionObservers across ALL pages (Audit C6)
+  useEffect(() => {
+    if (!scrollRoot) return;
+
+    const mountObserver = new IntersectionObserver(
+      (entries) => {
+        setMountedPages((prev) => {
+          let changed = false;
+          const next = new Set(prev);
+          for (const entry of entries) {
+            const pageAttr = Number((entry.target as HTMLElement).dataset.pdfPage);
+            if (!Number.isFinite(pageAttr) || pageAttr <= 0) continue;
+            if (entry.isIntersecting) {
+              if (!next.has(pageAttr)) {
+                next.add(pageAttr);
+                changed = true;
+              }
+            } else if (next.has(pageAttr)) {
+              next.delete(pageAttr);
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      },
+      {
+        root: scrollRoot,
+        rootMargin: '400px 0px',
+        threshold: 0,
+      },
+    );
+
+    const pageObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const pageAttr = Number((entry.target as HTMLElement).dataset.pdfPage);
+          if (!Number.isFinite(pageAttr) || pageAttr <= 0) continue;
+          if (entry.isIntersecting && entry.intersectionRatio > 0) {
+            visibilityMapRef.current.set(pageAttr, entry.intersectionRatio);
+          } else {
+            visibilityMapRef.current.delete(pageAttr);
+          }
+        }
+
+        let bestPage = 0;
+        let bestRatio = -1;
+        for (const [page, ratio] of visibilityMapRef.current.entries()) {
+          if (ratio > bestRatio || (ratio === bestRatio && page < bestPage)) {
+            bestRatio = ratio;
+            bestPage = page;
+          }
+        }
+        if (bestPage > 0) {
+          setCurrentPage(bestPage);
+        }
+      },
+      {
+        root: scrollRoot,
+        threshold: [0, 0.25, 0.5, 0.75, 1],
+      },
+    );
+
+    mountObserverRef.current = mountObserver;
+    pageObserverRef.current = pageObserver;
+
+    for (const node of pageNodesRef.current.values()) {
+      mountObserver.observe(node);
+      pageObserver.observe(node);
+    }
 
     return () => {
-      active = false;
-      currentHandle?.revoke();
+      mountObserver.disconnect();
+      pageObserver.disconnect();
+      mountObserverRef.current = null;
+      pageObserverRef.current = null;
     };
-  }, [mediaId]);
+  }, [scrollRoot]);
+
+  const registerPageNode = useCallback((pageNumber: number, node: HTMLDivElement | null) => {
+    const prev = pageNodesRef.current.get(pageNumber);
+    if (prev && prev !== node) {
+      mountObserverRef.current?.unobserve(prev);
+      pageObserverRef.current?.unobserve(prev);
+      pageNodesRef.current.delete(pageNumber);
+    }
+    if (node) {
+      pageNodesRef.current.set(pageNumber, node);
+      mountObserverRef.current?.observe(node);
+      pageObserverRef.current?.observe(node);
+    }
+  }, []);
 
   // 180ms debounced ResizeObserver for container width
   useEffect(() => {
     if (!scrollRoot) return;
 
-    const measure = () => {
-      const inner = Math.max(200, Math.floor(scrollRoot.clientWidth - 24));
-      return inner;
-    };
-
-    // Set initial width immediately for crisp first paint
+    const measure = () => Math.max(200, Math.floor(scrollRoot.clientWidth - 24));
     setBaseWidth(measure());
 
     const observer = new ResizeObserver(() => {
@@ -228,6 +287,26 @@ export function PdfViewerCore({
     };
   }, [scrollRoot]);
 
+  // Restore saved scrollTop or target page once PDF pages mount
+  useEffect(() => {
+    if (!scrollRoot || numPages <= 0 || restoredScrollRef.current) return;
+    restoredScrollRef.current = true;
+    const saved = initialStateRef.current;
+    if (!saved) return;
+
+    const raf = window.requestAnimationFrame(() => {
+      if (typeof saved.scrollTop === 'number' && saved.scrollTop > 0) {
+        scrollRoot.scrollTop = saved.scrollTop;
+      } else if (typeof saved.pdfPage === 'number' && saved.pdfPage > 1) {
+        const node = pageNodesRef.current.get(Math.min(saved.pdfPage, numPages));
+        if (node) {
+          scrollRoot.scrollTop = node.offsetTop - 12;
+        }
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [scrollRoot, numPages]);
+
   const handleRatioMeasured = useCallback((pageNumber: number, ratio: number) => {
     if (!Number.isFinite(ratio) || ratio <= 0) return;
     setPageRatios((prev) => {
@@ -241,153 +320,174 @@ export function PdfViewerCore({
     }
   }, []);
 
-  const handleVisibilityChange = useCallback((pageNumber: number, ratio: number) => {
-    if (ratio <= 0) {
-      visibilityMapRef.current.delete(pageNumber);
-    } else {
-      visibilityMapRef.current.set(pageNumber, ratio);
-    }
-
-    let bestPage = 0;
-    let bestRatio = -1;
-    for (const [page, r] of visibilityMapRef.current.entries()) {
-      if (r > bestRatio || (r === bestRatio && page < bestPage)) {
-        bestRatio = r;
-        bestPage = page;
-      }
-    }
-    if (bestPage > 0) {
-      setCurrentPage(bestPage);
-    }
-  }, []);
-
   const pageWidth = Math.max(160, Math.floor(baseWidth * zoom));
+
+  // iOS / Mobile canvas GPU backing-store pressure guard (Audit C6)
+  const effectiveDpr = useMemo(() => {
+    const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const maxCanvasPx = isDesktop ? 2600 : 1600;
+    const widthSafeDpr = maxCanvasPx / Math.max(1, pageWidth);
+    const mobileZoomCap = !isDesktop && zoom >= 1.5 ? (zoom >= 1.75 ? 1 : 1.25) : 2;
+    return Math.max(1, Math.min(rawDpr, 2, mobileZoomCap, widthSafeDpr));
+  }, [isDesktop, pageWidth, zoom]);
 
   const pageNumbers = useMemo(
     () => Array.from({ length: numPages }, (_, i) => i + 1),
     [numPages],
   );
 
+  const toggleNightPaper = () => {
+    setNightPaper((prev) => {
+      const next = !prev;
+      writePdfNightPaper(next);
+      return next;
+    });
+  };
+
+  const loadError = blobError ?? parseError;
+  const applyNightPaper = theme === 'dark' && nightPaper;
+
+  const controls = (
+    <div className="flex items-center gap-1">
+      <span
+        data-testid="pdf-page-counter"
+        className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle"
+      >
+        {numPages > 0 ? `${currentPage}/${numPages}` : '…'}
+      </span>
+
+      <div
+        role="group"
+        aria-label="PDF zoom controls"
+        className="inline-flex items-center rounded-md border border-border-subtle bg-canvas"
+      >
+        <button
+          type="button"
+          onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}
+          disabled={zoomIndex === 0}
+          aria-label="Zoom out PDF"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[28px] md:min-w-[28px]"
+        >
+          <ZoomOut className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoomIndex(1)}
+          title="Reset zoom to 100%"
+          className="inline-flex min-h-[44px] items-center justify-center border-x border-border-subtle px-2 py-0.5 text-[11px] font-medium text-ink-primary tabular-nums hover:bg-surface-2 md:min-h-[28px] md:px-1.5"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoomIndex((i) => Math.min(ZOOM_STEPS.length - 1, i + 1))}
+          disabled={zoomIndex === ZOOM_STEPS.length - 1}
+          aria-label="Zoom in PDF"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[28px] md:min-w-[28px]"
+        >
+          <ZoomIn className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Dark Studio opt-in Night Paper toggle (hidden in Outdoor Light — always crisp white) */}
+      {theme === 'dark' && (
+        <button
+          type="button"
+          data-testid="pdf-night-paper-toggle"
+          onClick={toggleNightPaper}
+          aria-pressed={nightPaper}
+          title="Toggle Dark Mode Night Paper"
+          className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium ring-1 transition-colors md:min-h-[28px] md:min-w-0 md:px-2 ${
+            nightPaper
+              ? 'bg-accent-soft text-accent ring-accent-border'
+              : 'bg-surface-2 text-ink-secondary ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
+          }`}
+        >
+          <Moon className="h-3 w-3" />
+          <span className="hidden sm:inline">Night Paper</span>
+        </button>
+      )}
+    </div>
+  );
+
+  if (blobExists === false && isDemoMediaId(mediaId)) {
+    return <DemoMediaOfflineCard fileName={mediaMeta?.name || title || 'Demo PDF'} />;
+  }
+
+  if (
+    blobExists === false &&
+    mediaMeta &&
+    (mediaMeta.syncStatus === 'remote-only' || mediaMeta.syncStatus === 'error')
+  ) {
+    return <LargeMediaDownloadCard mediaMeta={mediaMeta} />;
+  }
+
   return (
     <div
       className={
         mode === 'inline'
-          ? 'flex min-w-0 flex-col overflow-hidden rounded-lg border border-zinc-800/90 bg-[#09090b]'
-          : 'flex h-full min-h-0 min-w-0 flex-col bg-[#09090b]'
+          ? 'flex min-w-0 flex-col overflow-hidden rounded-lg border border-border-subtle bg-canvas print:border-0 print:bg-white'
+          : 'flex h-full min-h-0 min-w-0 flex-col bg-canvas print:bg-white'
       }
     >
-      {/* PDF Controls Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-[#111113] px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          {mode !== 'inline' && (
-            <span className="max-w-[160px] truncate text-xs font-semibold text-zinc-100 sm:max-w-[240px]">
-              {title}
-            </span>
-          )}
-          <span
-            data-testid="pdf-page-counter"
-            className="rounded bg-[#18181b] px-2 py-0.5 text-[11px] font-medium text-zinc-300 tabular-nums ring-1 ring-zinc-800"
-          >
-            {numPages > 0 ? `Page ${currentPage} / ${numPages}` : 'Loading…'}
-          </span>
-        </div>
+      {headerSlotEl ? createPortal(controls, headerSlotEl) : null}
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {/* Zoom 75% – 200% */}
-          <div
-            role="group"
-            aria-label="PDF zoom controls"
-            className="inline-flex items-center rounded-md border border-zinc-800 bg-[#18181b]"
-          >
-            <button
-              type="button"
-              onClick={() => setZoomIndex((i) => Math.max(0, i - 1))}
-              disabled={zoomIndex === 0}
-              aria-label="Zoom out PDF"
-              className="p-1.5 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <ZoomOut className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoomIndex(1)}
-              title="Reset zoom to 100%"
-              className="border-x border-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-300 tabular-nums hover:bg-zinc-800 hover:text-zinc-100"
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoomIndex((i) => Math.min(ZOOM_STEPS.length - 1, i + 1))}
-              disabled={zoomIndex === ZOOM_STEPS.length - 1}
-              aria-label="Zoom in PDF"
-              className="p-1.5 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
-            </button>
-          </div>
+      {/* Clean 1-line attached-file note for @media print (virtualized canvases excluded) */}
+      <p
+        data-testid="pdf-print-note"
+        className="hidden py-1 text-xs text-black print:block"
+      >
+        Attached PDF: {mediaMeta?.name || title}
+        {numPages > 0 ? ` (${numPages} ${numPages === 1 ? 'page' : 'pages'})` : ''} — open in
+        Whipleash to view or print full PDF.
+      </p>
 
-          {mode === 'inline' && onPopOut && (
-            <button
-              type="button"
-              onClick={onPopOut}
-              className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-500/40 transition-colors hover:bg-amber-500/25"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-              <span>Pop Out to Side</span>
-            </button>
-          )}
-
-          {mode !== 'inline' && onDockInline && (
-            <>
-              <button
-                type="button"
-                onClick={onDockInline}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700/80 transition-colors hover:bg-zinc-800"
-              >
-                <Minimize2 className="h-3.5 w-3.5 text-amber-400" />
-                <span>Dock Inline</span>
-              </button>
-              <button
-                type="button"
-                onClick={onDockInline}
-                aria-label="Close PDF Side Reader"
-                className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Scrollable Multi-Page Canvas Area (supports horizontal scrolling when zoomed > 100%) */}
       <div
         ref={setScrollRoot}
-        className={
+        data-stage-scroll-surface="true"
+        onScroll={(e) => {
+          onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop });
+        }}
+        data-night-paper={String(applyNightPaper)}
+        className={`print:hidden ${applyNightPaper ? 'pdf-night-paper ' : ''}${
           mode === 'inline'
-            ? 'max-h-[70dvh] min-h-[260px] w-full overflow-x-auto overflow-y-auto bg-[#09090b] p-3'
-            : 'min-h-0 flex-1 overflow-x-auto overflow-y-auto bg-[#09090b] p-3'
-        }
+            ? 'max-h-[70dvh] min-h-[260px] w-full overflow-x-auto overflow-y-auto bg-inset p-3'
+            : 'min-h-0 flex-1 overflow-x-auto overflow-y-auto bg-inset p-3'
+        }`}
       >
         {loadingBlob ? (
-          <div className="flex h-48 items-center justify-center text-xs text-zinc-500">
-            Loading PDF from IndexedDB…
+          <div className="flex h-48 items-center justify-center text-xs text-ink-secondary">
+            Loading PDF from local storage…
           </div>
-        ) : loadError || !mediaHandle ? (
+        ) : offlineWorkerError ? (
           <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-            <FileWarning className="h-6 w-6 text-rose-400" />
-            <p className="text-xs text-zinc-400">
-              {loadError ?? 'Unable to open PDF.'}
+            <WifiOff className="h-6 w-6 text-accent" />
+            <p className="text-sm font-medium text-ink-primary">
+              Needs a quick online load once to cache the viewer offline
+            </p>
+            <p className="max-w-xs text-xs text-ink-secondary">
+              Open a PDF once while online so Whipleash can cache the PDF engine locally.
+            </p>
+          </div>
+        ) : loadError || !url ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+            <FileWarning className="h-6 w-6 text-danger" />
+            <p className="text-xs text-ink-secondary">
+              {loadError ?? 'PDF data was not found in local IndexedDB storage.'}
             </p>
           </div>
         ) : (
           <Document
-            file={mediaHandle.url}
+            file={url}
+            suspense={false}
             onLoadSuccess={(pdf) => {
               setNumPages(pdf.numPages);
-              setCurrentPage(1);
-              setLoadError(null);
+              const savedPage = initialStateRef.current?.pdfPage ?? 1;
+              const clampedInitial = Math.min(Math.max(1, savedPage), pdf.numPages);
+              setCurrentPage(clampedInitial);
+              setMountedPages(new Set([clampedInitial, Math.min(pdf.numPages, clampedInitial + 1)]));
+              setParseError(null);
+              setOfflineWorkerError(false);
               void pdf
                 .getPage(1)
                 .then((firstPage) => {
@@ -396,23 +496,29 @@ export function PdfViewerCore({
                     setDefaultRatio(vp.height / vp.width);
                   }
                 })
-                .catch(() => {
-                  // Fallback to default aspect ratio
-                });
+                .catch(() => {});
             }}
             onLoadError={(err) => {
-              setLoadError(err?.message || 'Failed to parse PDF document.');
+              const msg = err?.message || 'Failed to parse PDF document.';
+              const isOffline =
+                (typeof navigator !== 'undefined' && !navigator.onLine) ||
+                /worker|fetch|network|import/i.test(msg);
+              if (isOffline && typeof navigator !== 'undefined' && !navigator.onLine) {
+                setOfflineWorkerError(true);
+              } else {
+                setParseError(msg);
+              }
             }}
             loading={
-              <div className="flex h-48 items-center justify-center text-xs text-zinc-500">
+              <div className="flex h-48 items-center justify-center text-xs text-ink-secondary">
                 Opening PDF document…
               </div>
             }
             error={
               <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                <FileWarning className="h-6 w-6 text-rose-400" />
-                <p className="text-xs text-zinc-400">
-                  {loadError ?? 'Failed to render PDF document.'}
+                <FileWarning className="h-6 w-6 text-danger" />
+                <p className="text-xs text-ink-secondary">
+                  {parseError ?? 'Failed to render PDF document.'}
                 </p>
               </div>
             }
@@ -424,10 +530,10 @@ export function PdfViewerCore({
                 pageNumber={pageNumber}
                 width={pageWidth}
                 aspectRatio={pageRatios[pageNumber] ?? defaultRatio}
-                devicePixelRatio={cappedDpr}
-                scrollRoot={scrollRoot}
+                devicePixelRatio={effectiveDpr}
+                shouldRender={mountedPages.has(pageNumber)}
+                registerPageNode={registerPageNode}
                 onRatioMeasured={handleRatioMeasured}
-                onVisibilityChange={handleVisibilityChange}
               />
             ))}
           </Document>
@@ -436,3 +542,5 @@ export function PdfViewerCore({
     </div>
   );
 }
+
+export default PdfViewerCore;

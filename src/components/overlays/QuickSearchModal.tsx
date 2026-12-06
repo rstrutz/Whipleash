@@ -1,29 +1,68 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Search, X } from 'lucide-react';
-import { useFolders, useSongs } from '../../db/hooks';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ListMusic, Search, X } from 'lucide-react';
+import { FolderIconGlyph } from '../../config/folderIcons';
+import { useFolders, useSetlist, useSongs } from '../../db/hooks';
 import type { Folder } from '../../db/schema';
-import { filterSongs } from '../../utils/songFilter';
-import { useOverlay } from '../../context/OverlayContext';
+import { filterAndSortLibrarySongs } from '../../utils/libraryState';
+import { useOverlay, useRegisterBlockingModal } from '../../context/OverlayContext';
 
 export function QuickSearchModal() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { quickSearchOpen, closeQuickSearch } = useOverlay();
   const songs = useSongs();
   const folders = useFolders();
 
+  const fromSetlistId = useMemo(
+    () => new URLSearchParams(location.search).get('fromSetlist'),
+    [location.search],
+  );
+  const activeSetlist = useSetlist(fromSetlistId ?? undefined);
+
+  const firstItemIdBySongId = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!activeSetlist) return map;
+    for (const item of activeSetlist.items) {
+      if (item.type === 'song' && !map.has(item.songId)) {
+        map.set(item.songId, item.id);
+      }
+    }
+    return map;
+  }, [activeSetlist]);
+
+  const listboxId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
+
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
 
+  // Register on Layer 1 of centralized Esc stack (closes on 1st Esc even while input is focused)
+  useRegisterBlockingModal('quick-search-modal', quickSearchOpen, closeQuickSearch);
+
   useEffect(() => {
     if (!quickSearchOpen) return;
+    previousActiveRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuery('');
     setSelectedIndex(0);
     const raf = window.requestAnimationFrame(() => {
       inputRef.current?.focus();
     });
-    return () => window.cancelAnimationFrame(raf);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      const prev = previousActiveRef.current;
+      previousActiveRef.current = null;
+      if (prev && prev.isConnected) {
+        try {
+          prev.focus({ preventScroll: true });
+        } catch {
+          prev.focus();
+        }
+      }
+    };
   }, [quickSearchOpen]);
 
   const folderMap = useMemo(() => {
@@ -34,11 +73,12 @@ export function QuickSearchModal() {
 
   const results = useMemo(() => {
     if (!songs) return [];
-    return filterSongs(songs, {
+    return filterAndSortLibrarySongs(songs, {
       activeFolderId: 'all',
       searchQuery: query,
       selectedTags: [],
-      sortBy: 'title',
+      status: 'all',
+      sort: 'titleAsc',
     }).slice(0, 30);
   }, [songs, query]);
 
@@ -46,10 +86,28 @@ export function QuickSearchModal() {
     setSelectedIndex(0);
   }, [query]);
 
+  useEffect(() => {
+    const activeNode = optionRefs.current[selectedIndex];
+    if (activeNode && typeof activeNode.scrollIntoView === 'function') {
+      activeNode.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selectedIndex]);
+
   if (!quickSearchOpen) return null;
+
+  const activeDescendantId =
+    results[selectedIndex] ? `${listboxId}-opt-${selectedIndex}` : undefined;
 
   const openSong = (songId: string) => {
     closeQuickSearch();
+    if (fromSetlistId) {
+      const firstMatchItemId = firstItemIdBySongId.get(songId);
+      const queryStr = firstMatchItemId
+        ? `?fromSetlist=${encodeURIComponent(fromSetlistId)}&item=${encodeURIComponent(firstMatchItemId)}`
+        : `?fromSetlist=${encodeURIComponent(fromSetlistId)}`;
+      navigate(`/songs/${songId}${queryStr}`);
+      return;
+    }
     navigate(`/songs/${songId}`);
   };
 
@@ -73,63 +131,75 @@ export function QuickSearchModal() {
       aria-label="Quick Search"
       data-testid="quick-search-overlay"
       onClick={closeQuickSearch}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 px-4 pt-[12dvh] backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 px-4 pt-[12dvh] backdrop-blur-xs light:bg-zinc-950/45"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[70dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-zinc-800 bg-[#111113] shadow-2xl"
+        className="flex max-h-[70dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-1 text-ink-primary shadow-2xl"
       >
-        {/* Search Input Header */}
-        <div className="flex shrink-0 items-center gap-2 border-b border-zinc-800/80 px-3.5 py-2.5">
-          <Search className="h-4 w-4 shrink-0 text-amber-400" />
+        <div className="flex shrink-0 items-center gap-2 border-b border-border-subtle px-3.5 py-2.5">
+          <Search className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
           <input
             ref={inputRef}
             type="search"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={results.length > 0}
+            aria-controls={listboxId}
+            aria-activedescendant={activeDescendantId}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Quick Search songs by title, artist, or tags…"
             aria-label="Quick Search songs"
-            className="min-w-0 flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none max-md:text-base [&::-webkit-search-cancel-button]:hidden"
+            className="min-w-0 flex-1 bg-transparent text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none max-md:text-base [&::-webkit-search-cancel-button]:hidden"
           />
           <button
             type="button"
             onClick={closeQuickSearch}
             aria-label="Close Quick Search"
-            className="rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Results */}
         <div className="min-h-0 flex-1 overflow-y-auto py-1.5">
           {results.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-zinc-500">
+            <div className="px-4 py-8 text-center text-xs text-ink-secondary">
               No songs match “{query}”. Search checks title, artist, and tags only.
             </div>
           ) : (
-            <ul role="listbox" aria-label="Matching songs">
+            <ul id={listboxId} role="listbox" aria-label="Matching songs">
               {results.map((song, idx) => {
                 const active = idx === selectedIndex;
                 const folder = song.folderId ? folderMap.get(song.folderId) : undefined;
                 return (
-                  <li key={song.id} role="option" aria-selected={active}>
+                  <li
+                    key={song.id}
+                    id={`${listboxId}-opt-${idx}`}
+                    ref={(el) => {
+                      optionRefs.current[idx] = el;
+                    }}
+                    role="option"
+                    aria-selected={active}
+                  >
                     <button
                       type="button"
+                      tabIndex={-1}
                       onClick={() => openSong(song.id)}
                       onMouseEnter={() => setSelectedIndex(idx)}
                       className={`flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors ${
-                        active ? 'bg-amber-500/15 text-zinc-50' : 'text-zinc-200 hover:bg-[#18181b]'
+                        active
+                          ? 'bg-accent-soft text-ink-primary'
+                          : 'text-ink-primary hover:bg-surface-2'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="truncate text-[13.5px] font-medium">
-                            {song.title}
-                          </span>
+                          <span className="truncate text-[13.5px] font-medium">{song.title}</span>
                           {song.metadata.artist && (
-                            <span className="truncate text-xs text-zinc-500">
+                            <span className="truncate text-xs text-ink-secondary">
                               · {song.metadata.artist}
                             </span>
                           )}
@@ -139,7 +209,7 @@ export function QuickSearchModal() {
                             {song.tags.map((tag) => (
                               <span
                                 key={tag.toLowerCase()}
-                                className="rounded bg-zinc-800/80 px-1.5 py-0.5 text-[10px] text-zinc-400"
+                                className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-secondary"
                               >
                                 #{tag}
                               </span>
@@ -149,21 +219,24 @@ export function QuickSearchModal() {
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1.5">
+                        {fromSetlistId && firstItemIdBySongId.has(song.id) && (
+                          <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent ring-1 ring-accent-border">
+                            <ListMusic className="h-2.5 w-2.5" />
+                            <span>In set</span>
+                          </span>
+                        )}
                         {song.metadata.tuning && (
-                          <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-[10.5px] text-zinc-400 ring-1 ring-zinc-800">
+                          <span className="rounded bg-canvas px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle">
                             {song.metadata.tuning}
                           </span>
                         )}
                         {folder ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-zinc-900 px-1.5 py-0.5 text-[10.5px] text-zinc-400 ring-1 ring-zinc-800">
-                            <span
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: folder.color }}
-                            />
+                          <span className="inline-flex items-center gap-1 rounded bg-canvas px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle">
+                            <FolderIconGlyph icon={folder.icon} className="h-2.5 w-2.5 text-accent" />
                             <span className="max-w-[70px] truncate">{folder.name}</span>
                           </span>
                         ) : (
-                          <span className="text-[10.5px] text-zinc-500">Unfiled</span>
+                          <span className="text-[10.5px] text-ink-muted">Unfiled</span>
                         )}
                       </div>
                     </button>
@@ -174,10 +247,9 @@ export function QuickSearchModal() {
           )}
         </div>
 
-        {/* Footer Hints */}
-        <div className="flex shrink-0 items-center justify-between border-t border-zinc-800/80 bg-[#0d0d10] px-3.5 py-1.5 text-[11px] text-zinc-500">
+        <div className="flex shrink-0 items-center justify-between border-t border-border-subtle bg-inset px-3.5 py-1.5 text-[11px] text-ink-secondary">
           <span>↑↓ Navigate · Enter Open</span>
-          <span>Esc Blur / Close</span>
+          <span>Esc Close</span>
         </div>
       </div>
     </div>

@@ -1,18 +1,68 @@
 <!doctype html>
-<html lang="en" class="dark bg-[#09090b] text-zinc-100">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta
+      name="description"
+      content="Offline-first songbook, interactive Guitar Pro & MusicXML score reader, audio A–B loop trainer, and stage setlist manager. Zero backend — optional Dropbox & Google Drive sync."
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Whipleash" />
-    <meta name="theme-color" content="#09090b" />
+    <meta name="theme-color" content="#0E0E11" />
+    <link rel="canonical" href="%PUBLIC_URL%/" />
+
+    <!-- Open Graph & Social Card (build-time VITE_PUBLIC_URL) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Whipleash" />
+    <meta property="og:title" content="Whipleash — Offline-First Songbook & Stage Studio" />
+    <meta
+      property="og:description"
+      content="Lyrics, chords, tabs, Guitar Pro / MusicXML scores, PDFs, audio A–B loops, metronome, and Bluetooth-pedal Stage Mode — 100% local-first with optional Dropbox or Google Drive sync."
+    />
+    <meta property="og:url" content="%PUBLIC_URL%/" />
+    <meta property="og:image" content="%PUBLIC_URL%/og-banner.png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Whipleash — Offline-First Songbook & Stage Studio" />
+    <meta
+      name="twitter:description"
+      content="Offline-first songbook, score reader, audio A–B loop trainer, and stage setlist manager for musicians."
+    />
+    <meta name="twitter:image" content="%PUBLIC_URL%/og-banner.png" />
+
+    <script>
+      try {
+        var follow = localStorage.getItem('whipleash:themeFollowSystem') === 'true';
+        var saved = localStorage.getItem('whipleash:theme');
+        var theme = follow
+          ? window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+            ? 'light'
+            : 'dark'
+          : saved === 'light' || saved === 'dark'
+            ? saved
+            : 'dark';
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+        var themeMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeMeta) {
+          themeMeta.setAttribute('content', theme === 'light' ? '#FFFFFF' : '#0E0E11');
+        }
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <script src="https://accounts.google.com/gsi/client" async defer></script>
-    <title>Whipleash</title>
+    <title>Whipleash — Offline-First Songbook &amp; Stage Studio</title>
   </head>
-  <body class="bg-[#09090b] text-zinc-100 antialiased selection:bg-amber-500/30 selection:text-amber-100">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

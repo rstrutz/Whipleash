@@ -1,44 +1,67 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { useAllTags, useFolders, useSongs } from '../../db/hooks';
-import { createSong } from '../../db/mutations';
+import { TUNING_PRESETS } from '../../db/schema';
+import { createSong, setSongCover } from '../../db/mutations';
 import { useLibraryFilter } from '../../context/LibraryFilterContext';
-import { useRegisterBlockingModal } from '../../context/OverlayContext';
+import { formatUserError } from '../../utils/errors';
+import { Modal } from '../ui/Modal';
 import { TagInput } from './TagInput';
 
-export function NewSongModal() {
+function NewSongModalContent() {
   const navigate = useNavigate();
   const folders = useFolders();
   const songs = useSongs();
   const allTags = useAllTags(songs);
-  const { isNewSongOpen, closeNewSongModal, activeFolderId } = useLibraryFilter();
+  const { closeNewSongModal, activeFolderId } = useLibraryFilter();
 
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
   const pendingTagRef = useRef('');
 
   const [title, setTitle] = useState('');
+  const [folderId, setFolderId] = useState<string | null>(() =>
+    activeFolderId === 'all' || activeFolderId === 'unfiled' ? null : activeFolderId,
+  );
+
+  // Collapsible "+ More Details" drawer (fast <10s Title + Folder default)
+  const [moreDetailsOpen, setMoreDetailsOpen] = useState(false);
   const [artist, setArtist] = useState('');
+  const [keySignature, setKeySignature] = useState('');
+  const [bpm, setBpm] = useState('');
+  const [tuning, setTuning] = useState('');
+  const [startingNote, setStartingNote] = useState('');
   const [tags, setTags] = useState<string[]>([]);
-  const [folderId, setFolderId] = useState<string | null>(null);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
+
   const [creating, setCreating] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isNewSongOpen) return;
-    setTitle('');
-    setArtist('');
-    setTags([]);
-    pendingTagRef.current = '';
-    setFolderId(activeFolderId === 'all' ? null : activeFolderId);
-    setCreating(false);
-    window.setTimeout(() => titleInputRef.current?.focus(), 20);
-  }, [isNewSongOpen, activeFolderId]);
+    setFolderId(activeFolderId === 'all' || activeFolderId === 'unfiled' ? null : activeFolderId);
+  }, [activeFolderId]);
 
-  useRegisterBlockingModal('new-song-modal', isNewSongOpen, closeNewSongModal);
-
-  if (!isNewSongOpen) return null;
+  useEffect(() => {
+    if (!coverFile) {
+      setCoverPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(coverFile);
+    setCoverPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [coverFile]);
 
   const suggestionLabels = allTags.map((t) => t.label);
+
+  const handleCoverPick = (e: ChangeEvent<HTMLInputElement>) => {
+    const picked = e.target.files?.[0] ?? null;
+    e.target.value = '';
+    if (picked) {
+      setCoverFile(picked);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -46,6 +69,7 @@ export function NewSongModal() {
     if (!trimmedTitle || creating) return;
 
     setCreating(true);
+    setErrorMsg(null);
     try {
       const pendingParts = pendingTagRef.current
         .split(',')
@@ -53,150 +77,333 @@ export function NewSongModal() {
         .filter(Boolean);
       const finalTags = [...tags, ...pendingParts];
 
+      const bpmNum = bpm.trim() === '' ? undefined : Number(bpm);
+
       const song = await createSong({
         title: trimmedTitle,
         folderId,
-        artist: artist.trim() || undefined,
         tags: finalTags,
+        metadata: {
+          artist: artist.trim() || undefined,
+          key: keySignature.trim() || undefined,
+          bpm: bpmNum !== undefined && Number.isFinite(bpmNum) ? bpmNum : undefined,
+          tuning: tuning.trim() || undefined,
+          startingNote: startingNote.trim() || undefined,
+        },
       });
+
+      if (coverFile) {
+        try {
+          await setSongCover(song.id, coverFile);
+        } catch (coverErr) {
+          // Song is already saved safely; report cover error before closing? Better to log & open song
+          console.error('Failed to set initial song cover:', coverErr);
+        }
+      }
 
       closeNewSongModal();
       navigate(`/songs/${song.id}`);
+    } catch (err) {
+      setErrorMsg(formatUserError(err, 'Failed to create song.'));
     } finally {
       setCreating(false);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-      onClick={closeNewSongModal}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="new-song-modal-title"
+    <Modal
+      open
+      onClose={closeNewSongModal}
+      title="New Song"
+      size="md"
+      mobileSheet
+      modalId="new-song-modal"
+      testId="new-song-modal"
+      initialFocusRef={titleInputRef}
+      footer={
+        <div className="flex items-center justify-between gap-2">
+          <span className="hidden text-[11px] text-ink-secondary sm:inline">
+            Press Enter to create &amp; open
+          </span>
+          <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+            <button
+              type="button"
+              onClick={closeNewSongModal}
+              className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="new-song-form"
+              data-testid="new-song-submit-btn"
+              disabled={!title.trim() || creating}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
+            >
+              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+              <span>{creating ? 'Creating…' : 'Create Song'}</span>
+            </button>
+          </div>
+        </div>
+      }
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#111113] p-5 shadow-2xl"
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 id="new-song-modal-title" className="text-sm font-semibold text-zinc-100">
-            New Song
-          </h2>
-          <button
-            type="button"
-            onClick={closeNewSongModal}
-            aria-label="Close modal"
-            className="rounded p-1 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+      <form id="new-song-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+        {/* Fast <10s Default Capture: Title + Folder */}
+        <div>
+          <label
+            htmlFor="new-song-title"
+            className="mb-1 block text-xs font-medium text-ink-primary"
           >
-            <X className="h-4 w-4" />
-          </button>
+            Title <span className="text-accent">*</span>
+          </label>
+          <input
+            ref={titleInputRef}
+            id="new-song-title"
+            type="text"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Song title…"
+            className="w-full rounded-md border border-border-subtle bg-canvas px-3 py-2 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          {/* Required Title */}
-          <div>
-            <label
-              htmlFor="new-song-title"
-              className="mb-1 block text-xs font-medium text-zinc-300"
-            >
-              Title <span className="text-amber-400">*</span>
-            </label>
-            <input
-              ref={titleInputRef}
-              id="new-song-title"
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Song title…"
-              className="w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-            />
-          </div>
+        <div>
+          <label
+            htmlFor="new-song-folder"
+            className="mb-1 block text-xs font-medium text-ink-secondary"
+          >
+            Folder
+          </label>
+          <select
+            id="new-song-folder"
+            value={folderId ?? ''}
+            onChange={(e) => setFolderId(e.target.value || null)}
+            className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-2 text-sm text-ink-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+          >
+            <option value="">Unfiled</option>
+            {folders.map((folder) => (
+              <option key={folder.id} value={folder.id}>
+                {folder.name}
+              </option>
+            ))}
+          </select>
+        </div>
 
-          {/* Optional Artist + Folder row */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="new-song-artist"
-                className="mb-1 block text-xs font-medium text-zinc-400"
-              >
-                Artist <span className="text-zinc-600">(optional)</span>
-              </label>
-              <input
-                id="new-song-artist"
-                type="text"
-                value={artist}
-                onChange={(e) => setArtist(e.target.value)}
-                placeholder="Band or artist…"
-                className="w-full rounded-md border border-zinc-800 bg-[#09090b] px-3 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-              />
+        {/* 1-Click Collapsible "+ More Details" Drawer */}
+        <div className="rounded-lg border border-border-subtle bg-inset">
+          <button
+            type="button"
+            data-testid="new-song-more-details-toggle"
+            aria-expanded={moreDetailsOpen}
+            onClick={() => setMoreDetailsOpen((v) => !v)}
+            className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary"
+          >
+            <span>+ More Details (Artist, Key, BPM, Tuning, Start Note, Cover)</span>
+            {moreDetailsOpen ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-ink-muted" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" />
+            )}
+          </button>
+
+          {moreDetailsOpen && (
+            <div className="space-y-3 border-t border-border-subtle p-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="new-song-artist"
+                    className="mb-1 block text-xs font-medium text-ink-secondary"
+                  >
+                    Artist
+                  </label>
+                  <input
+                    id="new-song-artist"
+                    type="text"
+                    value={artist}
+                    onChange={(e) => setArtist(e.target.value)}
+                    placeholder="Band or artist…"
+                    className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="new-song-key"
+                    className="mb-1 block text-xs font-medium text-ink-secondary"
+                  >
+                    Key
+                  </label>
+                  <input
+                    id="new-song-key"
+                    type="text"
+                    value={keySignature}
+                    onChange={(e) => setKeySignature(e.target.value)}
+                    placeholder="e.g. Am, F#m, D"
+                    className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="new-song-bpm"
+                    className="mb-1 block text-xs font-medium text-ink-secondary"
+                  >
+                    BPM (30–300)
+                  </label>
+                  <input
+                    id="new-song-bpm"
+                    type="number"
+                    min={30}
+                    max={300}
+                    inputMode="numeric"
+                    value={bpm}
+                    onChange={(e) => setBpm(e.target.value)}
+                    placeholder="e.g. 120"
+                    className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary tabular-nums placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="new-song-starting-note"
+                    className="mb-1 block text-xs font-medium text-ink-secondary"
+                  >
+                    Starting Note
+                  </label>
+                  <input
+                    id="new-song-starting-note"
+                    type="text"
+                    value={startingNote}
+                    onChange={(e) => setStartingNote(e.target.value)}
+                    placeholder="e.g. F#4 (vocal)"
+                    className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="new-song-tuning"
+                  className="mb-1 block text-xs font-medium text-ink-secondary"
+                >
+                  Tuning
+                </label>
+                <div className="mb-1.5 flex flex-wrap gap-1">
+                  {TUNING_PRESETS.map((preset) => {
+                    const active = tuning.trim().toLowerCase() === preset.toLowerCase();
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setTuning(active ? '' : preset)}
+                        className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                            : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  id="new-song-tuning"
+                  type="text"
+                  value={tuning}
+                  onChange={(e) => setTuning(e.target.value)}
+                  placeholder="Or custom tuning…"
+                  className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="new-song-tags"
+                  className="mb-1 block text-xs font-medium text-ink-secondary"
+                >
+                  Tags <span className="text-ink-muted">(comma or Enter)</span>
+                </label>
+                <TagInput
+                  id="new-song-tags"
+                  value={tags}
+                  onChange={setTags}
+                  suggestions={suggestionLabels}
+                  onDraftChange={(d) => {
+                    pendingTagRef.current = d;
+                  }}
+                />
+              </div>
+
+              {/* Optional Cover Art Picker */}
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas p-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border-subtle bg-surface-2 text-ink-muted">
+                    {coverPreviewUrl ? (
+                      <img
+                        src={coverPreviewUrl}
+                        alt="Cover preview"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <ImagePlus className="h-4 w-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-ink-primary">Cover Art</p>
+                    <p className="truncate text-[11px] text-ink-secondary">
+                      {coverFile ? coverFile.name : 'Optional square thumbnail (≤ 30 KB)'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <input
+                    ref={coverInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={handleCoverPick}
+                    className="hidden"
+                    aria-hidden="true"
+                    tabIndex={-1}
+                  />
+                  <button
+                    type="button"
+                    data-testid="new-song-cover-pick-btn"
+                    onClick={() => coverInputRef.current?.click()}
+                    className="rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover"
+                  >
+                    {coverFile ? 'Change' : 'Choose'}
+                  </button>
+                  {coverFile && (
+                    <button
+                      type="button"
+                      onClick={() => setCoverFile(null)}
+                      aria-label="Remove chosen cover"
+                      className="rounded-md p-1.5 text-ink-secondary hover:bg-surface-2 hover:text-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
+          )}
+        </div>
 
-            <div>
-              <label
-                htmlFor="new-song-folder"
-                className="mb-1 block text-xs font-medium text-zinc-400"
-              >
-                Folder
-              </label>
-              <select
-                id="new-song-folder"
-                value={folderId ?? ''}
-                onChange={(e) => setFolderId(e.target.value || null)}
-                className="w-full rounded-md border border-zinc-800 bg-[#09090b] px-2.5 py-1.5 text-sm text-zinc-100 focus:border-amber-500/70 focus:outline-none focus:ring-1 focus:ring-amber-500/30 max-md:text-base"
-              >
-                <option value="">Unfiled</option>
-                {folders.map((folder) => (
-                  <option key={folder.id} value={folder.id}>
-                    {folder.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Optional Tags */}
-          <div>
-            <label
-              htmlFor="new-song-tags"
-              className="mb-1 block text-xs font-medium text-zinc-400"
-            >
-              Tags <span className="text-zinc-600">(comma or Enter)</span>
-            </label>
-            <TagInput
-              id="new-song-tags"
-              value={tags}
-              onChange={setTags}
-              suggestions={suggestionLabels}
-              onDraftChange={(d) => {
-                pendingTagRef.current = d;
-              }}
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-2 pt-2">
-            <span className="text-[11px] text-zinc-500">Press Enter to create & open</span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={closeNewSongModal}
-                className="rounded-md px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!title.trim() || creating}
-                className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                <span>{creating ? 'Creating…' : 'Create Song'}</span>
-              </button>
-            </div>
-          </div>
-        </form>
-      </div>
-    </div>
+        {errorMsg && (
+          <p role="alert" className="text-xs text-danger">
+            {errorMsg}
+          </p>
+        )}
+      </form>
+    </Modal>
   );
+}
+
+export function NewSongModal() {
+  const { isNewSongOpen } = useLibraryFilter();
+  if (!isNewSongOpen) return null;
+  return <NewSongModalContent />;
 }

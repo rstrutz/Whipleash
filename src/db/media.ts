@@ -1,5 +1,6 @@
-import { db } from './index';
-import type { MediaBlobRecord, MediaMeta } from './schema';
+import { db as defaultDb, type WhipleashDB } from './index';
+import { isMediaBlock, type MediaBlobRecord, type MediaMeta } from './schema';
+import { isQuotaExceededError } from '../utils/errors';
 
 const EXT_TO_MIME: Record<string, string> = {
   m4a: 'audio/mp4',
@@ -7,12 +8,37 @@ const EXT_TO_MIME: Record<string, string> = {
   wav: 'audio/wav',
   ogg: 'audio/ogg',
   flac: 'audio/flac',
+  aac: 'audio/aac',
   pdf: 'application/pdf',
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   webp: 'image/webp',
+  gif: 'image/gif',
+  svg: 'image/svg+xml',
+  gp: 'application/x-guitar-pro',
+  gp3: 'application/x-guitar-pro',
+  gp4: 'application/x-guitar-pro',
+  gp5: 'application/x-guitar-pro',
+  gpx: 'application/x-guitar-pro',
+  mxl: 'application/vnd.recordare.musicxml',
+  musicxml: 'application/vnd.recordare.musicxml+xml',
+  xml: 'application/vnd.recordare.musicxml+xml',
 };
+
+const MIME_ALIASES: Record<string, string> = {
+  'audio/x-m4a': 'audio/mp4',
+  'audio/m4a': 'audio/mp4',
+  'audio/x-wav': 'audio/wav',
+  'audio/x-flac': 'audio/flac',
+};
+
+export class MediaQuotaError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'QuotaExceededError';
+  }
+}
 
 export function extractLowerExtension(fileName: string): string {
   const trimmed = fileName.trim();
@@ -27,32 +53,70 @@ export function normalizeMimeByExtension(
 ): { ext: string; mimeType: string } {
   const ext = extractLowerExtension(fileName);
   const mapped = ext ? EXT_TO_MIME[ext] : undefined;
+  const trimmedFallback = fallbackType?.trim() ?? '';
+  const aliasedFallback = trimmedFallback
+    ? (MIME_ALIASES[trimmedFallback.toLowerCase()] ?? trimmedFallback)
+    : '';
+
   return {
     ext,
-    mimeType: mapped ?? (fallbackType || 'application/octet-stream'),
+    mimeType: mapped ?? (aliasedFallback || 'application/octet-stream'),
   };
 }
 
 /**
- * Reads the File into an ArrayBuffer (NEVER stores raw File objects in IndexedDB),
- * normalizes MIME strictly by extension, and persists MediaMeta + MediaBlobRecord
- * inside a single atomic Dexie readwrite transaction.
+ * Checks navigator.storage.estimate() before loading a File into RAM so
+ * oversized uploads fail fast with a calm QuotaExceededError rather than crashing.
  */
-export async function saveMediaFile(file: File): Promise<MediaMeta> {
+async function precheckStorageQuota(file: File): Promise<void> {
+  if (typeof navigator === 'undefined' || !navigator.storage?.estimate) {
+    return;
+  }
+
+  let estimate: StorageEstimate;
+  try {
+    estimate = await navigator.storage.estimate();
+  } catch {
+    return;
+  }
+
+  if (
+    typeof estimate.quota === 'number' &&
+    Number.isFinite(estimate.quota) &&
+    estimate.quota > 0 &&
+    typeof estimate.usage === 'number' &&
+    Number.isFinite(estimate.usage)
+  ) {
+    const remaining = Math.max(0, estimate.quota - estimate.usage);
+    if (file.size > remaining) {
+      throw new MediaQuotaError(
+        `Not enough storage space for "${file.name}" (${formatFileSize(file.size)} required, ${formatFileSize(remaining)} available). Free up space or clean up unused media in Settings.`,
+      );
+    }
+  }
+}
+
+/**
+ * Pre-checks storage quota, reads the File into an ArrayBuffer (NEVER stores raw File
+ * objects in IndexedDB), normalizes MIME by extension / alias, and persists V2
+ * MediaMeta + MediaBlobRecord inside a single atomic Dexie readwrite transaction.
+ */
+export async function saveMediaFile(
+  file: File,
+  database: WhipleashDB = defaultDb,
+): Promise<MediaMeta> {
+  await precheckStorageQuota(file);
+
   const data = await file.arrayBuffer();
-  const { ext, mimeType } = normalizeMimeByExtension(file.name, file.type);
+  const { mimeType } = normalizeMimeByExtension(file.name, file.type);
   const mediaId = crypto.randomUUID();
-  const createdAt = Date.now();
 
   const meta: MediaMeta = {
     mediaId,
-    driveFileId: null,
-    fileName: file.name,
-    ext,
+    name: file.name,
     mimeType,
     size: data.byteLength,
     syncStatus: 'local-only',
-    createdAt,
   };
 
   const blobRecord: MediaBlobRecord = {
@@ -60,10 +124,19 @@ export async function saveMediaFile(file: File): Promise<MediaMeta> {
     data,
   };
 
-  await db.transaction('rw', db.mediaMeta, db.mediaBlobs, async () => {
-    await db.mediaMeta.add(meta);
-    await db.mediaBlobs.add(blobRecord);
-  });
+  try {
+    await database.transaction('rw', database.mediaMeta, database.mediaBlobs, async () => {
+      await database.mediaMeta.add(meta);
+      await database.mediaBlobs.add(blobRecord);
+    });
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      throw new MediaQuotaError(
+        `Device storage is full — could not save "${file.name}". Free up space or clean up unused media in Settings.`,
+      );
+    }
+    throw err;
+  }
 
   return meta;
 }
@@ -80,10 +153,11 @@ export interface MediaObjectUrlHandle {
  */
 export async function getMediaObjectUrl(
   mediaId: string,
+  database: WhipleashDB = defaultDb,
 ): Promise<MediaObjectUrlHandle | null> {
   const [meta, record] = await Promise.all([
-    db.mediaMeta.get(mediaId),
-    db.mediaBlobs.get(mediaId),
+    database.mediaMeta.get(mediaId),
+    database.mediaBlobs.get(mediaId),
   ]);
 
   if (!meta || !record) return null;
@@ -112,4 +186,69 @@ export function formatFileSize(bytes: number | undefined): string {
   if (mb < 1024) return `${mb < 10 ? mb.toFixed(2) : mb.toFixed(1)} MB`;
   const gb = mb / 1024;
   return `${gb.toFixed(2)} GB`;
+}
+
+export interface OrphanCleanupResult {
+  removedCount: number;
+  reclaimedBytes: number;
+}
+
+/**
+ * Zero-OOM local orphan-media cleanup (Audit A1):
+ * - Protects BOTH active AND recoverable binned songs (`!song.purgedAt`) across
+ *   both `blocks[].mediaId` (`score`, `pdf`, `audio`, `file`) and `song.coverMediaId`.
+ * - Enumerates cached local blobs strictly via `primaryKeys()` (NEVER `mediaBlobs.toArray()`).
+ * - Deletes unreferenced local blobs and orphaned `mediaMeta` rows atomically.
+ */
+export async function cleanupUnusedLocalMedia(
+  database: WhipleashDB = defaultDb,
+): Promise<OrphanCleanupResult> {
+  const songs = await database.songs.toArray();
+  const liveMediaIds = new Set<string>();
+
+  for (const song of songs) {
+    if (song.purgedAt != null) continue;
+    if (song.coverMediaId) {
+      liveMediaIds.add(song.coverMediaId);
+    }
+    for (const block of song.blocks) {
+      if (isMediaBlock(block)) {
+        liveMediaIds.add(block.mediaId);
+      }
+    }
+  }
+
+  const [allBlobKeys, allMetas] = await Promise.all([
+    database.mediaBlobs.toCollection().primaryKeys() as Promise<string[]>,
+    database.mediaMeta.toArray(),
+  ]);
+
+  const orphanBlobIds = allBlobKeys.filter((mediaId) => !liveMediaIds.has(mediaId));
+  const orphanMetaIds = allMetas
+    .map((m) => m.mediaId)
+    .filter((mediaId) => !liveMediaIds.has(mediaId));
+
+  if (orphanBlobIds.length === 0 && orphanMetaIds.length === 0) {
+    return { removedCount: 0, reclaimedBytes: 0 };
+  }
+
+  const metaById = new Map(allMetas.map((m) => [m.mediaId, m]));
+  let reclaimedBytes = 0;
+  for (const mediaId of orphanBlobIds) {
+    reclaimedBytes += metaById.get(mediaId)?.size ?? 0;
+  }
+
+  await database.transaction('rw', database.mediaBlobs, database.mediaMeta, async () => {
+    if (orphanBlobIds.length > 0) {
+      await database.mediaBlobs.bulkDelete(orphanBlobIds);
+    }
+    if (orphanMetaIds.length > 0) {
+      await database.mediaMeta.bulkDelete(orphanMetaIds);
+    }
+  });
+
+  return {
+    removedCount: orphanBlobIds.length,
+    reclaimedBytes,
+  };
 }

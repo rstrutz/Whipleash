@@ -22,3 +22,7 @@ export function useMediaQuery(query: string): boolean {
 export function useIsDesktop(): boolean {
   return useMediaQuery('(min-width: 768px)');
 }
+
+export function useIsLandscape(): boolean {
+  return useMediaQuery('(orientation: landscape)');
+}

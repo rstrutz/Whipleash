@@ -1,327 +1,333 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import {
-  DndContext,
-  PointerSensor,
-  TouchSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core';
-import {
-  SortableContext,
-  arrayMove,
-  verticalListSortingStrategy,
-} from '@dnd-kit/sortable';
-import {
-  FileAudio,
-  FileCode2,
-  FileSpreadsheet,
-  FileText,
-  Layers,
-  Paperclip,
-  Video,
-} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { GripVertical, Layers, Plus, Undo2, X } from 'lucide-react';
 import type { Song, SongBlock } from '../../db/schema';
-import { saveMediaFile } from '../../db/media';
-import {
-  addSongBlock,
-  deleteSongBlock,
-  reorderSongBlocks,
-} from '../../db/mutations';
-import { useCollapsedBlocks } from '../../hooks/useCollapsedBlocks';
+import { deleteSongBlock, insertSongBlockAt, reorderSongBlocks } from '../../db/mutations';
+import { useSongAudioPool } from '../../context/SongAudioPoolContext';
+import { useOptimisticSortable } from '../../hooks/useOptimisticSortable';
+import type { BlockReaderState } from '../../types/readerState';
+import { formatUserError } from '../../utils/errors';
+import { getElementDisplayTitle, getElementMeta } from '../../config/elementMeta';
+import { ElementRenderer } from '../song/ElementRenderer';
 import { SortableBlockCard } from './SortableBlockCard';
-import { TextBlock } from './TextBlock';
-import { TabBlock } from './TabBlock';
-import { YouTubeBlock } from './YouTubeBlock';
-import { PdfBlock } from './PdfBlock';
-import { AudioBlock } from './AudioBlock';
-import { FileBlock } from './FileBlock';
+
+const UNDO_DELETE_TIMEOUT_MS = 5000;
+
+interface PendingUndoSnapshot {
+  songId: string;
+  block: SongBlock;
+  index: number;
+  label: string;
+}
 
 interface BlockStackProps {
   song: Song;
-  poppedOutPdfBlockId: string | null;
-  onPopOutPdf: (blockId: string) => void;
-  onDockInlinePdf: () => void;
+  isDesktop: boolean;
+  readOnly?: boolean;
+  isCollapsed: (blockId: string) => boolean;
+  toggleCollapsed: (blockId: string) => void;
+  poppedOutBlockIds: Set<string>;
+  getPopOutPaneLabel: (blockId: string) => string | null;
+  onPopOut: (blockId: string) => void;
+  onFocusPoppedOut: (blockId: string) => void;
+  onDockBlock: (blockId: string) => void;
+  onInteractBlock: (blockId: string) => void;
+  onBlockDeleted: (block: SongBlock) => void;
+  getReaderState: (blockId: string) => BlockReaderState | undefined;
+  updateReaderState: (blockId: string, patch: Partial<BlockReaderState>) => void;
+  newlyAddedBlockId: string | null;
+  uploadingLabel: string | null;
+  actionError: string | null;
+  onClearActionError: () => void;
+  onRequestAddElement: () => void;
 }
 
 export function BlockStack({
   song,
-  poppedOutPdfBlockId,
-  onPopOutPdf,
-  onDockInlinePdf,
+  isDesktop,
+  readOnly = false,
+  isCollapsed,
+  toggleCollapsed,
+  poppedOutBlockIds,
+  getPopOutPaneLabel,
+  onPopOut,
+  onFocusPoppedOut,
+  onDockBlock,
+  onInteractBlock,
+  onBlockDeleted,
+  getReaderState,
+  updateReaderState,
+  newlyAddedBlockId,
+  uploadingLabel,
+  actionError,
+  onClearActionError,
+  onRequestAddElement,
 }: BlockStackProps) {
-  const { isCollapsed, setCollapsed, toggleCollapsed } = useCollapsedBlocks();
+  const { disposeChannel } = useSongAudioPool();
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [pendingUndo, setPendingUndo] = useState<PendingUndoSnapshot | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+  const pendingUndoRef = useRef<PendingUndoSnapshot | null>(null);
+  pendingUndoRef.current = pendingUndo;
 
-  const pdfInputRef = useRef<HTMLInputElement>(null);
-  const audioInputRef = useRef<HTMLInputElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const clearUndoTimer = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+  }, []);
 
-  const [newlyAddedBlockId, setNewlyAddedBlockId] = useState<string | null>(null);
-  const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
-
-  // Clear optimistic reorder once live query reflects the committed order
+  // Reset pending undo cleanly on song switch or unmount
   useEffect(() => {
-    setOptimisticOrder(null);
-  }, [song.id, song.blocks]);
+    setLocalError(null);
+    return () => {
+      clearUndoTimer();
+      setPendingUndo(null);
+    };
+  }, [song.id, clearUndoTimer]);
 
-  const orderedBlocks = useMemo<SongBlock[]>(() => {
-    if (!optimisticOrder) return song.blocks;
-    const byId = new Map(song.blocks.map((b) => [b.id, b]));
-    const next: SongBlock[] = [];
-    const seen = new Set<string>();
-    for (const id of optimisticOrder) {
-      const block = byId.get(id);
-      if (block && !seen.has(id)) {
-        next.push(block);
-        seen.add(id);
-      }
-    }
-    for (const block of song.blocks) {
-      if (!seen.has(block.id)) next.push(block);
-    }
-    return next;
-  }, [song.blocks, optimisticOrder]);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(TouchSensor, { activationConstraint: { distance: 4 } }),
+  const commitOrder = useCallback(
+    (nextIds: string[]) => reorderSongBlocks(song.id, nextIds),
+    [song.id],
   );
 
-  const handleAddInlineBlock = async (type: 'text' | 'tab' | 'youtube') => {
-    setUploadError(null);
-    const created = await addSongBlock(song.id, {
-      type,
-      content: '',
-    });
-    setCollapsed(created.id, false);
-    setNewlyAddedBlockId(created.id);
-  };
+  const handleReorderError = useCallback((err: unknown) => {
+    setLocalError(formatUserError(err, 'Failed to reorder elements.'));
+  }, []);
 
-  const handleFileUpload = async (
-    type: 'pdf' | 'audio' | 'file',
-    e: ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = e.target.files?.[0];
-    // Reset input immediately so re-selecting the same file works cleanly
-    e.target.value = '';
-    if (!file) return;
-
-    setUploadError(null);
-    setUploadingLabel(`Saving ${file.name}…`);
-    try {
-      const meta = await saveMediaFile(file);
-      const created = await addSongBlock(song.id, {
-        type,
-        title: meta.fileName,
-        mediaId: meta.mediaId,
-        fileName: meta.fileName,
-        mimeType: meta.mimeType,
-        fileSize: meta.size,
-      });
-      setCollapsed(created.id, false);
-      setNewlyAddedBlockId(created.id);
-    } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : 'Failed to save file to IndexedDB.',
-      );
-    } finally {
-      setUploadingLabel(null);
-    }
-  };
+  const {
+    orderedItems: orderedBlocks,
+    sensors,
+    activeDragItem,
+    handleDragStart,
+    handleDragEnd,
+    handleDragCancel,
+  } = useOptimisticSortable(song.blocks, song.id, commitOrder, handleReorderError);
 
   const handleDeleteBlock = async (blockId: string) => {
-    if (poppedOutPdfBlockId === blockId) {
-      onDockInlinePdf();
+    setLocalError(null);
+    const index = orderedBlocks.findIndex((b) => b.id === blockId);
+    const target = index >= 0 ? orderedBlocks[index] : undefined;
+    if (!target) return;
+
+    // If an earlier audio delete toast was pending, permanently release its pooled channel now
+    if (pendingUndoRef.current && pendingUndoRef.current.block.type === 'audio') {
+      disposeChannel(pendingUndoRef.current.block.id);
     }
-    await deleteSongBlock(song.id, blockId);
+    clearUndoTimer();
+
+    try {
+      // Collapse/update Pop-Out state cleanly before removal
+      onBlockDeleted(target);
+      await deleteSongBlock(song.id, blockId);
+
+      const snapshot: PendingUndoSnapshot = {
+        songId: song.id,
+        block: target,
+        index,
+        label: getElementDisplayTitle(target),
+      };
+      setPendingUndo(snapshot);
+      undoTimerRef.current = window.setTimeout(() => {
+        undoTimerRef.current = null;
+        setPendingUndo(null);
+        if (target.type === 'audio') {
+          disposeChannel(target.id);
+        }
+      }, UNDO_DELETE_TIMEOUT_MS);
+    } catch (err) {
+      setLocalError(formatUserError(err, 'Failed to delete element.'));
+    }
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-
-    const ids = orderedBlocks.map((b) => b.id);
-    const oldIndex = ids.indexOf(String(active.id));
-    const newIndex = ids.indexOf(String(over.id));
-    if (oldIndex === -1 || newIndex === -1) return;
-
-    const nextIds = arrayMove(ids, oldIndex, newIndex);
-    setOptimisticOrder(nextIds);
-    void reorderSongBlocks(song.id, nextIds);
+  const handleUndoDelete = async () => {
+    const snap = pendingUndoRef.current;
+    if (!snap) return;
+    clearUndoTimer();
+    setPendingUndo(null);
+    setLocalError(null);
+    try {
+      await insertSongBlockAt(snap.songId, snap.block, snap.index);
+    } catch (err) {
+      setLocalError(formatUserError(err, 'Failed to restore element.'));
+    }
   };
+
+  const dismissUndoToast = () => {
+    const snap = pendingUndoRef.current;
+    clearUndoTimer();
+    setPendingUndo(null);
+    if (snap && snap.block.type === 'audio') {
+      disposeChannel(snap.block.id);
+    }
+  };
+
+  const visibleError = localError || actionError;
 
   return (
     <section
-      aria-label="Song modular block stack"
+      aria-label="Song elements"
       className="mx-auto w-full max-w-4xl min-w-0 px-3 py-4 sm:px-5 sm:py-5"
     >
-      {/* Hidden File Pickers (Strictly Uploaded Files Only) */}
-      <input
-        ref={pdfInputRef}
-        type="file"
-        accept=".pdf,application/pdf"
-        onChange={(e) => void handleFileUpload('pdf', e)}
-        className="hidden max-md:text-base"
-        aria-hidden="true"
-        tabIndex={-1}
-      />
-      <input
-        ref={audioInputRef}
-        type="file"
-        accept=".m4a,.mp3,.wav,.ogg,.flac,audio/*"
-        onChange={(e) => void handleFileUpload('audio', e)}
-        className="hidden max-md:text-base"
-        aria-hidden="true"
-        tabIndex={-1}
-      />
-      <input
-        ref={fileInputRef}
-        type="file"
-        onChange={(e) => void handleFileUpload('file', e)}
-        className="hidden max-md:text-base"
-        aria-hidden="true"
-        tabIndex={-1}
-      />
-
-      {/* "+ Add Block" Toolbar — Strictly the 6 Locked Block Types */}
-      <div className="mb-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-800/80 bg-[#111113]/90 p-2">
-        <span className="px-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-          Add Block
-        </span>
-
-        <button
-          type="button"
-          onClick={() => void handleAddInlineBlock('text')}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-white"
-        >
-          <FileText className="h-3.5 w-3.5 text-zinc-400" />
-          <span>+ Text</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => void handleAddInlineBlock('tab')}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-white"
-        >
-          <FileCode2 className="h-3.5 w-3.5 text-amber-400" />
-          <span>+ Tab</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => void handleAddInlineBlock('youtube')}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-white"
-        >
-          <Video className="h-3.5 w-3.5 text-rose-400" />
-          <span>+ YouTube</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => pdfInputRef.current?.click()}
-          disabled={uploadingLabel !== null}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-white disabled:opacity-50"
-        >
-          <FileSpreadsheet className="h-3.5 w-3.5 text-sky-400" />
-          <span>+ PDF</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => audioInputRef.current?.click()}
-          disabled={uploadingLabel !== null}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-white disabled:opacity-50"
-        >
-          <FileAudio className="h-3.5 w-3.5 text-emerald-400" />
-          <span>+ Audio</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={uploadingLabel !== null}
-          className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-2.5 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-white disabled:opacity-50"
-        >
-          <Paperclip className="h-3.5 w-3.5 text-violet-400" />
-          <span>+ File</span>
-        </button>
-      </div>
-
       {uploadingLabel && (
-        <div className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+        <div className="mb-3 rounded-lg border border-accent-border bg-accent-soft px-3 py-2 text-xs font-medium text-accent">
           {uploadingLabel}
         </div>
       )}
 
-      {uploadError && (
-        <div className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-          {uploadError}
+      {visibleError && (
+        <div
+          role="alert"
+          className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
+        >
+          <span>{visibleError}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setLocalError(null);
+              onClearActionError();
+            }}
+            aria-label="Dismiss error"
+            className="rounded p-0.5 hover:bg-surface-2"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
-      {/* Block List */}
       {orderedBlocks.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-zinc-800 bg-[#111113]/40 px-6 py-12 text-center">
-          <span className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-800 bg-[#18181b] text-amber-400">
+        <div
+          data-testid="empty-elements-state"
+          className="rounded-xl border border-dashed border-border-strong bg-surface-1/50 px-6 py-12 text-center"
+        >
+          <span className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-border-subtle bg-surface-2 text-accent">
             <Layers className="h-5 w-5" />
           </span>
-          <p className="text-sm font-medium text-zinc-200">No blocks yet</p>
-          <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-500">
-            Build your song workspace with Markdown lyrics, monospace ASCII tabs,
-            YouTube links, offline PDF sheet music, practice audio loops, or file
-            attachments.
-          </p>
+          <p className="text-sm font-semibold text-ink-primary">No elements yet</p>
+          {!readOnly && (
+            <>
+              <p className="mx-auto mt-1 max-w-sm text-xs text-ink-secondary">
+                Add Lyrics, Chords, ASCII Tabs, PDF sheet music, Practice Audio, Notes, YouTube links,
+                or attachments. New elements insert cleanly at the top of the stack.
+              </p>
+              <button
+                type="button"
+                data-testid="empty-add-element-btn"
+                onClick={onRequestAddElement}
+                className="no-print mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+              >
+                <Plus className="h-4 w-4 stroke-[2.5]" />
+                <span>Add Element</span>
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
+          onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
         >
           <SortableContext
             items={orderedBlocks.map((b) => b.id)}
             strategy={verticalListSortingStrategy}
           >
-            <div className="flex min-w-0 flex-col gap-3">
+            <div className="flex min-w-0 flex-col gap-3 print:block print:space-y-4">
               {orderedBlocks.map((block) => {
                 const isNew = newlyAddedBlockId === block.id;
+                const isPoppedOut = poppedOutBlockIds.has(block.id);
                 return (
                   <SortableBlockCard
                     key={block.id}
                     songId={song.id}
                     block={block}
                     collapsed={isCollapsed(block.id)}
+                    isPoppedOut={isPoppedOut}
+                    popOutPaneLabel={getPopOutPaneLabel(block.id)}
+                    isDesktop={isDesktop}
+                    readOnly={readOnly}
                     onToggleCollapse={toggleCollapsed}
                     onDelete={(id) => void handleDeleteBlock(id)}
-                  >
-                    {block.type === 'text' && (
-                      <TextBlock song={song} block={block} defaultEdit={isNew} />
-                    )}
-                    {block.type === 'tab' && (
-                      <TabBlock song={song} block={block} defaultEdit={isNew} />
-                    )}
-                    {block.type === 'youtube' && (
-                      <YouTubeBlock song={song} block={block} defaultEdit={isNew} />
-                    )}
-                    {block.type === 'pdf' && (
-                      <PdfBlock
+                    onPopOut={onPopOut}
+                    onFocusPoppedOut={onFocusPoppedOut}
+                    onDockBlock={onDockBlock}
+                    onInteract={onInteractBlock}
+                    renderBody={(headerSlotEl) => (
+                      <ElementRenderer
+                        song={song}
                         block={block}
-                        isPoppedOut={poppedOutPdfBlockId === block.id}
-                        onPopOut={onPopOutPdf}
-                        onDockInline={onDockInlinePdf}
+                        mode="inline"
+                        defaultEdit={!readOnly && isNew}
+                        readOnly={readOnly}
+                        headerSlotEl={headerSlotEl}
+                        initialReaderState={getReaderState(block.id)}
+                        onReaderStateChange={(patch) => updateReaderState(block.id, patch)}
                       />
                     )}
-                    {block.type === 'audio' && <AudioBlock block={block} />}
-                    {block.type === 'file' && <FileBlock block={block} />}
-                  </SortableBlockCard>
+                  />
                 );
               })}
             </div>
           </SortableContext>
+
+          <DragOverlay dropAnimation={null}>
+            {activeDragItem ? (() => {
+              const meta = getElementMeta(activeDragItem);
+              const OverlayIcon = meta.Icon;
+              return (
+                <div className="flex items-center gap-2 rounded-xl border border-accent-border bg-surface-1 px-3 py-2.5 shadow-2xl ring-1 ring-accent-border">
+                  <GripVertical className="h-4 w-4 text-accent" />
+                  <span
+                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 ${meta.badgeClass}`}
+                  >
+                    <OverlayIcon className="h-3 w-3" />
+                    <span>{meta.label}</span>
+                  </span>
+                  <span className="truncate text-xs font-semibold text-ink-primary">
+                    {getElementDisplayTitle(activeDragItem)}
+                  </span>
+                </div>
+              );
+            })() : null}
+          </DragOverlay>
         </DndContext>
+      )}
+
+      {/* Local 5-Second Undo Delete Element Toast */}
+      {pendingUndo && !readOnly && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="undo-delete-element-toast"
+          className="fixed left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-border-strong bg-surface-1 px-4 py-2.5 text-xs shadow-2xl"
+          style={{
+            bottom: 'calc(1rem + env(safe-area-inset-bottom))',
+          }}
+        >
+          <span className="truncate text-ink-primary">
+            Deleted <strong className="font-semibold">{pendingUndo.label}</strong>
+          </span>
+          <button
+            type="button"
+            data-testid="undo-delete-element-btn"
+            onClick={() => void handleUndoDelete()}
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md bg-accent-bg px-2.5 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+            <span>Undo</span>
+          </button>
+          <button
+            type="button"
+            onClick={dismissUndoToast}
+            aria-label="Dismiss undo notice"
+            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
     </section>
   );

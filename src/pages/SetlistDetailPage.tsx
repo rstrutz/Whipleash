@@ -1,89 +1,121 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import {
-  DndContext,
-  PointerSensor,
-  TouchSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core';
-import {
-  SortableContext,
-  arrayMove,
-  verticalListSortingStrategy,
-} from '@dnd-kit/sortable';
+import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import {
   ArrowLeft,
+  ArrowLeftRight,
+  Clock,
   Copy,
+  GripVertical,
   ListMusic,
-  Minus,
+  MoreHorizontal,
+  Music2,
   Pencil,
+  Play,
   Plus,
+  Printer,
+  SeparatorHorizontal,
+  Share2,
   Trash2,
+  Tv,
 } from 'lucide-react';
-import { useSetlist, useSongs } from '../db/hooks';
+import { useSetlist, useSongsByIds } from '../db/hooks';
 import type { SetlistItem, Song } from '../db/schema';
 import {
   addDividerToSetlist,
   duplicateSetlist,
   removeSetlistItem,
   reorderSetlistItems,
+  restoreSongFromBin,
 } from '../db/mutations';
-import { SortableSetlistRow } from '../components/setlists/SortableSetlistRow';
+import { useOverlay } from '../context/OverlayContext';
+import { useIsDesktop } from '../hooks/useMediaQuery';
+import { useOptimisticSortable } from '../hooks/useOptimisticSortable';
+import { formatUserError } from '../utils/errors';
+import {
+  analyzeSetlist,
+  formatMissingDurationEnglish,
+  formatSetDurationEnglish,
+  formatSongCountEnglish,
+} from '../utils/setlistIntelligence';
+import { wakeLockController } from '../utils/wakeLock';
+import { ShareModal } from '../components/ShareModal';
 import { AddSongsToSetlistModal } from '../components/setlists/AddSongsToSetlistModal';
 import { DeleteSetlistModal, SetlistModal } from '../components/setlists/SetlistModal';
+import {
+  SetlistPrintSheet,
+  type SetlistPrintLayout,
+} from '../components/setlists/SetlistPrintSheet';
+import { SortableSetlistRow } from '../components/setlists/SortableSetlistRow';
+import { DropdownMenu, type DropdownMenuItem } from '../components/ui/DropdownMenu';
+
+const EMPTY_SONG_MAP = new Map<string, Song>();
 
 export function SetlistDetailPage() {
   const { setlistId } = useParams<{ setlistId: string }>();
   const navigate = useNavigate();
+  const isDesktop = useIsDesktop();
+  const { showGlobalNotice } = useOverlay();
 
   const setlist = useSetlist(setlistId);
-  const songs = useSongs();
+
+  const referencedSongIds = useMemo(
+    () =>
+      (setlist?.items ?? [])
+        .filter((i): i is Extract<SetlistItem, { type: 'song' }> => i.type === 'song')
+        .map((i) => i.songId),
+    [setlist?.items],
+  );
+  // Includes active, binned (recoverable), and purged stubs so placeholders are truthful (Guardrail #6: zero full db.songs query while picker is closed)
+  const referencedSongsMap = useSongsByIds(referencedSongIds);
 
   const [addSongsOpen, setAddSongsOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [printLayout, setPrintLayout] = useState<SetlistPrintLayout>('stage-floor');
+  const [pageError, setPageError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setOptimisticOrder(null);
-  }, [setlist?.id, setlist?.items]);
+  const songLookup = referencedSongsMap ?? EMPTY_SONG_MAP;
 
-  const activeSongMap = useMemo(() => {
-    const map = new Map<string, Song>();
-    for (const s of songs ?? []) map.set(s.id, s);
-    return map;
-  }, [songs]);
+  const rawItems = useMemo<SetlistItem[]>(() => setlist?.items ?? [], [setlist?.items]);
 
-  const orderedItems = useMemo<SetlistItem[]>(() => {
-    if (!setlist) return [];
-    if (!optimisticOrder) return setlist.items;
-    const byId = new Map(setlist.items.map((item) => [item.id, item]));
-    const next: SetlistItem[] = [];
-    const seen = new Set<string>();
-    for (const id of optimisticOrder) {
-      const item = byId.get(id);
-      if (item && !seen.has(id)) {
-        next.push(item);
-        seen.add(id);
-      }
-    }
-    for (const item of setlist.items) {
-      if (!seen.has(item.id)) next.push(item);
-    }
-    return next;
-  }, [setlist, optimisticOrder]);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(TouchSensor, { activationConstraint: { distance: 4 } }),
+  const commitOrder = useCallback(
+    async (nextIds: string[]) => {
+      if (!setlist) return;
+      setPageError(null);
+      await reorderSetlistItems(setlist.id, nextIds);
+    },
+    [setlist],
   );
 
-  if (setlist === undefined) {
+  const handleReorderError = useCallback((err: unknown) => {
+    setPageError(formatUserError(err, 'Failed to reorder setlist items.'));
+  }, []);
+
+  const {
+    orderedItems,
+    sensors,
+    activeDragItem,
+    handleDragStart,
+    handleDragEnd,
+    handleDragCancel,
+  } = useOptimisticSortable(rawItems, setlist?.id ?? '', commitOrder, handleReorderError);
+
+  const optimisticSetlist = useMemo(
+    () => (setlist ? { ...setlist, items: orderedItems } : null),
+    [setlist, orderedItems],
+  );
+
+  const analysis = useMemo(
+    () => (optimisticSetlist ? analyzeSetlist(optimisticSetlist, songLookup) : null),
+    [optimisticSetlist, songLookup],
+  );
+
+  if (setlist === undefined || (setlist !== null && referencedSongsMap === undefined) || !analysis) {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-[#09090b] text-xs text-zinc-500">
+      <div className="flex h-full w-full items-center justify-center bg-canvas text-xs text-ink-secondary">
         Loading setlist…
       </div>
     );
@@ -91,12 +123,12 @@ export function SetlistDetailPage() {
 
   if (setlist === null) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center bg-[#09090b] px-6 text-center">
-        <p className="text-sm font-medium text-zinc-200">Setlist not found</p>
-        <p className="mt-1 text-xs text-zinc-500">This setlist may have been deleted.</p>
+      <div className="flex h-full w-full flex-col items-center justify-center bg-canvas px-6 text-center">
+        <p className="text-sm font-medium text-ink-primary">Setlist not found</p>
+        <p className="mt-1 text-xs text-ink-secondary">This setlist may have been deleted.</p>
         <Link
           to="/setlists"
-          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 hover:bg-zinc-800"
+          className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Setlists
@@ -105,158 +137,436 @@ export function SetlistDetailPage() {
     );
   }
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-
-    const ids = orderedItems.map((i) => i.id);
-    const oldIndex = ids.indexOf(String(active.id));
-    const newIndex = ids.indexOf(String(over.id));
-    if (oldIndex === -1 || newIndex === -1) return;
-
-    const nextIds = arrayMove(ids, oldIndex, newIndex);
-    setOptimisticOrder(nextIds);
-    void reorderSetlistItems(setlist.id, nextIds);
-  };
-
   const handleAddDivider = async () => {
-    const existingDividers = setlist.items.filter((i) => i.type === 'divider').length;
-    const defaultLabel = existingDividers === 0 ? 'Set 1' : `Set ${existingDividers + 1}`;
-    await addDividerToSetlist(setlist.id, defaultLabel);
+    setPageError(null);
+    try {
+      const existingDividers = setlist.items.filter((i) => i.type === 'divider').length;
+      const defaultLabel = existingDividers === 0 ? 'Set 1' : `Set ${existingDividers + 1}`;
+      await addDividerToSetlist(setlist.id, defaultLabel);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to add divider.'));
+    }
   };
 
   const handleDuplicate = async () => {
-    const copy = await duplicateSetlist(setlist.id);
-    navigate(`/setlists/${copy.id}`);
+    setPageError(null);
+    try {
+      const copy = await duplicateSetlist(setlist.id);
+      navigate(`/setlists/${copy.id}`);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to duplicate setlist.'));
+    }
+  };
+
+  const handleRemoveItem = async (itemId: string) => {
+    setPageError(null);
+    try {
+      await removeSetlistItem(setlist.id, itemId);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to remove item from setlist.'));
+    }
+  };
+
+  const handleRestoreBinnedSong = async (songId: string) => {
+    setPageError(null);
+    try {
+      const ok = await restoreSongFromBin(songId);
+      if (ok) {
+        showGlobalNotice('success', 'Restored song from Bin.');
+      }
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to restore song from Bin.'));
+    }
   };
 
   const openSongFromSetlist = (songId: string, itemId: string) => {
     navigate(
-      `/songs/${songId}?fromSetlist=${encodeURIComponent(setlist.id)}&itemId=${encodeURIComponent(itemId)}`,
+      `/songs/${songId}?fromSetlist=${encodeURIComponent(setlist.id)}&item=${encodeURIComponent(itemId)}`,
     );
   };
 
-  // Pre-compute 1-based playable song numbering (skipping dividers and deleted songs)
-  let runningSongNumber = 0;
-  const numberedItems = orderedItems.map((item) => {
-    if (item.type === 'song' && activeSongMap.has(item.songId)) {
-      runningSongNumber += 1;
-      return { item, songNumber: runningSongNumber };
-    }
-    return { item, songNumber: undefined };
-  });
+  const handleStartRehearsal = () => {
+    if (!analysis.firstPlayable) return;
+    openSongFromSetlist(analysis.firstPlayable.songId, analysis.firstPlayable.itemId);
+  };
+
+  const handleStartStage = () => {
+    if (!analysis.firstPlayable) return;
+    // Acquire Screen Wake Lock SYNCHRONOUSLY inside this click gesture
+    wakeLockController.acquire();
+    navigate(
+      `/songs/${analysis.firstPlayable.songId}?fromSetlist=${encodeURIComponent(setlist.id)}&item=${encodeURIComponent(analysis.firstPlayable.itemId)}`,
+      { state: { startStage: true } },
+    );
+  };
+
+  const triggerPrintWithLayout = (layout: SetlistPrintLayout) => {
+    setPrintLayout(layout);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        window.print();
+      });
+    });
+  };
+
+  const hasPlayableSongs = analysis.totalPlayableCount > 0;
+
+  const printMenuItems: DropdownMenuItem[] = [
+    {
+      id: 'print-stage-floor',
+      label: 'Stage Floor (Large)',
+      description: 'Huge floor-readable titles & bold tuning switches',
+      icon: <Printer className="h-3.5 w-3.5 text-accent" />,
+      onSelect: () => triggerPrintWithLayout('stage-floor'),
+      testId: 'setlist-print-stage-floor',
+    },
+    {
+      id: 'print-compact-band',
+      label: 'Compact Band / FOH',
+      description: 'Dense gig sheet with keys, BPM, durations & cues',
+      icon: <Printer className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => triggerPrintWithLayout('compact-band'),
+      testId: 'setlist-print-compact-band',
+    },
+  ];
+
+  const overflowMenuItems: DropdownMenuItem[] = [
+    ...(!isDesktop
+      ? [
+          {
+            id: 'mobile-print-stage-floor',
+            label: 'Print: Stage Floor',
+            icon: <Printer className="h-3.5 w-3.5 text-accent" />,
+            onSelect: () => triggerPrintWithLayout('stage-floor'),
+            testId: 'setlist-mobile-print-stage-floor',
+          },
+          {
+            id: 'mobile-print-compact-band',
+            label: 'Print: Compact Band / FOH',
+            icon: <Printer className="h-3.5 w-3.5 text-ink-secondary" />,
+            onSelect: () => triggerPrintWithLayout('compact-band'),
+            testId: 'setlist-mobile-print-compact-band',
+          },
+        ]
+      : []),
+    {
+      id: 'duplicate-setlist',
+      label: 'Duplicate Setlist',
+      icon: <Copy className="h-3.5 w-3.5 text-ink-secondary" />,
+      separatorBefore: !isDesktop,
+      onSelect: () => void handleDuplicate(),
+      testId: 'setlist-duplicate-btn',
+    },
+    {
+      id: 'rename-setlist',
+      label: 'Rename Setlist',
+      icon: <Pencil className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => setEditOpen(true),
+      testId: 'setlist-rename-btn',
+    },
+    {
+      id: 'delete-setlist',
+      label: 'Delete Setlist',
+      icon: <Trash2 className="h-3.5 w-3.5" />,
+      danger: true,
+      separatorBefore: true,
+      onSelect: () => setDeleteOpen(true),
+      testId: 'setlist-delete-btn',
+    },
+  ];
+
+  const mobileAddMenuItems: DropdownMenuItem[] = [
+    {
+      id: 'mobile-add-songs',
+      label: 'Add Songs',
+      icon: <Music2 className="h-3.5 w-3.5 text-accent" />,
+      onSelect: () => setAddSongsOpen(true),
+      testId: 'setlist-mobile-add-songs',
+    },
+    {
+      id: 'mobile-add-divider',
+      label: 'Add Section Divider',
+      icon: <SeparatorHorizontal className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => void handleAddDivider(),
+      testId: 'setlist-mobile-add-divider',
+    },
+  ];
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#09090b]">
-      {/* Setlist Detail Header */}
+    <div className="print-flow-root flex h-full w-full flex-col overflow-hidden bg-canvas">
+      {/* Interactive Header (Hidden in @media print) */}
       <div
-        className="shrink-0 border-b border-zinc-800/80 bg-[#111113]/85 px-4 py-3 md:px-6"
+        className="no-print shrink-0 border-b border-border-subtle bg-surface-1 px-3 py-2.5 md:px-6 md:py-3"
         style={{
-          paddingLeft: 'max(1rem, env(safe-area-inset-left))',
-          paddingRight: 'max(1rem, env(safe-area-inset-right))',
+          paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
+          paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
         }}
       >
-        <div className="mx-auto w-full max-w-4xl space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2.5">
+        <div className="mx-auto w-full max-w-5xl space-y-2">
+          {/* Row 1: Calm Mobile (Back, Title, Share, ...) & Desktop Header */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 md:gap-2.5">
               <Link
                 to="/setlists"
-                className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+                aria-label="Back to Setlists"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1 rounded-lg text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-8 md:w-auto md:px-2"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Setlists</span>
+                <ArrowLeft className="h-4.5 w-4.5 md:h-3.5 md:w-3.5" />
+                <span className="hidden md:inline">Setlists</span>
               </Link>
-              <div className="min-w-0">
-                <h1 className="truncate text-sm font-semibold text-zinc-100 sm:text-base">
+              <div className="min-w-0 flex-1">
+                <h1 className="truncate text-sm font-semibold text-ink-primary sm:text-base">
                   {setlist.name}
                 </h1>
-                {setlist.description && (
-                  <p className="truncate text-xs text-zinc-400">{setlist.description}</p>
-                )}
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
+              {isDesktop && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="setlist-start-rehearsal-btn"
+                    disabled={!hasPlayableSongs}
+                    onClick={handleStartRehearsal}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Play className="h-3.5 w-3.5 text-accent" />
+                    <span>Start Rehearsal</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="setlist-start-stage-btn"
+                    disabled={!hasPlayableSongs}
+                    onClick={handleStartStage}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent-bg px-3 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Tv className="h-3.5 w-3.5" />
+                    <span>Stage</span>
+                  </button>
+
+                  <DropdownMenu
+                    align="right"
+                    menuLabel="Print gig sheet layout"
+                    menuWidthClass="w-60"
+                    menuTestId="setlist-print-menu"
+                    items={printMenuItems}
+                    trigger={({ toggle, ariaProps }) => (
+                      <button
+                        type="button"
+                        data-testid="setlist-print-btn"
+                        onClick={toggle}
+                        aria-label="Print gig sheet"
+                        title="Print gig sheet"
+                        {...ariaProps}
+                        className="inline-flex h-8 items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        <span>Print</span>
+                      </button>
+                    )}
+                  />
+                </>
+              )}
+
               <button
                 type="button"
-                onClick={() => setEditOpen(true)}
-                aria-label="Edit setlist details"
-                title="Rename / edit description"
-                className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+                data-testid="setlist-share-btn"
+                onClick={() => setShareOpen(true)}
+                aria-label="Share setlist"
+                title="Share setlist"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8 md:rounded-md md:border md:border-border-subtle md:bg-surface-2"
               >
-                <Pencil className="h-3.5 w-3.5" />
+                <Share2 className="h-4.5 w-4.5 md:h-3.5 md:w-3.5" />
               </button>
-              <button
-                type="button"
-                onClick={() => void handleDuplicate()}
-                aria-label="Duplicate setlist"
-                title="Duplicate setlist"
-                className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
-              >
-                <Copy className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeleteOpen(true)}
-                aria-label="Delete setlist"
-                title="Delete setlist"
-                className="rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-rose-400"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+
+              <DropdownMenu
+                align="right"
+                menuLabel="More setlist actions"
+                menuTestId="setlist-more-menu"
+                items={overflowMenuItems}
+                trigger={({ toggle, ariaProps }) => (
+                  <button
+                    type="button"
+                    data-testid="setlist-more-btn"
+                    onClick={toggle}
+                    aria-label="More setlist actions"
+                    title="More setlist actions"
+                    {...ariaProps}
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-8 md:w-8 md:rounded-md md:border md:border-border-subtle md:bg-surface-2"
+                  >
+                    <MoreHorizontal className="h-5 w-5 md:h-4 md:w-4" />
+                  </button>
+                )}
+              />
             </div>
           </div>
 
-          {/* Action Toolbar: + Add Songs | + Add Divider */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+          {/* Row 2: Calm Mobile Action Row (Rehearsal, Stage, + Add — all >=44x44px) OR Desktop Add + Intelligence */}
+          {!isDesktop ? (
+            <div
+              data-testid="setlist-mobile-action-row"
+              className="grid grid-cols-3 gap-1.5"
+            >
               <button
                 type="button"
-                onClick={() => setAddSongsOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
+                data-testid="setlist-start-rehearsal-btn"
+                disabled={!hasPlayableSongs}
+                onClick={handleStartRehearsal}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                <span>Add Songs</span>
+                <Play className="h-3.5 w-3.5 shrink-0 text-accent" />
+                <span className="truncate">Rehearsal</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => void handleAddDivider()}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 transition-colors hover:bg-zinc-800 hover:text-white"
+                data-testid="setlist-start-stage-btn"
+                disabled={!hasPlayableSongs}
+                onClick={handleStartStage}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <Minus className="h-3.5 w-3.5 text-amber-400" />
-                <span>+ Add Divider</span>
+                <Tv className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Stage</span>
               </button>
+
+              <DropdownMenu
+                align="right"
+                menuLabel="Add songs or divider"
+                menuTestId="setlist-mobile-add-menu"
+                items={mobileAddMenuItems}
+                trigger={({ toggle, ariaProps }) => (
+                  <button
+                    type="button"
+                    data-testid="setlist-mobile-add-btn"
+                    onClick={toggle}
+                    {...ariaProps}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-2"
+                  >
+                    <Plus className="h-3.5 w-3.5 shrink-0 stroke-[2.5] text-accent" />
+                    <span>Add</span>
+                  </button>
+                )}
+              />
             </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="setlist-add-songs-btn"
+                  onClick={() => setAddSongsOpen(true)}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+                >
+                  <Plus className="h-3.5 w-3.5 stroke-[2.5] text-accent" />
+                  <span>Add Songs</span>
+                </button>
 
-            <span className="text-[11px] font-medium text-zinc-500 tabular-nums">
-              {runningSongNumber} {runningSongNumber === 1 ? 'song' : 'songs'}
-            </span>
-          </div>
+                <button
+                  type="button"
+                  data-testid="setlist-add-divider-btn"
+                  onClick={() => void handleAddDivider()}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md bg-canvas px-3 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                >
+                  <Plus className="h-3.5 w-3.5 text-accent" />
+                  <span>Add Divider</span>
+                </button>
+              </div>
+
+              {/* Desktop Setlist Intelligence Summary */}
+              <div
+                data-testid="setlist-intelligence-summary"
+                className="flex flex-wrap items-center gap-2 text-[11.5px] text-ink-secondary tabular-nums"
+              >
+                <span className="font-semibold text-ink-primary">
+                  {formatSongCountEnglish(analysis.totalPlayableCount)}
+                </span>
+                {analysis.totalKnownDurationSeconds > 0 && (
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3 w-3 text-accent" />
+                    <span>{formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
+                  </span>
+                )}
+                {analysis.totalMissingDurationCount > 0 && (
+                  <span
+                    data-testid="setlist-missing-duration-badge"
+                    className="rounded bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle"
+                  >
+                    {formatMissingDurationEnglish(analysis.totalMissingDurationCount)}
+                  </span>
+                )}
+                {analysis.tuningSwitchCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-semibold text-accent ring-1 ring-accent-border">
+                    <ArrowLeftRight className="h-3 w-3" />
+                    <span>
+                      {analysis.tuningSwitchCount}{' '}
+                      {analysis.tuningSwitchCount === 1 ? 'tuning switch' : 'tuning switches'}
+                    </span>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Compact Mobile Intelligence Strip */}
+          {!isDesktop && analysis.totalPlayableCount > 0 && (
+            <div
+              data-testid="setlist-intelligence-summary"
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-secondary tabular-nums"
+            >
+              <span className="font-semibold text-ink-primary">
+                {formatSongCountEnglish(analysis.totalPlayableCount)}
+              </span>
+              {analysis.totalKnownDurationSeconds > 0 && (
+                <span>· {formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
+              )}
+              {analysis.totalMissingDurationCount > 0 && (
+                <span data-testid="setlist-missing-duration-badge" className="text-ink-muted">
+                  ({formatMissingDurationEnglish(analysis.totalMissingDurationCount)})
+                </span>
+              )}
+              {analysis.tuningSwitchCount > 0 && (
+                <span className="font-semibold text-accent">
+                  · {analysis.tuningSwitchCount}{' '}
+                  {analysis.tuningSwitchCount === 1 ? 'tuning switch' : 'tuning switches'}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Sortable Setlist Items */}
+      {/* Interactive DnD Setlist Body (Hidden in @media print) */}
       <div
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6"
+        className="no-print min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6"
         style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
       >
-        <div className="mx-auto w-full max-w-4xl">
+        <div className="mx-auto w-full max-w-5xl">
+          {pageError && (
+            <div
+              role="alert"
+              className="mb-3 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
+            >
+              {pageError}
+            </div>
+          )}
+
           {orderedItems.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-zinc-800 bg-[#111113]/40 px-6 py-14 text-center">
-              <span className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-800 bg-[#18181b] text-amber-400">
+            <div className="rounded-xl border border-dashed border-border-strong bg-surface-1/50 px-6 py-14 text-center">
+              <span className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-2 text-accent">
                 <ListMusic className="h-5 w-5" />
               </span>
-              <p className="text-sm font-medium text-zinc-200">Empty setlist</p>
-              <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-500">
-                Add songs from your Library and organize them with draggable section dividers
-                like “Set 1” or “Encore”.
+              <p className="text-sm font-medium text-ink-primary">Empty setlist</p>
+              <p className="mx-auto mt-1 max-w-sm text-xs text-ink-secondary">
+                Add songs from your Library and organize them with draggable section dividers like
+                “Set 1” or “Encore”.
               </p>
               <div className="mt-4 flex items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={() => setAddSongsOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg hover:bg-accent-bg-hover md:min-h-[36px]"
                 >
                   <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                   <span>Add Songs</span>
@@ -264,9 +574,10 @@ export function SetlistDetailPage() {
                 <button
                   type="button"
                   onClick={() => void handleAddDivider()}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-[#18181b] px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-800 hover:bg-zinc-800"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover md:min-h-[36px]"
                 >
-                  <span>+ Add Divider</span>
+                  <Plus className="h-3.5 w-3.5 text-accent" />
+                  <span>Add Divider</span>
                 </button>
               </div>
             </div>
@@ -274,50 +585,103 @@ export function SetlistDetailPage() {
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
+              onDragStart={handleDragStart}
               onDragEnd={handleDragEnd}
+              onDragCancel={handleDragCancel}
             >
               <SortableContext
                 items={orderedItems.map((i) => i.id)}
                 strategy={verticalListSortingStrategy}
               >
                 <div className="flex flex-col gap-2">
-                  {numberedItems.map(({ item, songNumber }) => (
-                    <SortableSetlistRow
-                      key={item.id}
-                      setlistId={setlist.id}
-                      item={item}
-                      song={item.type === 'song' ? activeSongMap.get(item.songId) : undefined}
-                      songNumber={songNumber}
-                      onOpenSong={openSongFromSetlist}
-                      onRemoveItem={(itemId) => void removeSetlistItem(setlist.id, itemId)}
-                    />
-                  ))}
+                  {analysis.items.map((entry) => {
+                    const { item } = entry;
+                    return (
+                      <div key={item.id} className="space-y-1.5">
+                        {entry.tuningSwitchBefore && (
+                          <div
+                            data-testid="tuning-switch-callout"
+                            className="flex items-center gap-2 rounded-md border border-accent-border bg-accent-soft px-3 py-1 text-[11px] font-semibold text-accent"
+                          >
+                            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              Tuning switch: {entry.tuningSwitchBefore.fromTuning} →{' '}
+                              {entry.tuningSwitchBefore.toTuning}
+                            </span>
+                          </div>
+                        )}
+                        <SortableSetlistRow
+                          setlistId={setlist.id}
+                          item={item}
+                          song={entry.song}
+                          songStatus={entry.status}
+                          songNumber={entry.songNumber}
+                          sectionSummary={
+                            item.type === 'divider'
+                              ? analysis.sectionByDividerId.get(item.id)
+                              : undefined
+                          }
+                          onOpenSong={openSongFromSetlist}
+                          onRestoreBinnedSong={(songId) => void handleRestoreBinnedSong(songId)}
+                          onRemoveItem={(itemId) => void handleRemoveItem(itemId)}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               </SortableContext>
+
+              <DragOverlay>
+                {activeDragItem ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-accent bg-surface-1 px-3 py-2.5 text-xs font-semibold text-ink-primary shadow-2xl">
+                    <GripVertical className="h-4 w-4 text-accent" />
+                    <span className="truncate">
+                      {activeDragItem.type === 'divider'
+                        ? activeDragItem.label
+                        : songLookup.get(activeDragItem.songId)?.title ||
+                          activeDragItem.titleSnapshot ||
+                          'Song'}
+                    </span>
+                  </div>
+                ) : null}
+              </DragOverlay>
             </DndContext>
           )}
         </div>
       </div>
 
-      {/* Modals */}
-      <AddSongsToSetlistModal
-        open={addSongsOpen}
-        setlist={setlist}
-        songs={songs ?? []}
-        onClose={() => setAddSongsOpen(false)}
-      />
+      {/* Zero-Library Firefox-Safe @media print Gig Sheet */}
+      <SetlistPrintSheet setlist={optimisticSetlist ?? setlist} analysis={analysis} layout={printLayout} />
 
-      <SetlistModal
-        open={editOpen}
-        setlist={setlist}
-        onClose={() => setEditOpen(false)}
-      />
+      {addSongsOpen && (
+        <AddSongsToSetlistModal
+          open
+          setlist={setlist}
+          onClose={() => setAddSongsOpen(false)}
+        />
+      )}
 
-      <DeleteSetlistModal
-        setlist={deleteOpen ? setlist : null}
-        onClose={() => setDeleteOpen(false)}
-        onDeleted={() => navigate('/setlists', { replace: true })}
-      />
+      {editOpen && (
+        <SetlistModal open setlist={setlist} onClose={() => setEditOpen(false)} />
+      )}
+
+      {deleteOpen && (
+        <DeleteSetlistModal
+          setlist={setlist}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => navigate('/setlists', { replace: true })}
+        />
+      )}
+
+      {shareOpen && (
+        <ShareModal
+          open
+          target={{ kind: 'setlist', setlistId: setlist.id }}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
     </div>
   );
 }
+
+export default SetlistDetailPage;
