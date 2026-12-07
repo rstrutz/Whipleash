@@ -166,11 +166,11 @@ function PopOutPane({
       }}
       className="print-flow-root flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
     >
-      {/* Single Merged Pane Header */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border-subtle bg-surface-1 px-2.5 py-1.5 print:border-b print:border-black print:bg-white print:px-0">
+      {/* Single Merged Pane Header (locked h-10 desktop bar so Dual Split seams align pixel-for-pixel) */}
+      <div className="flex h-12 shrink-0 flex-nowrap items-center justify-between gap-1.5 border-b border-border-subtle bg-surface-1 px-2.5 md:h-10 print:h-auto print:border-b print:border-black print:bg-white print:px-0">
         <div className="flex min-w-0 items-center gap-1.5">
           {isDual && (
-            <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-accent ring-1 ring-accent-border">
+            <span className="shrink-0 rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-accent ring-1 ring-accent-border">
               {paneRole === 'paneA' ? 'A' : 'B'}
             </span>
           )}
@@ -201,9 +201,12 @@ function PopOutPane({
           )}
         </div>
 
-        <div className="no-print flex shrink-0 flex-wrap items-center gap-1">
+        <div className="no-print flex shrink-0 flex-nowrap items-center gap-1">
           {/* Portaled Element Controls (PDF zoom/page/Night Paper, Edit/Read, Tab A-/A+, etc.) */}
-          <div ref={setHeaderSlotEl} className="flex shrink-0 flex-wrap items-center gap-1" />
+          <div
+            ref={setHeaderSlotEl}
+            className="flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          />
 
           {/* Split 50/50 Picker (Single Pane Only, hidden when song has < 2 elements) */}
           {!isDual && canSplit && splitCandidateItems.length > 0 && (
@@ -597,10 +600,10 @@ export function UniversalPopOut({
   const isFullscreenOverlay = state.isFullscreen || !isDesktop;
   const isSideDesktop = !isFullscreenOverlay && !isDual;
 
-  // Render ONE stable <div> root across Side Reader, Desktop Dual, and Fullscreen
-  // so PDF canvases and Phase 5 alphaTab scores NEVER unmount/remount on mode transitions.
-  // Keep {content} strictly as child 0 and place the absolute-positioned left drag handle
-  // as child 1 so React preserves the subtree identity unconditionally.
+  // Render one stable <div> root across Side Reader, Desktop Dual, and Fullscreen
+  // so PDF canvases and alphaTab scores never unmount/remount on mode transitions.
+  // Keep {content} as child 0 and place the absolute-positioned left drag handle
+  // as child 1 so React preserves subtree identity unconditionally.
   return (
     <div
       ref={rootRef}

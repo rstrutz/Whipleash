@@ -343,7 +343,7 @@ export async function preflightShareBundle(
 
 /**
  * Builds a V2 `.whipleash.zip` share bundle lazily using dynamic `import('jszip')`,
- * reading each cached blob sequentially by primary key (`Audit A1`) and using
+ * reading each cached blob sequentially by primary key and using
  * `compression: 'STORE'` for binary media and `'DEFLATE'` for JSON envelopes.
  */
 export async function buildShareBundleZip(
@@ -517,8 +517,8 @@ export function validateMediaMetaList(raw: unknown): ShareMediaMetaDTO[] {
 }
 
 /**
- * Inspects and strictly validates a `.whipleash.zip` share bundle via `validators.ts`.
- * Enforces the Raw File Boundary (`V2-D8`) and `schemaVersion <= 2` forward-compat guard.
+ * Inspects and validates a `.whipleash.zip` share bundle via `validators.ts`.
+ * Enforces the Raw File Boundary and `schemaVersion <= 2` forward-compat guard.
  */
 export async function inspectShareBundle(file: File): Promise<InspectShareBundleResult> {
   if (!isArchiveFileName(file.name)) {

@@ -189,7 +189,7 @@ export function BlockStack({
               onClearActionError();
             }}
             aria-label="Dismiss error"
-            className="rounded p-0.5 hover:bg-surface-2"
+            className="rounded-md p-0.5 hover:bg-surface-2"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -215,7 +215,7 @@ export function BlockStack({
                 type="button"
                 data-testid="empty-add-element-btn"
                 onClick={onRequestAddElement}
-                className="no-print mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+                className="no-print mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-4 py-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[36px]"
               >
                 <Plus className="h-4 w-4 stroke-[2.5]" />
                 <span>Add Element</span>
@@ -281,7 +281,7 @@ export function BlockStack({
                 <div className="flex items-center gap-2 rounded-xl border border-accent-border bg-surface-1 px-3 py-2.5 shadow-2xl ring-1 ring-accent-border">
                   <GripVertical className="h-4 w-4 text-accent" />
                   <span
-                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 ${meta.badgeClass}`}
+                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ${meta.badgeClass}`}
                   >
                     <OverlayIcon className="h-3 w-3" />
                     <span>{meta.label}</span>
@@ -314,7 +314,7 @@ export function BlockStack({
             type="button"
             data-testid="undo-delete-element-btn"
             onClick={() => void handleUndoDelete()}
-            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md bg-accent-bg px-2.5 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md bg-accent-bg px-2.5 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[32px]"
           >
             <Undo2 className="h-3.5 w-3.5" />
             <span>Undo</span>
@@ -323,7 +323,7 @@ export function BlockStack({
             type="button"
             onClick={dismissUndoToast}
             aria-label="Dismiss undo notice"
-            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+            className="shrink-0 rounded-md p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
           >
             <X className="h-3.5 w-3.5" />
           </button>

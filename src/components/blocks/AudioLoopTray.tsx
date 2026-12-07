@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { BookmarkPlus, Repeat, RotateCcw } from 'lucide-react';
+import { BookmarkPlus, Repeat } from 'lucide-react';
 import type { SavedAudioLoop } from '../../db/schema';
 import { MAX_AUDIO_LOOP_LABEL_CHARS, MIN_AUDIO_LOOP_DURATION_SEC } from '../../sync/validators';
 import type { AudioChannelControls, AudioChannelSnapshot } from '../../context/SongAudioPoolContext';
@@ -62,7 +62,7 @@ export function AudioLoopTray({
             data-testid={`audio-set-a-${blockId}`}
             disabled={!metadataLoaded}
             onClick={controls.setLoopA}
-            className="min-h-[44px] w-full truncate rounded-md bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 sm:w-auto sm:flex-1 sm:px-2.5 md:min-h-[32px]"
+            className="min-h-[44px] w-full select-none truncate rounded-md bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 sm:w-auto sm:flex-1 sm:px-2.5 md:min-h-[32px]"
           >
             Set A{loopA !== null ? ` · ${formatPreciseAudioTime(loopA)}` : ''}
           </button>
@@ -73,7 +73,7 @@ export function AudioLoopTray({
               disabled={!metadataLoaded || loopA === null}
               onClick={() => controls.nudgeLoopA(-0.5)}
               aria-label="Nudge marker A back 0.5 seconds"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-canvas px-1 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:px-1.5 md:min-h-[32px] md:min-w-[38px]"
+              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-1 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:px-1.5 md:min-h-[32px] md:min-w-[38px]"
             >
               -0.5s
             </button>
@@ -83,7 +83,7 @@ export function AudioLoopTray({
               disabled={!metadataLoaded || loopA === null}
               onClick={() => controls.nudgeLoopA(0.5)}
               aria-label="Nudge marker A forward 0.5 seconds"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-canvas px-1 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:px-1.5 md:min-h-[32px] md:min-w-[38px]"
+              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-1 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:px-1.5 md:min-h-[32px] md:min-w-[38px]"
             >
               +0.5s
             </button>
@@ -96,7 +96,7 @@ export function AudioLoopTray({
             data-testid={`audio-set-b-${blockId}`}
             disabled={!metadataLoaded}
             onClick={controls.setLoopB}
-            className="min-h-[44px] w-full truncate rounded-md bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 sm:w-auto sm:flex-1 sm:px-2.5 md:min-h-[32px]"
+            className="min-h-[44px] w-full select-none truncate rounded-md bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 sm:w-auto sm:flex-1 sm:px-2.5 md:min-h-[32px]"
           >
             Set B{loopB !== null ? ` · ${formatPreciseAudioTime(loopB)}` : ''}
           </button>
@@ -107,7 +107,7 @@ export function AudioLoopTray({
               disabled={!metadataLoaded || loopB === null}
               onClick={() => controls.nudgeLoopB(-0.5)}
               aria-label="Nudge marker B back 0.5 seconds"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-canvas px-1 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:px-1.5 md:min-h-[32px] md:min-w-[38px]"
+              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-1 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:px-1.5 md:min-h-[32px] md:min-w-[38px]"
             >
               -0.5s
             </button>
@@ -117,7 +117,7 @@ export function AudioLoopTray({
               disabled={!metadataLoaded || loopB === null}
               onClick={() => controls.nudgeLoopB(0.5)}
               aria-label="Nudge marker B forward 0.5 seconds"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-canvas px-1 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:px-1.5 md:min-h-[32px] md:min-w-[38px]"
+              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-1 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:px-1.5 md:min-h-[32px] md:min-w-[38px]"
             >
               +0.5s
             </button>
@@ -149,10 +149,9 @@ export function AudioLoopTray({
             data-testid={`audio-loop-clear-${blockId}`}
             disabled={loopA === null && loopB === null}
             onClick={controls.clearLoop}
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-border-subtle bg-surface-1 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35 md:min-h-[32px]"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-1 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35 md:min-h-[32px]"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Clear</span>
+            Clear
           </button>
         </div>
 

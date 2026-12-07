@@ -111,7 +111,7 @@ export function YouTubeBlock({
     !isEditing && parsed ? (
       <div className="flex items-center gap-1">
         {effectiveStart > 0 && (
-          <span className="hidden rounded bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-medium text-accent tabular-nums ring-1 ring-accent-border sm:inline">
+          <span className="hidden rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent tabular-nums ring-1 ring-accent-border sm:inline">
             @{formatSecondsClock(effectiveStart)}
           </span>
         )}
@@ -160,14 +160,14 @@ export function YouTubeBlock({
                 if (errorMsg) setErrorMsg(null);
               }}
               placeholder="https://youtu.be/dQw4w9WgXcQ?t=1m15s"
-              className="w-full rounded-md border border-border-subtle bg-canvas py-1.5 pl-8.5 pr-3 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+              className="w-full rounded-md border border-border-subtle bg-canvas py-1.5 pl-9 pr-3 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
             />
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[38px] rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-50"
+              className="min-h-[44px] rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-50 md:min-h-[32px]"
             >
               {saving ? 'Saving…' : 'Save Video'}
             </button>
@@ -179,7 +179,7 @@ export function YouTubeBlock({
                   setErrorMsg(null);
                   setIsEditing(false);
                 }}
-                className="min-h-[38px] rounded-md px-2.5 py-1.5 text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+                className="min-h-[44px] rounded-md px-2.5 py-1.5 text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px]"
               >
                 Cancel
               </button>
@@ -232,7 +232,7 @@ export function YouTubeBlock({
           <p className="mt-1 text-xs text-ink-secondary">
             Offline. YouTube playback requires an internet connection.
           </p>
-          <p className="mt-2 max-w-full break-all rounded border border-border-subtle bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-secondary">
+          <p className="mt-2 max-w-full break-all rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-secondary">
             {savedUrl}
           </p>
         </div>

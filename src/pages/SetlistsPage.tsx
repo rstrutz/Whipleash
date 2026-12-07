@@ -86,8 +86,8 @@ export function SetlistsPage() {
       >
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3">
           <div>
-            <h1 className="text-sm font-semibold text-ink-primary">Setlists</h1>
-            <p className="text-xs text-ink-secondary">
+            <h1 className="text-balance text-sm font-semibold text-ink-primary">Setlists</h1>
+            <p className="text-pretty text-xs text-ink-secondary">
               Parallel gig orders referencing master Library songs.
             </p>
           </div>
@@ -104,7 +104,7 @@ export function SetlistsPage() {
                 onClick={toggle}
                 aria-label="New setlist or import"
                 {...ariaProps}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[36px]"
               >
                 <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                 <span>New Setlist</span>
@@ -148,14 +148,13 @@ export function SetlistsPage() {
                   setEditingSetlist(null);
                   setModalOpen(true);
                 }}
-                className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+                className="mt-4 inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-hover md:min-h-[36px]"
               >
-                <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                 <span>New Setlist</span>
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1 divide-y divide-border-subtle">
               {setlists.map((setlist) => {
                 const summary = analyzeSetlist(setlist, activeSongMap);
                 const dividerCount = setlist.items.filter((i) => i.type === 'divider').length;
@@ -186,39 +185,35 @@ export function SetlistsPage() {
                   },
                 ];
 
+                const metaParts: string[] = [formatSongCountEnglish(summary.totalPlayableCount)];
+                if (summary.totalKnownDurationSeconds > 0) {
+                  metaParts.push(formatSetDurationEnglish(summary.totalKnownDurationSeconds));
+                }
+                if (dividerCount > 0) {
+                  metaParts.push(`${dividerCount} ${dividerCount === 1 ? 'section' : 'sections'}`);
+                }
+                if (summary.deletedCount > 0) {
+                  metaParts.push(`${summary.deletedCount} deleted`);
+                }
+
                 return (
                   <div
                     key={setlist.id}
-                    className="group flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-1 px-2 py-1.5 transition-colors hover:border-border-strong hover:bg-surface-2/60"
+                    className="group flex items-center justify-between gap-2 transition-colors hover:bg-surface-2/60"
                   >
                     <Link
                       to={`/setlists/${setlist.id}`}
-                      className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      className="flex min-h-[52px] min-w-0 flex-1 flex-col justify-center gap-0.5 px-3.5 py-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                     >
                       <h2 className="truncate text-sm font-semibold text-ink-primary group-hover:text-accent">
                         {setlist.name}
                       </h2>
-                      <span className="shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[11px] text-ink-secondary tabular-nums ring-1 ring-border-subtle">
-                        {formatSongCountEnglish(summary.totalPlayableCount)}
-                      </span>
-                      {summary.totalKnownDurationSeconds > 0 && (
-                        <span className="hidden shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[11px] text-ink-secondary tabular-nums ring-1 ring-border-subtle sm:inline">
-                          {formatSetDurationEnglish(summary.totalKnownDurationSeconds)}
-                        </span>
-                      )}
-                      {dividerCount > 0 && (
-                        <span className="hidden shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[11px] text-accent tabular-nums ring-1 ring-accent-border md:inline">
-                          {dividerCount} {dividerCount === 1 ? 'section' : 'sections'}
-                        </span>
-                      )}
-                      {summary.deletedCount > 0 && (
-                        <span className="hidden shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-ink-secondary sm:inline">
-                          {summary.deletedCount} deleted
-                        </span>
-                      )}
+                      <p className="shrink-0 truncate text-xs text-ink-secondary tabular-nums">
+                        {metaParts.join(' · ')}
+                      </p>
                     </Link>
 
-                    <div className="flex shrink-0 items-center gap-0.5">
+                    <div className="flex shrink-0 items-center gap-0.5 pr-1.5">
                       <button
                         type="button"
                         onClick={() => setSharingSetlistId(setlist.id)}
@@ -275,7 +270,7 @@ export function SetlistsPage() {
                               {...ariaProps}
                               className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
                             >
-                              <MoreHorizontal className="h-4.5 w-4.5" />
+                              <MoreHorizontal className="h-4 w-4" />
                             </button>
                           )}
                         />

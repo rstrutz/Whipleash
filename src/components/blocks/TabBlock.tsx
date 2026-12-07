@@ -141,7 +141,7 @@ export function TabBlock({
         >
           A-
         </button>
-        <span className="border-x border-border-subtle px-1.5 py-0.5 text-[10.5px] text-ink-secondary tabular-nums">
+        <span className="border-x border-border-subtle px-1.5 py-0.5 text-[11px] text-ink-secondary tabular-nums">
           {fontSize}
         </span>
         <button
@@ -220,7 +220,7 @@ export function TabBlock({
               overflowWrap: 'normal',
               wordBreak: 'normal',
             }}
-            className="min-h-[200px] w-full resize-y rounded-lg border border-border-subtle bg-canvas p-3 text-[13px] leading-snug text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+            className="min-h-[200px] w-full resize-y rounded-lg border border-border-subtle bg-canvas p-3 text-sm leading-snug text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
           />
         </div>
       ) : draft.trim().length === 0 ? (

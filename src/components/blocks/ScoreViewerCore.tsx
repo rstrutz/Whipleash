@@ -175,7 +175,7 @@ export function ScoreViewerCore({
   const [soundfontOfflineNotice, setSoundfontOfflineNotice] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
 
-  // Popovers (strictly Esc Layer 1)
+  // Popovers (Esc Layer 1)
   const [trackMenuOpen, setTrackMenuOpen] = useState(false);
   const [practiceMenuOpen, setPracticeMenuOpen] = useState(false);
   const [savingDefaultTrack, setSavingDefaultTrack] = useState(false);
@@ -268,7 +268,7 @@ export function ScoreViewerCore({
     countIn,
   ]);
 
-  // Register on AudioCoordinator 'media' channel by raw block.id (Guardrail #15 + Phase 6 Space seam)
+  // Register on AudioCoordinator 'media' channel by raw block.id (Guardrail #15)
   useEffect(() => {
     return audioCoordinator.register(
       block.id,
@@ -353,7 +353,7 @@ export function ScoreViewerCore({
           viewModeRef.current,
           true,
         );
-        // Strictly Stage 1: player disabled, NO soundFont URL!
+        // Stage 1: player disabled, no soundFont URL until first Play tap
         settings.player.playerMode = alphaTab.PlayerMode.Disabled;
         settings.player.soundFont = null;
         settings.player.scrollMode = alphaTab.ScrollMode.OffScreen;
@@ -618,7 +618,7 @@ export function ScoreViewerCore({
     [tracks, viewMode],
   );
 
-  // Track Mute / Solo toggles (imperative alphaTab calls strictly outside React state updaters)
+  // Track Mute / Solo toggles (imperative alphaTab calls outside React state updaters)
   const handleToggleTrackMute = (trackIdx: number) => {
     const target = tracksRef.current.find((t) => t.index === trackIdx);
     if (!target) return;
@@ -676,7 +676,7 @@ export function ScoreViewerCore({
     }
   };
 
-  // Thumb-safe Set A / Set B bar loop controls
+  // Set A / Set B bar loop controls
   const handleSetLoopA = () => {
     const bar = Math.max(1, Math.min(totalBars || 1, currentBar));
     let nextB = loopEndBar;
@@ -717,7 +717,7 @@ export function ScoreViewerCore({
     syncLoopRangeToApi(null, null, false);
   };
 
-  // Stage 2: Strictly on-demand SoundFont download + synthesizer activation on first Play tap
+  // Stage 2: on-demand SoundFont download + synthesizer activation on first Play tap
   const ensureStage2PlayerReady = useCallback(async (): Promise<boolean> => {
     if (soundfontReadyRef.current) return true;
     if (stage2ActivatingRef.current) return stage2ActivatingRef.current;
@@ -732,7 +732,7 @@ export function ScoreViewerCore({
       setAudioError(null);
 
       try {
-        // Fetch sonivox.sf2 strictly from whipleash-soundfont-v1 cache or network
+        // Fetch sonivox.sf2 from whipleash-soundfont-v1 cache or network
         const sfBytes = await fetchSoundfontBuffer();
         if (!apiRef.current) return false;
 
@@ -913,7 +913,7 @@ export function ScoreViewerCore({
       {totalBars > 0 && (
         <span
           data-testid="score-bar-counter"
-          className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle"
+          className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle"
         >
           Bar {currentBar}/{totalBars}
         </span>
@@ -979,7 +979,7 @@ export function ScoreViewerCore({
         data-testid="score-track-popover"
         className="absolute inset-x-0 top-full z-50 mt-1.5 rounded-xl border border-border-subtle bg-surface-1 p-2 shadow-2xl sm:left-0 sm:right-auto sm:w-[320px]"
       >
-        <p className="px-2 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+        <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
           Tracks ({tracks.length})
         </p>
         <div className="max-h-60 space-y-1 overflow-y-auto">
@@ -999,7 +999,7 @@ export function ScoreViewerCore({
                   aria-checked={isCurrent}
                   data-testid={`score-track-option-${t.index}`}
                   onClick={() => handleSelectTrack(t.index)}
-                  className="min-h-[44px] min-w-0 flex-1 truncate rounded px-2 text-left text-xs font-medium text-ink-primary md:min-h-[32px]"
+                  className="min-h-[44px] min-w-0 flex-1 truncate rounded-md px-2 text-left text-xs font-medium text-ink-primary md:min-h-[32px]"
                 >
                   {t.name}
                 </button>
@@ -1010,7 +1010,7 @@ export function ScoreViewerCore({
                   aria-pressed={t.muted}
                   title={t.muted ? 'Unmute track' : 'Mute track'}
                   onClick={() => handleToggleTrackMute(t.index)}
-                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-xs font-bold transition-colors md:h-8 md:w-8 md:text-[11px] ${
+                  className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
                     t.muted
                       ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
                       : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
@@ -1025,7 +1025,7 @@ export function ScoreViewerCore({
                   aria-pressed={t.solo}
                   title={t.solo ? 'Unsolo track' : 'Solo track'}
                   onClick={() => handleToggleTrackSolo(t.index)}
-                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-xs font-bold transition-colors md:h-8 md:w-8 md:text-[11px] ${
+                  className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
                     t.solo
                       ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                       : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
@@ -1099,27 +1099,15 @@ export function ScoreViewerCore({
             disabled={engineLoading || loadingSoundfont || Boolean(renderError) || engineOfflineError}
             onClick={() => void handlePlayPause()}
             aria-label={isPlaying ? 'Pause score playback' : 'Play score audio'}
-            className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px] ${
-              isPlaying
-                ? 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
-                : 'bg-emerald-600 text-white hover:bg-emerald-500'
-            }`}
+            title={isPlaying ? 'Pause score playback' : 'Play score audio'}
+            className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-45 md:h-9 md:w-9"
           >
             {loadingSoundfont ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Loading…</span>
-              </>
+              <Loader2 className="h-4 w-4 animate-spin" />
             ) : isPlaying ? (
-              <>
-                <Pause className="h-4 w-4 fill-current" />
-                <span>Pause</span>
-              </>
+              <Pause className="h-4 w-4 fill-current" />
             ) : (
-              <>
-                <Play className="h-4 w-4 fill-current" />
-                <span>Play</span>
-              </>
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
             )}
           </button>
 
@@ -1134,7 +1122,7 @@ export function ScoreViewerCore({
             }}
             aria-haspopup="menu"
             aria-expanded={trackMenuOpen}
-            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-45 md:min-h-[34px] md:max-w-sm"
+            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-45 md:min-h-[32px] md:max-w-sm"
           >
             <span className="min-w-0 flex-1 truncate">
               {activeTrack ? activeTrack.name : block.fileName || 'Loading tracks…'}
@@ -1191,7 +1179,7 @@ export function ScoreViewerCore({
 
               {/* Notation View Filter */}
               <div className="space-y-1.5">
-                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   Notation
                 </p>
                 {renderViewModeFilter(true)}
@@ -1199,7 +1187,7 @@ export function ScoreViewerCore({
 
               {/* Speed Grid (Zero Horizontal Clipping at 375px) */}
               <div className="space-y-1.5">
-                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   Speed ({Math.round(speed * 100)}%)
                 </p>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -1212,7 +1200,7 @@ export function ScoreViewerCore({
                         data-testid={`score-speed-${Math.round(rate * 100)}`}
                         aria-pressed={active}
                         onClick={() => handleSpeedChange(rate)}
-                        className={`min-h-[44px] rounded-lg px-2 text-xs font-medium tabular-nums transition-colors ${
+                        className={`min-h-[44px] select-none rounded-lg px-2 text-xs font-medium tabular-nums transition-colors ${
                           active
                             ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                             : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -1227,7 +1215,7 @@ export function ScoreViewerCore({
 
               {/* Count-In & Bar A-B Loop */}
               <div className="space-y-1.5">
-                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   Count-In &amp; Bar Loop
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1296,7 +1284,7 @@ export function ScoreViewerCore({
               {/* Mobile Inline Zoom */}
               {mode === 'inline' && (
                 <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2.5">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                     Score Zoom
                   </span>
                   {zoomControlsGroup}
@@ -1306,7 +1294,7 @@ export function ScoreViewerCore({
           )}
         </div>
 
-        {/* Desktop Row 2: Speed (50%–125%) + Count-In + Thumb-Safe Bar A-B Loop (max 2 tidy rows) */}
+        {/* Desktop Row 2: Speed (50%–125%), Count-In, and Bar A-B Loop */}
         {isDesktop && (
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -1319,7 +1307,7 @@ export function ScoreViewerCore({
                     data-testid={`score-speed-${Math.round(rate * 100)}`}
                     aria-pressed={active}
                     onClick={() => handleSpeedChange(rate)}
-                    className={`min-h-[28px] shrink-0 rounded-md px-2 text-[11px] font-medium tabular-nums transition-colors ${
+                    className={`min-h-[28px] shrink-0 select-none rounded-md px-2 text-[11px] font-medium tabular-nums transition-colors ${
                       active
                         ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                         : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -1396,7 +1384,7 @@ export function ScoreViewerCore({
           </div>
         )}
 
-        {/* Honest Stage 2 Offline SoundFont Fallback Banner (visual score stays readable!) */}
+        {/* Offline SoundFont fallback notice (visual score remains readable) */}
         {soundfontOfflineNotice && (
           <div
             role="alert"

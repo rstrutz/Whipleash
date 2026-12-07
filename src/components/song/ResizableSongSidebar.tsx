@@ -146,13 +146,13 @@ export function ResizableSongSidebar({
           {/* Setlist Context Sidebar Header */}
           <div className="shrink-0 space-y-1.5 border-b border-border-subtle p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-accent">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-accent">
                 <ListMusic className="h-3 w-3" />
                 Setlist
               </span>
               <Link
                 to={`/setlists/${activeSetlist.id}`}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
               >
                 <ArrowLeft className="h-3 w-3" />
                 <span>Edit</span>
@@ -161,7 +161,7 @@ export function ResizableSongSidebar({
             <p className="truncate text-xs font-semibold text-ink-primary">
               {activeSetlist.name}
             </p>
-            <p className="text-[10.5px] text-ink-secondary tabular-nums">
+            <p className="text-[11px] text-ink-secondary tabular-nums">
               {setlistPlayableCount} {setlistPlayableCount === 1 ? 'song' : 'songs'}
             </p>
           </div>
@@ -223,15 +223,15 @@ export function ResizableSongSidebar({
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="w-4 shrink-0 text-right font-mono text-[10.5px] text-ink-muted tabular-nums">
+                      <span className="w-4 shrink-0 text-right font-mono text-[11px] text-ink-muted tabular-nums">
                         {runningNum}
                       </span>
                       <div className="min-w-0">
-                        <p className="truncate text-[13px] font-medium leading-snug">
+                        <p className="truncate text-sm font-medium leading-snug">
                           {song.title}
                         </p>
                         {item.note ? (
-                          <p className="truncate text-[10.5px] font-medium text-accent">
+                          <p className="truncate text-[11px] font-medium text-accent">
                             {item.note}
                           </p>
                         ) : song.metadata.artist ? (
@@ -243,7 +243,7 @@ export function ResizableSongSidebar({
                     </div>
 
                     {song.metadata.tuning && (
-                      <span className="shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[10px] text-ink-secondary ring-1 ring-border-subtle">
+                      <span className="shrink-0 text-[11px] font-medium text-ink-secondary">
                         {song.metadata.tuning}
                       </span>
                     )}
@@ -310,7 +310,7 @@ export function ResizableSongSidebar({
             className="min-h-0 flex-1 overflow-y-auto"
             style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
           >
-            <div className="border-b border-border-subtle px-3 py-1 text-[10.5px] font-medium text-ink-muted tabular-nums">
+            <div className="border-b border-border-subtle px-3 py-1 text-[11px] font-medium text-ink-muted tabular-nums">
               {filteredSongs.length} {filteredSongs.length === 1 ? 'song' : 'songs'}
             </div>
 
@@ -321,7 +321,7 @@ export function ResizableSongSidebar({
                   <button
                     type="button"
                     onClick={clearFilters}
-                    className="mt-2 rounded bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary hover:bg-surface-hover"
+                    className="mt-2 rounded-md bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary hover:bg-surface-hover"
                   >
                     Clear filters
                   </button>

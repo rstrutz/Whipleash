@@ -193,7 +193,7 @@ export function TagInput({
         {value.map((tag) => (
           <span
             key={tag.toLowerCase()}
-            className="inline-flex items-center gap-1 rounded bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle"
+            className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle"
           >
             <span>{tag}</span>
             <button
@@ -203,7 +203,7 @@ export function TagInput({
                 removeTag(tag);
               }}
               aria-label={`Remove tag ${tag}`}
-              className="rounded-sm text-ink-secondary transition-colors hover:text-ink-primary"
+              className="rounded-md text-ink-secondary transition-colors hover:text-ink-primary"
             >
               <X className="h-3 w-3" />
             </button>
@@ -286,7 +286,7 @@ export function TagInput({
                 }`}
               >
                 <span>{suggestion}</span>
-                <span className="text-[10px] text-ink-muted">existing</span>
+                <span className="text-[11px] text-ink-muted">existing</span>
               </button>
             </li>
           ))}

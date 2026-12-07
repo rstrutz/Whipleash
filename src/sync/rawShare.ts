@@ -22,7 +22,7 @@ export function triggerBlobDownload(blob: Blob, fileName: string): void {
 
 /**
  * Tier 2 — Direct Raw File Sharing:
- * Checks local blob presence strictly by primary key (`Audit A1`), throwing a
+ * Checks local blob presence by primary key, throwing a
  * friendly "Download from cloud first" error when `remote-only` or uncached.
  * Uses `navigator.share({ files: [file] })` when supported, falling back to `<a download>`.
  */

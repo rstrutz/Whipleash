@@ -41,7 +41,7 @@ const KNOWN_BLOCK_TYPE_SET = new Set<string>(KNOWN_SONG_BLOCK_TYPES);
 const CANONICAL_PITCH_SET = new Set<string>(CANONICAL_PITCHES);
 
 // ---------------------------------------------------------------------------
-// Cloud DTO & Envelope Contracts (Strictly V2-Native, schemaVersion: 2)
+// Cloud DTO & Envelope Contracts (V2-native, schemaVersion: 2)
 // ---------------------------------------------------------------------------
 
 export type RemoteFolderDTO = Omit<Folder, 'localDirty'>;

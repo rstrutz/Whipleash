@@ -20,7 +20,7 @@ export const TEXT_SCALE_CLASSES: Record<
   sm: { lyric: 'text-xs leading-relaxed', chord: 'text-[11px]', chip: 'text-xs' },
   md: { lyric: 'text-sm leading-relaxed', chord: 'text-xs', chip: 'text-sm' },
   lg: { lyric: 'text-base leading-relaxed', chord: 'text-sm', chip: 'text-base' },
-  xl: { lyric: 'text-lg leading-relaxed', chord: 'text-base', chip: 'text-lg' },
+  xl: { lyric: 'text-xl leading-relaxed', chord: 'text-base', chip: 'text-xl' },
 };
 
 export function clampScoreScale(value: number, fallback = 1.0): number {

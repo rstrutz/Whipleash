@@ -218,7 +218,7 @@ function buildSectionSummarySuffix(
 
 /**
  * Tier 3 — English-Only Plain-Text Setlist Designer Formatter:
- * - Strictly English labels (`1 song` / `8 songs`, `50 min`, `Capo 2`, `Tuning switch`)
+ * - English labels (`1 song` / `8 songs`, `50 min`, `Capo 2`, `Tuning switch`)
  * - Verbatim user divider labels (with optional `---` dashes)
  * - Pitch spelling for Key & Starting Note honoring `whipleash:chordNotation`
  * - Duplicate-safe per-item field overrides (`itemOverrides[item.id]`)

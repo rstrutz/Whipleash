@@ -131,11 +131,11 @@ export function QuickSearchModal() {
       aria-label="Quick Search"
       data-testid="quick-search-overlay"
       onClick={closeQuickSearch}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 px-4 pt-[12dvh] backdrop-blur-xs light:bg-zinc-950/45"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-scrim px-4 pt-[12dvh]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[70dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-1 text-ink-primary shadow-2xl"
+        className="modal-panel-enter flex max-h-[70dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface-1 text-ink-primary shadow-2xl"
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-border-subtle px-3.5 py-2.5">
           <Search className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
@@ -197,7 +197,7 @@ export function QuickSearchModal() {
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="truncate text-[13.5px] font-medium">{song.title}</span>
+                          <span className="truncate text-sm font-medium">{song.title}</span>
                           {song.metadata.artist && (
                             <span className="truncate text-xs text-ink-secondary">
                               · {song.metadata.artist}
@@ -209,7 +209,7 @@ export function QuickSearchModal() {
                             {song.tags.map((tag) => (
                               <span
                                 key={tag.toLowerCase()}
-                                className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-secondary"
+                                className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] text-ink-secondary"
                               >
                                 #{tag}
                               </span>
@@ -220,23 +220,23 @@ export function QuickSearchModal() {
 
                       <div className="flex shrink-0 items-center gap-1.5">
                         {fromSetlistId && firstItemIdBySongId.has(song.id) && (
-                          <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent ring-1 ring-accent-border">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent ring-1 ring-accent-border">
                             <ListMusic className="h-2.5 w-2.5" />
                             <span>In set</span>
                           </span>
                         )}
                         {song.metadata.tuning && (
-                          <span className="rounded bg-canvas px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle">
+                          <span className="rounded-md bg-canvas px-1.5 py-0.5 text-[11px] text-ink-secondary ring-1 ring-border-subtle">
                             {song.metadata.tuning}
                           </span>
                         )}
                         {folder ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-canvas px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-canvas px-1.5 py-0.5 text-[11px] text-ink-secondary ring-1 ring-border-subtle">
                             <FolderIconGlyph icon={folder.icon} className="h-2.5 w-2.5 text-accent" />
                             <span className="max-w-[70px] truncate">{folder.name}</span>
                           </span>
                         ) : (
-                          <span className="text-[10.5px] text-ink-muted">Unfiled</span>
+                          <span className="text-[11px] text-ink-muted">Unfiled</span>
                         )}
                       </div>
                     </button>

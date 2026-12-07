@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Archive, CheckCircle2, Info, Loader2 } from 'lucide-react';
+import { AlertTriangle, Archive, Info, Loader2 } from 'lucide-react';
 import { useFolders } from '../db/hooks';
 import { formatFileSize } from '../db/media';
 import {
@@ -111,7 +111,7 @@ function ImportPreviewModalContent({
             type="button"
             onClick={onClose}
             disabled={importing}
-            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[32px]"
           >
             Cancel
           </button>
@@ -121,7 +121,7 @@ function ImportPreviewModalContent({
               data-testid="import-bundle-confirm-btn"
               disabled={importing}
               onClick={() => void handleImport()}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-4 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-50 md:min-h-[34px]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-4 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-50 md:min-h-[32px]"
             >
               {importing ? (
                 <>
@@ -129,10 +129,7 @@ function ImportPreviewModalContent({
                   <span>Importing…</span>
                 </>
               ) : (
-                <>
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>Import into Library</span>
-                </>
+                <span>Import into Library</span>
               )}
             </button>
           )}
@@ -169,18 +166,18 @@ function ImportPreviewModalContent({
           <div className="rounded-lg border border-border-subtle bg-canvas p-3.5">
             <div className="flex items-start gap-2.5">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-accent">
-                <Archive className="h-4.5 w-4.5" />
+                <Archive className="h-4 w-4" />
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <h3 className="truncate text-sm font-semibold text-ink-primary">
                     {parsed.manifest.title}
                   </h3>
-                  <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent ring-1 ring-accent-border">
+                  <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-accent ring-1 ring-accent-border">
                     {parsed.manifest.kind} bundle
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-ink-secondary">
+                <p className="mt-1 text-xs text-ink-secondary tabular-nums">
                   {parsed.manifest.counts.folders > 0 && `${parsed.manifest.counts.folders} folder · `}
                   {parsed.manifest.counts.songs}{' '}
                   {parsed.manifest.counts.songs === 1 ? 'song' : 'songs'}
@@ -194,7 +191,7 @@ function ImportPreviewModalContent({
             </div>
 
             {parsed.manifest.skippedAudio && (
-              <p className="mt-2.5 rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5 text-[11px] text-ink-secondary">
+              <p className="mt-2.5 rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1.5 text-[11px] text-ink-secondary">
                 Sender skipped audio tracks to keep this bundle compact; PDFs, scores, cover art,
                 and chords are included.
               </p>

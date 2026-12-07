@@ -136,14 +136,14 @@ export function SortableBlockCard({
 
         <span
           title={label}
-          className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 ${badgeClass}`}
+          className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ${badgeClass}`}
         >
           <Icon className="h-3 w-3" />
           <span className="hidden sm:inline">{label}</span>
         </span>
 
         {isUnknown || readOnly ? (
-          <span className="min-w-0 flex-1 truncate px-1.5 py-0.5 text-[13px] font-semibold text-ink-primary">
+          <span className="min-w-0 flex-1 truncate px-1.5 py-0.5 text-sm font-semibold text-ink-primary">
             {block.title || defaultLabel}
           </span>
         ) : (
@@ -162,7 +162,7 @@ export function SortableBlockCard({
             }}
             placeholder={defaultLabel}
             aria-label="Element title"
-            className="min-w-[80px] flex-1 truncate rounded bg-transparent px-1.5 py-0.5 text-[13px] font-medium text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base"
+            className="min-w-[80px] flex-1 truncate rounded-md bg-transparent px-1.5 py-0.5 text-sm font-medium text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base"
           />
         )}
 

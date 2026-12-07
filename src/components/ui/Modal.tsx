@@ -207,7 +207,7 @@ export function Modal({
         top: `${viewport.offsetTop}px`,
         height: `${viewport.height}px`,
       }}
-      className={`fixed inset-x-0 z-50 flex justify-center bg-black/70 backdrop-blur-xs light:bg-zinc-950/45 ${
+      className={`fixed inset-x-0 z-50 flex justify-center bg-scrim ${
         mobileSheet
           ? 'items-end p-0 md:items-center md:p-4'
           : 'items-center p-4'
@@ -218,32 +218,38 @@ export function Modal({
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         style={{ maxHeight: `${maxPanelHeight}px` }}
-        className={`flex w-full flex-col overflow-hidden border border-border-subtle bg-surface-1 text-ink-primary shadow-2xl focus:outline-none ${SIZE_CLASSES[size]} ${
+        className={`modal-panel-enter flex w-full flex-col overflow-hidden border border-border-subtle bg-surface-1 text-ink-primary shadow-2xl focus:outline-none ${SIZE_CLASSES[size]} ${
           mobileSheet
-            ? 'rounded-t-2xl border-b-0 md:rounded-xl md:border-b'
+            ? 'rounded-t-xl border-b-0 md:rounded-xl md:border-b'
             : 'rounded-xl'
         }`}
       >
         {/* Header */}
-        <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border-subtle px-4 py-3 sm:px-5">
-          <div className="min-w-0 pt-0.5">
-            <h2 id={titleId} className="truncate text-sm font-semibold text-ink-primary">
+        <div className="shrink-0 border-b border-border-subtle px-4 py-3 sm:px-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2
+              id={titleId}
+              className="min-w-0 text-balance truncate text-sm font-semibold text-ink-primary"
+            >
               {title}
             </h2>
-            {description && (
-              <p id={descId} className="mt-0.5 text-xs leading-relaxed text-ink-secondary">
-                {description}
-              </p>
-            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={`Close ${title}`}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-8 md:w-8"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={`Close ${title}`}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-8 md:w-8"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {description && (
+            <p
+              id={descId}
+              className="mt-0.5 text-pretty text-xs leading-relaxed text-ink-secondary tabular-nums"
+            >
+              {description}
+            </p>
+          )}
         </div>
 
         {/* Scrollable Body */}

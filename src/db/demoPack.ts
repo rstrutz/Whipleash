@@ -54,7 +54,7 @@ export const DEMO_MEDIA_ASSETS: readonly DemoMediaAssetSpec[] = [
     publicPath: '/demo-assets/cello-suite-prelude.mxl',
     fileName: 'cello-suite-prelude.mxl',
     mimeType: 'application/vnd.recordare.musicxml',
-    fallbackSize: 2464,
+    fallbackSize: 2465,
   },
   {
     mediaId: DEMO_MEDIA_IDS.bachCover,

@@ -3,25 +3,14 @@ import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
-  Archive,
   Check,
   ChevronDown,
   ChevronRight,
-  Cloud,
-  CloudDownload,
-  Download,
   FolderSync,
-  Home,
-  Library,
   Loader2,
-  LogOut,
   Moon,
   RefreshCw,
-  RotateCcw,
-  ShieldCheck,
   Sun,
-  Trash2,
-  Upload,
 } from 'lucide-react';
 import { db } from '../db';
 import { useBinCount, useDemoContentSummary } from '../db/hooks';
@@ -419,12 +408,12 @@ export function SettingsPage() {
       setConnectMessage(null);
       setOverrideNotice({
         kind: 'success',
-        message: 'Custom OAuth overrides saved.',
+        message: 'Custom sync keys saved.',
       });
     } catch (err) {
       setOverrideNotice({
         kind: 'error',
-        message: formatUserError(err, 'Failed to save OAuth overrides.'),
+        message: formatUserError(err, 'Failed to save custom sync keys.'),
       });
     } finally {
       setSavingOverrides(false);
@@ -442,12 +431,12 @@ export function SettingsPage() {
       setConnectMessage(null);
       setOverrideNotice({
         kind: 'success',
-        message: 'Custom OAuth overrides cleared. Using app defaults.',
+        message: 'Custom sync keys cleared. Using app defaults.',
       });
     } catch (err) {
       setOverrideNotice({
         kind: 'error',
-        message: formatUserError(err, 'Failed to clear OAuth overrides.'),
+        message: formatUserError(err, 'Failed to clear custom sync keys.'),
       });
     } finally {
       setSavingOverrides(false);
@@ -635,10 +624,10 @@ export function SettingsPage() {
         }}
       >
         <div className="mx-auto w-full max-w-3xl">
-          <h1 className="text-sm font-semibold text-ink-primary sm:text-base">
+          <h1 className="text-balance text-sm font-semibold text-ink-primary sm:text-base">
             Settings &amp; Sync
           </h1>
-          <p className="text-xs text-ink-secondary">
+          <p className="text-pretty text-xs text-ink-secondary">
             Theme, start page, cloud sync, offline storage, and backups.
           </p>
         </div>
@@ -662,11 +651,11 @@ export function SettingsPage() {
             <div className="border-b border-border-subtle px-4 py-3.5 sm:px-5">
               <h2
                 id="settings-appearance-heading"
-                className="text-sm font-semibold text-ink-primary"
+                className="text-balance text-sm font-semibold text-ink-primary"
               >
                 Appearance &amp; Navigation
               </h2>
-              <p className="mt-0.5 text-xs text-ink-secondary">
+              <p className="mt-0.5 text-pretty text-xs text-ink-secondary">
                 Dark Studio for practice rooms and stages, Outdoor Light for direct sunlight.
               </p>
             </div>
@@ -684,7 +673,7 @@ export function SettingsPage() {
                   role="radiogroup"
                   aria-label="Color theme"
                   data-testid="settings-theme-group"
-                  className="inline-flex shrink-0 rounded-md border border-border-subtle bg-canvas p-0.5"
+                  className="inline-flex shrink-0 rounded-lg border border-border-subtle bg-canvas p-0.5"
                 >
                   <button
                     type="button"
@@ -692,7 +681,7 @@ export function SettingsPage() {
                     aria-checked={theme === 'dark'}
                     data-testid="settings-theme-dark"
                     onClick={() => setTheme('dark')}
-                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       theme === 'dark'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -707,7 +696,7 @@ export function SettingsPage() {
                     aria-checked={theme === 'light'}
                     data-testid="settings-theme-light"
                     onClick={() => setTheme('light')}
-                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       theme === 'light'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -734,7 +723,7 @@ export function SettingsPage() {
                   data-testid="settings-follow-os-theme"
                   checked={followSystem}
                   onChange={(e) => setFollowSystem(e.target.checked)}
-                  className="h-4 w-4 shrink-0 accent-amber-600"
+                  className="h-4 w-4 shrink-0 accent-[var(--accent-bg)]"
                 />
               </label>
 
@@ -745,7 +734,7 @@ export function SettingsPage() {
                   role="radiogroup"
                   aria-label="Default Start Page"
                   data-testid="settings-default-route-toggle"
-                  className="inline-flex shrink-0 rounded-md border border-border-subtle bg-canvas p-0.5"
+                  className="inline-flex shrink-0 rounded-lg border border-border-subtle bg-canvas p-0.5"
                 >
                   <button
                     type="button"
@@ -753,13 +742,12 @@ export function SettingsPage() {
                     aria-checked={defaultRoute === 'home'}
                     data-testid="settings-default-route-home"
                     onClick={() => setDefaultRoute('home')}
-                    className={`inline-flex min-h-[44px] items-center gap-1 rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       defaultRoute === 'home'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
                     }`}
                   >
-                    <Home className="h-3.5 w-3.5" />
                     <span>Home</span>
                   </button>
                   <button
@@ -768,13 +756,12 @@ export function SettingsPage() {
                     aria-checked={defaultRoute === 'library'}
                     data-testid="settings-default-route-library"
                     onClick={() => setDefaultRoute('library')}
-                    className={`inline-flex min-h-[44px] items-center gap-1 rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       defaultRoute === 'library'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
                     }`}
                   >
-                    <Library className="h-3.5 w-3.5" />
                     <span>Library</span>
                   </button>
                 </div>
@@ -792,7 +779,7 @@ export function SettingsPage() {
                   role="radiogroup"
                   aria-label="Chord notation"
                   data-testid="settings-chord-notation-toggle"
-                  className="inline-flex shrink-0 rounded-md border border-border-subtle bg-canvas p-0.5"
+                  className="inline-flex shrink-0 rounded-lg border border-border-subtle bg-canvas p-0.5"
                 >
                   <button
                     type="button"
@@ -800,7 +787,7 @@ export function SettingsPage() {
                     aria-checked={chordNotation === 'intl'}
                     data-testid="settings-notation-intl"
                     onClick={() => setChordNotation('intl')}
-                    className={`inline-flex min-h-[44px] items-center gap-1 rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       chordNotation === 'intl'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -814,7 +801,7 @@ export function SettingsPage() {
                     aria-checked={chordNotation === 'euro'}
                     data-testid="settings-notation-euro"
                     onClick={() => setChordNotation('euro')}
-                    className={`inline-flex min-h-[44px] items-center gap-1 rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       chordNotation === 'euro'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -832,31 +819,29 @@ export function SettingsPage() {
             aria-labelledby="settings-cloud-sync-heading"
             className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-4 py-3.5 sm:px-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-border-subtle px-4 py-3.5 sm:px-5">
               <div>
                 <h2
                   id="settings-cloud-sync-heading"
-                  className="text-sm font-semibold text-ink-primary"
+                  className="text-balance text-sm font-semibold text-ink-primary"
                 >
                   Cloud Sync
                 </h2>
-                <p className="mt-0.5 text-xs text-ink-secondary">
-                  Sync directly from your browser to your own Dropbox or Google Drive.
+                <p className="mt-0.5 text-pretty text-xs text-ink-secondary">
+                  Sync your library with your own Dropbox or Google Drive.
                 </p>
               </div>
 
               <span
                 data-testid="settings-sync-badge"
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${
+                className={`text-xs font-medium ${
                   !isOnline
-                    ? 'bg-surface-2 text-ink-secondary ring-border-subtle'
-                    : isSyncing
-                      ? 'bg-accent-soft text-accent ring-accent-border'
-                      : reconnectNeeded
-                        ? 'bg-accent-soft text-accent ring-accent-border'
-                        : isConnected
-                          ? 'bg-success-soft text-success ring-success-border'
-                          : 'bg-surface-2 text-ink-secondary ring-border-subtle'
+                    ? 'text-ink-muted'
+                    : isSyncing || reconnectNeeded
+                      ? 'text-accent'
+                      : isConnected
+                        ? 'text-success'
+                        : 'text-ink-muted'
                 }`}
               >
                 {!isOnline
@@ -921,10 +906,7 @@ export function SettingsPage() {
                           <span>Connecting Dropbox…</span>
                         </>
                       ) : (
-                        <>
-                          <Cloud className="h-3.5 w-3.5" />
-                          <span>Connect Dropbox</span>
-                        </>
+                        <span>Connect Dropbox</span>
                       )}
                     </button>
                   </div>
@@ -1004,7 +986,7 @@ export function SettingsPage() {
                         type="button"
                         onClick={() => void handleReconnectActive()}
                         disabled={!isOnline || connectingProvider !== null}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${connectingProvider ? 'animate-spin' : ''}`}
@@ -1016,7 +998,7 @@ export function SettingsPage() {
                         type="button"
                         onClick={() => void syncNow('manual')}
                         disabled={!isOnline || isSyncing}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px]"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                         <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
@@ -1028,7 +1010,7 @@ export function SettingsPage() {
                         type="button"
                         onClick={() => void handleReconnectActive()}
                         disabled={!isOnline || connectingProvider !== null}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-45 md:min-h-[34px]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-45 md:min-h-[36px]"
                       >
                         <span>Refresh Session</span>
                       </button>
@@ -1041,9 +1023,8 @@ export function SettingsPage() {
                         setSwitchError(null);
                         setSwitchModalOpen(true);
                       }}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger md:min-h-[34px]"
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger md:min-h-[36px]"
                     >
-                      <LogOut className="h-3.5 w-3.5" />
                       <span>Disconnect / Switch Account</span>
                     </button>
                   </div>
@@ -1073,9 +1054,9 @@ export function SettingsPage() {
                   data-testid="advanced-oauth-toggle"
                   aria-expanded={advancedOpen}
                   onClick={() => setAdvancedOpen((prev) => !prev)}
-                  className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary md:min-h-[38px]"
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary md:min-h-[36px]"
                 >
-                  <span>Advanced / Self-Hosting (Custom OAuth Keys)</span>
+                  <span>Advanced / Self-Hosting</span>
                   {advancedOpen ? (
                     <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" />
                   ) : (
@@ -1119,7 +1100,7 @@ export function SettingsPage() {
                         htmlFor="override-google-client-id"
                         className="block text-xs font-medium text-ink-primary"
                       >
-                        Google OAuth Web Client ID
+                        Google Web Client ID
                         {envDefaults.googleClientId && (
                           <span className="ml-1.5 text-[11px] font-normal text-ink-secondary">
                             (env default pre-configured)
@@ -1144,9 +1125,8 @@ export function SettingsPage() {
                         data-testid="save-oauth-override-btn"
                         onClick={() => void handleSaveOverrides()}
                         disabled={savingOverrides}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[34px]"
+                        className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[32px]"
                       >
-                        <Check className="h-3.5 w-3.5" />
                         <span>Save Override</span>
                       </button>
 
@@ -1155,7 +1135,7 @@ export function SettingsPage() {
                         data-testid="clear-oauth-override-btn"
                         onClick={() => void handleClearOverrides()}
                         disabled={savingOverrides}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-ink-primary disabled:opacity-50 md:min-h-[34px]"
+                        className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-ink-primary disabled:opacity-50 md:min-h-[32px]"
                       >
                         <span>Clear Override</span>
                       </button>
@@ -1194,27 +1174,24 @@ export function SettingsPage() {
             aria-labelledby="settings-storage-heading"
             className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-4 py-3.5 sm:px-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-border-subtle px-4 py-3.5 sm:px-5">
               <div>
                 <h2
                   id="settings-storage-heading"
-                  className="text-sm font-semibold text-ink-primary"
+                  className="text-balance text-sm font-semibold text-ink-primary"
                 >
                   Storage &amp; Offline Health
                 </h2>
-                <p className="mt-0.5 text-xs text-ink-secondary">
+                <p className="mt-0.5 text-pretty text-xs text-ink-secondary">
                   Local offline storage on this device and cached sheet music and audio.
                 </p>
               </div>
 
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${
-                  persistentStorage === 'granted'
-                    ? 'bg-success-soft text-success ring-success-border'
-                    : 'bg-surface-2 text-ink-secondary ring-border-subtle'
+                className={`text-xs font-medium ${
+                  persistentStorage === 'granted' ? 'text-success' : 'text-ink-muted'
                 }`}
               >
-                <ShieldCheck className="h-3 w-3" />
                 {persistentStorage === 'granted'
                   ? 'Persistent Storage'
                   : persistentStorage === 'denied'
@@ -1236,14 +1213,14 @@ export function SettingsPage() {
                   role="radiogroup"
                   aria-label="Offline Media Cache mode"
                   data-testid="media-cache-mode-toggle"
-                  className="inline-flex shrink-0 rounded-md border border-border-subtle bg-canvas p-0.5"
+                  className="inline-flex shrink-0 rounded-lg border border-border-subtle bg-canvas p-0.5"
                 >
                   <button
                     type="button"
                     role="radio"
                     aria-checked={mediaCacheMode === 'auto'}
                     onClick={() => void handleMediaCacheModeChange('auto')}
-                    className={`min-h-[44px] rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`min-h-[44px] rounded-md px-3 py-1 text-xs font-medium tabular-nums transition-colors md:min-h-[32px] md:px-2.5 ${
                       mediaCacheMode === 'auto'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -1256,7 +1233,7 @@ export function SettingsPage() {
                     role="radio"
                     aria-checked={mediaCacheMode === 'on-demand'}
                     onClick={() => void handleMediaCacheModeChange('on-demand')}
-                    className={`min-h-[44px] rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`min-h-[44px] rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       mediaCacheMode === 'on-demand'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -1304,9 +1281,8 @@ export function SettingsPage() {
                     type="button"
                     onClick={() => void syncNow('manual')}
                     disabled={!isOnline || !isConnected || isSyncing}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px]"
+                    className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px]"
                   >
-                    <CloudDownload className="h-3.5 w-3.5 text-ink-secondary" />
                     <span>Download Pending Media</span>
                   </button>
 
@@ -1314,7 +1290,7 @@ export function SettingsPage() {
                     type="button"
                     onClick={() => void handleCleanupUnused()}
                     disabled={cleaningUp}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[34px]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[32px]"
                   >
                     {cleaningUp && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     <span>Clean Up Unused Media</span>
@@ -1324,11 +1300,11 @@ export function SettingsPage() {
                     type="button"
                     data-testid="settings-bin-btn"
                     onClick={openBin}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[32px]"
                   >
                     <span>Open Bin</span>
                     {binCount > 0 && (
-                      <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent tabular-nums">
+                      <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent tabular-nums">
                         {binCount}
                       </span>
                     )}
@@ -1338,7 +1314,7 @@ export function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => void requestPersistentStorage()}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary md:min-h-[34px]"
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary md:min-h-[32px]"
                     >
                       <span>Request Persistence</span>
                     </button>
@@ -1409,9 +1385,8 @@ export function SettingsPage() {
                         data-testid="settings-soundfont-clear-btn"
                         disabled={soundfontBusy !== null}
                         onClick={() => void handleClearSoundfont()}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 md:min-h-[32px]"
+                        className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 md:min-h-[32px]"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
                         <span>Clear</span>
                       </button>
                     )}
@@ -1456,9 +1431,8 @@ export function SettingsPage() {
                         data-testid="settings-install-app-btn"
                         disabled={installingPwa}
                         onClick={() => void handleInstallApp()}
-                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[34px]"
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[32px]"
                       >
-                        <Download className="h-3.5 w-3.5" />
                         <span>{installingPwa ? 'Installing…' : 'Install App'}</span>
                       </button>
                     )}
@@ -1479,7 +1453,7 @@ export function SettingsPage() {
                 <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-ink-primary">Sample Songs</p>
-                    <p className="mt-0.5 text-[11px] text-ink-secondary">
+                    <p className="mt-0.5 text-[11px] text-ink-secondary tabular-nums">
                       {demoSummary?.hasDemoContent
                         ? `${demoSummary.demoSongCount} sample ${demoSummary.demoSongCount === 1 ? 'song' : 'songs'} installed. Clearing removes only sample items and skips the Bin.`
                         : 'Sample songs cleared. Restore them anytime.'}
@@ -1493,7 +1467,7 @@ export function SettingsPage() {
                         data-testid="settings-clear-demo-btn"
                         disabled={demoBusy !== null}
                         onClick={() => void handleClearDemoClick()}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[34px]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[32px]"
                       >
                         {demoBusy === 'clear' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                         <span>Clear Sample Songs</span>
@@ -1506,13 +1480,9 @@ export function SettingsPage() {
                         data-testid="settings-restore-demo-btn"
                         disabled={demoBusy !== null}
                         onClick={() => void handleRestoreDemoClick()}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[34px]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[32px]"
                       >
-                        {demoBusy === 'restore' ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <RotateCcw className="h-3.5 w-3.5" />
-                        )}
+                        {demoBusy === 'restore' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                         <span>Restore Sample Songs</span>
                       </button>
                     )}
@@ -1535,7 +1505,7 @@ export function SettingsPage() {
                       <button
                         type="button"
                         onClick={() => setConfirmSyncedDemoClear(false)}
-                        className="min-h-[44px] rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary md:min-h-[30px]"
+                        className="min-h-[44px] rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary md:min-h-[32px]"
                       >
                         Cancel
                       </button>
@@ -1543,7 +1513,7 @@ export function SettingsPage() {
                         type="button"
                         data-testid="settings-confirm-clear-demo-btn"
                         onClick={() => void executeClearDemoContent()}
-                        className="min-h-[44px] rounded-md bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500 md:min-h-[30px]"
+                        className="min-h-[44px] rounded-md bg-danger-bg px-2.5 py-1 text-xs font-semibold text-danger-fg hover:bg-danger-bg-hover md:min-h-[32px]"
                       >
                         Confirm Clear
                       </button>
@@ -1608,11 +1578,11 @@ export function SettingsPage() {
             <div className="border-b border-border-subtle px-4 py-3.5 sm:px-5">
               <h2
                 id="settings-backup-heading"
-                className="text-sm font-semibold text-ink-primary"
+                className="text-balance text-sm font-semibold text-ink-primary"
               >
                 Local Backup &amp; Restore
               </h2>
-              <p className="mt-0.5 text-xs text-ink-secondary">
+              <p className="mt-0.5 text-pretty text-xs text-ink-secondary">
                 Export or restore your songbook and cached media as a portable{' '}
                 <code className="text-ink-primary">.zip</code> archive.
               </p>
@@ -1627,10 +1597,10 @@ export function SettingsPage() {
                 >
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
                   <div>
-                    <p className="font-semibold">
+                    <p className="font-semibold tabular-nums">
                       Large backup (~{formatFileSize(backupPreflight.totalBytes)})
                     </p>
-                    <p className="mt-0.5 text-[11px] text-ink-secondary">
+                    <p className="mt-0.5 text-[11px] text-ink-secondary tabular-nums">
                       Exceeds the recommended {formatFileSize(backupPreflight.warnBytes)} browser ZIP
                       guideline. You can export the full archive or skip large audio files (~
                       {formatFileSize(backupPreflight.nonAudioBytes)} without audio).
@@ -1639,13 +1609,13 @@ export function SettingsPage() {
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
                   type="button"
                   data-testid="export-full-backup-btn"
                   onClick={() => void handleExportZip(false)}
                   disabled={exportingZip}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
                 >
                   {exportingZip ? (
                     <>
@@ -1653,10 +1623,7 @@ export function SettingsPage() {
                       <span>Building ZIP…</span>
                     </>
                   ) : (
-                    <>
-                      <Archive className="h-3.5 w-3.5 text-ink-secondary" />
-                      <span>Export Full Backup (.zip)</span>
-                    </>
+                    <span>Export Full Backup (.zip)</span>
                   )}
                 </button>
 
@@ -1666,7 +1633,7 @@ export function SettingsPage() {
                     data-testid="export-no-audio-backup-btn"
                     onClick={() => void handleExportZip(true)}
                     disabled={exportingZip}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
                   >
                     <span>Export Without Large Audio</span>
                   </button>
@@ -1676,9 +1643,8 @@ export function SettingsPage() {
                   type="button"
                   data-testid="restore-backup-btn"
                   onClick={() => restoreInputRef.current?.click()}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[36px]"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[36px]"
                 >
-                  <Upload className="h-3.5 w-3.5 text-ink-secondary" />
                   <span>Restore Backup (.zip)</span>
                 </button>
 
@@ -1686,7 +1652,9 @@ export function SettingsPage() {
                   type="button"
                   data-testid="settings-import-share-btn"
                   onClick={() => importShareInputRef.current?.click()}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[36px]"
+                  className={`inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[36px] ${
+                    !(backupPreflight && backupPreflight.audioMediaCount > 0) ? 'sm:col-span-2' : ''
+                  }`}
                 >
                   <span>Import Shared Bundle (.whipleash.zip)</span>
                 </button>
@@ -1776,7 +1744,7 @@ export function SettingsPage() {
                 type="button"
                 onClick={closeSwitchModal}
                 disabled={switchingAccount !== null}
-                className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[34px]"
+                className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[32px]"
               >
                 Cancel
               </button>
@@ -1826,9 +1794,8 @@ export function SettingsPage() {
                   type="button"
                   onClick={() => void handleExportZip(false)}
                   disabled={exportingZip || switchingAccount !== null}
-                  className="inline-flex shrink-0 items-center gap-1 font-semibold text-accent hover:opacity-85 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center font-semibold text-accent hover:opacity-85 disabled:opacity-50"
                 >
-                  <Archive className="h-3 w-3" />
                   <span>{exportingZip ? 'Exporting…' : 'Export .zip Backup'}</span>
                 </button>
               </div>
@@ -1838,7 +1805,7 @@ export function SettingsPage() {
                 data-testid="switch-option-clear-btn"
                 onClick={() => void handleSwitchClearLocal()}
                 disabled={switchingAccount !== null}
-                className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50 md:min-h-[36px]"
+                className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-danger-bg px-3 py-1.5 text-xs font-semibold text-danger-fg transition-colors hover:bg-danger-bg-hover disabled:opacity-50 md:min-h-[36px]"
               >
                 {switchingAccount === 'clear' ? (
                   <>

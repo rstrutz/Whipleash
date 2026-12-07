@@ -181,7 +181,7 @@ export async function runSeed(options: SeedOptions = {}): Promise<void> {
 
 /**
  * Self-heals unfetched `sample-media-*` blobs on the next online visit without
- * ever calling `mediaBlobs.toArray()` (strictly uses `primaryKeys()`).
+ * ever calling `mediaBlobs.toArray()` (uses `primaryKeys()` only).
  */
 export async function hydrateMissingDemoMedia(
   options: SeedOptions = {},

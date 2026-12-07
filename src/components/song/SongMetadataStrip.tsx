@@ -261,7 +261,7 @@ export function SongMetadataEditorBody({
       {/* Song Cover Art Control (<= 30 KB Safari-Safe Pipeline) */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-1 p-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border-subtle bg-canvas text-ink-muted">
+          <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-canvas text-ink-muted">
             {coverUrl ? (
               <img
                 src={coverUrl}
@@ -271,6 +271,10 @@ export function SongMetadataEditorBody({
             ) : (
               <ImagePlus className="h-5 w-5" />
             )}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/10 light:ring-black/10"
+            />
           </div>
           <div>
             <p className="text-xs font-semibold text-ink-primary">Cover Art</p>
@@ -487,7 +491,7 @@ export function SongMetadataEditorBody({
                 setTapFlash(true);
                 window.setTimeout(() => setTapFlash(false), 110);
               }}
-              className={`inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-3 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[34px] md:px-2.5 ${
+              className={`inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:px-2.5 ${
                 tapFlash
                   ? 'bg-accent-bg text-accent-fg'
                   : 'bg-accent-soft text-accent ring-1 ring-accent-border hover:opacity-90'
@@ -502,7 +506,7 @@ export function SongMetadataEditorBody({
                 onClick={onOpenMetronomeOptions}
                 title="Metronome options"
                 aria-label="Metronome options"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[34px] md:min-w-0 md:px-2"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:min-w-0 md:px-2"
               >
                 <Gauge className="h-4 w-4 shrink-0 text-accent md:h-3.5 md:w-3.5" />
                 <span>Options</span>
@@ -864,12 +868,18 @@ export function SongMetadataStrip({
       <div className="flex items-center justify-between gap-3 px-4 py-2 md:px-6">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-secondary">
           {coverUrl && (
-            <img
-              src={coverUrl}
-              alt={`${song.title} cover`}
-              data-testid="song-cover-thumbnail"
-              className="mr-1.5 h-8 w-8 shrink-0 rounded-md object-cover ring-1 ring-inset ring-border-subtle"
-            />
+            <span className="relative mr-1.5 h-8 w-8 shrink-0 overflow-hidden rounded-md bg-surface-2">
+              <img
+                src={coverUrl}
+                alt={`${song.title} cover`}
+                data-testid="song-cover-thumbnail"
+                className="h-full w-full object-cover"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/10 light:ring-black/10"
+              />
+            </span>
           )}
 
           {hasAnyPopulatedInfo ? (

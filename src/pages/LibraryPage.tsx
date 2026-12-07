@@ -359,7 +359,7 @@ export function LibraryPage() {
                     onClick={toggle}
                     aria-label="Sort songs"
                     {...ariaProps}
-                    className="inline-flex min-h-[44px] flex-1 items-center justify-between gap-1.5 rounded-lg border border-border-subtle bg-canvas px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 sm:flex-none md:min-h-[34px] md:px-2.5"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-between gap-1.5 rounded-lg border border-border-subtle bg-canvas px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 sm:flex-none md:min-h-[36px] md:px-2.5"
                   >
                     <span className="inline-flex items-center gap-1.5">
                       <ArrowUpDown className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
@@ -378,7 +378,7 @@ export function LibraryPage() {
                 data-testid="library-filter-drawer-btn"
                 aria-expanded={filterDrawerOpen}
                 onClick={() => setFilterDrawerOpen((v) => !v)}
-                className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] md:px-2.5 ${
+                className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[36px] md:px-2.5 ${
                   filterDrawerOpen || activeFilterCount > 0
                     ? 'border-accent-border bg-accent-soft text-accent'
                     : 'border-border-subtle bg-canvas text-ink-secondary hover:bg-surface-2 hover:text-ink-primary'
@@ -387,7 +387,7 @@ export function LibraryPage() {
                 <SlidersHorizontal className="h-3.5 w-3.5" />
                 <span>Filter</span>
                 {activeFilterCount > 0 && (
-                  <span className="rounded-full bg-accent-bg px-1.5 py-0.5 text-[10px] font-semibold text-accent-fg tabular-nums leading-none">
+                  <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent tabular-nums leading-none ring-1 ring-accent-border">
                     {activeFilterCount}
                   </span>
                 )}
@@ -411,7 +411,7 @@ export function LibraryPage() {
                     onClick={toggle}
                     aria-label="New song or import"
                     {...ariaProps}
-                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px] md:min-w-0 md:px-2.5"
+                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-3 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-2 md:min-h-[36px] md:min-w-0 md:px-2.5"
                   >
                     <Plus className="h-4 w-4 stroke-[2.5] md:h-3.5 md:w-3.5" />
                     <span className="hidden sm:inline">Add</span>
@@ -571,9 +571,8 @@ export function LibraryPage() {
                   <button
                     type="button"
                     onClick={openNewSongModal}
-                    className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[38px]"
+                    className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-hover md:min-h-[36px]"
                   >
-                    <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                     <span>New Song</span>
                   </button>
                 </>
@@ -622,7 +621,7 @@ export function LibraryPage() {
             </div>
           )}
 
-          {/* Mobile Non-Floating Folders Footer Bin Link (V2-D6) */}
+          {/* Mobile Footer Bin Link */}
           {!isDesktop && (
             <div className="mt-4 px-4 pb-2">
               <button

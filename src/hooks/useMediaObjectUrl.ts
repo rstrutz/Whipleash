@@ -15,7 +15,7 @@ export interface UseMediaObjectUrlResult {
 }
 
 /**
- * Shared local media loader keyed STRICTLY on `mediaId` + local blob existence
+ * Shared local media loader keyed only on `mediaId` + local blob existence
  * (checked via primaryKeys() without loading binary buffers into RAM).
  *
  * NEVER depends on `mediaMeta?.syncStatus`, so background sync transitions

@@ -8,7 +8,7 @@ interface DemoMediaOfflineCardProps {
 }
 
 /**
- * Calm zero-crash fallback shown when a zero-precache Demo Pack media asset
+ * Fallback shown when a non-precached Demo Pack media asset
  * (`public/demo-assets/*`) has not yet been fetched into IndexedDB.
  */
 export function DemoMediaOfflineCard({ fileName }: DemoMediaOfflineCardProps) {
@@ -49,7 +49,7 @@ export function DemoMediaOfflineCard({ fileName }: DemoMediaOfflineCardProps) {
           type="button"
           onClick={() => void handleRetry()}
           disabled={downloading}
-          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[34px]"
+          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[32px]"
         >
           {downloading ? (
             <>

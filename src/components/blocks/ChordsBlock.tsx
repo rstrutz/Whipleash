@@ -28,6 +28,7 @@ import type {
 import { updateChordsBlockSections } from '../../db/mutations';
 import { useMusicPrefs } from '../../context/MusicPrefsContext';
 import { useSongTranspose } from '../../context/SongTransposeContext';
+import { useHorizontalScrollMask } from '../../hooks/useHorizontalScrollMask';
 import {
   CHORD_SUFFIX_PRESETS,
   DEFAULT_PAD_ROOTS,
@@ -158,6 +159,9 @@ export function ChordsBlock({
 
   const sectionInputRef = useRef<HTMLInputElement>(null);
   const readContainerRef = useRef<HTMLDivElement>(null);
+  const suffixStripRef = useRef<HTMLDivElement>(null);
+  const { maskStyle: suffixStripMaskStyle, handleScroll: handleSuffixStripScroll } =
+    useHorizontalScrollMask(suffixStripRef, isEditing ? activeSectionId : '');
 
   const songIdRef = useRef(song.id);
   const blockIdRef = useRef(block.id);
@@ -546,7 +550,7 @@ export function ChordsBlock({
   const renderItemChip = (item: ChordItem, applyShift: boolean) => {
     if (item.kind === 'bar') {
       return (
-        <span className="px-1 font-mono text-base font-light text-ink-muted select-none">
+        <span className="px-1 font-mono text-base font-normal text-ink-muted select-none">
           |
         </span>
       );
@@ -567,7 +571,7 @@ export function ChordsBlock({
     }
     if (item.kind === 'break') {
       return (
-        <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+        <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
           ↵
         </span>
       );
@@ -631,7 +635,7 @@ export function ChordsBlock({
                   className="space-y-2 rounded-lg bg-canvas/70 p-3 ring-1 ring-border-subtle/50"
                 >
                   <div className="flex items-center gap-2">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-accent">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-accent">
                       {section.label || 'Section'}
                     </h4>
                     {section.repeat && section.repeat > 1 && (
@@ -684,7 +688,7 @@ export function ChordsBlock({
                 >
                   <span className="max-w-[120px] truncate">{sec.label || 'Section'}</span>
                   {sec.repeat && sec.repeat > 1 && (
-                    <span className="text-[10.5px] opacity-85 tabular-nums">×{sec.repeat}</span>
+                    <span className="text-[11px] opacity-85 tabular-nums">×{sec.repeat}</span>
                   )}
                 </button>
               );
@@ -732,7 +736,7 @@ export function ChordsBlock({
                       disabled={(activeSection.repeat ?? 1) <= 1}
                       onClick={() => handleRepeatStep(-1)}
                       aria-label="Decrease section repeat"
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-ink-secondary hover:bg-surface-2 hover:text-ink-primary disabled:opacity-35 md:min-h-[32px] md:min-w-[30px]"
+                      className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center text-ink-secondary hover:bg-surface-2 hover:text-ink-primary disabled:opacity-35 md:min-h-[32px] md:min-w-[30px]"
                     >
                       <Minus className="h-3.5 w-3.5" />
                     </button>
@@ -748,7 +752,7 @@ export function ChordsBlock({
                       disabled={(activeSection.repeat ?? 1) >= 16}
                       onClick={() => handleRepeatStep(1)}
                       aria-label="Increase section repeat"
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-ink-secondary hover:bg-surface-2 hover:text-ink-primary disabled:opacity-35 md:min-h-[32px] md:min-w-[30px]"
+                      className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center text-ink-secondary hover:bg-surface-2 hover:text-ink-primary disabled:opacity-35 md:min-h-[32px] md:min-w-[30px]"
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
@@ -789,7 +793,7 @@ export function ChordsBlock({
                       onClick={() =>
                         updateActiveSection((sec) => ({ ...sec, label: preset }))
                       }
-                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary md:min-h-[28px] md:min-w-0 md:px-2 md:text-[11px]"
+                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary md:min-h-[28px] md:min-w-0 md:px-2 md:text-[11px]"
                     >
                       {preset}
                     </button>
@@ -847,19 +851,19 @@ export function ChordsBlock({
                 )}
               </div>
 
-              {/* Zero-Keyboard 2x6 Chromatic Root Pad */}
+              {/* 2x6 Chromatic Root Pad */}
               <div className="space-y-2 p-2 sm:p-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-secondary">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
                     Chromatic Root Pad ({chordNotation === 'euro' ? 'H / B' : 'B / Bb'})
                   </span>
-                  <div className="inline-flex rounded-md border border-border-subtle bg-surface-1 p-0.5 text-[11px]">
+                  <div className="inline-flex rounded-lg border border-border-subtle bg-surface-1 p-0.5 text-[11px]">
                     {(['default', 'sharp', 'flat'] as const).map((mode) => (
                       <button
                         key={mode}
                         type="button"
                         onClick={() => setPadSpelling(mode)}
-                        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded px-2 text-xs font-medium transition-colors md:min-h-[28px] md:min-w-[30px] md:text-[11px] ${
+                        className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors md:min-h-[28px] md:min-w-[30px] md:text-[11px] ${
                           padSpelling === mode
                             ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                             : 'text-ink-secondary hover:text-ink-primary'
@@ -884,7 +888,7 @@ export function ChordsBlock({
                         type="button"
                         data-testid={`chord-root-${root}`}
                         onClick={() => handleTapRoot(root)}
-                        className={`flex min-h-[44px] w-full items-center justify-center rounded-lg text-sm font-bold transition-colors active:scale-95 md:min-h-[38px] ${
+                        className={`flex min-h-[44px] w-full select-none items-center justify-center rounded-lg text-sm font-semibold transition-colors active:scale-95 md:min-h-[36px] ${
                           isActiveRoot
                             ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                             : 'bg-surface-2 text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover'
@@ -898,6 +902,9 @@ export function ChordsBlock({
 
                 {/* Horizontal-Scroll Suffix / Extension Strip */}
                 <div
+                  ref={suffixStripRef}
+                  onScroll={handleSuffixStripScroll}
+                  style={suffixStripMaskStyle}
                   data-testid="chords-suffix-strip"
                   className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 >
@@ -910,7 +917,7 @@ export function ChordsBlock({
                         data-testid={`chord-suffix-${label}`}
                         disabled={!targetChordItem}
                         onClick={() => handleTapSuffix(suffix)}
-                        className={`min-h-[44px] min-w-[44px] shrink-0 rounded-lg px-2.5 text-xs font-semibold transition-colors disabled:opacity-35 md:min-h-[32px] md:min-w-[36px] ${
+                        className={`min-h-[44px] min-w-[44px] shrink-0 select-none rounded-lg px-2.5 text-xs font-semibold transition-colors disabled:opacity-35 md:min-h-[32px] md:min-w-[36px] ${
                           active
                             ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                             : 'bg-surface-1 text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2'
@@ -929,7 +936,7 @@ export function ChordsBlock({
                     data-testid="chord-bass-toggle"
                     disabled={!targetChordItem}
                     onClick={() => setBassPickerOpen((v) => !v)}
-                    className={`min-h-[44px] min-w-[44px] rounded-lg px-2 text-xs font-semibold transition-colors disabled:opacity-35 sm:px-3 md:min-h-[32px] md:min-w-0 ${
+                    className={`min-h-[44px] min-w-[44px] select-none rounded-lg px-2 text-xs font-semibold transition-colors disabled:opacity-35 sm:px-3 md:min-h-[32px] md:min-w-0 ${
                       bassPickerOpen || targetChordItem?.bass
                         ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                         : 'bg-surface-2 text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover'
@@ -944,7 +951,7 @@ export function ChordsBlock({
                     type="button"
                     data-testid="chord-token-bar"
                     onClick={() => handleTapToken('bar')}
-                    className="min-h-[44px] min-w-[44px] rounded-lg bg-surface-2 px-2 font-mono text-sm font-bold text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover sm:px-2.5 md:min-h-[32px] md:min-w-[36px]"
+                    className="min-h-[44px] min-w-[44px] select-none rounded-lg bg-surface-2 px-2 font-mono text-sm font-semibold text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover sm:px-2.5 md:min-h-[32px] md:min-w-[36px]"
                   >
                     |
                   </button>
@@ -953,7 +960,7 @@ export function ChordsBlock({
                     type="button"
                     data-testid="chord-token-repeat"
                     onClick={() => handleTapToken('repeat')}
-                    className="min-h-[44px] min-w-[44px] rounded-lg bg-surface-2 px-2 font-mono text-xs font-bold text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover sm:px-2.5 md:min-h-[32px] md:min-w-[36px]"
+                    className="min-h-[44px] min-w-[44px] select-none rounded-lg bg-surface-2 px-2 font-mono text-xs font-semibold text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover sm:px-2.5 md:min-h-[32px] md:min-w-[36px]"
                   >
                     %
                   </button>
@@ -962,7 +969,7 @@ export function ChordsBlock({
                     type="button"
                     data-testid="chord-token-nc"
                     onClick={() => handleTapToken('nc')}
-                    className="min-h-[44px] min-w-[44px] rounded-lg bg-surface-2 px-2 text-xs font-semibold text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover sm:px-2.5 md:min-h-[32px] md:min-w-0"
+                    className="min-h-[44px] min-w-[44px] select-none rounded-lg bg-surface-2 px-2 text-xs font-semibold text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover sm:px-2.5 md:min-h-[32px] md:min-w-0"
                   >
                     N.C.
                   </button>
@@ -973,7 +980,7 @@ export function ChordsBlock({
                     onClick={() => handleTapToken('break')}
                     title="New line"
                     aria-label="Insert line break"
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg bg-surface-2 px-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover sm:px-2.5 md:min-h-[32px] md:min-w-[36px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-lg bg-surface-2 px-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover sm:px-2.5 md:min-h-[32px] md:min-w-[36px]"
                   >
                     <CornerDownLeft className="h-3.5 w-3.5" />
                   </button>
@@ -985,7 +992,7 @@ export function ChordsBlock({
                     onClick={handleBackspace}
                     title="Delete selected or last item"
                     aria-label="Delete selected or last chord item"
-                    className="ml-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-lg bg-surface-2 px-2 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-danger-soft hover:text-danger disabled:opacity-35 sm:px-2.5 md:min-h-[32px] md:min-w-[36px]"
+                    className="ml-auto inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1 rounded-lg bg-surface-2 px-2 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-danger-soft hover:text-danger disabled:opacity-35 sm:px-2.5 md:min-h-[32px] md:min-w-[36px]"
                   >
                     <Delete className="h-4 w-4" />
                   </button>
@@ -995,12 +1002,12 @@ export function ChordsBlock({
                 {bassPickerOpen && targetChordItem && (
                   <div
                     data-testid="chords-bass-strip"
-                    className="flex items-center gap-1.5 overflow-x-auto rounded-md border border-accent-border/60 bg-surface-1 p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                    className="flex items-center gap-1.5 overflow-x-auto rounded-lg border border-accent-border/60 bg-surface-1 p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                   >
                     <button
                       type="button"
                       onClick={() => handleTapBass(undefined)}
-                      className="min-h-[44px] shrink-0 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary hover:text-ink-primary md:min-h-[30px]"
+                      className="min-h-[44px] shrink-0 select-none rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary hover:text-ink-primary md:min-h-[30px]"
                     >
                       No bass
                     </button>
@@ -1013,7 +1020,7 @@ export function ChordsBlock({
                           type="button"
                           data-testid={`chord-bass-${bass}`}
                           onClick={() => handleTapBass(bass)}
-                          className={`min-h-[44px] min-w-[44px] shrink-0 rounded-md px-2 text-xs font-semibold transition-colors md:min-h-[30px] md:min-w-[34px] ${
+                          className={`min-h-[44px] min-w-[44px] shrink-0 select-none rounded-md px-2 text-xs font-semibold transition-colors md:min-h-[30px] md:min-w-[34px] ${
                             active
                               ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                               : 'bg-canvas text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2'

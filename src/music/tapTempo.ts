@@ -26,7 +26,7 @@ export function createTapTempoState(): TapTempoState {
  * - Rolling window of up to 6 taps (5 inter-tap intervals)
  * - Resets window if inactivity gap exceeds 2,000 ms
  * - Ignores bounces faster than 120 ms
- * - Clamps computed BPM strictly to 30–300 integer
+ * - Clamps computed BPM to 30–300 integer
  */
 export function recordTap(state: TapTempoState, nowMs: number): TapTempoResult {
   if (!Number.isFinite(nowMs)) {

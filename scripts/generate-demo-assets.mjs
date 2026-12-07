@@ -521,7 +521,7 @@ async function buildBachCelloSuiteMxlBuffer() {
     N('D', 3, 0, 4, 0),
     N('F', 2, 1, 6, 4),
     N('A', 2, 0, 5, 0),
-    N('G', 2, 1, 6, 6, 'sharp'),
+    N('G', 2, 0, 6, 5),
     N('F', 2, 1, 6, 4),
   ];
 
@@ -545,7 +545,7 @@ async function buildBachCelloSuiteMxlBuffer() {
   ];
 
   const bar7 = [
-    N('G', 2, 1, 6, 6, 'sharp'),
+    N('A', 2, 0, 5, 0),
     N('E', 3, 0, 4, 2),
     N('A', 3, 0, 3, 2),
     N('G', 3, 1, 3, 1, 'sharp'),

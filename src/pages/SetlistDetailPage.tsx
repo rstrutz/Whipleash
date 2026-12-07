@@ -303,7 +303,7 @@ export function SetlistDetailPage() {
         }}
       >
         <div className="mx-auto w-full max-w-5xl space-y-2">
-          {/* Row 1: Calm Mobile (Back, Title, Share, ...) & Desktop Header */}
+          {/* Row 1: Mobile (Back, Title, Share, ...) & Desktop Header */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-1.5 md:gap-2.5">
               <Link
@@ -311,11 +311,11 @@ export function SetlistDetailPage() {
                 aria-label="Back to Setlists"
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1 rounded-lg text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-8 md:w-auto md:px-2"
               >
-                <ArrowLeft className="h-4.5 w-4.5 md:h-3.5 md:w-3.5" />
+                <ArrowLeft className="h-4 w-4 md:h-3.5 md:w-3.5" />
                 <span className="hidden md:inline">Setlists</span>
               </Link>
               <div className="min-w-0 flex-1">
-                <h1 className="truncate text-sm font-semibold text-ink-primary sm:text-base">
+                <h1 className="text-balance truncate text-sm font-semibold text-ink-primary sm:text-base">
                   {setlist.name}
                 </h1>
               </div>
@@ -360,9 +360,8 @@ export function SetlistDetailPage() {
                         aria-label="Print gig sheet"
                         title="Print gig sheet"
                         {...ariaProps}
-                        className="inline-flex h-8 items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
+                        className="inline-flex h-8 items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
                       >
-                        <Printer className="h-3.5 w-3.5" />
                         <span>Print</span>
                       </button>
                     )}
@@ -378,7 +377,7 @@ export function SetlistDetailPage() {
                 title="Share setlist"
                 className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8 md:rounded-md md:border md:border-border-subtle md:bg-surface-2"
               >
-                <Share2 className="h-4.5 w-4.5 md:h-3.5 md:w-3.5" />
+                <Share2 className="h-4 w-4 md:h-3.5 md:w-3.5" />
               </button>
 
               <DropdownMenu
@@ -403,7 +402,7 @@ export function SetlistDetailPage() {
             </div>
           </div>
 
-          {/* Row 2: Calm Mobile Action Row (Rehearsal, Stage, + Add — all >=44x44px) OR Desktop Add + Intelligence */}
+          {/* Row 2: Mobile Action Row (Rehearsal, Stage, + Add) OR Desktop Add + Intelligence */}
           {!isDesktop ? (
             <div
               data-testid="setlist-mobile-action-row"
@@ -457,9 +456,8 @@ export function SetlistDetailPage() {
                   type="button"
                   data-testid="setlist-add-songs-btn"
                   onClick={() => setAddSongsOpen(true)}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+                  className="inline-flex h-8 items-center rounded-md bg-surface-2 px-3 text-xs font-semibold text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
                 >
-                  <Plus className="h-3.5 w-3.5 stroke-[2.5] text-accent" />
                   <span>Add Songs</span>
                 </button>
 
@@ -467,9 +465,8 @@ export function SetlistDetailPage() {
                   type="button"
                   data-testid="setlist-add-divider-btn"
                   onClick={() => void handleAddDivider()}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md bg-canvas px-3 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                  className="inline-flex h-8 items-center rounded-md bg-canvas px-3 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary"
                 >
-                  <Plus className="h-3.5 w-3.5 text-accent" />
                   <span>Add Divider</span>
                 </button>
               </div>
@@ -568,17 +565,15 @@ export function SetlistDetailPage() {
                 <button
                   type="button"
                   onClick={() => setAddSongsOpen(true)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg hover:bg-accent-bg-hover md:min-h-[36px]"
+                  className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary hover:border-border-strong hover:bg-surface-hover md:min-h-[36px]"
                 >
-                  <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                   <span>Add Songs</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleAddDivider()}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover md:min-h-[36px]"
+                  className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover md:min-h-[36px]"
                 >
-                  <Plus className="h-3.5 w-3.5 text-accent" />
                   <span>Add Divider</span>
                 </button>
               </div>
@@ -652,7 +647,7 @@ export function SetlistDetailPage() {
         </div>
       </div>
 
-      {/* Zero-Library Firefox-Safe @media print Gig Sheet */}
+      {/* Native @media print Gig Sheet */}
       <SetlistPrintSheet setlist={optimisticSetlist ?? setlist} analysis={analysis} layout={printLayout} />
 
       {addSongsOpen && (

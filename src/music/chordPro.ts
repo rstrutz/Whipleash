@@ -223,7 +223,7 @@ const CHORD_LINE_FILLER = /^(?:\||\|\||:|%|\(x\d+\)|x\d+|×\d+|\/|-+|N\.?C\.?|NC
 /**
  * Detects whether a plain-text line is a chord-only line placed above lyrics
  * (e.g. `Am       F      C        G` or `Dm7  |  Bbmaj7  |  Gm7  |  A7`).
- * Guards strictly against false positives on ordinary English lyrics like `"A"` or `"Am I ready"`.
+ * Guards against false positives on ordinary English lyrics like `"A"` or `"Am I ready"`.
  */
 export function isTwoLineChordRow(line: string, notation: ChordNotation = 'intl'): boolean {
   const trimmed = line.trim();

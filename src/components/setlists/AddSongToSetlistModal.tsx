@@ -111,7 +111,7 @@ export function AddSongToSetlistModal({
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
                     {occurrences > 0 && (
-                      <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent ring-1 ring-accent-border">
+                      <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent ring-1 ring-accent-border">
                         ×{occurrences}
                       </span>
                     )}
@@ -142,12 +142,12 @@ export function AddSongToSetlistModal({
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g. Saturday Club Gig"
-                  className="min-h-[44px] min-w-0 flex-1 rounded-md border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[34px]"
+                  className="min-h-[44px] min-w-0 flex-1 rounded-md border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[32px]"
                 />
                 <button
                   type="submit"
                   disabled={!newName.trim() || busyId !== null}
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-45 md:min-h-[34px]"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-45 md:min-h-[32px]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Create &amp; Add</span>

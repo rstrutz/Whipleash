@@ -35,7 +35,7 @@ export function isRunningStandalone(): boolean {
 
 /**
  * Passively captures Chromium/Android `beforeinstallprompt` for the optional
- * Settings-only Install App button. Strictly NEVER renders a first-visit nag banner.
+ * Settings-only Install App button. Never renders a first-visit nag banner.
  */
 export function initPwaInstallListener(): void {
   if (initialized || typeof window === 'undefined') return;

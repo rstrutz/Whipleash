@@ -64,7 +64,7 @@ export function WelcomeModal() {
       <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-canvas">
         <div className="px-3.5 py-3">
           <h3 className="text-xs font-semibold text-ink-primary">Ready with 2 Sample Songs</h3>
-          <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+          <p className="mt-1 text-pretty text-xs leading-relaxed text-ink-secondary">
             Explore <strong className="font-medium text-ink-primary">Wayfaring Stranger</strong>{' '}
             (band chords, backing track with A–B loops, PDF lead sheet),{' '}
             <strong className="font-medium text-ink-primary">Cello Suite No. 1</strong> (Drop D
@@ -74,21 +74,26 @@ export function WelcomeModal() {
         </div>
 
         <div className="px-3.5 py-3">
-          <h3 className="text-xs font-semibold text-ink-primary">Shortcuts &amp; Stage Mode</h3>
-          <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-            Press <kbd className="font-mono text-accent">P</kbd> to pop out a chart,{' '}
-            <kbd className="font-mono text-accent">M</kbd> for the metronome,{' '}
-            <kbd className="font-mono text-accent">G</kbd> for Stage Mode with foot-pedal paging,
-            or <kbd className="font-mono text-accent">?</kbd> for the full guide.
+          <h3 className="text-xs font-semibold text-ink-primary">Rehearsal &amp; Stage Mode</h3>
+          <p className="mt-1 text-pretty text-xs leading-relaxed text-ink-secondary">
+            <span className="md:hidden">
+              Tap the pop-out, metronome, or Stage controls in any song header. Open the Guide
+              anytime from Tools.
+            </span>
+            <span className="hidden md:inline">
+              Pop out charts (<kbd className="font-mono text-accent">P</kbd>), toggle the metronome
+              (<kbd className="font-mono text-accent">M</kbd>), enter Stage Mode with foot-pedal
+              paging (<kbd className="font-mono text-accent">G</kbd>), or open the Guide (
+              <kbd className="font-mono text-accent">?</kbd>).
+            </span>
           </p>
         </div>
 
         <div data-testid="welcome-storage-disclosure" className="px-3.5 py-3">
           <h3 className="text-xs font-semibold text-ink-primary">Stored on This Device</h3>
-          <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-            Your songs, charts, and audio live locally in this browser. Connect Dropbox or Google
-            Drive, or export <code className="text-ink-primary">.zip</code> backups in Settings to
-            sync across devices.
+          <p className="mt-1 text-pretty text-xs leading-relaxed text-ink-secondary">
+            Saved on this device. Connect Dropbox or Google Drive, or export a{' '}
+            <code className="text-ink-primary">.zip</code> backup in Settings.
           </p>
         </div>
       </div>

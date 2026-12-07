@@ -28,7 +28,7 @@ function isSeparatorTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * 3-Profile Bluetooth Pedal Engine active STRICTLY inside Stage Mode.
+ * 3-Profile Bluetooth Pedal Engine active only inside Stage Mode.
  * Never handles Escape (Guardrail #14) and attaches zero listeners outside Stage Mode.
  */
 export function useStagePedalEngine({

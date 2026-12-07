@@ -46,7 +46,7 @@ test.describe('Whipleash V2.0.1 Smoke Suite', () => {
     await page.goto('/');
     const welcome = page.getByTestId('welcome-modal');
     await expect(welcome).toBeVisible();
-    await expect(welcome.getByTestId('welcome-storage-disclosure')).toContainText('this browser');
+    await expect(welcome.getByTestId('welcome-storage-disclosure')).toContainText('Saved on this device');
     await expect(welcome.getByTestId('welcome-connect-sync-btn')).toBeVisible();
     await expect(welcome.getByTestId('welcome-explore-demo-btn')).toBeVisible();
 

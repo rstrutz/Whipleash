@@ -158,14 +158,14 @@ function SongPrintHeader({
       className="hidden border-b-2 border-black pb-3 mb-4 text-black print:block"
     >
       <div className="flex items-baseline justify-between gap-4">
-        <h1 className="text-2xl font-bold tracking-tight text-black">{song.title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-black">{song.title}</h1>
         {meta.artist && <span className="text-sm font-medium text-black">{meta.artist}</span>}
       </div>
       {bits.length > 0 && (
         <p className="mt-1 text-xs font-medium text-black">{bits.join(' · ')}</p>
       )}
       {activeGigCue && (
-        <p className="mt-1.5 border border-black px-2 py-1 text-xs font-bold text-black">
+        <p className="mt-1.5 border border-black px-2 py-1 text-xs font-semibold text-black">
           Cue: {activeGigCue}
         </p>
       )}
@@ -237,7 +237,7 @@ export function SongPage() {
 
   const { url: songCoverUrl } = useMediaObjectUrl(song?.coverMediaId ?? undefined);
 
-  // Modals & mobile sheets (strictly conditionally mounted — Audit B3)
+  // Modals & mobile sheets (conditionally mounted when open)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleteAffectedSetlists, setDeleteAffectedSetlists] = useState<Setlist[] | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
@@ -688,7 +688,7 @@ export function SongPage() {
     }
   }, [song, popOut.mode, handleDockAll, handlePopOutBlock]);
 
-  // Traversal strictly honoring Setlist order or whipleash:libraryContext
+  // Traversal honoring Setlist order or whipleash:libraryContext
   const activeSongMap = useMemo(() => {
     const map = new Map<string, Song>();
     for (const s of songs ?? []) map.set(s.id, s);
@@ -799,7 +799,7 @@ export function SongPage() {
     [flushTitle, navigate],
   );
 
-  // 3-Profile Bluetooth Pedal Engine (active strictly inside Stage Mode)
+  // 3-Profile Bluetooth Pedal Engine (active inside Stage Mode)
   useStagePedalEngine({
     stageModeActive,
     pedalMode,
@@ -1192,7 +1192,7 @@ export function SongPage() {
       id: 'add-chords',
       label: 'Chords',
       description: 'Tactile 2×6 chromatic chord builder',
-      icon: <Music className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />,
+      icon: <Music className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => void handleAddInlineElement('chords'),
       testId: 'add-element-chords',
     },
@@ -1200,7 +1200,7 @@ export function SongPage() {
       id: 'add-tab',
       label: 'ASCII Tab',
       description: 'Monospace guitar/bass tablature',
-      icon: <FileCode2 className="h-3.5 w-3.5 text-accent" />,
+      icon: <FileCode2 className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => void handleAddInlineElement('tab'),
       testId: 'add-element-tab',
     },
@@ -1208,7 +1208,7 @@ export function SongPage() {
       id: 'add-score',
       label: 'Score',
       description: 'Interactive Guitar Pro / MusicXML viewer',
-      icon: <FileMusic className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />,
+      icon: <FileMusic className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => scoreInputRef.current?.click(),
       testId: 'add-element-score',
     },
@@ -1216,7 +1216,7 @@ export function SongPage() {
       id: 'add-pdf',
       label: 'PDF Chart',
       description: 'Offline sheet music & chord charts',
-      icon: <FileSpreadsheet className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />,
+      icon: <FileSpreadsheet className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => pdfInputRef.current?.click(),
       testId: 'add-element-pdf',
     },
@@ -1224,7 +1224,7 @@ export function SongPage() {
       id: 'add-audio',
       label: 'Practice Audio',
       description: 'Pitch-locked speed & A–B loop track',
-      icon: <FileAudio className="h-3.5 w-3.5 text-success" />,
+      icon: <FileAudio className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => audioInputRef.current?.click(),
       testId: 'add-element-audio',
     },
@@ -1234,7 +1234,7 @@ export function SongPage() {
       separatorBefore: true,
       label: 'Notes',
       description: 'Rehearsal cues, gear, & arrangement notes',
-      icon: <StickyNote className="h-3.5 w-3.5 text-accent" />,
+      icon: <StickyNote className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => void handleAddInlineElement('notes'),
       testId: 'add-element-notes',
     },
@@ -1242,7 +1242,7 @@ export function SongPage() {
       id: 'add-youtube',
       label: 'YouTube',
       description: 'Reference video with optional start time',
-      icon: <Video className="h-3.5 w-3.5 text-danger" />,
+      icon: <Video className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => void handleAddInlineElement('youtube'),
       testId: 'add-element-youtube',
     },
@@ -1250,7 +1250,7 @@ export function SongPage() {
       id: 'add-file',
       label: 'Image / File',
       description: 'Photos, pedalboard shots, or attachments',
-      icon: <Paperclip className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />,
+      icon: <Paperclip className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => fileInputRef.current?.click(),
       testId: 'add-element-file',
     },
@@ -1451,12 +1451,18 @@ export function SongPage() {
                     </button>
 
                     {songCoverUrl && (
-                      <img
-                        src={songCoverUrl}
-                        alt=""
-                        aria-hidden="true"
-                        className="h-7 w-7 shrink-0 rounded border border-border-subtle object-cover"
-                      />
+                      <span className="relative h-7 w-7 shrink-0 overflow-hidden rounded-md bg-surface-2">
+                        <img
+                          src={songCoverUrl}
+                          alt=""
+                          aria-hidden="true"
+                          className="h-full w-full object-cover"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/10 light:ring-black/10"
+                        />
+                      </span>
                     )}
 
                     <input
@@ -1477,7 +1483,7 @@ export function SongPage() {
                         }
                       }}
                       aria-label="Song title"
-                      className="min-w-0 flex-1 truncate rounded bg-transparent px-1.5 py-1 text-sm font-semibold text-ink-primary transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="min-w-0 flex-1 truncate rounded-md bg-transparent px-1.5 py-1 text-sm font-semibold text-ink-primary transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                   </div>
 
@@ -1524,7 +1530,7 @@ export function SongPage() {
                       <Share2 className="h-3.5 w-3.5" />
                     </button>
 
-                    {/* Phase 7 In-Place Stage Mode Trigger (G) */}
+                    {/* In-Place Stage Mode Trigger (G) */}
                     <button
                       type="button"
                       data-testid="song-stage-slot"
@@ -1540,7 +1546,7 @@ export function SongPage() {
                       <div
                         role="group"
                         aria-label="Song traversal"
-                        className="flex shrink-0 items-center gap-0.5 rounded-md border border-border-subtle bg-canvas p-0.5"
+                        className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border-subtle bg-canvas p-0.5"
                       >
                         <button
                           type="button"
@@ -1552,7 +1558,7 @@ export function SongPage() {
                               : 'No previous song'
                           }
                           aria-label="Previous song"
-                          className="inline-flex h-7 items-center gap-0.5 rounded px-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
+                          className="inline-flex h-7 select-none items-center gap-0.5 rounded-md px-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
                         >
                           <ChevronLeft className="h-3.5 w-3.5" />
                           <span className="hidden lg:inline">Prev</span>
@@ -1577,7 +1583,7 @@ export function SongPage() {
                               : 'No next song'
                           }
                           aria-label="Next song"
-                          className="inline-flex h-7 items-center gap-0.5 rounded px-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
+                          className="inline-flex h-7 select-none items-center gap-0.5 rounded-md px-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
                         >
                           <span className="hidden lg:inline">Next</span>
                           <ChevronRight className="h-3.5 w-3.5" />
@@ -1735,7 +1741,7 @@ export function SongPage() {
                         disabled={!traversal?.prev}
                         onClick={() => navigateToNeighbor(traversal?.prev)}
                         aria-label="Previous song"
-                        className="inline-flex h-11 w-11 items-center justify-center rounded-l-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
+                        className="inline-flex h-11 w-11 select-none items-center justify-center rounded-l-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
                       >
                         <ChevronLeft className="h-5 w-5" />
                       </button>
@@ -1744,7 +1750,7 @@ export function SongPage() {
                         disabled={!traversal?.next}
                         onClick={() => navigateToNeighbor(traversal?.next)}
                         aria-label="Next song"
-                        className="inline-flex h-11 w-11 items-center justify-center rounded-r-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
+                        className="inline-flex h-11 w-11 select-none items-center justify-center rounded-r-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
                       >
                         <ChevronRight className="h-5 w-5" />
                       </button>
@@ -1761,7 +1767,7 @@ export function SongPage() {
                   )}
                 </header>
 
-                {/* Safe-Area SyncBanners directly below Slim Mobile Header (Audit C2) */}
+                {/* Safe-Area SyncBanners directly below Slim Mobile Header */}
                 <SyncBanners />
               </>
             )}
@@ -1911,7 +1917,7 @@ export function SongPage() {
                         type="button"
                         data-testid="mobile-add-lyrics"
                         onClick={() => void handleAddInlineElement('lyrics')}
-                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                       >
                         <FileText className="h-4 w-4 text-ink-secondary" />
                         <span>Lyrics</span>
@@ -1920,18 +1926,18 @@ export function SongPage() {
                         type="button"
                         data-testid="mobile-add-chords"
                         onClick={() => void handleAddInlineElement('chords')}
-                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                       >
-                        <Music className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                        <Music className="h-4 w-4 text-ink-secondary" />
                         <span>Chords</span>
                       </button>
                       <button
                         type="button"
                         data-testid="mobile-add-tab"
                         onClick={() => void handleAddInlineElement('tab')}
-                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                       >
-                        <FileCode2 className="h-4 w-4 text-accent" />
+                        <FileCode2 className="h-4 w-4 text-ink-secondary" />
                         <span>ASCII Tab</span>
                       </button>
                       <button
@@ -1941,9 +1947,9 @@ export function SongPage() {
                           setMobileAddSheetOpen(false);
                           scoreInputRef.current?.click();
                         }}
-                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                       >
-                        <FileMusic className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                        <FileMusic className="h-4 w-4 text-ink-secondary" />
                         <span>Score</span>
                       </button>
                       <button
@@ -1953,9 +1959,9 @@ export function SongPage() {
                           setMobileAddSheetOpen(false);
                           pdfInputRef.current?.click();
                         }}
-                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                       >
-                        <FileSpreadsheet className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                        <FileSpreadsheet className="h-4 w-4 text-ink-secondary" />
                         <span>PDF Chart</span>
                       </button>
                       <button
@@ -1965,9 +1971,9 @@ export function SongPage() {
                           setMobileAddSheetOpen(false);
                           audioInputRef.current?.click();
                         }}
-                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                       >
-                        <FileAudio className="h-4 w-4 text-success" />
+                        <FileAudio className="h-4 w-4 text-ink-secondary" />
                         <span>Audio</span>
                       </button>
                     </div>
@@ -1982,18 +1988,18 @@ export function SongPage() {
                         type="button"
                         data-testid="mobile-add-notes"
                         onClick={() => void handleAddInlineElement('notes')}
-                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                       >
-                        <StickyNote className="h-4 w-4 text-accent" />
+                        <StickyNote className="h-4 w-4 text-ink-secondary" />
                         <span>Notes</span>
                       </button>
                       <button
                         type="button"
                         data-testid="mobile-add-youtube"
                         onClick={() => void handleAddInlineElement('youtube')}
-                        className="flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                        className="flex min-h-[48px] items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                       >
-                        <Video className="h-4 w-4 text-danger" />
+                        <Video className="h-4 w-4 text-ink-secondary" />
                         <span>YouTube</span>
                       </button>
                       <button
@@ -2003,9 +2009,9 @@ export function SongPage() {
                           setMobileAddSheetOpen(false);
                           fileInputRef.current?.click();
                         }}
-                        className="col-span-2 flex min-h-[48px] items-center gap-2.5 rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                        className="col-span-2 flex min-h-[48px] items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                       >
-                        <Paperclip className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                        <Paperclip className="h-4 w-4 text-ink-secondary" />
                         <span>Image / File Attachment</span>
                       </button>
                     </div>
@@ -2033,9 +2039,8 @@ export function SongPage() {
                       collapseAll(song.blocks.map((b) => b.id));
                       setMobileMoreSheetOpen(false);
                     }}
-                    className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2 disabled:opacity-40"
+                    className="flex min-h-[46px] w-full items-center rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2 disabled:opacity-40"
                   >
-                    <ChevronsDownUp className="h-4 w-4 text-ink-secondary" />
                     <span>Collapse All Elements</span>
                   </button>
                   <button
@@ -2045,9 +2050,8 @@ export function SongPage() {
                       expandAll(song.blocks.map((b) => b.id));
                       setMobileMoreSheetOpen(false);
                     }}
-                    className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2 disabled:opacity-40"
+                    className="flex min-h-[46px] w-full items-center rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2 disabled:opacity-40"
                   >
-                    <ChevronsUpDown className="h-4 w-4 text-ink-secondary" />
                     <span>Expand All Elements</span>
                   </button>
                   <button
@@ -2056,7 +2060,7 @@ export function SongPage() {
                       setMobileMoreSheetOpen(false);
                       setAddToSetlistOpen(true);
                     }}
-                    className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                    className="flex min-h-[46px] w-full items-center gap-3 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                   >
                     <ListMusic className="h-4 w-4 text-accent" />
                     <span>Add to Setlist</span>
@@ -2067,9 +2071,8 @@ export function SongPage() {
                       setMobileMoreSheetOpen(false);
                       window.setTimeout(() => window.print(), 60);
                     }}
-                    className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                    className="flex min-h-[46px] w-full items-center rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                   >
-                    <Printer className="h-4 w-4 text-ink-secondary" />
                     <span>Print Song Sheet</span>
                   </button>
                   <div className="border-t border-border-subtle pt-2">
@@ -2080,9 +2083,8 @@ export function SongPage() {
                         setMobileMoreSheetOpen(false);
                         void handleRequestDeleteSong();
                       }}
-                      className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2.5 text-left text-xs font-semibold text-danger hover:opacity-90"
+                      className="flex min-h-[46px] w-full items-center rounded-lg border border-danger-border bg-danger-soft px-3.5 py-2.5 text-left text-xs font-semibold text-danger hover:opacity-90"
                     >
-                      <Trash2 className="h-4 w-4" />
                       <span>Move Song to Bin</span>
                     </button>
                   </div>
@@ -2114,7 +2116,7 @@ export function SongPage() {
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteOpen(false)}
-                      className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
+                      className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px]"
                     >
                       Cancel
                     </button>
@@ -2122,7 +2124,7 @@ export function SongPage() {
                       type="button"
                       disabled={deleting}
                       onClick={() => void handleDeleteSong()}
-                      className="min-h-[44px] rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50 md:min-h-[34px]"
+                      className="min-h-[44px] rounded-md bg-danger-bg px-3.5 py-1.5 text-xs font-semibold text-danger-fg hover:bg-danger-bg-hover disabled:opacity-50 md:min-h-[32px]"
                     >
                       {deleting ? 'Moving to Bin…' : 'Move to Bin'}
                     </button>
@@ -2189,9 +2191,9 @@ export function SongPage() {
         {isDraggingWorkspaceFile && song && (
           <div
             data-testid="workspace-file-drop-overlay"
-            className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-canvas/90 p-6 backdrop-blur-xs"
+            className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-canvas/90 p-6"
           >
-            <div className="flex max-w-sm flex-col items-center rounded-2xl border-2 border-dashed border-accent bg-surface-1 px-8 py-8 text-center shadow-2xl">
+            <div className="flex max-w-sm flex-col items-center rounded-xl border-2 border-dashed border-accent bg-surface-1 px-8 py-8 text-center shadow-2xl">
               <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-accent-soft text-accent">
                 <Upload className="h-6 w-6" />
               </span>

@@ -69,7 +69,7 @@ export function SetlistModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px]"
           >
             Cancel
           </button>
@@ -77,7 +77,7 @@ export function SetlistModal({
             type="submit"
             form="setlist-modal-form"
             disabled={!name.trim() || saving}
-            className="min-h-[44px] rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
+            className="min-h-[44px] rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px]"
           >
             {saving ? 'Saving…' : setlist ? 'Save Changes' : 'Create Setlist'}
           </button>
@@ -163,7 +163,7 @@ export function DeleteSetlistModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px]"
           >
             Cancel
           </button>
@@ -171,7 +171,7 @@ export function DeleteSetlistModal({
             type="button"
             onClick={() => void handleConfirm()}
             disabled={deleting}
-            className="min-h-[44px] rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50 md:min-h-[34px]"
+            className="min-h-[44px] rounded-md bg-danger-bg px-3.5 py-1.5 text-xs font-semibold text-danger-fg transition-colors hover:bg-danger-bg-hover disabled:opacity-50 md:min-h-[32px]"
           >
             {deleting ? 'Deleting…' : 'Delete Setlist'}
           </button>

@@ -5,7 +5,7 @@ import type { NotesBlock as NotesBlockType, Song } from '../../db/schema';
 import { useBlockContentAutoSave } from '../../hooks/useBlockContentAutoSave';
 import type { BlockReaderState } from '../../types/readerState';
 
-// Strictly lazy-loaded react-markdown for NotesBlock only
+// Lazy-loaded react-markdown for NotesBlock only
 const MarkdownRenderer = lazy(() => import('./MarkdownRenderer'));
 
 interface NotesBlockProps {

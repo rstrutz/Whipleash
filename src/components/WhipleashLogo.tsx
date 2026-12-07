@@ -18,8 +18,8 @@ interface WhipleashMarkSvgProps {
 }
 
 /**
- * Pure Variant B ("Waveform / Snap W") vector mark.
- * Strictly zero glow, zero blur, zero inner border, zero LED dot.
+ * Variant B ("Waveform / Snap W") vector mark.
+ * Zero glow, zero blur, zero inner border, zero LED dot.
  */
 export function WhipleashMarkSvg({ className = 'h-6 w-6' }: WhipleashMarkSvgProps) {
   return (
@@ -187,7 +187,7 @@ function WhipleashLogoWithLed({
         aria-controls={popoverOpen ? popoverId : undefined}
         aria-label={`Whipleash sync status: ${statusLabel}`}
         title={`Sync status: ${statusLabel}`}
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg px-1.5 text-ink-primary transition-colors hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[38px] md:min-w-[38px] md:px-1.5"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg px-1.5 text-ink-primary transition-colors hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px] md:min-w-[36px] md:px-1.5"
       >
         <span className="relative flex shrink-0 items-center justify-center">
           <span
@@ -288,7 +288,7 @@ function WhipleashLogoWithLed({
                   setPopoverOpen(false);
                   void reconnectActiveProvider();
                 }}
-                className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-45"
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-45 md:min-h-[32px]"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>Reconnect</span>
@@ -298,7 +298,7 @@ function WhipleashLogoWithLed({
                 type="button"
                 disabled={isSyncing}
                 onClick={() => void syncNow('manual')}
-                className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-45"
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-45 md:min-h-[32px]"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                 <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
@@ -308,7 +308,7 @@ function WhipleashLogoWithLed({
             <Link
               to="/settings"
               onClick={() => setPopoverOpen(false)}
-              className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[32px]"
             >
               <Settings className="h-3.5 w-3.5 text-ink-secondary" />
               <span>Sync Settings</span>

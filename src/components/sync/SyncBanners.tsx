@@ -69,14 +69,14 @@ export function SyncBanners() {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="shrink-0 rounded-md bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-rose-500"
+            className="shrink-0 rounded-md bg-danger-bg px-2.5 py-1 text-xs font-semibold text-danger-fg transition-colors hover:bg-danger-bg-hover"
           >
             Reload App
           </button>
         </div>
       )}
 
-      {/* OAuth Callback / Launch Failure Banner */}
+      {/* Sign-In Callback / Launch Failure Banner */}
       {oauthError && (
         <div
           role="alert"
@@ -91,7 +91,7 @@ export function SyncBanners() {
             type="button"
             onClick={clearOAuthError}
             aria-label="Dismiss sign-in error"
-            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+            className="shrink-0 rounded-md p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -153,7 +153,7 @@ export function SyncBanners() {
               type="button"
               onClick={dismissReconnectBanner}
               aria-label="Dismiss reconnect banner"
-              className="rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+              className="rounded-md p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -180,7 +180,7 @@ export function SyncBanners() {
                   c.kind === 'folder' ? (
                     <span
                       key={c.conflictId}
-                      className="inline-flex items-center rounded bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger ring-1 ring-danger-border"
+                      className="inline-flex items-center rounded-md bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger ring-1 ring-danger-border"
                     >
                       Folder: {c.conflictTitle}
                     </span>
@@ -192,7 +192,7 @@ export function SyncBanners() {
                           ? `/songs/${c.conflictId}`
                           : `/setlists/${c.conflictId}`
                       }
-                      className="inline-flex items-center rounded bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger ring-1 ring-danger-border hover:opacity-85"
+                      className="inline-flex items-center rounded-md bg-danger-soft px-2 py-0.5 text-[11px] font-medium text-danger ring-1 ring-danger-border hover:opacity-85"
                     >
                       {c.conflictTitle}
                     </Link>
@@ -206,7 +206,7 @@ export function SyncBanners() {
             type="button"
             onClick={dismissConflicts}
             aria-label="Dismiss conflict banner"
-            className="rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+            className="rounded-md p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -230,7 +230,7 @@ export function SyncBanners() {
             type="button"
             onClick={clearMediaErrors}
             aria-label="Dismiss media transfer warning"
-            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+            className="shrink-0 rounded-md p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -248,7 +248,7 @@ export function SyncBanners() {
             type="button"
             onClick={clearSyncError}
             aria-label="Dismiss sync error"
-            className="shrink-0 rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+            className="shrink-0 rounded-md p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
           >
             <X className="h-3.5 w-3.5" />
           </button>

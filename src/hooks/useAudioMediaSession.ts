@@ -61,7 +61,7 @@ function clearMediaSession(): void {
  * - Registers play, pause, seekbackward (-5s), seekforward (+5s), seekto
  * - Explicitly sets previoustrack: null and nexttrack: null so iOS Lock Screen
  *   renders ±5s jump buttons instead of disabled prev/next arrows
- * - Clamps setPositionState strictly to finite [0, duration]
+ * - Clamps setPositionState to finite [0, duration]
  * - Resets cleanly on song switch, SongPage unmount, or when no AudioBlock is active
  */
 export function useAudioMediaSession(

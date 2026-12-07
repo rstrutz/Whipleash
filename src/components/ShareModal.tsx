@@ -5,11 +5,9 @@ import {
   Archive,
   Check,
   Copy,
-  Download,
   File as FileIcon,
   Loader2,
   Share2,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { db } from '../db';
 import { formatFileSize } from '../db/media';
@@ -269,7 +267,7 @@ function ShareModalContent({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-md px-3.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px]"
           >
             Done
           </button>
@@ -304,19 +302,19 @@ function ShareModalContent({
 
           {preflight && (
             <div className="mt-3 space-y-2.5">
-              <div className="flex flex-wrap gap-1.5 text-[11px] text-ink-secondary">
+              <div className="flex flex-wrap gap-1.5 text-[11px] text-ink-secondary tabular-nums">
                 {preflight.folderCount > 0 && (
-                  <span className="rounded bg-surface-2 px-2 py-0.5">
+                  <span className="rounded-md bg-surface-2 px-2 py-0.5">
                     {preflight.folderCount} folder
                   </span>
                 )}
-                <span className="rounded bg-surface-2 px-2 py-0.5 tabular-nums">
+                <span className="rounded-md bg-surface-2 px-2 py-0.5">
                   {preflight.songCount} {preflight.songCount === 1 ? 'song' : 'songs'}
                 </span>
                 {preflight.setlistCount > 0 && (
-                  <span className="rounded bg-surface-2 px-2 py-0.5">1 setlist</span>
+                  <span className="rounded-md bg-surface-2 px-2 py-0.5">1 setlist</span>
                 )}
-                <span className="rounded bg-surface-2 px-2 py-0.5 tabular-nums">
+                <span className="rounded-md bg-surface-2 px-2 py-0.5">
                   {preflight.mediaFileCount} media{' '}
                   {preflight.mediaFileCount === 1 ? 'file' : 'files'}
                 </span>
@@ -332,12 +330,12 @@ function ShareModalContent({
                       setSkipAudio(e.target.checked);
                       setBuiltBundle(null);
                     }}
-                    className="mt-0.5 accent-amber-600"
+                    className="mt-0.5 accent-[var(--accent-bg)]"
                   />
                   <span>
                     <strong className="font-medium text-ink-primary">Skip Audio Tracks</strong>
                     {preflight.audioBytes > 0 && (
-                      <span className="ml-1 text-ink-secondary">
+                      <span className="ml-1 text-ink-secondary tabular-nums">
                         (saves {formatFileSize(preflight.audioBytes)})
                       </span>
                     )}
@@ -351,7 +349,7 @@ function ShareModalContent({
               {preflight.exceedsCap && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 rounded-md border border-accent-border bg-accent-soft p-2.5 text-[11.5px] text-ink-primary"
+                  className="flex items-start gap-2 rounded-md border border-accent-border bg-accent-soft p-2.5 text-xs text-ink-primary"
                 >
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                   <span>
@@ -407,7 +405,7 @@ function ShareModalContent({
                       type="button"
                       data-testid="share-save-bundle-btn"
                       onClick={() => void handleShareOrSaveBuiltBundle()}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 md:min-h-[36px]"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-success-bg px-3.5 py-2 text-xs font-semibold text-success-fg tabular-nums transition-colors hover:bg-success-bg-hover md:min-h-[36px]"
                     >
                       <Share2 className="h-3.5 w-3.5" />
                       <span>
@@ -418,10 +416,9 @@ function ShareModalContent({
                       type="button"
                       onClick={() => triggerBlobDownload(builtBundle.blob, builtBundle.fileName)}
                       aria-label="Download bundle file directly"
-                      className="inline-flex min-h-[44px] items-center gap-1 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover md:min-h-[36px]"
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover md:min-h-[36px]"
                     >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>Save</span>
+                      Save
                     </button>
                   </>
                 )}
@@ -444,10 +441,10 @@ function ShareModalContent({
         {target.kind === 'song' && songShareData && songShareData.mediaBlocks.length > 0 && (
           <section className="rounded-lg border border-border-subtle bg-canvas p-3.5">
             <div className="flex items-center gap-2">
-              <FileIcon className="h-4 w-4 text-sky-500 light:text-sky-700" />
+              <FileIcon className="h-4 w-4 text-accent" />
               <h3 className="text-xs font-semibold text-ink-primary">Share Raw Files</h3>
             </div>
-            <p className="mt-1 text-[11.5px] text-ink-secondary">
+            <p className="mt-1 text-xs text-ink-secondary">
               Send individual PDFs, audio tracks, scores, or images directly to other apps.
             </p>
 
@@ -467,7 +464,7 @@ function ShareModalContent({
                       <p className="truncate text-xs font-medium text-ink-primary">
                         {block.fileName || block.title}
                       </p>
-                      <p className="text-[11px] text-ink-secondary">
+                      <p className="text-[11px] text-ink-secondary tabular-nums">
                         {isRemoteOnly
                           ? 'Download from cloud first'
                           : meta?.size
@@ -479,7 +476,7 @@ function ShareModalContent({
                       type="button"
                       disabled={isRemoteOnly || isBusy}
                       onClick={() => void handleShareRawBlock(block)}
-                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45"
+                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px]"
                     >
                       {isBusy ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -507,7 +504,7 @@ function ShareModalContent({
               <Copy className="h-4 w-4 text-success" />
               <h3 className="text-xs font-semibold text-ink-primary">Plain Text</h3>
             </div>
-            <p className="mt-1 text-[11.5px] text-ink-secondary">
+            <p className="mt-1 text-xs text-ink-secondary">
               {target.kind === 'song'
                 ? 'Copy or send lyrics, chords, tabs, and notes as clean plain text.'
                 : 'Copy or send this setlist order as plain text for chat or email.'}
@@ -518,10 +515,9 @@ function ShareModalContent({
                   type="button"
                   data-testid="share-open-setlist-designer-btn"
                   onClick={() => setDesignerOpen(true)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[34px]"
+                  className="inline-flex min-h-[44px] items-center rounded-md bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[32px]"
                 >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  <span>Customize Plain Text</span>
+                  Customize Plain Text
                 </button>
               )}
 
@@ -529,7 +525,7 @@ function ShareModalContent({
                 type="button"
                 data-testid="share-copy-text-btn"
                 onClick={() => void handleCopyPlainText()}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[32px]"
               >
                 {textCopied ? (
                   <>
@@ -547,7 +543,7 @@ function ShareModalContent({
               <button
                 type="button"
                 onClick={() => void handleSharePlainText()}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[32px]"
               >
                 <Share2 className="h-3.5 w-3.5" />
                 <span>Share Text</span>

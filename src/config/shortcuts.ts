@@ -286,7 +286,7 @@ export function matchShortcutAction(
   }
 
   // Space: Deterministic 5-Step Media Playback Resolver
-  // Strictly ignored in typing targets, buttons/links/role="button", or while ANY Layer 1 overlay is open
+  // Ignored in typing targets, buttons/links/role="button", or while any Layer 1 overlay is open
   if (
     e.key === ' ' &&
     !e.metaKey &&
@@ -306,7 +306,7 @@ export function matchShortcutAction(
     if (e.key === ']') return 'EXPAND_ALL_BLOCKS';
 
     const lower = e.key.toLowerCase();
-    // Frozen V2 single-key workspace bindings (`N` and `S` strictly retired)
+    // Single-key workspace bindings (`N` and `S` retired)
     if (lower === 'b') return 'TOGGLE_SIDEBAR';
     if (lower === 'p') return 'TOGGLE_POP_OUT';
     if (lower === 'm') return 'TOGGLE_METRONOME';

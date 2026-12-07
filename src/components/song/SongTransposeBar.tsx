@@ -5,7 +5,7 @@ import { useRegisterDismissibleDropdown } from '../../context/OverlayContext';
 import { useSongTranspose } from '../../context/SongTransposeContext';
 import { TEXT_SCALES, type TextScale } from '../../utils/musicPreferences';
 
-const CAPO_OPTIONS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+const CAPO_FRETS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 const TEXT_SCALE_LABELS: Record<TextScale, string> = {
   sm: 'S',
@@ -72,7 +72,7 @@ export function SongTransposeControls({
             disabled={semitones <= -11}
             onClick={() => stepSemitones(-1)}
             aria-label="Transpose down 1 semitone"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[34px] md:min-w-[34px]"
+            className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[32px] md:min-w-[32px]"
           >
             <Minus className="h-4 w-4" />
           </button>
@@ -82,7 +82,7 @@ export function SongTransposeControls({
             data-testid="transpose-zero-btn"
             onClick={() => setSemitones(0)}
             title="Reset transpose to 0"
-            className="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-border-subtle bg-canvas px-3 text-sm font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-2 md:min-h-[34px] md:text-xs"
+            className="flex min-h-[44px] flex-1 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas px-3 text-sm font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-2 md:min-h-[32px] md:text-xs"
           >
             {semitones === 0
               ? 'Original'
@@ -95,7 +95,7 @@ export function SongTransposeControls({
             disabled={semitones >= 11}
             onClick={() => stepSemitones(1)}
             aria-label="Transpose up 1 semitone"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[34px] md:min-w-[34px]"
+            className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[32px] md:min-w-[32px]"
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -114,22 +114,37 @@ export function SongTransposeControls({
 
       {/* Non-Destructive Capo Helper */}
       <div>
-        <div className="mb-1.5 flex items-center justify-between text-[11px]">
-          <span className="font-medium uppercase tracking-wider text-ink-secondary">
-            Capo
-          </span>
-          {capoFret > 0 && shapeKeyDisplay && (
-            <span
-              data-testid="capo-shape-preview"
-              className="font-semibold text-accent"
-            >
-              Play {shapeKeyDisplay} shapes
+        <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center gap-2">
+            <span className="font-medium uppercase tracking-wider text-ink-secondary">
+              Capo
             </span>
-          )}
+            {capoFret > 0 && shapeKeyDisplay && (
+              <span
+                data-testid="capo-shape-preview"
+                className="font-semibold text-accent"
+              >
+                Play {shapeKeyDisplay} shapes
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            data-testid="capo-helper-0"
+            aria-pressed={capoFret === 0}
+            onClick={() => setCapoFret(0)}
+            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors md:min-h-[28px] md:min-w-[36px] md:px-2 ${
+              capoFret === 0
+                ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
+            }`}
+          >
+            Off
+          </button>
         </div>
 
-        <div className="flex flex-wrap gap-1">
-          {CAPO_OPTIONS.map((fret) => {
+        <div className="grid grid-cols-6 gap-1">
+          {CAPO_FRETS.map((fret) => {
             const active = capoFret === fret;
             return (
               <button
@@ -138,13 +153,13 @@ export function SongTransposeControls({
                 data-testid={`capo-helper-${fret}`}
                 aria-pressed={active}
                 onClick={() => setCapoFret(fret)}
-                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2 text-xs font-medium tabular-nums transition-colors md:min-h-[30px] md:min-w-[32px] ${
+                className={`inline-flex min-h-[44px] w-full select-none items-center justify-center rounded-md text-xs font-medium tabular-nums transition-colors md:min-h-[32px] ${
                   active
                     ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                     : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
                 }`}
               >
-                {fret === 0 ? 'Off' : fret}
+                {fret}
               </button>
             );
           })}
@@ -163,7 +178,7 @@ export function SongTransposeControls({
           <div
             role="radiogroup"
             aria-label="Chart text size"
-            className="inline-flex rounded-md border border-border-subtle bg-canvas p-0.5"
+            className="inline-flex rounded-lg border border-border-subtle bg-canvas p-0.5"
           >
             {TEXT_SCALES.map((scale) => (
               <button
@@ -173,7 +188,7 @@ export function SongTransposeControls({
                 aria-checked={textScale === scale}
                 data-testid={`text-scale-${scale}`}
                 onClick={() => setTextScale(scale)}
-                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded px-2 text-xs font-medium transition-colors md:min-h-[28px] md:min-w-[30px] ${
+                className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors md:min-h-[28px] md:min-w-[30px] ${
                   textScale === scale
                     ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                     : 'text-ink-secondary hover:text-ink-primary'
@@ -196,7 +211,7 @@ export function SongTransposeControls({
             type="button"
             onClick={clearBakeError}
             aria-label="Dismiss error"
-            className="rounded p-0.5 hover:bg-surface-2"
+            className="rounded-md p-0.5 hover:bg-surface-2"
           >
             <X className="h-3 w-3" />
           </button>
@@ -215,7 +230,7 @@ export function SongTransposeControls({
                 if (ok) onBaked?.();
               });
             }}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px]"
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px]"
           >
             <Check className="h-3.5 w-3.5" />
             <span>
@@ -233,7 +248,7 @@ export function SongTransposeControls({
           data-testid="transpose-reset-btn"
           disabled={!hasActiveShift}
           onClick={resetAll}
-          className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[34px] ${
+          className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[32px] ${
             readOnly ? 'flex-1' : ''
           }`}
         >
@@ -372,7 +387,7 @@ export function BakeTransposeUndoToast() {
         type="button"
         data-testid="undo-bake-transpose-btn"
         onClick={() => void undoBake()}
-        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-md bg-accent-bg px-3 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px] md:min-w-0 md:px-2.5"
+        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-md bg-accent-bg px-3 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[32px] md:min-w-0 md:px-2.5"
       >
         <Undo2 className="h-3.5 w-3.5" />
         <span>Undo</span>
@@ -381,7 +396,7 @@ export function BakeTransposeUndoToast() {
         type="button"
         onClick={dismissBakeUndo}
         aria-label="Dismiss bake undo notice"
-        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
+        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
       >
         <X className="h-3.5 w-3.5" />
       </button>

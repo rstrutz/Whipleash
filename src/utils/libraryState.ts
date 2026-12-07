@@ -302,7 +302,7 @@ function compareTitles(a: Song, b: Song): number {
  * - Folder filter: 'all' (everything), 'unfiled' (folderId === null), or specific folderId
  * - Status filter: 'all' | 'idea' | 'learning' | 'ready'
  * - Multi-tag AND filter (case-insensitive)
- * - Instant search strictly scoped to song.title, song.metadata.artist, and song.tags[]
+ * - Instant search scoped to song.title, song.metadata.artist, and song.tags[]
  * - 5 deterministic sort modes (recentOpened falls back to updatedAt DESC for unopened songs)
  */
 export function filterAndSortLibrarySongs(

@@ -91,9 +91,9 @@ export function DropBundleOverlay({
       {isDragging && (
         <div
           data-testid="bundle-drop-overlay"
-          className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-canvas/90 p-6 backdrop-blur-xs"
+          className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-canvas/90 p-6"
         >
-          <div className="flex max-w-sm flex-col items-center rounded-2xl border-2 border-dashed border-accent bg-surface-1 px-8 py-8 text-center shadow-2xl">
+          <div className="flex max-w-sm flex-col items-center rounded-xl border-2 border-dashed border-accent bg-surface-1 px-8 py-8 text-center shadow-2xl">
             <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-accent-soft text-accent">
               <Upload className="h-6 w-6" />
             </span>

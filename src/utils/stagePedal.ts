@@ -22,7 +22,7 @@ const NEXT_KEYS = new Set(['PageDown', 'ArrowRight', 'ArrowDown']);
 
 /**
  * Classifies hardware Bluetooth foot pedal keys across all 3 standard profiles
- * (PageUp/PageDown, ArrowLeft/ArrowRight, ArrowUp/ArrowDown) STRICTLY inside Stage Mode.
+ * (PageUp/PageDown, ArrowLeft/ArrowRight, ArrowUp/ArrowDown) only inside Stage Mode.
  *
  * Defers cleanly to:
  * - Outside Stage Mode (ArrowUp/ArrowDown remain native scroll)

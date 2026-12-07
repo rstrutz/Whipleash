@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  RotateCcw,
   Share2,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -191,7 +190,7 @@ export function SetlistPlainTextDesignerModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px]"
           >
             Done
           </button>
@@ -201,7 +200,7 @@ export function SetlistPlainTextDesignerModal({
               type="button"
               data-testid="designer-share-text-btn"
               onClick={() => void handleShare()}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[34px]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[32px]"
             >
               <Share2 className="h-3.5 w-3.5" />
               <span>Share</span>
@@ -211,7 +210,7 @@ export function SetlistPlainTextDesignerModal({
               type="button"
               data-testid="designer-copy-text-btn"
               onClick={() => void handleCopy()}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-4 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-4 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[32px]"
             >
               {copied ? (
                 <>
@@ -258,9 +257,8 @@ export function SetlistPlainTextDesignerModal({
                   type="button"
                   data-testid="designer-reset-defaults-btn"
                   onClick={handleResetDefaults}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[26px] md:min-w-0 md:px-2 md:text-[11px]"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px] md:min-w-0 md:px-2 md:text-[11px]"
                 >
-                  <RotateCcw className="h-3 w-3" />
                   <span>Defaults</span>
                 </button>
               </div>
@@ -274,7 +272,7 @@ export function SetlistPlainTextDesignerModal({
                       data-testid={`designer-toggle-${t.key}`}
                       aria-pressed={active}
                       onClick={() => toggleGlobalKey(t.key)}
-                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[30px] md:min-w-0 md:px-2.5 md:text-[11.5px] ${
+                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[30px] md:min-w-0 md:px-2.5 md:text-xs ${
                         active
                           ? 'bg-accent-soft text-accent ring-accent-border'
                           : 'bg-canvas text-ink-secondary ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -288,10 +286,10 @@ export function SetlistPlainTextDesignerModal({
             </div>
 
             <div className="space-y-1.5">
-              <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                 Song Fields
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
                 {SONG_FIELD_PILLS.map((f) => {
                   const active = config[f.key];
                   return (
@@ -301,7 +299,7 @@ export function SetlistPlainTextDesignerModal({
                       data-testid={`designer-toggle-${f.key}`}
                       aria-pressed={active}
                       onClick={() => toggleGlobalKey(f.key)}
-                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[30px] md:min-w-0 md:px-2.5 md:text-[11.5px] ${
+                      className={`inline-flex min-h-[44px] w-full items-center justify-center rounded-md px-2.5 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[32px] ${
                         active
                           ? 'bg-accent-soft text-accent ring-accent-border'
                           : 'bg-canvas text-ink-secondary ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -335,7 +333,7 @@ export function SetlistPlainTextDesignerModal({
                 <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-accent" />
                 <span>Per-Song Overrides</span>
                 {totalOverrideCount > 0 && (
-                  <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-semibold text-accent tabular-nums ring-1 ring-accent-border">
+                  <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent tabular-nums ring-1 ring-accent-border">
                     {totalOverrideCount}
                   </span>
                 )}
@@ -376,7 +374,7 @@ export function SetlistPlainTextDesignerModal({
                           </span>
                           <span className="truncate">{entry.song.title}</span>
                           {itemOvCount > 0 && (
-                            <span className="shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent tabular-nums ring-1 ring-accent-border">
+                            <span className="shrink-0 rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent tabular-nums ring-1 ring-accent-border">
                               {itemOvCount} custom
                             </span>
                           )}
@@ -395,7 +393,7 @@ export function SetlistPlainTextDesignerModal({
                       </div>
 
                       {isOpen && (
-                        <div className="mt-2 flex flex-wrap gap-1.5 pl-1 sm:pl-7">
+                        <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-5 sm:pl-7">
                           {SONG_FIELD_PILLS.map((f) => {
                             const hasOv = typeof itemOv[f.key] === 'boolean';
                             const effective = hasOv ? Boolean(itemOv[f.key]) : config[f.key];
@@ -406,7 +404,7 @@ export function SetlistPlainTextDesignerModal({
                                 data-testid={`designer-override-${itemId}-${f.key}`}
                                 aria-pressed={effective}
                                 onClick={() => handleToggleItemOverride(itemId, f.key)}
-                                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[26px] md:min-w-0 md:text-[11px] ${
+                                className={`inline-flex min-h-[44px] w-full items-center justify-center rounded-md px-2 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[28px] md:text-[11px] ${
                                   effective
                                     ? 'bg-accent-soft text-accent ring-accent-border'
                                     : 'bg-surface-1 text-ink-muted ring-border-subtle hover:text-ink-primary'

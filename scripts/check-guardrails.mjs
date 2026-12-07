@@ -23,15 +23,28 @@ const ESCAPE_LISTENER_ALLOWLIST = new Set([
   'src/components/library/TagInput.tsx',
 ]);
 
-// Anti-slop UI guardrails (Phase 2.0.1-A: G16, G17, G20, G21)
+// UI craft guardrails (G16–G21)
 const G16_CLICHE_ICON_REGEX = /\b(?:Sparkles|Wand2|Rocket|PartyPopper)\b/;
 const G17_BORDER_STRIPE_REGEX = /\bborder-[lt]-[24]\b/;
 const G17_BORDER_STRIPE_ALLOWLIST = new Set([
   'src/components/blocks/MarkdownRenderer.tsx',
 ]);
+const G18_OFFSCALE_TEXT_REGEX = /\btext-\[(?!11px\])\d+(?:\.\d+)?px\]/;
+const G18_HALF_ICON_REGEX = /\b[hw]-4\.5\b/;
+const G18_ARB_SPACING_REGEX = /\b(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap)-\[\d+(?:\.\d+)?px\]/;
+const G19_RAW_PALETTE_REGEX =
+  /\b(?:bg|text|border|ring|accent|fill|stroke|from|via|to|outline|divide)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/;
+const RAW_COLOR_ALLOWLIST = new Set([
+  'src/components/WhipleashLogo.tsx',
+  'src/components/setlists/SetlistPrintSheet.tsx',
+]);
+const STYLE_CONFIG_TS_FILES = new Set([
+  'src/config/elementMeta.ts',
+  'src/config/statusStyles.ts',
+]);
 const G20_JARGON_CASE_INSENSITIVE_REGEX =
   /\bIndexedDB\b|manifest\.json|mediaMeta\.json|\bpurged stubs\b|\borphan files\b|\bremoval tombstones\b|\bZero-Server\b|\bEnglish-only\b|\bWake Lock\b|\bNo Wake API\b|7-layer Esc|<= 30 KB|≤ 30 KB|\bdrive\.file\b|\bcanonically\b/i;
-const G20_JARGON_ACRONYM_REGEX = /\b(?:BYOC|AGPL|PWA)\b/;
+const G20_JARGON_ACRONYM_REGEX = /\b(?:BYOC|AGPL|PWA|OAuth)\b/;
 const G20_JARGON_ALLOWLIST = new Set([
   'src/pages/PrivacyPage.tsx',
   'src/pages/TermsPage.tsx',
@@ -227,6 +240,38 @@ function main() {
         }
         if (/\.key\s*===\s*['"]Escape['"]/.test(line) || /['"]Escape['"]\s*===\s*[\w.]+\.key/.test(line)) {
           escapeLineNumber = lineNo;
+        }
+      }
+
+      if ((isTsx || STYLE_CONFIG_TS_FILES.has(relPath)) && !testFile) {
+        // G18: Block off-scale pixel text sizes, h-4.5/w-4.5 half-icons, and arbitrary pixel spacing
+        const g18TextMatch = line.match(G18_OFFSCALE_TEXT_REGEX);
+        if (g18TextMatch) {
+          violations.push(
+            `${relPath}:${lineNo}: [G18] Off-scale font size "${g18TextMatch[0]}" is forbidden (use 5-step scale: text-[11px], text-xs, text-sm, text-base, text-xl).`,
+          );
+        }
+        const g18HalfMatch = line.match(G18_HALF_ICON_REGEX);
+        if (g18HalfMatch) {
+          violations.push(
+            `${relPath}:${lineNo}: [G18] Half-step icon size "${g18HalfMatch[0]}" is forbidden (use h-4/w-4 or locked icon scale).`,
+          );
+        }
+        const g18SpacingMatch = line.match(G18_ARB_SPACING_REGEX);
+        if (g18SpacingMatch) {
+          violations.push(
+            `${relPath}:${lineNo}: [G18] Arbitrary pixel spacing "${g18SpacingMatch[0]}" is forbidden (use 4px spacing scale).`,
+          );
+        }
+
+        // G19: Block raw Tailwind palette classes in UI components outside allowlist
+        if (!RAW_COLOR_ALLOWLIST.has(relPath)) {
+          const g19Match = line.match(G19_RAW_PALETTE_REGEX);
+          if (g19Match) {
+            violations.push(
+              `${relPath}:${lineNo}: [G19] Raw Tailwind palette class "${g19Match[0]}" is forbidden in UI chrome (use semantic --color-* tokens).`,
+            );
+          }
         }
       }
 

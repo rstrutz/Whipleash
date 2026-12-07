@@ -170,7 +170,7 @@ export function StageHud({
           onClick={onShowHud}
           aria-label="Show Stage HUD (Esc)"
           title="Show Stage HUD (Esc)"
-          className="pointer-events-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface-1/90 px-3 py-1.5 text-xs font-semibold text-ink-primary shadow-xl backdrop-blur-md transition-colors hover:bg-surface-2 md:min-h-[34px] md:min-w-0"
+          className="pointer-events-auto inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface-1 px-3 py-1.5 text-xs font-semibold text-ink-primary shadow-xl transition-colors hover:bg-surface-2 md:min-h-[32px] md:min-w-0"
         >
           <Eye className="h-4 w-4 shrink-0 text-accent" />
           <span className="sm:hidden">HUD</span>
@@ -210,7 +210,7 @@ export function StageHud({
             <div className="flex min-w-0 items-center gap-2">
               <h1
                 data-testid="stage-hud-title"
-                className="truncate text-sm font-bold tracking-tight text-ink-primary lg:text-base"
+                className="truncate text-sm font-semibold tracking-tight text-ink-primary lg:text-base"
               >
                 {song.title}
               </h1>
@@ -343,7 +343,7 @@ export function StageHud({
               <div
                 role="group"
                 aria-label="Stage song traversal"
-                className="flex shrink-0 items-center gap-0.5 rounded-md border border-border-subtle bg-canvas p-0.5"
+                className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border-subtle bg-canvas p-0.5"
               >
                 <button
                   type="button"
@@ -356,7 +356,7 @@ export function StageHud({
                       : 'No previous song'
                   }
                   aria-label="Previous song"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="inline-flex h-7 w-7 select-none items-center justify-center rounded-md text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
@@ -379,7 +379,7 @@ export function StageHud({
                       : 'No next song'
                   }
                   aria-label="Next song"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="inline-flex h-7 w-7 select-none items-center justify-center rounded-md text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -391,7 +391,7 @@ export function StageHud({
     );
   }
 
-  // MOBILE PINNED STAGE HUD (< 768px, 52px + safe-area, strictly 3 clean >=44x44px clusters)
+  // MOBILE PINNED STAGE HUD (< 768px, 52px + safe-area, 3 >=44x44px clusters)
   return (
     <>
       <header
@@ -425,7 +425,7 @@ export function StageHud({
             className="flex h-11 min-w-0 flex-1 items-center justify-between gap-1 rounded-lg px-2 text-left transition-colors hover:bg-surface-2"
           >
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold leading-tight text-ink-primary">
+              <p className="truncate text-sm font-semibold leading-tight text-ink-primary">
                 {song.title}
               </p>
               {activeGigCue ? (
@@ -454,7 +454,7 @@ export function StageHud({
               disabled={!traversal?.prev}
               onClick={() => onNavigateNeighbor(traversal?.prev)}
               aria-label="Previous song"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-l-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
+              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-l-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -464,7 +464,7 @@ export function StageHud({
               disabled={!traversal?.next}
               onClick={() => onNavigateNeighbor(traversal?.next)}
               aria-label="Next song"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-r-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
+              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-r-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -496,9 +496,9 @@ export function StageHud({
             {activeGigCue && (
               <div
                 data-testid="stage-sheet-cue"
-                className="rounded-xl border border-accent-border bg-accent-soft px-3.5 py-2.5"
+                className="rounded-lg border border-accent-border bg-accent-soft px-3.5 py-2.5"
               >
-                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-accent">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">
                   Gig Cue
                 </p>
                 <p className="mt-0.5 text-sm font-semibold text-ink-primary">{activeGigCue}</p>
@@ -556,7 +556,7 @@ export function StageHud({
             </div>
 
             {/* Ephemeral Transpose / Capo / Text-Size Inline Expandable Panel (zero clipping inside sheet) */}
-            <div className="rounded-xl border border-border-subtle bg-canvas">
+            <div className="rounded-lg border border-border-subtle bg-canvas">
               <button
                 type="button"
                 data-testid="stage-mobile-transpose-toggle"
@@ -603,7 +603,7 @@ export function StageHud({
               type="button"
               data-testid="stage-mobile-pedal-mode-btn"
               onClick={onTogglePedalMode}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
             >
               <span className="flex items-center gap-2.5">
                 {pedalMode === 'scroll' ? (
@@ -638,7 +638,7 @@ export function StageHud({
                   wakeLockController.acquire();
                 }
               }}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2 disabled:cursor-default"
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2 disabled:cursor-default"
             >
               <span className="flex items-center gap-2.5">
                 {wakeMeta.active ? (
@@ -661,7 +661,7 @@ export function StageHud({
                 type="button"
                 data-testid="stage-mobile-theme-btn"
                 onClick={toggleTheme}
-                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
+                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
               >
                 {theme === 'dark' ? (
                   <SunMedium className="h-4 w-4 text-accent" />
@@ -678,7 +678,7 @@ export function StageHud({
                   closeMobileSheet();
                   openQuickSearch();
                 }}
-                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
+                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
               >
                 <Search className="h-4 w-4 text-accent" />
                 <span>Jump Song</span>
@@ -691,7 +691,7 @@ export function StageHud({
                   closeMobileSheet();
                   onHideHud();
                 }}
-                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
+                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
               >
                 <EyeOff className="h-4 w-4 text-ink-secondary" />
                 <span>Hide HUD</span>
@@ -706,7 +706,7 @@ export function StageHud({
                 closeMobileSheet();
                 onExitStage();
               }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-accent-bg px-4 py-2.5 text-xs font-bold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-accent-bg px-4 py-2.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
             >
               <LogOut className="h-4 w-4" />
               <span>Exit Stage Mode</span>

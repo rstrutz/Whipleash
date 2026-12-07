@@ -6,7 +6,6 @@ import {
   FolderOpen,
   ListMusic,
   Music2,
-  Plus,
   Share2,
   Trash2,
 } from 'lucide-react';
@@ -35,7 +34,7 @@ function RecentSongRow({ song }: { song: Song }) {
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {song.coverMediaId && (
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border-subtle bg-surface-2">
+          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-2">
             {coverUrl ? (
               <img
                 src={coverUrl}
@@ -45,33 +44,34 @@ function RecentSongRow({ song }: { song: Song }) {
             ) : (
               <Music2 className="h-4 w-4 text-ink-muted" aria-hidden="true" />
             )}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/10 light:ring-black/10"
+            />
           </div>
         )}
 
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13.5px] font-medium text-ink-primary group-hover:text-accent">
+          <p className="truncate text-sm font-medium text-ink-primary group-hover:text-accent">
             {song.title}
           </p>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-secondary">
-            {song.metadata.artist && <span className="truncate">{song.metadata.artist}</span>}
-            {song.metadata.artist && (song.metadata.key || song.metadata.tuning) && (
-              <span aria-hidden="true">·</span>
-            )}
-            {song.metadata.key && (
-              <span className="font-medium text-ink-secondary">Key {song.metadata.key}</span>
-            )}
-            {song.metadata.tuning && (
-              <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary ring-1 ring-border-subtle">
-                {song.metadata.tuning}
-              </span>
-            )}
-          </div>
+          {(song.metadata.artist || song.metadata.key || song.metadata.tuning) && (
+            <p className="mt-0.5 truncate text-xs text-ink-secondary">
+              {[
+                song.metadata.artist,
+                song.metadata.key ? `Key ${song.metadata.key}` : null,
+                song.metadata.tuning,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
         </div>
       </div>
 
       {statusInfo && (
         <span
-          className={`shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 ${statusInfo.badgeClass}`}
+          className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ${statusInfo.badgeClass}`}
         >
           {statusInfo.label}
         </span>
@@ -146,7 +146,7 @@ export function HomePage() {
                 <Clock className="h-4 w-4 text-accent" aria-hidden="true" />
                 <h1
                   id="home-recent-heading"
-                  className="text-sm font-semibold tracking-tight text-ink-primary"
+                  className="text-balance text-sm font-semibold tracking-tight text-ink-primary"
                 >
                   Recently Opened
                 </h1>
@@ -171,15 +171,14 @@ export function HomePage() {
                     <Music2 className="h-5 w-5" />
                   </span>
                   <p className="text-sm font-medium text-ink-primary">No songs yet</p>
-                  <p className="mt-1 max-w-xs text-xs text-ink-secondary">
+                  <p className="mt-1 max-w-xs text-pretty text-xs text-ink-secondary">
                     Create your first song or drop a .whipleash bundle right onto this page.
                   </p>
                   <button
                     type="button"
                     onClick={openNewSongModal}
-                    className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[38px]"
+                    className="mt-4 inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-hover md:min-h-[36px]"
                   >
-                    <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                     <span>New Song</span>
                   </button>
                 </div>
@@ -278,7 +277,7 @@ export function HomePage() {
                   );
                 })}
 
-                {/* Mobile Folders Footer Bin link (NEVER a floating FAB on mobile — V2-D6) */}
+                {/* Mobile Folders Footer Bin link */}
                 {!isDesktop && (
                   <button
                     type="button"

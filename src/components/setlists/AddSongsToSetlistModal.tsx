@@ -93,7 +93,7 @@ function AddSongsToSetlistModalContent({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-md bg-accent-bg px-4 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
+            className="min-h-[44px] rounded-md bg-accent-bg px-4 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[32px]"
           >
             Done
           </button>
@@ -110,14 +110,14 @@ function AddSongsToSetlistModalContent({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search title, artist, or tags…"
             aria-label="Search songs to add to setlist"
-            className="w-full rounded-md border border-border-subtle bg-canvas py-1.5 pl-8.5 pr-8 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base [&::-webkit-search-cancel-button]:hidden"
+            className="w-full rounded-md border border-border-subtle bg-canvas py-1.5 pl-9 pr-8 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base [&::-webkit-search-cancel-button]:hidden"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -151,7 +151,7 @@ function AddSongsToSetlistModalContent({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-[13.5px] font-medium text-ink-primary">
+                      <span className="truncate text-sm font-medium text-ink-primary">
                         {song.title}
                       </span>
                       {song.metadata.artist && (
@@ -162,14 +162,14 @@ function AddSongsToSetlistModalContent({
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                       {song.metadata.tuning && (
-                        <span className="rounded bg-surface-1 px-1.5 py-0.5 text-[10px] text-ink-secondary ring-1 ring-border-subtle">
+                        <span className="rounded-md bg-surface-1 px-1.5 py-0.5 text-[11px] text-ink-secondary ring-1 ring-border-subtle">
                           {song.metadata.tuning}
                         </span>
                       )}
                       {song.tags.map((tag) => (
                         <span
                           key={tag.toLowerCase()}
-                          className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-secondary"
+                          className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] text-ink-secondary"
                         >
                           #{tag}
                         </span>
@@ -179,7 +179,7 @@ function AddSongsToSetlistModalContent({
 
                   <div className="flex shrink-0 items-center gap-2">
                     {existingCount > 0 && (
-                      <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-medium text-accent tabular-nums ring-1 ring-accent-border">
+                      <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-medium text-accent tabular-nums ring-1 ring-accent-border">
                         ×{existingCount}
                       </span>
                     )}
@@ -187,9 +187,9 @@ function AddSongsToSetlistModalContent({
                       type="button"
                       onClick={() => void handleAdd(song)}
                       aria-label={`Add ${song.title} to setlist`}
-                      className={`inline-flex min-h-[36px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      className={`inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors md:min-h-[32px] ${
                         recentlyAdded
-                          ? 'bg-emerald-600 text-white'
+                          ? 'bg-success-bg text-success-fg'
                           : 'bg-surface-2 text-ink-primary ring-1 ring-border-strong/70 hover:bg-accent-bg hover:text-accent-fg hover:ring-transparent'
                       }`}
                     >

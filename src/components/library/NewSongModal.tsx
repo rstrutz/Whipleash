@@ -129,7 +129,7 @@ function NewSongModalContent() {
             <button
               type="button"
               onClick={closeNewSongModal}
-              className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
+              className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px]"
             >
               Cancel
             </button>
@@ -138,7 +138,7 @@ function NewSongModalContent() {
               form="new-song-form"
               data-testid="new-song-submit-btn"
               disabled={!title.trim() || creating}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px]"
             >
               <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
               <span>{creating ? 'Creating…' : 'Create Song'}</span>
@@ -197,7 +197,7 @@ function NewSongModalContent() {
             data-testid="new-song-more-details-toggle"
             aria-expanded={moreDetailsOpen}
             onClick={() => setMoreDetailsOpen((v) => !v)}
-            className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary"
+            className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary md:min-h-[36px]"
           >
             <span>+ More Details (Artist, Key, BPM, Tuning, Start Note, Cover)</span>
             {moreDetailsOpen ? (
@@ -297,7 +297,7 @@ function NewSongModalContent() {
                         key={preset}
                         type="button"
                         onClick={() => setTuning(active ? '' : preset)}
-                        className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                        className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
                           active
                             ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                             : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
@@ -339,13 +339,19 @@ function NewSongModalContent() {
               {/* Optional Cover Art Picker */}
               <div className="flex items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas p-2.5">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border-subtle bg-surface-2 text-ink-muted">
+                  <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border-subtle bg-surface-2 text-ink-muted">
                     {coverPreviewUrl ? (
-                      <img
-                        src={coverPreviewUrl}
-                        alt="Cover preview"
-                        className="h-full w-full object-cover"
-                      />
+                      <>
+                        <img
+                          src={coverPreviewUrl}
+                          alt="Cover preview"
+                          className="h-full w-full object-cover"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-md ring-1 ring-inset ring-white/10 light:ring-black/10"
+                        />
+                      </>
                     ) : (
                       <ImagePlus className="h-4 w-4" />
                     )}
