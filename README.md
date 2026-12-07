@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>Modular songbook for musicians and bands, from demos to gigs.</strong>
+  <strong>Modular songbook for musicians and bands, from demos to gigs. Try now at https://whipleash.app/!</strong>
 </p>
 
 Whipleash keeps lyrics, chord charts, ASCII tabs, Guitar Pro and MusicXML scores, PDFs, backing tracks, and rehearsal notes together in one place for every song. Everything saves directly on your device so charts, audio loops, and metronome clicks work without an internet connection at practice or on stage. Connect your own Dropbox or Google Drive account whenever you want to sync across phones, tablets, and laptops, or share songs and setlists as `.whipleash.zip` files.
