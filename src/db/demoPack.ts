@@ -54,7 +54,7 @@ export const DEMO_MEDIA_ASSETS: readonly DemoMediaAssetSpec[] = [
     publicPath: '/demo-assets/cello-suite-prelude.mxl',
     fileName: 'cello-suite-prelude.mxl',
     mimeType: 'application/vnd.recordare.musicxml',
-    fallbackSize: 2465,
+    fallbackSize: 2458,
   },
   {
     mediaId: DEMO_MEDIA_IDS.bachCover,
@@ -135,25 +135,25 @@ export function buildDemoPackEntities(
           id: 'sample-block-ws-lyrics',
           type: 'lyrics',
           title: 'Lyrics & Chords',
-          content: `{comment: Verse 1 (Acoustic & vocal, 4-bar intro on Em)}
+          content: `{comment: Verse 1 · Acoustic & vocal}
 I am a [Em]poor wayfaring stranger
 Traveling [Am]through this world of [Em]woe
 Yet there's no sickness, toil, nor danger
 In that bright [C]land to [B7]which I [Em]go
 
-{comment: Chorus (Full band in on pickup, steady brush snare)}
+{comment: Chorus · Full band}
 I'm going [G]there to see my [D]father
 I'm going [G]there no more to [B7]roam
 I'm only [Em]going over Jordan
 I'm only [C]going [B7]over [Em]home
 
-{comment: Verse 2 (Bass walks Em to Am, electric swells)}
+{comment: Verse 2 · Bass & swells}
 I know dark [Em]clouds will gather 'round me
 I know my [Am]way is rough and [Em]steep
 Yet beauteous fields lie just before me
 Where God's re[C]deemed their [B7]vigils [Em]keep
 
-{comment: Outro (Half-time feel, hold final Em)}
+{comment: Outro · Half-time}
 I'm only [Em]going over Jordan
 I'm only [C]going [B7]over [Em]home`,
         },
@@ -305,8 +305,8 @@ D|-0---------------0---------------|-0---------------0---------------|
 e|---------------------------------|---------------------------------|
 B|---------------------------------|---------------------------------|
 G|-----0---0---0-------0---0---0---|---------------------------------|
-D|-------4---------------4---------|-----4-2-4---4-------4-2-4---4---|
-A|---4-------4---4---4-------4---4-|---5-------5---5---5-------5---5-|
+D|-------4---------------4---------|---0-4-2-4-0-4-0---0-4-2-4-0-4-0-|
+A|---4-------4---4---4-------4---4-|---------------------------------|
 D|-0---------------0---------------|-0---------------0---------------|`,
         },
         {

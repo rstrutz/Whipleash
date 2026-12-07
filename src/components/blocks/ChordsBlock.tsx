@@ -12,9 +12,7 @@ import {
   Copy,
   CornerDownLeft,
   Delete,
-  Eye,
   Minus,
-  Pencil,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -529,23 +527,55 @@ export function ChordsBlock({
           type="button"
           data-testid={`chords-toggle-edit-${block.id}`}
           onClick={toggleMode}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
         >
-          {isEditing ? (
-            <>
-              <Eye className="h-3.5 w-3.5 text-accent" />
-              <span>View</span>
-            </>
-          ) : (
-            <>
-              <Pencil className="h-3.5 w-3.5 text-accent" />
-              <span>Edit</span>
-            </>
-          )}
+          <span>{isEditing ? 'View' : 'Edit'}</span>
         </button>
       )}
     </div>
   );
+
+  const renderReadItem = (item: ChordItem) => {
+    if (item.kind === 'bar') {
+      return (
+        <span
+          aria-hidden="true"
+          className="px-1 font-mono text-sm font-normal text-ink-muted select-none"
+        >
+          |
+        </span>
+      );
+    }
+    if (item.kind === 'repeat') {
+      return (
+        <span className={`font-mono font-medium text-ink-secondary ${scaleClasses.chip}`}>
+          %
+        </span>
+      );
+    }
+    if (item.kind === 'nc') {
+      return (
+        <span className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
+          N.C.
+        </span>
+      );
+    }
+    if (item.kind === 'break') {
+      return null;
+    }
+
+    const shifted = transposeChordItem(item, chordShift, shapePreferFlats);
+    const symbol =
+      shifted.kind === 'chord'
+        ? formatChordSymbol(shifted.root, shifted.suffix, shifted.bass, chordNotation)
+        : '';
+
+    return (
+      <span className={`font-semibold tracking-tight text-ink-primary ${scaleClasses.chip}`}>
+        {symbol}
+      </span>
+    );
+  };
 
   const renderItemChip = (item: ChordItem, applyShift: boolean) => {
     if (item.kind === 'bar') {
@@ -624,7 +654,7 @@ export function ChordsBlock({
               onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop })
             }
             title={readOnly ? undefined : 'Double-click to edit chord chart'}
-            className={`${readOnly ? '' : 'cursor-text '}space-y-4 rounded-lg p-1`}
+            className={`${readOnly ? '' : 'cursor-text '}divide-y divide-border-subtle`}
           >
             {sections.map((section) => {
               const rows = splitSectionIntoRows(section.items);
@@ -632,14 +662,14 @@ export function ChordsBlock({
                 <div
                   key={section.id}
                   data-testid={`chord-section-view-${section.id}`}
-                  className="space-y-2 rounded-lg bg-canvas/70 p-3 ring-1 ring-border-subtle/50"
+                  className="space-y-1.5 py-2.5 first:pt-0.5 last:pb-0.5"
                 >
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-accent">
+                  <div className="flex items-baseline gap-2">
+                    <h4 className="text-xs font-semibold text-accent">
                       {section.label || 'Section'}
                     </h4>
                     {section.repeat && section.repeat > 1 && (
-                      <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent tabular-nums ring-1 ring-accent-border">
+                      <span className="text-xs font-medium text-ink-secondary tabular-nums">
                         ×{section.repeat}
                       </span>
                     )}
@@ -648,14 +678,14 @@ export function ChordsBlock({
                   {section.items.length === 0 ? (
                     <p className="text-xs italic text-ink-muted">No chords in this section yet.</p>
                   ) : (
-                    <div className="space-y-2">
+                    <div className="space-y-1.5">
                       {rows.map((row, rowIdx) => (
                         <div
                           key={`${section.id}-row-${rowIdx}`}
-                          className="flex flex-wrap items-center gap-1.5"
+                          className="flex flex-wrap items-baseline gap-x-2 gap-y-1"
                         >
                           {row.map((item) => (
-                            <span key={item.id}>{renderItemChip(item, true)}</span>
+                            <span key={item.id}>{renderReadItem(item)}</span>
                           ))}
                         </div>
                       ))}

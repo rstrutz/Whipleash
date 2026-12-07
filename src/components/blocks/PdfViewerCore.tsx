@@ -403,7 +403,7 @@ export function PdfViewerCore({
               : 'bg-surface-2 text-ink-secondary ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
           }`}
         >
-          <Moon className="h-3 w-3" />
+          <Moon className="h-3 w-3 sm:hidden" />
           <span className="hidden sm:inline">Night Paper</span>
         </button>
       )}

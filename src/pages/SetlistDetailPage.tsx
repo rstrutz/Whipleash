@@ -474,35 +474,42 @@ export function SetlistDetailPage() {
               {/* Desktop Setlist Intelligence Summary */}
               <div
                 data-testid="setlist-intelligence-summary"
-                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-secondary tabular-nums"
+                className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-secondary tabular-nums"
               >
                 <span className="font-semibold text-ink-primary">
                   {formatSongCountEnglish(analysis.totalPlayableCount)}
                 </span>
                 {analysis.totalKnownDurationSeconds > 0 && (
-                  <span className="inline-flex items-center gap-1">
+                  <>
                     <span aria-hidden="true" className="text-ink-muted">·</span>
-                    <Clock className="h-3 w-3 text-ink-muted" />
-                    <span>{formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
-                  </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3 w-3 text-ink-muted" />
+                      <span>{formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
+                    </span>
+                  </>
                 )}
                 {analysis.totalMissingDurationCount > 0 && (
-                  <span
-                    data-testid="setlist-missing-duration-badge"
-                    className="text-ink-muted"
-                  >
-                    · {formatMissingDurationEnglish(analysis.totalMissingDurationCount)}
-                  </span>
+                  <>
+                    <span aria-hidden="true" className="text-ink-muted">·</span>
+                    <span
+                      data-testid="setlist-missing-duration-badge"
+                      className="text-ink-muted"
+                    >
+                      {formatMissingDurationEnglish(analysis.totalMissingDurationCount)}
+                    </span>
+                  </>
                 )}
                 {analysis.tuningSwitchCount > 0 && (
-                  <span className="inline-flex items-center gap-1 font-semibold text-accent">
+                  <>
                     <span aria-hidden="true" className="text-ink-muted">·</span>
-                    <ArrowLeftRight className="h-3 w-3" />
-                    <span>
-                      {analysis.tuningSwitchCount}{' '}
-                      {analysis.tuningSwitchCount === 1 ? 'tuning switch' : 'tuning switches'}
+                    <span className="inline-flex items-center gap-1 font-semibold text-accent">
+                      <ArrowLeftRight className="h-3 w-3" />
+                      <span>
+                        {analysis.tuningSwitchCount}{' '}
+                        {analysis.tuningSwitchCount === 1 ? 'tuning switch' : 'tuning switches'}
+                      </span>
                     </span>
-                  </span>
+                  </>
                 )}
               </div>
             </div>
@@ -512,13 +519,16 @@ export function SetlistDetailPage() {
           {!isDesktop && analysis.totalPlayableCount > 0 && (
             <div
               data-testid="setlist-intelligence-summary"
-              className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-secondary tabular-nums"
+              className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-ink-secondary tabular-nums"
             >
               <span className="font-semibold text-ink-primary">
                 {formatSongCountEnglish(analysis.totalPlayableCount)}
               </span>
               {analysis.totalKnownDurationSeconds > 0 && (
-                <span>· {formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
+                <>
+                  <span aria-hidden="true" className="text-ink-muted">·</span>
+                  <span>{formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
+                </>
               )}
               {analysis.totalMissingDurationCount > 0 && (
                 <span data-testid="setlist-missing-duration-badge" className="text-ink-muted">
@@ -526,10 +536,13 @@ export function SetlistDetailPage() {
                 </span>
               )}
               {analysis.tuningSwitchCount > 0 && (
-                <span className="font-semibold text-accent">
-                  · {analysis.tuningSwitchCount}{' '}
-                  {analysis.tuningSwitchCount === 1 ? 'tuning switch' : 'tuning switches'}
-                </span>
+                <>
+                  <span aria-hidden="true" className="text-ink-muted">·</span>
+                  <span className="font-semibold text-accent">
+                    {analysis.tuningSwitchCount}{' '}
+                    {analysis.tuningSwitchCount === 1 ? 'tuning switch' : 'tuning switches'}
+                  </span>
+                </>
               )}
             </div>
           )}

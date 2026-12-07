@@ -27,7 +27,7 @@ Branch `v2` is strictly `schemaVersion: 2` native. All edits must preserve offli
 15. **2-Channel AudioCoordinator:** Register media players (`AudioBlock`, Phase 5 `alphaTab`) on `'media'` and Metronome (Phase 6) on `'click'`. Song-to-song switches call `pauseChannel('media')`; leave-song / account-reset / destructive restore call `stopAll()`.
 
 ## Visual Craft Law (Matte Studio Rack + Printed Music Stand)
-1. **Hairline Studio Racks Only:** Zero decorative icon boxes, `border-l` card stripes, `2×2` feature grids, or 4-box KPI strips—group rows in `divide-y divide-border-subtle` (max border depth `<= 2`).
+1. **Hairline Studio Racks Only:** Zero decorative icon boxes, `border-l` card stripes, `2×2` feature grids, or 4-box KPI strips: group rows in `divide-y divide-border-subtle` (max border depth `<= 2`).
 2. **Semantic Tokens Only:** Use semantic `--color-*` tokens exclusively; zero raw Tailwind palette classes in UI chrome.
 3. **Outdoor Light Legibility:** Lock `[data-theme="light"] --accent-text: #92400E` (`>= 5.5:1` over `#ECE1D9` and `#E4E4E7`) with `--accent-bg` and `--brand-mark` at `#B45309`.
 4. **Amber Restraint:** Max `1` solid amber CTA and `<= 3` amber tints per viewport; `0` amber info callout banners.
@@ -36,9 +36,9 @@ Branch `v2` is strictly `schemaVersion: 2` native. All edits must preserve offli
 7. **Zero Pill Clouds:** Render static metadata as flat dot-separated inline text; reserve button chrome strictly for interactive controls.
 8. **Aligned Reading Rail:** Zero orphan grid rows; keep prose, settings, and footers on a consistent left-aligned reading rail.
 9. **Icon Discipline:** Zero cliché icons (`Sparkles`, `Wand2`, `Rocket`, `PartyPopper`) and `< 35%` icon-bearing text buttons.
-10. **Plain Musician Copy:** Zero dev/storage/spec jargon, zero repeated license/open-source/BYOC/PWA talk outside the legal footer & `/privacy`/`/terms`, zero em-dashes (`—`), and zero `Copied!`.
+10. **Plain Musician Copy:** Zero dev/storage/spec jargon, zero repeated license/open-source/BYOC/PWA talk outside the legal footer & `/privacy`/`/terms`, zero em-dashes (U+2014), and zero `Copied!`.
 11. **Tactile Rehearsal Ergonomics:** Apply `select-none` on rapid-tap controls and maintain `0px` mobile row dead strips.
-12. **1-Frame Theme Flip:** Switch Dark Studio and Outdoor Light cleanly in one frame with zero smear transitions.
+12. **1-Frame Theme Flip:** Switch Dark Studio and Outdoor Light in one frame with zero smear transitions.
 13. **Optical Polish:** Apply `ml-0.5` optical alignment on `<Play>`, `ring-1 ring-inset` on covers, edge fades on horizontal scrollers, and `text-balance`/`text-pretty` where appropriate.
 14. **Overlay & Focus Hygiene:** Keep toasts at `z-40` strictly below `z-50` blocking modals; focus modal panels on mount (never auto-focus Close `×`).
 15. **Zero Wave-1 or Wave-2 Slop:** No warm cream `#FBF9F5`, serifs, glassmorphism, gradients, glows, or bounce easing.

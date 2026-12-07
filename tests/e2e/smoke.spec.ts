@@ -46,7 +46,8 @@ test.describe('Whipleash V2.0.1 Smoke Suite', () => {
     await page.goto('/');
     const welcome = page.getByTestId('welcome-modal');
     await expect(welcome).toBeVisible();
-    await expect(welcome.getByTestId('welcome-storage-disclosure')).toContainText('Saved on this device');
+    await expect(welcome.getByTestId('welcome-storage-disclosure')).toContainText('Stored on This Device');
+    await expect(welcome.getByTestId('welcome-storage-disclosure')).toContainText('No account required');
     await expect(welcome.getByTestId('welcome-connect-sync-btn')).toBeVisible();
     await expect(welcome.getByTestId('welcome-explore-demo-btn')).toBeVisible();
 
@@ -125,7 +126,7 @@ test.describe('Whipleash V2.0.1 Smoke Suite', () => {
     await expect(page.getByText('5 files')).toBeVisible();
 
     const footer = page.getByTestId('settings-legal-footer');
-    await expect(footer).toContainText('Whipleash v2.0.0');
+    await expect(footer).toContainText('Whipleash v2.0.1');
     await expect(footer).toContainText('AGPL-3.0');
     await expect(footer).toContainText('Source');
     await expect(footer).toContainText('Third-Party Notices');

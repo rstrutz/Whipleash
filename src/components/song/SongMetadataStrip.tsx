@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
   Gauge,
   ImagePlus,
   Loader2,
-  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import { FolderIconGlyph } from '../../config/folderIcons';
@@ -906,19 +903,13 @@ export function SongMetadataStrip({
             data-testid="desktop-edit-info-btn"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`inline-flex shrink-0 items-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
               expanded
                 ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                 : 'bg-surface-2 text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover'
             }`}
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
             <span>{expanded ? 'Done' : 'Edit Info'}</span>
-            {expanded ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
           </button>
         </div>
       </div>

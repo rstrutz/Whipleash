@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Eye, Pencil } from 'lucide-react';
+import { Check } from 'lucide-react';
 import type { NotesBlock as NotesBlockType, Song } from '../../db/schema';
 import { useBlockContentAutoSave } from '../../hooks/useBlockContentAutoSave';
 import type { BlockReaderState } from '../../types/readerState';
@@ -95,19 +95,9 @@ export function NotesBlock({
         <button
           type="button"
           onClick={toggleMode}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
         >
-          {isEditing ? (
-            <>
-              <Eye className="h-3.5 w-3.5 text-accent" />
-              <span>View</span>
-            </>
-          ) : (
-            <>
-              <Pencil className="h-3.5 w-3.5 text-accent" />
-              <span>Edit</span>
-            </>
-          )}
+          <span>{isEditing ? 'View' : 'Edit'}</span>
         </button>
       )}
     </div>

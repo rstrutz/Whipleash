@@ -403,9 +403,11 @@ export function SortableSetlistRow({
           aria-label={item.note ? `Edit gig cue for ${song.title}` : `Add gig cue for ${song.title}`}
           title={item.note ? 'Edit gig cue' : 'Add 1-line gig cue'}
           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-surface-2 md:h-8 md:w-8 ${
-            item.note || editingNote
+            editingNote
               ? 'text-accent'
-              : 'text-ink-muted hover:text-ink-primary'
+              : item.note
+                ? 'text-ink-secondary hover:text-ink-primary'
+                : 'text-ink-muted hover:text-ink-primary'
           }`}
         >
           <MessageSquare className="h-3.5 w-3.5" />
@@ -427,7 +429,9 @@ export function SortableSetlistRow({
       {item.note && !editingNote && (
         <p
           data-testid={`setlist-item-cue-${item.id}`}
-          className="px-4 pb-2.5 pt-0 text-xs font-medium leading-snug text-accent md:truncate md:pb-2 md:pl-14 md:pr-4"
+          className={`pb-2.5 pr-4 pt-0 text-xs font-normal leading-snug text-ink-secondary md:truncate md:pb-2 ${
+            songNumber !== undefined ? 'pl-22 md:pl-19' : 'pl-14 md:pl-11'
+          }`}
         >
           {item.note}
         </p>

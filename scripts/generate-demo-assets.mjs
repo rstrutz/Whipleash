@@ -497,13 +497,13 @@ async function buildBachCelloSuiteMxlBuffer() {
 
   const bar4Half = [
     N('D', 2, 0, 6, 0),
-    N('D', 3, 0, 5, 5),
+    N('D', 3, 0, 4, 0),
     N('F', 3, 1, 4, 4),
     N('E', 3, 0, 4, 2),
     N('F', 3, 1, 4, 4),
-    N('D', 3, 0, 5, 5),
+    N('D', 3, 0, 4, 0),
     N('F', 3, 1, 4, 4),
-    N('D', 3, 0, 5, 5),
+    N('D', 3, 0, 4, 0),
   ];
 
   const bar5 = [

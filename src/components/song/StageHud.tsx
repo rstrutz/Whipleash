@@ -63,42 +63,42 @@ function getScreenAwakeMeta(status: WakeLockStatus): {
   switch (status) {
     case 'active':
       return {
-        label: 'Screen staying awake',
-        shortLabel: 'Awake',
+        label: 'Stay Awake',
+        shortLabel: 'Stay Awake',
         title: 'Screen will stay awake during Stage Mode',
         active: true,
         canRetry: false,
       };
     case 'reacquiring':
       return {
-        label: 'Keep screen awake (tap to resume)',
-        shortLabel: 'Tap to wake',
-        title: 'Screen sleep lock paused. Tap to keep screen awake.',
+        label: 'Auto-Sleep',
+        shortLabel: 'Auto-Sleep',
+        title: 'Stay awake paused. Tap to keep screen awake.',
         active: false,
         canRetry: true,
       };
     case 'denied':
       return {
-        label: 'Screen awake blocked (tap to retry)',
-        shortLabel: 'Sleep On',
-        title: 'Browser blocked keeping the screen awake. Tap to retry.',
+        label: 'Stay awake blocked',
+        shortLabel: 'Auto-Sleep',
+        title: 'Stay awake blocked by browser. Tap to retry.',
         active: false,
         canRetry: true,
       };
     case 'unsupported':
       return {
-        label: 'Keep screen awake unavailable in this browser',
-        shortLabel: 'Auto-sleep',
-        title: 'This browser cannot prevent the screen from sleeping',
+        label: 'Auto-Sleep',
+        shortLabel: 'Auto-Sleep',
+        title: 'Auto-Sleep (this browser cannot keep the screen awake)',
         active: false,
         canRetry: false,
       };
     case 'idle':
     default:
       return {
-        label: 'Screen awake inactive',
-        shortLabel: 'Sleep On',
-        title: 'Tap to keep the screen awake',
+        label: 'Auto-Sleep',
+        shortLabel: 'Auto-Sleep',
+        title: 'Auto-Sleep. Tap to keep the screen awake.',
         active: false,
         canRetry: true,
       };
@@ -299,10 +299,10 @@ export function StageHud({
               aria-label={wakeMeta.label}
               className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors disabled:cursor-default ${
                 wakeMeta.active
-                  ? 'border-success-border bg-success-soft text-success'
+                  ? 'border-accent-border bg-accent-soft text-accent'
                   : wakeLock.status === 'unsupported'
                     ? 'border-border-subtle bg-canvas text-ink-muted'
-                    : 'border-accent-border bg-accent-soft text-accent hover:opacity-90'
+                    : 'border-border-subtle bg-surface-2 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary'
               }`}
             >
               {wakeMeta.active ? (
@@ -490,16 +490,30 @@ export function StageHud({
           mobileSheet
           modalId="stage-mobile-sheet"
           testId="stage-mobile-sheet"
+          footer={
+            <button
+              type="button"
+              data-testid="stage-exit-btn"
+              onClick={() => {
+                closeMobileSheet();
+                onExitStage();
+              }}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Exit Stage Mode</span>
+            </button>
+          }
         >
-          <div className="space-y-3">
+          <div className="space-y-2.5 pb-3">
             {/* Highlighted Synced Gig Cue */}
             {activeGigCue && (
               <div
                 data-testid="stage-sheet-cue"
-                className="rounded-lg border border-accent-border bg-accent-soft px-3.5 py-2.5"
+                className="rounded-lg border border-accent-border bg-accent-soft px-3.5 py-2"
               >
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">
-                  Gig Cue
+                <p className="text-[11px] font-semibold text-accent">
+                  Gig cue
                 </p>
                 <p className="mt-0.5 text-sm font-semibold text-ink-primary">{activeGigCue}</p>
               </div>
@@ -562,7 +576,7 @@ export function StageHud({
                 data-testid="stage-mobile-transpose-toggle"
                 aria-expanded={mobileTransposeOpen}
                 onClick={() => setMobileTransposeOpen((v) => !v)}
-                className="flex min-h-[48px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+                className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-surface-2"
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <Music2 className="h-4 w-4 shrink-0 text-accent" />
@@ -603,7 +617,7 @@ export function StageHud({
               type="button"
               data-testid="stage-mobile-pedal-mode-btn"
               onClick={onTogglePedalMode}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+              className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2 text-left transition-colors hover:bg-surface-2"
             >
               <span className="flex items-center gap-2.5">
                 {pedalMode === 'scroll' ? (
@@ -638,11 +652,11 @@ export function StageHud({
                   wakeLockController.acquire();
                 }
               }}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2 disabled:cursor-default"
+              className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2 text-left transition-colors hover:bg-surface-2 disabled:cursor-default"
             >
               <span className="flex items-center gap-2.5">
                 {wakeMeta.active ? (
-                  <Sun className="h-4 w-4 text-success" />
+                  <Sun className="h-4 w-4 text-accent" />
                 ) : (
                   <Monitor className="h-4 w-4 text-ink-secondary" />
                 )}
@@ -661,12 +675,12 @@ export function StageHud({
                 type="button"
                 data-testid="stage-mobile-theme-btn"
                 onClick={toggleTheme}
-                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
               >
                 {theme === 'dark' ? (
-                  <SunMedium className="h-4 w-4 text-accent" />
+                  <SunMedium className="h-4 w-4 shrink-0 text-accent" />
                 ) : (
-                  <Moon className="h-4 w-4 text-accent" />
+                  <Moon className="h-4 w-4 shrink-0 text-accent" />
                 )}
                 <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
               </button>
@@ -678,10 +692,10 @@ export function StageHud({
                   closeMobileSheet();
                   openQuickSearch();
                 }}
-                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
               >
-                <Search className="h-4 w-4 text-accent" />
-                <span>Jump Song</span>
+                <Search className="h-4 w-4 shrink-0 text-accent" />
+                <span>Jump</span>
               </button>
 
               <button
@@ -691,26 +705,12 @@ export function StageHud({
                   closeMobileSheet();
                   onHideHud();
                 }}
-                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
               >
-                <EyeOff className="h-4 w-4 text-ink-secondary" />
+                <EyeOff className="h-4 w-4 shrink-0 text-ink-secondary" />
                 <span>Hide HUD</span>
               </button>
             </div>
-
-            {/* Prominent Exit Stage Action */}
-            <button
-              type="button"
-              data-testid="stage-exit-btn"
-              onClick={() => {
-                closeMobileSheet();
-                onExitStage();
-              }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-accent-bg px-4 py-2.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
-            >
-              <LogOut className="h-4 w-4" />
-              <span>Exit Stage Mode</span>
-            </button>
           </div>
         </Modal>
       )}

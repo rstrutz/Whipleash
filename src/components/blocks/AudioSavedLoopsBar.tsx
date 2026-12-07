@@ -79,8 +79,8 @@ export function AudioSavedLoopsBar({
       className="space-y-1.5 border-t border-border-subtle pt-2"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-          Saved Loops ({loops.length})
+        <span className="text-[11px] font-medium text-ink-secondary">
+          Saved loops ({loops.length})
         </span>
 
         {!readOnly && (
@@ -174,13 +174,8 @@ export function AudioSavedLoopsBar({
                     : 'border-border-subtle bg-surface-1 text-ink-primary hover:bg-surface-2'
                 }`}
               >
-                <span className="inline-flex max-w-full items-center gap-1 leading-tight">
-                  <Repeat
-                    className={`h-3 w-3 shrink-0 ${isActive ? 'text-accent' : 'text-ink-muted'}`}
-                  />
-                  <span className="max-w-[96px] truncate sm:max-w-[140px]">
-                    {loop.label || 'Loop'}
-                  </span>
+                <span className="max-w-[110px] truncate leading-tight sm:max-w-[140px]">
+                  {loop.label || 'Loop'}
                 </span>
                 <span className="shrink-0 font-mono text-[11px] leading-tight opacity-75 tabular-nums">
                   {compactRange}
@@ -218,9 +213,6 @@ export function AudioSavedLoopsBar({
                 }
                 className="inline-flex min-h-[44px] min-w-0 items-center gap-1.5 px-2.5 py-1 text-left text-xs font-medium transition-colors hover:bg-surface-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent md:min-h-[30px]"
               >
-                <Repeat
-                  className={`h-3 w-3 shrink-0 ${isActive ? 'text-accent' : 'text-ink-muted'}`}
-                />
                 <span className="max-w-[110px] truncate sm:max-w-[140px]">
                   {loop.label || 'Loop'}
                 </span>
@@ -271,8 +263,8 @@ export function RemoteAudioLoopsPreview({ loops }: { loops?: readonly SavedAudio
       aria-disabled="true"
       className="mt-2.5 rounded-lg border border-border-subtle/80 bg-surface-1/60 px-3 py-2.5"
     >
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-        Synced Saved Loops ({loops.length}) · Download track to play
+      <p className="text-[11px] font-medium text-ink-secondary">
+        Saved loops ({loops.length}) · Download track to play
       </p>
       <div className="mt-1.5 flex flex-wrap gap-1.5 opacity-70">
         {loops.map((loop) => (

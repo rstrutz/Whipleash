@@ -122,7 +122,7 @@ export function YouTubeBlock({
           title="Open on YouTube"
           className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-ink-primary md:min-h-[28px] md:min-w-0 md:px-2"
         >
-          <ExternalLink className="h-3 w-3" />
+          <ExternalLink className="h-3 w-3 sm:hidden" />
           <span className="hidden sm:inline">Open</span>
         </a>
         {!readOnly && (
@@ -131,7 +131,7 @@ export function YouTubeBlock({
             onClick={() => setIsEditing(true)}
             className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
           >
-            <Pencil className="h-3 w-3 text-accent" />
+            <Pencil className="h-3 w-3 text-ink-secondary sm:hidden" />
             <span className="hidden sm:inline">URL</span>
           </button>
         )}

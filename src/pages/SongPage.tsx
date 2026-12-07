@@ -2060,9 +2060,8 @@ export function SongPage() {
                       setMobileMoreSheetOpen(false);
                       setAddToSetlistOpen(true);
                     }}
-                    className="flex min-h-[46px] w-full items-center gap-3 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                    className="flex min-h-[46px] w-full items-center rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
                   >
-                    <ListMusic className="h-4 w-4 text-accent" />
                     <span>Add to Setlist</span>
                   </button>
                   <button

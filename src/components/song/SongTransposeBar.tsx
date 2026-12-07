@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, Minus, Music2, Plus, RotateCcw, Undo2, X } from 'lucide-react';
+import { Check, Minus, Plus, Undo2, X } from 'lucide-react';
 import { useMusicPrefs } from '../../context/MusicPrefsContext';
 import { useRegisterDismissibleDropdown } from '../../context/OverlayContext';
 import { useSongTranspose } from '../../context/SongTransposeContext';
@@ -46,13 +46,21 @@ export function SongTransposeControls({
   } = useSongTranspose();
 
   const signedSemi = semitones > 0 ? `+${semitones}` : `${semitones}`;
+  const hasPreviewChanges = hasActiveShift || textScale !== 'md';
+
+  const handleResetPreview = () => {
+    resetAll();
+    if (textScale !== 'md') {
+      setTextScale('md');
+    }
+  };
 
   return (
     <div className="space-y-3.5" data-testid="transpose-controls-body">
       {/* Semitone Transpose Stepper */}
       <div>
-        <div className="mb-1.5 flex items-center justify-between text-[11px]">
-          <span className="font-medium uppercase tracking-wider text-ink-secondary">
+        <div className="mb-1.5 flex items-center justify-between text-xs">
+          <span className="font-medium text-ink-secondary">
             Transpose
           </span>
           {soundedKeyDisplay && (
@@ -114,9 +122,9 @@ export function SongTransposeControls({
 
       {/* Non-Destructive Capo Helper */}
       <div>
-        <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+        <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
-            <span className="font-medium uppercase tracking-wider text-ink-secondary">
+            <span className="font-medium text-ink-secondary">
               Capo
             </span>
             {capoFret > 0 && shapeKeyDisplay && (
@@ -172,8 +180,8 @@ export function SongTransposeControls({
       {/* Lyrics & Chords Text Scale */}
       <div className="border-t border-border-subtle pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-ink-secondary">
-            Chart Text Size
+          <span className="text-xs font-medium text-ink-secondary">
+            Chart text size
           </span>
           <div
             role="radiogroup"
@@ -218,44 +226,46 @@ export function SongTransposeControls({
         </div>
       )}
 
-      {/* Bake Transpose & Reset Actions (Bake hidden in Stage Mode readOnly lockout) */}
-      <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
-        {!readOnly && (
-          <button
-            type="button"
-            data-testid="bake-transpose-btn"
-            disabled={semitones === 0 || baking}
-            onClick={() => {
-              void bakeTranspose().then((ok) => {
-                if (ok) onBaked?.();
-              });
-            }}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px]"
-          >
-            <Check className="h-3.5 w-3.5" />
-            <span>
-              {baking
-                ? 'Baking…'
-                : semitones !== 0
-                  ? `Bake ${signedSemi} st`
-                  : 'Bake Transpose'}
-            </span>
-          </button>
-        )}
+      {/* Bake Transpose & Reset Actions (Bake hidden in Stage Mode readOnly lockout; Reset hidden at defaults) */}
+      {(!readOnly || hasPreviewChanges) && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
+          {!readOnly && (
+            <button
+              type="button"
+              data-testid="bake-transpose-btn"
+              disabled={semitones === 0 || baking}
+              onClick={() => {
+                void bakeTranspose().then((ok) => {
+                  if (ok) onBaked?.();
+                });
+              }}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px]"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>
+                {baking
+                  ? 'Baking…'
+                  : semitones !== 0
+                    ? `Bake ${signedSemi} st`
+                    : 'Bake Transpose'}
+              </span>
+            </button>
+          )}
 
-        <button
-          type="button"
-          data-testid="transpose-reset-btn"
-          disabled={!hasActiveShift}
-          onClick={resetAll}
-          className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[32px] ${
-            readOnly ? 'flex-1' : ''
-          }`}
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Reset Preview</span>
-        </button>
-      </div>
+          {hasPreviewChanges && (
+            <button
+              type="button"
+              data-testid="transpose-reset-btn"
+              onClick={handleResetPreview}
+              className={`inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[32px] ${
+                readOnly ? 'flex-1' : ''
+              }`}
+            >
+              <span>Reset Preview</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -321,7 +331,6 @@ export function SongTransposeTrigger({
             : 'bg-surface-2 text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover'
         }`}
       >
-        <Music2 className="h-3.5 w-3.5 shrink-0 text-accent" />
         <span className="truncate">
           {badgeParts.length > 0 ? badgeParts.join(' · ') : 'Transpose'}
         </span>

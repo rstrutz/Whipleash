@@ -4,11 +4,7 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   GripVertical,
-  Maximize2,
-  PanelRight,
-  PanelRightClose,
   Trash2,
 } from 'lucide-react';
 import { isMediaBlock, isUnknownSongBlock, type SongBlock } from '../../db/schema';
@@ -179,19 +175,9 @@ export function SortableBlockCard({
               onClick={() => onPopOut(block.id)}
               title={isDesktop ? 'Pop out to Side Reader (P)' : 'Open Full Screen'}
               aria-label={isDesktop ? `Pop out ${block.title || defaultLabel}` : `Open ${block.title || defaultLabel} full screen`}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center rounded-md px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px]"
             >
-              {isDesktop ? (
-                <>
-                  <PanelRight className="h-3.5 w-3.5" />
-                  <span className="hidden lg:inline">Pop Out</span>
-                </>
-              ) : (
-                <>
-                  <Maximize2 className="h-3.5 w-3.5" />
-                  <span>Full Screen</span>
-                </>
-              )}
+              <span>{isDesktop ? 'Pop Out' : 'Full Screen'}</span>
             </button>
           )}
 
@@ -244,18 +230,16 @@ export function SortableBlockCard({
               type="button"
               data-testid={`stub-focus-btn-${block.id}`}
               onClick={() => onFocusPoppedOut(block.id)}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
             >
-              <ExternalLink className="h-3 w-3 text-accent" />
               <span>Focus</span>
             </button>
             <button
               type="button"
               data-testid={`stub-dock-btn-${block.id}`}
               onClick={() => onDockBlock(block.id)}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-md bg-accent-soft px-2.5 py-1 text-[11px] font-medium text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
             >
-              <PanelRightClose className="h-3 w-3" />
               <span>Dock</span>
             </button>
           </div>

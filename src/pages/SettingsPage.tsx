@@ -53,7 +53,7 @@ import {
 } from '../utils/soundfontCache';
 import { Modal } from '../components/ui/Modal';
 
-const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.0.0';
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.0.1';
 const REPO_URL = 'https://github.com/rstrutz/whipleash';
 
 interface StorageQuotaInfo {
@@ -216,12 +216,12 @@ export function SettingsPage() {
       await refreshQuota();
       setSoundfontNotice({
         kind: 'success',
-        message: `MIDI Soundbank cached offline (${formatFileSize(sizeBytes)}).`,
+        message: `Score Playback Soundbank cached offline (${formatFileSize(sizeBytes)}).`,
       });
     } catch (err) {
       setSoundfontNotice({
         kind: 'error',
-        message: formatUserError(err, 'Failed to download MIDI Soundbank.'),
+        message: formatUserError(err, 'Failed to download Score Playback Soundbank.'),
       });
     } finally {
       setSoundfontBusy(null);
@@ -238,12 +238,12 @@ export function SettingsPage() {
       await refreshQuota();
       setSoundfontNotice({
         kind: 'success',
-        message: 'MIDI Soundbank cleared from local cache.',
+        message: 'Score Playback Soundbank cleared from local cache.',
       });
     } catch (err) {
       setSoundfontNotice({
         kind: 'error',
-        message: formatUserError(err, 'Failed to clear MIDI Soundbank.'),
+        message: formatUserError(err, 'Failed to clear Score Playback Soundbank.'),
       });
     } finally {
       setSoundfontBusy(null);
@@ -666,7 +666,7 @@ export function SettingsPage() {
                 <div>
                   <p className="text-xs font-medium text-ink-primary">Color Theme</p>
                   <p className="mt-0.5 text-[11px] text-ink-secondary">
-                    Also available in the top bar (Desktop) or Tools sheet (Mobile).
+                    Also available in the top bar or Tools sheet.
                   </p>
                 </div>
                 <div
@@ -1180,7 +1180,7 @@ export function SettingsPage() {
                   id="settings-storage-heading"
                   className="text-balance text-sm font-semibold text-ink-primary"
                 >
-                  Storage &amp; Offline Health
+                  Device Storage
                 </h2>
                 <p className="mt-0.5 text-pretty text-xs text-ink-secondary">
                   Local offline storage on this device and cached sheet music and audio.
@@ -1193,7 +1193,7 @@ export function SettingsPage() {
                 }`}
               >
                 {persistentStorage === 'granted'
-                  ? 'Persistent Storage'
+                  ? 'Protected'
                   : persistentStorage === 'denied'
                     ? 'Standard Storage'
                     : 'Local Storage'}
@@ -1247,7 +1247,7 @@ export function SettingsPage() {
               {/* Browser Storage Quota + 1-Line Inline Summary */}
               <div className="space-y-2 px-4 py-3.5 sm:px-5">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-ink-primary">Device Storage</span>
+                  <span className="font-medium text-ink-primary">Used Storage</span>
                   <span className="font-mono text-ink-secondary tabular-nums">
                     {quota.supported
                       ? `${formatMegabytes(quota.usageBytes)} / ${formatMegabytes(quota.quotaBytes)}`
@@ -1271,20 +1271,22 @@ export function SettingsPage() {
                   {' cached · '}
                   <span>{formatFileSize(mediaStats?.cachedBytes ?? 0)}</span>
                   {' · '}
-                  <span>{mediaStats?.pendingCloudCount ?? 0} pending cloud</span>
+                  <span>{mediaStats?.pendingCloudCount ?? 0} waiting to sync</span>
                   {' · '}
                   <span>{mediaStats?.unusedBlobCount ?? 0} unused</span>
                 </p>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void syncNow('manual')}
-                    disabled={!isOnline || !isConnected || isSyncing}
-                    className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px]"
-                  >
-                    <span>Download Pending Media</span>
-                  </button>
+                  {(mediaStats?.pendingCloudCount ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void syncNow('manual')}
+                      disabled={!isOnline || !isConnected || isSyncing}
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-65 md:min-h-[32px]"
+                    >
+                      <span>Download Pending Media</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1314,9 +1316,9 @@ export function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => void requestPersistentStorage()}
-                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary md:min-h-[32px]"
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[32px]"
                     >
-                      <span>Request Persistence</span>
+                      <span>Protect Offline Storage</span>
                     </button>
                   )}
                 </div>
@@ -1343,7 +1345,7 @@ export function SettingsPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-xs font-medium text-ink-primary">
-                        MIDI Soundbank
+                        Score Playback Soundbank
                       </p>
                       <span
                         data-testid="settings-soundfont-status"
@@ -1357,7 +1359,7 @@ export function SettingsPage() {
                       </span>
                     </div>
                     <p className="mt-0.5 text-[11px] text-ink-secondary">
-                      Scores render offline without this. Download (~1.3 MB) for offline score audio playback.
+                      Scores display offline without this. Download once (1.3 MB) to play Guitar Pro audio offline.
                     </p>
                   </div>
 

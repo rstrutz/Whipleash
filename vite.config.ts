@@ -54,7 +54,7 @@ export default defineConfig(({ mode }) => {
         manifest: {
           name: 'Whipleash',
           short_name: 'Whipleash',
-          description: 'Offline-first songbook, score reader, and setlist manager for musicians',
+          description: 'Modular songbook for musicians and bands, from demos to gigs.',
           categories: ['music', 'utilities', 'productivity'],
           display: 'standalone',
           start_url: '/',

@@ -5,7 +5,6 @@ import {
   Download,
   Pause,
   Play,
-  Repeat,
   RotateCcw,
   RotateCw,
 } from 'lucide-react';
@@ -284,17 +283,22 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
       {/* Track Meta & Live Clock Row */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-xs font-medium text-ink-primary">{fileName}</p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-secondary">
+          <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-ink-secondary">
+            <span className="tabular-nums">{formatCompactSpeed(playbackRate)} pitch-locked</span>
+            <span aria-hidden="true" className="text-ink-muted">·</span>
             <span className="uppercase">{ext}</span>
             {fileSize !== undefined && (
               <>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="text-ink-muted">·</span>
                 <span className="tabular-nums">{formatFileSize(fileSize)}</span>
               </>
             )}
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{formatCompactSpeed(playbackRate)} pitch-locked</span>
+          </p>
+          <p
+            title={fileName}
+            className="mt-0.5 truncate text-[11px] text-ink-muted"
+          >
+            {fileName}
           </p>
         </div>
 
@@ -433,8 +437,8 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
                 data-testid={`audio-speed-popover-${block.id}`}
                 className="absolute right-0 top-full z-40 mt-1.5 w-48 rounded-xl border border-border-subtle bg-surface-1 p-2 shadow-2xl"
               >
-                <p className="px-1.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  Speed (Pitch-Locked)
+                <p className="px-1.5 pb-1.5 text-[11px] font-medium text-ink-secondary">
+                  Speed (pitch-locked)
                 </p>
                 <div className="grid grid-cols-3 gap-1">
                   {AUDIO_SPEED_PRESETS.map((rate) => {
@@ -481,7 +485,6 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
                     : 'border border-border-subtle bg-surface-2 text-ink-primary hover:bg-surface-hover'
               }`}
             >
-              <Repeat className="h-3.5 w-3.5 shrink-0" />
               <span>A–B</span>
             </button>
           )}

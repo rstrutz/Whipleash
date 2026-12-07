@@ -2,9 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
-  Clock,
   FolderOpen,
-  ListMusic,
   Music2,
   Share2,
   Trash2,
@@ -142,18 +140,15 @@ export function HomePage() {
             className="space-y-2.5 md:col-span-7"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Clock className="h-4 w-4 text-accent" aria-hidden="true" />
-                <h1
-                  id="home-recent-heading"
-                  className="text-balance text-sm font-semibold tracking-tight text-ink-primary"
-                >
-                  Recently Opened
-                </h1>
-              </div>
+              <h1
+                id="home-recent-heading"
+                className="text-balance text-sm font-semibold tracking-tight text-ink-primary"
+              >
+                Recently Opened
+              </h1>
               <Link
                 to="/library"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent-soft md:min-h-[32px] md:px-2"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px] md:px-2"
               >
                 <span>All Library</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -197,15 +192,12 @@ export function HomePage() {
             {/* Folders Shortcuts */}
             <section aria-labelledby="home-folders-heading" className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <FolderOpen className="h-4 w-4 text-accent" aria-hidden="true" />
-                  <h2
-                    id="home-folders-heading"
-                    className="text-sm font-semibold tracking-tight text-ink-primary"
-                  >
-                    Folders
-                  </h2>
-                </div>
+                <h2
+                  id="home-folders-heading"
+                  className="text-sm font-semibold tracking-tight text-ink-primary"
+                >
+                  Folders
+                </h2>
                 <span className="text-xs text-ink-secondary tabular-nums">
                   {activeSongs.length} {activeSongs.length === 1 ? 'song' : 'songs'}
                 </span>
@@ -218,7 +210,7 @@ export function HomePage() {
                   className="flex min-h-[46px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2/70"
                 >
                   <span className="flex min-w-0 items-center gap-2.5 text-xs font-medium text-ink-primary">
-                    <Music2 className="h-4 w-4 shrink-0 text-accent" />
+                    <Music2 className="h-4 w-4 shrink-0 text-ink-secondary" />
                     <span className="truncate">All Songs</span>
                   </span>
                   <span className="shrink-0 text-xs text-ink-secondary tabular-nums">
@@ -255,7 +247,7 @@ export function HomePage() {
                         <span className="flex min-w-0 items-center gap-2.5 text-xs font-medium text-ink-primary">
                           <FolderIconGlyph
                             icon={folder.icon}
-                            className="h-4 w-4 shrink-0 text-accent"
+                            className="h-4 w-4 shrink-0 text-ink-secondary"
                           />
                           <span className="truncate">{folder.name}</span>
                         </span>
@@ -302,18 +294,15 @@ export function HomePage() {
             {/* Setlists Shortcuts */}
             <section aria-labelledby="home-setlists-heading" className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ListMusic className="h-4 w-4 text-accent" aria-hidden="true" />
-                  <h2
-                    id="home-setlists-heading"
-                    className="text-sm font-semibold tracking-tight text-ink-primary"
-                  >
-                    Setlists
-                  </h2>
-                </div>
+                <h2
+                  id="home-setlists-heading"
+                  className="text-sm font-semibold tracking-tight text-ink-primary"
+                >
+                  Setlists
+                </h2>
                 <Link
                   to="/setlists"
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent-soft md:min-h-[32px] md:px-2"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px] md:px-2"
                 >
                   <span>Manage</span>
                   <ArrowRight className="h-3.5 w-3.5" />

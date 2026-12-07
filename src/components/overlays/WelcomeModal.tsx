@@ -65,11 +65,10 @@ export function WelcomeModal() {
         <div className="px-3.5 py-3">
           <h3 className="text-xs font-semibold text-ink-primary">Ready with 2 Sample Songs</h3>
           <p className="mt-1 text-pretty text-xs leading-relaxed text-ink-secondary">
-            Explore <strong className="font-medium text-ink-primary">Wayfaring Stranger</strong>{' '}
-            (band chords, backing track with A–B loops, PDF lead sheet),{' '}
-            <strong className="font-medium text-ink-primary">Cello Suite No. 1</strong> (Drop D
-            score &amp; tab), and <strong className="font-medium text-ink-primary">Rehearsal Setlist</strong>.
-            Clear sample songs anytime in Settings.
+            Includes <strong className="font-medium text-ink-primary">Wayfaring Stranger</strong>{' '}
+            for bands, Bach&apos;s{' '}
+            <strong className="font-medium text-ink-primary">Cello Suite No. 1</strong> in Drop D
+            for solo practice, and a sample setlist. Remove them anytime in Settings.
           </p>
         </div>
 
@@ -92,8 +91,8 @@ export function WelcomeModal() {
         <div data-testid="welcome-storage-disclosure" className="px-3.5 py-3">
           <h3 className="text-xs font-semibold text-ink-primary">Stored on This Device</h3>
           <p className="mt-1 text-pretty text-xs leading-relaxed text-ink-secondary">
-            Saved on this device. Connect Dropbox or Google Drive, or export a{' '}
-            <code className="text-ink-primary">.zip</code> backup in Settings.
+            No account required. Connect Dropbox or Google Drive, or export a{' '}
+            <code className="text-ink-primary">.zip</code> backup anytime in Settings.
           </p>
         </div>
       </div>
