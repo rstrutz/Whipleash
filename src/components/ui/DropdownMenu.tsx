@@ -129,7 +129,7 @@ export function DropdownMenu({
                 <div role="separator" className="my-1 border-t border-border-subtle" />
               )}
               {item.sectionLabel && (
-                <div className="px-3 pb-1 pt-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   {item.sectionLabel}
                 </div>
               )}
@@ -142,7 +142,7 @@ export function DropdownMenu({
                   setOpen(false);
                   item.onSelect();
                 }}
-                className={`flex min-h-[40px] w-full items-center gap-2.5 px-3 py-1.5 text-left text-xs font-medium transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px] ${
+                className={`flex min-h-[44px] w-full items-center gap-2.5 px-3 py-1.5 text-left text-xs font-medium transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px] ${
                   item.danger
                     ? 'text-danger hover:bg-danger-soft focus-visible:bg-danger-soft'
                     : 'text-ink-primary hover:bg-surface-2 focus-visible:bg-surface-2'

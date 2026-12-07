@@ -87,7 +87,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           </span>
           <h1 className="text-base font-semibold text-ink-primary">Something went wrong</h1>
           <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
-            Your local songbook data in IndexedDB is safe. Reload Whipleash or open Settings to
+            Your local songbook data on this device is safe. Reload Whipleash or open Settings to
             export a local backup.
           </p>
           {this.state.error?.message && (

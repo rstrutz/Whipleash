@@ -5,7 +5,6 @@ import {
   Download,
   Pause,
   Play,
-  Repeat,
   RotateCcw,
   RotateCw,
 } from 'lucide-react';
@@ -28,7 +27,7 @@ import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 interface AudioBlockProps {
   song: Song;
   block: AudioBlockType;
-  /** Phase 7 Stage Mode seam: hides loop Edit toggle and A-B editing tray while keeping playback & 1-tap loop chips active. */
+  /** Stage Mode seam: hides loop Edit toggle and A-B editing tray while keeping playback & 1-tap loop chips active. */
   readOnly?: boolean;
 }
 
@@ -64,7 +63,7 @@ function isTextEditableTarget(target: EventTarget | null): boolean {
  * - Zero duplicate useLiveQuery calls (Guardrail #7)
  * - Compact 375px 5-button transport: [↺5s] [▶] [5s↻] [1×▾] [A–B] (>= 44x44px mobile targets)
  * - Amber [A ━━━ B] scrubber + collapsible ±0.5s A-B nudge tray + 1-tap Saved Loops + 5s Undo
- * - Focus-scoped unmodified ← / → (±5s skip) strictly inside this deck (never global)
+ * - Focus-scoped unmodified ← / → (±5s skip) inside this deck (never global)
  * - Real <audio onError> codec fallback card (never UA-banning .ogg)
  */
 export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
@@ -132,7 +131,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
   if (snapshot.error || !snapshot.url) {
     return (
       <div className="rounded-lg border border-border-subtle bg-canvas px-4 py-4 text-xs text-ink-secondary">
-        {snapshot.error ?? 'Audio data not found in local IndexedDB storage.'}
+        {snapshot.error ?? 'Audio file was not found in local storage.'}
       </div>
     );
   }
@@ -146,7 +145,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
       >
         <div className="flex min-w-0 items-start gap-3">
           <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent">
-            <AlertCircle className="h-4.5 w-4.5" />
+            <AlertCircle className="h-4 w-4" />
           </span>
           <div className="min-w-0">
             <p className="text-sm font-medium text-ink-primary">
@@ -251,8 +250,8 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
     }
   };
 
-  // Focus-scoped unmodified Left / Right (±5s skip) strictly inside this AudioBlock
-  // Yields immediately in Phase 7 Stage Mode so Bluetooth foot pedals never get swallowed.
+  // Focus-scoped unmodified Left / Right (±5s skip) inside this AudioBlock.
+  // Yields in Stage Mode so Bluetooth foot pedals are not intercepted.
   const handleDeckKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (stageModeActive || e.defaultPrevented) return;
     if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -284,17 +283,22 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
       {/* Track Meta & Live Clock Row */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-xs font-medium text-ink-primary">{fileName}</p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-secondary">
+          <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-ink-secondary">
+            <span className="tabular-nums">{formatCompactSpeed(playbackRate)} pitch-locked</span>
+            <span aria-hidden="true" className="text-ink-muted">·</span>
             <span className="uppercase">{ext}</span>
             {fileSize !== undefined && (
               <>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="text-ink-muted">·</span>
                 <span className="tabular-nums">{formatFileSize(fileSize)}</span>
               </>
             )}
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{formatCompactSpeed(playbackRate)} pitch-locked</span>
+          </p>
+          <p
+            title={fileName}
+            className="mt-0.5 truncate text-[11px] text-ink-muted"
+          >
+            {fileName}
           </p>
         </div>
 
@@ -371,7 +375,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
             onClick={() => controls.skipBy(-5)}
             aria-label="Skip back 5 seconds"
             title="Skip back 5s (←)"
-            className="inline-flex h-11 min-w-[44px] items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 md:h-9 md:min-w-[42px]"
+            className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 md:h-9 md:min-w-[42px]"
           >
             <RotateCcw className="h-3.5 w-3.5 shrink-0" />
             <span>5s</span>
@@ -382,12 +386,12 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
             data-testid={`audio-play-toggle-${block.id}`}
             onClick={() => void controls.togglePlay()}
             aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
-            className="inline-flex h-11 w-12 shrink-0 items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas md:h-10 md:w-10"
+            className="inline-flex h-11 w-12 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas md:h-10 md:w-10"
           >
             {isPlaying ? (
-              <Pause className="h-4.5 w-4.5 fill-current" />
+              <Pause className="h-4 w-4 fill-current" />
             ) : (
-              <Play className="ml-0.5 h-4.5 w-4.5 fill-current" />
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
             )}
           </button>
 
@@ -398,7 +402,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
             onClick={() => controls.skipBy(5)}
             aria-label="Skip forward 5 seconds"
             title="Skip forward 5s (→)"
-            className="inline-flex h-11 min-w-[44px] items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 md:h-9 md:min-w-[42px]"
+            className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 md:h-9 md:min-w-[42px]"
           >
             <span>5s</span>
             <RotateCw className="h-3.5 w-3.5 shrink-0" />
@@ -415,7 +419,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
               aria-expanded={speedMenuOpen}
               aria-controls={speedMenuOpen ? speedPopoverId : undefined}
               onClick={() => setSpeedMenuOpen((v) => !v)}
-              className={`inline-flex h-11 min-w-[48px] items-center justify-center gap-0.5 rounded-lg border px-2 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:px-2.5 ${
+              className={`inline-flex h-11 min-w-[48px] select-none items-center justify-center gap-0.5 rounded-lg border px-2 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:px-2.5 ${
                 playbackRate !== 1.0 || speedMenuOpen
                   ? 'border-border-strong bg-surface-1 text-accent hover:bg-surface-2'
                   : 'border-border-subtle bg-surface-2 text-ink-primary hover:bg-surface-hover'
@@ -433,8 +437,8 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
                 data-testid={`audio-speed-popover-${block.id}`}
                 className="absolute right-0 top-full z-40 mt-1.5 w-48 rounded-xl border border-border-subtle bg-surface-1 p-2 shadow-2xl"
               >
-                <p className="px-1.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
-                  Speed (Pitch-Locked)
+                <p className="px-1.5 pb-1.5 text-[11px] font-medium text-ink-secondary">
+                  Speed (pitch-locked)
                 </p>
                 <div className="grid grid-cols-3 gap-1">
                   {AUDIO_SPEED_PRESETS.map((rate) => {
@@ -473,7 +477,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
               aria-expanded={abTrayOpen}
               aria-pressed={loopEnabled}
               onClick={() => setAbTrayOpen((v) => !v)}
-              className={`inline-flex h-11 min-w-[48px] items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:px-2.5 ${
+              className={`inline-flex h-11 min-w-[48px] select-none items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:px-2.5 ${
                 loopEnabled
                   ? 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
                   : abTrayOpen || hasLoopState
@@ -481,7 +485,6 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
                     : 'border border-border-subtle bg-surface-2 text-ink-primary hover:bg-surface-hover'
               }`}
             >
-              <Repeat className="h-3.5 w-3.5 shrink-0" />
               <span>A–B</span>
             </button>
           )}

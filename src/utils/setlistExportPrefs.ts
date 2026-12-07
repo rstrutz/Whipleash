@@ -181,7 +181,7 @@ export function readSetlistExportOverrides(
 
 /**
  * Persists per-item field overrides for a setlist in `whipleash:setlistExportOverrides`,
- * strictly enforcing the 20-setlist LRU cap.
+ * enforcing the 20-setlist LRU cap.
  */
 export function writeSetlistExportOverrides(
   setlistId: string,

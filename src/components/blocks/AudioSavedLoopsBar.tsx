@@ -23,7 +23,7 @@ interface AudioSavedLoopsBarProps {
  * - Tapping an inactive pill jumps to Marker A, arms loop, and claims playback.
  * - Tapping the currently active pill disarms loop while keeping audio rolling.
  * - Inline rename (trimmed <= 40 chars) and delete (5-second Undo) live behind an "Edit" toggle
- *   (hidden completely when `readOnly` is true for Phase 7 Stage Mode).
+ *   (hidden completely when `readOnly` is true in Stage Mode).
  */
 export function AudioSavedLoopsBar({
   blockId,
@@ -79,8 +79,8 @@ export function AudioSavedLoopsBar({
       className="space-y-1.5 border-t border-border-subtle pt-2"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
-          Saved Loops ({loops.length})
+        <span className="text-[11px] font-medium text-ink-secondary">
+          Saved loops ({loops.length})
         </span>
 
         {!readOnly && (
@@ -125,7 +125,7 @@ export function AudioSavedLoopsBar({
                   value={editDraft}
                   onChange={(e) => setEditDraft(e.target.value)}
                   aria-label="Rename saved loop"
-                  className="min-h-[44px] w-36 min-w-0 rounded bg-canvas px-2.5 text-xs text-ink-primary focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[28px] md:w-32 md:px-2"
+                  className="min-h-[44px] w-36 min-w-0 rounded-md bg-canvas px-2.5 text-xs text-ink-primary focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[28px] md:w-32 md:px-2"
                 />
                 <button
                   type="submit"
@@ -168,21 +168,16 @@ export function AudioSavedLoopsBar({
                     ? `Disarm "${loop.label}" loop (keeps audio rolling)`
                     : `Play "${loop.label}" (${preciseRange})`
                 }
-                className={`inline-flex min-h-[44px] max-w-full flex-col items-start justify-center gap-0.5 rounded-xl border px-2.5 py-1 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:flex-row sm:items-center sm:gap-1 sm:rounded-full md:min-h-[30px] ${
+                className={`inline-flex min-h-[44px] max-w-full select-none flex-col items-start justify-center gap-0.5 rounded-lg border px-2.5 py-1 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:flex-row sm:items-center sm:gap-1 sm:rounded-full md:min-h-[30px] ${
                   isActive
                     ? 'border-accent-border bg-accent-soft text-accent'
                     : 'border-border-subtle bg-surface-1 text-ink-primary hover:bg-surface-2'
                 }`}
               >
-                <span className="inline-flex max-w-full items-center gap-1 leading-tight">
-                  <Repeat
-                    className={`h-3 w-3 shrink-0 ${isActive ? 'text-accent' : 'text-ink-muted'}`}
-                  />
-                  <span className="max-w-[96px] truncate sm:max-w-[140px]">
-                    {loop.label || 'Loop'}
-                  </span>
+                <span className="max-w-[110px] truncate leading-tight sm:max-w-[140px]">
+                  {loop.label || 'Loop'}
                 </span>
-                <span className="shrink-0 font-mono text-[9.5px] leading-tight opacity-75 tabular-nums sm:text-[10px]">
+                <span className="shrink-0 font-mono text-[11px] leading-tight opacity-75 tabular-nums">
                   {compactRange}
                 </span>
               </button>
@@ -218,13 +213,10 @@ export function AudioSavedLoopsBar({
                 }
                 className="inline-flex min-h-[44px] min-w-0 items-center gap-1.5 px-2.5 py-1 text-left text-xs font-medium transition-colors hover:bg-surface-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent md:min-h-[30px]"
               >
-                <Repeat
-                  className={`h-3 w-3 shrink-0 ${isActive ? 'text-accent' : 'text-ink-muted'}`}
-                />
                 <span className="max-w-[110px] truncate sm:max-w-[140px]">
                   {loop.label || 'Loop'}
                 </span>
-                <span className="shrink-0 font-mono text-[10.5px] opacity-80 tabular-nums">
+                <span className="shrink-0 font-mono text-[11px] opacity-80 tabular-nums">
                   {compactRange}
                 </span>
               </button>
@@ -259,7 +251,7 @@ export function AudioSavedLoopsBar({
 }
 
 /**
- * Calm disabled preview of synced `loops[]` displayed below LargeMediaDownloadCard
+ * Disabled preview of synced `loops[]` displayed below LargeMediaDownloadCard
  * when an AudioBlock's binary blob is currently `remote-only` or `error`.
  */
 export function RemoteAudioLoopsPreview({ loops }: { loops?: readonly SavedAudioLoop[] }) {
@@ -271,8 +263,8 @@ export function RemoteAudioLoopsPreview({ loops }: { loops?: readonly SavedAudio
       aria-disabled="true"
       className="mt-2.5 rounded-lg border border-border-subtle/80 bg-surface-1/60 px-3 py-2.5"
     >
-      <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
-        Synced Saved Loops ({loops.length}) · Download track to play
+      <p className="text-[11px] font-medium text-ink-secondary">
+        Saved loops ({loops.length}) · Download track to play
       </p>
       <div className="mt-1.5 flex flex-wrap gap-1.5 opacity-70">
         {loops.map((loop) => (
@@ -282,7 +274,7 @@ export function RemoteAudioLoopsPreview({ loops }: { loops?: readonly SavedAudio
           >
             <Repeat className="h-3 w-3 shrink-0 text-ink-muted" />
             <span className="max-w-[140px] truncate font-medium">{loop.label || 'Loop'}</span>
-            <span className="font-mono text-[10px] tabular-nums">
+            <span className="font-mono text-[11px] tabular-nums">
               {formatPreciseAudioTime(loop.start)}–{formatPreciseAudioTime(loop.end)}
             </span>
           </span>
@@ -305,7 +297,7 @@ export function AudioLoopUndoToast() {
       role="status"
       aria-live="polite"
       data-testid="undo-delete-loop-toast"
-      className="fixed left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-border-strong bg-surface-1 px-4 py-2.5 text-xs shadow-2xl"
+      className="fixed left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-border-strong bg-surface-1 px-4 py-2.5 text-xs shadow-2xl"
       style={{
         bottom: 'calc(1rem + env(safe-area-inset-bottom))',
       }}
@@ -317,7 +309,7 @@ export function AudioLoopUndoToast() {
         type="button"
         data-testid="undo-delete-loop-btn"
         onClick={() => void undoDeletedLoop()}
-        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-md bg-accent-bg px-3 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px] md:min-w-0 md:px-2.5"
+        className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-md bg-accent-bg px-3 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[32px] md:min-w-0 md:px-2.5"
       >
         <Undo2 className="h-3.5 w-3.5" />
         <span>Undo</span>
@@ -326,7 +318,7 @@ export function AudioLoopUndoToast() {
         type="button"
         onClick={dismissLoopUndo}
         aria-label="Dismiss loop undo notice"
-        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
+        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
       >
         <X className="h-3.5 w-3.5" />
       </button>

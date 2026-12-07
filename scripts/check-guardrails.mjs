@@ -23,6 +23,39 @@ const ESCAPE_LISTENER_ALLOWLIST = new Set([
   'src/components/library/TagInput.tsx',
 ]);
 
+// UI craft guardrails (G16–G21)
+const G16_CLICHE_ICON_REGEX = /\b(?:Sparkles|Wand2|Rocket|PartyPopper)\b/;
+const G17_BORDER_STRIPE_REGEX = /\bborder-[lt]-[24]\b/;
+const G17_BORDER_STRIPE_ALLOWLIST = new Set([
+  'src/components/blocks/MarkdownRenderer.tsx',
+]);
+const G18_OFFSCALE_TEXT_REGEX = /\btext-\[(?!11px\])\d+(?:\.\d+)?px\]/;
+const G18_HALF_ICON_REGEX = /\b[hw]-4\.5\b/;
+const G18_ARB_SPACING_REGEX = /\b(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap)-\[\d+(?:\.\d+)?px\]/;
+const G19_RAW_PALETTE_REGEX =
+  /\b(?:bg|text|border|ring|accent|fill|stroke|from|via|to|outline|divide)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/;
+const RAW_COLOR_ALLOWLIST = new Set([
+  'src/components/WhipleashLogo.tsx',
+  'src/components/setlists/SetlistPrintSheet.tsx',
+]);
+const STYLE_CONFIG_TS_FILES = new Set([
+  'src/config/elementMeta.ts',
+  'src/config/statusStyles.ts',
+]);
+const G20_JARGON_CASE_INSENSITIVE_REGEX =
+  /\bIndexedDB\b|manifest\.json|mediaMeta\.json|\bpurged stubs\b|\borphan files\b|\bremoval tombstones\b|\bZero-Server\b|\bEnglish-only\b|\bWake Lock\b|\bNo Wake API\b|7-layer Esc|<= 30 KB|≤ 30 KB|\bdrive\.file\b|\bcanonically\b/i;
+const G20_JARGON_ACRONYM_REGEX = /\b(?:BYOC|AGPL|PWA|OAuth)\b/;
+const G20_JARGON_ALLOWLIST = new Set([
+  'src/pages/PrivacyPage.tsx',
+  'src/pages/TermsPage.tsx',
+  'src/sync/providers/dropbox.ts',
+  'src/sync/providers/googleDrive.ts',
+]);
+const G21_COPY_SLOP_REGEX = /(?:—|Copied!)/;
+const G21_COPY_SLOP_ALLOWLIST = new Set([
+  'src/components/setlists/SetlistPrintSheet.tsx',
+]);
+
 function walkSourceFiles(dir) {
   const results = [];
   if (!fs.existsSync(dir)) return results;
@@ -167,9 +200,11 @@ function main() {
     const stripped = stripCommentsPreserveLines(raw);
     const lines = stripped.split(/\r?\n/);
     const testFile = isTestFile(relPath);
+    const isTsx = relPath.endsWith('.tsx');
 
     let hasKeydownListener = false;
     let escapeLineNumber = -1;
+    let inSettingsLegalFooter = false;
 
     lines.forEach((line, idx) => {
       const lineNo = idx + 1;
@@ -205,6 +240,99 @@ function main() {
         }
         if (/\.key\s*===\s*['"]Escape['"]/.test(line) || /['"]Escape['"]\s*===\s*[\w.]+\.key/.test(line)) {
           escapeLineNumber = lineNo;
+        }
+      }
+
+      if ((isTsx || STYLE_CONFIG_TS_FILES.has(relPath)) && !testFile) {
+        // G18: Block off-scale pixel text sizes, h-4.5/w-4.5 half-icons, and arbitrary pixel spacing
+        const g18TextMatch = line.match(G18_OFFSCALE_TEXT_REGEX);
+        if (g18TextMatch) {
+          violations.push(
+            `${relPath}:${lineNo}: [G18] Off-scale font size "${g18TextMatch[0]}" is forbidden (use 5-step scale: text-[11px], text-xs, text-sm, text-base, text-xl).`,
+          );
+        }
+        const g18HalfMatch = line.match(G18_HALF_ICON_REGEX);
+        if (g18HalfMatch) {
+          violations.push(
+            `${relPath}:${lineNo}: [G18] Half-step icon size "${g18HalfMatch[0]}" is forbidden (use h-4/w-4 or locked icon scale).`,
+          );
+        }
+        const g18SpacingMatch = line.match(G18_ARB_SPACING_REGEX);
+        if (g18SpacingMatch) {
+          violations.push(
+            `${relPath}:${lineNo}: [G18] Arbitrary pixel spacing "${g18SpacingMatch[0]}" is forbidden (use 4px spacing scale).`,
+          );
+        }
+
+        // G19: Block raw Tailwind palette classes in UI components outside allowlist
+        if (!RAW_COLOR_ALLOWLIST.has(relPath)) {
+          const g19Match = line.match(G19_RAW_PALETTE_REGEX);
+          if (g19Match) {
+            violations.push(
+              `${relPath}:${lineNo}: [G19] Raw Tailwind palette class "${g19Match[0]}" is forbidden in UI chrome (use semantic --color-* tokens).`,
+            );
+          }
+        }
+      }
+
+      if (isTsx && !testFile) {
+        // Track single quiet Settings legal footer line for G20 AGPL-3.0 exemption
+        if (relPath === 'src/pages/SettingsPage.tsx') {
+          if (line.includes('data-testid="settings-legal-footer"')) {
+            inSettingsLegalFooter = true;
+          }
+        }
+
+        // G16: Block cliché icons in UI chrome
+        const g16Match = line.match(G16_CLICHE_ICON_REGEX);
+        if (g16Match) {
+          violations.push(
+            `${relPath}:${lineNo}: [G16] Cliché icon "${g16Match[0]}" is forbidden in UI chrome.`,
+          );
+        }
+
+        // G17: Block colored border-l/t-[24] accent stripes on UI containers
+        if (!G17_BORDER_STRIPE_ALLOWLIST.has(relPath)) {
+          const g17Match = line.match(G17_BORDER_STRIPE_REGEX);
+          if (g17Match) {
+            violations.push(
+              `${relPath}:${lineNo}: [G17] Decorative accent border stripe "${g17Match[0]}" is forbidden on UI containers.`,
+            );
+          }
+        }
+
+        // G20: Block dev/storage/spec/license jargon in user-visible UI strings
+        if (!G20_JARGON_ALLOWLIST.has(relPath) && !/^\s*import\b/.test(line)) {
+          const visibleLine = line.replace(/\bdata-testid\s*=\s*["'][^"']*["']/g, '');
+          const g20CiMatch = visibleLine.match(G20_JARGON_CASE_INSENSITIVE_REGEX);
+          if (g20CiMatch) {
+            violations.push(
+              `${relPath}:${lineNo}: [G20] Dev/storage/spec jargon "${g20CiMatch[0]}" is forbidden in user-visible UI copy.`,
+            );
+          }
+          const g20AcronymMatch = visibleLine.match(G20_JARGON_ACRONYM_REGEX);
+          if (
+            g20AcronymMatch &&
+            !(inSettingsLegalFooter && g20AcronymMatch[0] === 'AGPL')
+          ) {
+            violations.push(
+              `${relPath}:${lineNo}: [G20] Jargon/license term "${g20AcronymMatch[0]}" is forbidden outside legal footer & /privacy|/terms.`,
+            );
+          }
+        }
+
+        // G21: Block em-dashes (—) and "Copied!" in UI strings
+        if (!G21_COPY_SLOP_ALLOWLIST.has(relPath)) {
+          const g21Match = line.match(G21_COPY_SLOP_REGEX);
+          if (g21Match) {
+            violations.push(
+              `${relPath}:${lineNo}: [G21] Forbidden UI copy token "${g21Match[0]}" (avoid em-dashes and "Copied!").`,
+            );
+          }
+        }
+
+        if (relPath === 'src/pages/SettingsPage.tsx' && inSettingsLegalFooter && line.includes('</footer>')) {
+          inSettingsLegalFooter = false;
         }
       }
     });

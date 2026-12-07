@@ -179,7 +179,7 @@ export function MetronomeOptionsBody({
           </span>
           <span
             data-testid="metronome-options-bpm-readout"
-            className="font-mono text-xs font-bold text-accent tabular-nums"
+            className="font-mono text-xs font-semibold text-accent tabular-nums"
           >
             {liveBpm} BPM
           </span>
@@ -192,7 +192,7 @@ export function MetronomeOptionsBody({
               type="button"
               data-testid={`metronome-nudge-${delta > 0 ? `plus-${delta}` : `minus-${Math.abs(delta)}`}`}
               onClick={() => nudgeBpm(delta)}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-subtle bg-canvas px-1.5 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[34px]"
+              className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas px-1.5 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
             >
               {delta > 0 ? `+${delta}` : delta}
             </button>
@@ -207,7 +207,7 @@ export function MetronomeOptionsBody({
               setTapPulse(true);
               window.setTimeout(() => setTapPulse(false), 110);
             }}
-            className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-lg px-2 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[34px] ${
+            className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] ${
               tapPulse
                 ? 'bg-accent-bg text-accent-fg'
                 : 'bg-accent-soft text-accent ring-1 ring-accent-border hover:opacity-90'

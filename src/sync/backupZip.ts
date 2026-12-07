@@ -151,7 +151,7 @@ function collectLiveReferencedMedia(
 }
 
 /**
- * Zero-blob preflight size check for full library backups (Audit A1).
+ * Zero-blob preflight size check for full library backups.
  */
 export async function preflightBackupZip(
   isMobile: boolean,
@@ -215,8 +215,8 @@ export async function preflightBackupZip(
 /**
  * Pure V2-native full `.zip` library backup builder (`schemaVersion: 2`, zero V1 heuristics):
  * - Excludes `purgedAt` stubs, deleted Setlist tombstones, and unreferenced orphan blobs.
- * - Includes `manifest.json` and `meta/mediaMeta.json` (Audit A4).
- * - Streams cached media blobs strictly sequentially by primary key (ZERO `mediaBlobs.toArray()`)
+ * - Includes `manifest.json` and `meta/mediaMeta.json`.
+ * - Streams cached media blobs sequentially by primary key (never `mediaBlobs.toArray()`)
  *   using `compression: 'STORE'` for binary media and `'DEFLATE'` for JSON.
  */
 export async function buildLocalBackupZip(
@@ -428,7 +428,7 @@ export async function inspectBackupZip(file: File): Promise<InspectBackupZipResu
       ok: false,
       reason: 'is-share-bundle',
       file,
-      message: 'Detected a shared Whipleash bundle — handing off to Import Preview.',
+      message: 'Detected a shared Whipleash bundle. Opening Import Preview.',
     };
   }
 

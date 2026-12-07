@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Music2, RotateCcw, Trash2 } from 'lucide-react';
+import { Music2, Trash2 } from 'lucide-react';
 import { FolderIconGlyph } from '../config/folderIcons';
 import { db } from '../db';
 import {
@@ -164,7 +164,7 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
                       type="button"
                       onClick={() => setConfirmEmpty(false)}
                       disabled={emptying}
-                      className="min-h-[36px] rounded px-2.5 py-1 text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+                      className="min-h-[44px] rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px]"
                     >
                       Cancel
                     </button>
@@ -173,7 +173,7 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
                       data-testid="bin-confirm-empty-btn"
                       onClick={() => void handleEmptyBin()}
                       disabled={emptying}
-                      className="min-h-[36px] rounded bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                      className="min-h-[44px] rounded-md bg-danger-bg px-3 py-1 text-xs font-semibold text-danger-fg hover:bg-danger-bg-hover disabled:opacity-50 md:min-h-[32px]"
                     >
                       {emptying ? 'Clearing…' : 'Empty Forever'}
                     </button>
@@ -184,10 +184,9 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
                   type="button"
                   data-testid="bin-empty-btn"
                   onClick={() => setConfirmEmpty(true)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-danger ring-1 ring-border-subtle transition-colors hover:bg-danger-soft md:min-h-[34px]"
+                  className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-danger ring-1 ring-border-subtle transition-colors hover:bg-danger-soft md:min-h-[32px]"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Empty Bin</span>
+                  Empty Bin
                 </button>
               )}
             </div>
@@ -243,7 +242,7 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
                         <span className="truncate text-xs font-medium text-ink-primary">
                           {entry.title}
                         </span>
-                        <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-ink-secondary">
+                        <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] uppercase tracking-wider text-ink-secondary">
                           {entry.kind}
                         </span>
                       </div>
@@ -259,19 +258,18 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
                       type="button"
                       disabled={isBusy || emptying}
                       onClick={() => void handleRestore(entry)}
-                      className="inline-flex min-h-[38px] items-center gap-1 rounded-md bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 disabled:opacity-50"
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 disabled:opacity-50 md:min-h-[32px]"
                     >
-                      <RotateCcw className="h-3 w-3" />
-                      <span>Restore</span>
+                      Restore
                     </button>
                     <button
                       type="button"
                       disabled={isBusy || emptying}
                       onClick={() => void handlePurgeForever(entry)}
                       aria-label={`Delete ${entry.title} forever`}
-                      className="inline-flex min-h-[38px] items-center gap-1 rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:text-danger disabled:opacity-50"
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:text-danger disabled:opacity-50 md:min-h-[32px]"
                     >
-                      <Trash2 className="h-3 w-3" />
+                      <span className="sm:hidden">Delete</span>
                       <span className="hidden sm:inline">Delete Forever</span>
                     </button>
                   </div>

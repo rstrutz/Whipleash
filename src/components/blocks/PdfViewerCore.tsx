@@ -54,7 +54,7 @@ function PdfPageSlot({
         width: `${width}px`,
         minHeight: `${placeholderHeight}px`,
       }}
-      className="relative mx-auto flex shrink-0 items-center justify-center overflow-hidden rounded border border-border-subtle bg-white shadow-md"
+      className="relative mx-auto flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-border-subtle bg-white shadow-md"
     >
       {shouldRender ? (
         <Page
@@ -91,8 +91,8 @@ function PdfPageSlot({
 }
 
 /**
- * Hardened V2 PDF viewer (Audit C6):
- * - Strictly 2 shared IntersectionObserver instances across ALL pages (mount + active page)
+ * PDF viewer:
+ * - 2 shared IntersectionObserver instances across all pages (mount + active page)
  * - iOS/mobile canvas zoom pressure guard capping DPR at high zoom
  * - Preserves page, zoom, and scrollTop across Inline <-> Pop-Out via SongPage ReaderState map
  * - Dark Studio opt-in "Night Paper" toggle (native crisp white in Outdoor Light)
@@ -145,7 +145,7 @@ export function PdfViewerCore({
 
   const zoom = ZOOM_STEPS[zoomIndex];
 
-  // Reset strictly when mediaId changes
+  // Reset when mediaId changes
   useEffect(() => {
     setParseError(null);
     setOfflineWorkerError(false);
@@ -167,7 +167,7 @@ export function PdfViewerCore({
     }
   }, [currentPage, numPages]);
 
-  // Strictly 2 shared IntersectionObservers across ALL pages (Audit C6)
+  // 2 shared IntersectionObservers across all pages
   useEffect(() => {
     if (!scrollRoot) return;
 
@@ -322,7 +322,7 @@ export function PdfViewerCore({
 
   const pageWidth = Math.max(160, Math.floor(baseWidth * zoom));
 
-  // iOS / Mobile canvas GPU backing-store pressure guard (Audit C6)
+  // iOS / Mobile canvas GPU backing-store pressure guard
   const effectiveDpr = useMemo(() => {
     const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const maxCanvasPx = isDesktop ? 2600 : 1600;
@@ -351,7 +351,7 @@ export function PdfViewerCore({
     <div className="flex items-center gap-1">
       <span
         data-testid="pdf-page-counter"
-        className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle"
+        className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle"
       >
         {numPages > 0 ? `${currentPage}/${numPages}` : '…'}
       </span>
@@ -403,7 +403,7 @@ export function PdfViewerCore({
               : 'bg-surface-2 text-ink-secondary ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
           }`}
         >
-          <Moon className="h-3 w-3" />
+          <Moon className="h-3 w-3 sm:hidden" />
           <span className="hidden sm:inline">Night Paper</span>
         </button>
       )}
@@ -438,7 +438,7 @@ export function PdfViewerCore({
         className="hidden py-1 text-xs text-black print:block"
       >
         Attached PDF: {mediaMeta?.name || title}
-        {numPages > 0 ? ` (${numPages} ${numPages === 1 ? 'page' : 'pages'})` : ''} — open in
+        {numPages > 0 ? ` (${numPages} ${numPages === 1 ? 'page' : 'pages'})` : ''}. Open in
         Whipleash to view or print full PDF.
       </p>
 
@@ -473,7 +473,7 @@ export function PdfViewerCore({
           <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
             <FileWarning className="h-6 w-6 text-danger" />
             <p className="text-xs text-ink-secondary">
-              {loadError ?? 'PDF data was not found in local IndexedDB storage.'}
+              {loadError ?? 'PDF file was not found in local storage.'}
             </p>
           </div>
         ) : (

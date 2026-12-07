@@ -7,15 +7,12 @@ import {
   HardDrive,
   Keyboard,
   Loader2,
-  Music2,
-  RotateCcw,
   ShieldCheck,
   Smartphone,
-  Trash2,
 } from 'lucide-react';
 import { getShortcutDefinitions, type ShortcutDefinition } from '../../config/shortcuts';
 import { useOverlay } from '../../context/OverlayContext';
-import { DEMO_SONG_MIDNIGHT_ID } from '../../db/demoPack';
+import { DEMO_SONG_WAYFARING_ID } from '../../db/demoPack';
 import { useDemoContentSummary } from '../../db/hooks';
 import {
   clearDemoContent,
@@ -69,22 +66,22 @@ export function ShortcutsModal() {
         res.tombstonedSetlists;
 
       if (totalCleared === 0) {
-        setDemoNotice({ kind: 'success', text: 'No demo items left to clear.' });
+        setDemoNotice({ kind: 'success', text: 'No sample songs left to clear.' });
       } else if (res.hadSyncedItems) {
         setDemoNotice({
           kind: 'success',
-          text: 'Cleared demo content and queued cloud-sync removal tombstones.',
+          text: 'Cleared sample songs. They will also be removed on your other synced devices.',
         });
       } else {
         setDemoNotice({
           kind: 'success',
-          text: 'Cleared demo songs, folder, setlist, and demo media cleanly (Bin untouched).',
+          text: 'Cleared sample songs, folder, setlist, and sample media (Bin untouched).',
         });
       }
     } catch (err) {
       setDemoNotice({
         kind: 'error',
-        text: formatUserError(err, 'Could not clear demo content.'),
+        text: formatUserError(err, 'Could not clear sample songs.'),
       });
     } finally {
       setDemoBusy(null);
@@ -112,13 +109,13 @@ export function ShortcutsModal() {
         kind: 'success',
         text:
           res.offlineMediaPending > 0
-            ? 'Restored Demo Repertoire. Demo media will download automatically on your next online visit.'
-            : 'Restored Demo Repertoire (2 demo songs, folder, setlist, and media).',
+            ? 'Restored Sample Songs. Sample media will download automatically on your next online visit.'
+            : 'Restored Sample Songs (2 songs, folder, setlist, and media).',
       });
     } catch (err) {
       setDemoNotice({
         kind: 'error',
-        text: formatUserError(err, 'Could not restore demo songs.'),
+        text: formatUserError(err, 'Could not restore sample songs.'),
       });
     } finally {
       setDemoBusy(null);
@@ -139,7 +136,7 @@ export function ShortcutsModal() {
           {activeTab === 'shortcuts'
             ? 'Single-key shortcuts pause automatically while typing in inputs, notes, or sliders. Esc never stops the Metronome.'
             : activeTab === 'storage'
-              ? 'Whipleash runs 100% client-side with zero telemetry, zero ads, and optional BYOC cloud sync.'
+              ? 'Your songbook stays on this device unless you connect Dropbox or Google Drive.'
               : 'Press ? anytime on desktop, or open Tools → Guide & Shortcuts on mobile.'}
         </p>
       }
@@ -162,7 +159,7 @@ export function ShortcutsModal() {
                 aria-selected={active}
                 data-testid={`guide-tab-${id}`}
                 onClick={() => setActiveTab(id)}
-                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors md:min-h-[34px] ${
+                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] ${
                   active
                     ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                     : 'text-ink-secondary hover:bg-surface-2 hover:text-ink-primary'
@@ -175,65 +172,65 @@ export function ShortcutsModal() {
           })}
         </div>
 
-        {/* Tab 1: Quick Start + Demo Pack Controls */}
+        {/* Tab 1: Quick Start + Sample Songs Controls */}
         {activeTab === 'quick-start' && (
           <div data-testid="guide-panel-quick-start" className="space-y-4">
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="rounded-lg border border-border-subtle bg-canvas p-3">
+            <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-canvas">
+              <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
                   1. Build Modular Songs
                 </h3>
-                <p className="mt-1 text-[11.5px] leading-relaxed text-ink-secondary">
-                  Stack Lyrics (ChordPro), Chords, ASCII Tab, Interactive Scores (`.gp`/`.mxl`),
+                <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                  Stack Lyrics (ChordPro), Chords, ASCII Tab, Interactive Scores (.gp / .mxl),
                   PDFs, Audio tracks with Saved A–B Loops, YouTube references, and Notes. New
                   elements insert at the top and auto-focus.
                 </p>
               </div>
-              <div className="rounded-lg border border-border-subtle bg-canvas p-3">
+              <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
                   2. Pop-Out &amp; Dual Split
                 </h3>
-                <p className="mt-1 text-[11.5px] leading-relaxed text-ink-secondary">
+                <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                   Press <kbd className="font-mono text-accent">P</kbd> or tap{' '}
                   <strong className="text-ink-primary">Pop Out</strong> on any element to pin it to
                   the resizable Side Reader, compare two charts side-by-side in Dual Split, or swap
                   panes without interrupting playback.
                 </p>
               </div>
-              <div className="rounded-lg border border-border-subtle bg-canvas p-3">
+              <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
                   3. Setlists, Stage Mode &amp; Print
                 </h3>
-                <p className="mt-1 text-[11.5px] leading-relaxed text-ink-secondary">
+                <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                   Assemble gig setlists with live tuning-change alerts, tap{' '}
                   <kbd className="font-mono text-accent">G</kbd> for distraction-free Stage Mode
-                  with Screen Wake Lock and foot-pedal paging, or print crisp B&amp;W Gig Sheets.
+                  with keep-screen-awake and foot-pedal paging, or print B&amp;W Gig Sheets.
                 </p>
               </div>
-              <div className="rounded-lg border border-border-subtle bg-canvas p-3">
+              <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
                   4. Share &amp; Back Up Anytime
                 </h3>
-                <p className="mt-1 text-[11.5px] leading-relaxed text-ink-secondary">
+                <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                   Export individual songs, folders, or setlists as portable{' '}
                   <code className="text-ink-primary">.whipleash.zip</code> bundles, drag-and-drop to
-                  import, or sync to your own Dropbox / Google Drive.
+                  import, or sync to your own Dropbox or Google Drive.
                 </p>
               </div>
             </div>
 
-            {/* Demo Repertoire Management */}
+            {/* Sample Songs Management */}
             <div
               data-testid="guide-demo-controls"
-              className="rounded-xl border border-border-subtle bg-canvas p-3.5"
+              className="rounded-lg border border-border-subtle bg-canvas p-3.5"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-xs font-semibold text-ink-primary">Demo Repertoire</h3>
-                  <p className="mt-0.5 text-[11.5px] text-ink-secondary">
+                  <h3 className="text-xs font-semibold text-ink-primary">Sample Songs</h3>
+                  <p className="mt-0.5 text-xs text-ink-secondary">
                     {demoSummary?.hasDemoContent
-                      ? `${demoSummary.demoSongCount} demo ${demoSummary.demoSongCount === 1 ? 'song' : 'songs'} currently in your library. Clearing removes demo items without touching your own songs or Bin.`
-                      : 'Demo songs have been cleared. You can restore the sample repertoire anytime.'}
+                      ? `${demoSummary.demoSongCount} sample ${demoSummary.demoSongCount === 1 ? 'song' : 'songs'} currently in your library. Clearing removes sample items without touching your own songs or Bin.`
+                      : 'Sample songs have been cleared. You can restore them anytime.'}
                   </p>
                 </div>
                 {demoSummary?.hasAllDemoSongs && (
@@ -241,12 +238,11 @@ export function ShortcutsModal() {
                     type="button"
                     onClick={() => {
                       closeShortcuts();
-                      navigate(`/songs/${DEMO_SONG_MIDNIGHT_ID}`);
+                      navigate(`/songs/${DEMO_SONG_WAYFARING_ID}`);
                     }}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[30px]"
+                    className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[32px]"
                   >
-                    <Music2 className="h-3.5 w-3.5 text-accent" />
-                    <span>Open Demo Song</span>
+                    Open Sample Song
                   </button>
                 )}
               </div>
@@ -254,12 +250,12 @@ export function ShortcutsModal() {
               {confirmSyncedClear && (
                 <div
                   role="alert"
-                  className="mt-3 flex flex-col gap-2 rounded-lg border border-accent-border bg-accent-soft p-2.5 text-xs text-ink-primary sm:flex-row sm:items-center sm:justify-between"
+                  className="mt-3 flex flex-col gap-2 rounded-lg border border-border-strong bg-surface-1 p-2.5 text-xs text-ink-primary sm:flex-row sm:items-center sm:justify-between"
                 >
                   <span className="flex items-start gap-2">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                     <span>
-                      These demo items were previously synced to your cloud. Clearing will also
+                      These sample items were previously synced to your cloud. Clearing will also
                       remove them from synced devices on your next sync.
                     </span>
                   </span>
@@ -267,7 +263,7 @@ export function ShortcutsModal() {
                     <button
                       type="button"
                       onClick={() => setConfirmSyncedClear(false)}
-                      className="min-h-[44px] rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary md:min-h-[30px]"
+                      className="min-h-[44px] rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary md:min-h-[32px]"
                     >
                       Cancel
                     </button>
@@ -275,7 +271,7 @@ export function ShortcutsModal() {
                       type="button"
                       data-testid="guide-confirm-clear-demo-btn"
                       onClick={() => void executeClearDemo()}
-                      className="min-h-[44px] rounded-md bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500 md:min-h-[30px]"
+                      className="min-h-[44px] rounded-md bg-danger-bg px-2.5 py-1 text-xs font-semibold text-danger-fg hover:bg-danger-bg-hover md:min-h-[32px]"
                     >
                       Confirm Clear
                     </button>
@@ -290,14 +286,10 @@ export function ShortcutsModal() {
                     data-testid="guide-clear-demo-btn"
                     disabled={demoBusy !== null}
                     onClick={() => void handleClearDemoClick()}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[34px]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[32px]"
                   >
-                    {demoBusy === 'clear' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-3.5 w-3.5" />
-                    )}
-                    <span>Clear Demo Content</span>
+                    {demoBusy === 'clear' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>Clear Sample Songs</span>
                   </button>
                 )}
 
@@ -307,14 +299,10 @@ export function ShortcutsModal() {
                     data-testid="guide-restore-demo-btn"
                     disabled={demoBusy !== null}
                     onClick={() => void handleRestoreDemo()}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 disabled:opacity-50 md:min-h-[34px]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[32px]"
                   >
-                    {demoBusy === 'restore' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <RotateCcw className="h-3.5 w-3.5" />
-                    )}
-                    <span>Restore Demo Songs</span>
+                    {demoBusy === 'restore' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>Restore Sample Songs</span>
                   </button>
                 )}
               </div>
@@ -337,38 +325,37 @@ export function ShortcutsModal() {
         {activeTab === 'shortcuts' && (
           <div data-testid="guide-panel-shortcuts" className="space-y-4">
             {/* Bluetooth Foot Pedals (Stage Mode) */}
-            <div className="rounded-xl border border-accent-border bg-accent-soft p-3.5">
+            <div className="rounded-lg border border-border-subtle bg-canvas p-3.5">
               <div className="flex items-center gap-2">
                 <Footprints className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
                 <h3 className="text-xs font-semibold text-ink-primary">
                   Bluetooth Foot Pedals (Stage Mode)
                 </h3>
               </div>
-              <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-secondary">
+              <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
                 Enter Stage Mode (<kbd className="font-mono text-accent">G</kbd>) to enable
-                hands-free pedal input across all 3 standard hardware profiles (AirTurn, PageFlip,
-                Donner, etc.):
+                hands-free pedal input across standard AirTurn, PageFlip, and Donner pedals:
               </p>
               <div className="mt-2.5 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-                <div className="rounded-lg border border-border-subtle bg-surface-1 px-3 py-2">
+                <div className="rounded-md border border-border-subtle bg-surface-1 px-3 py-2">
                   <p className="font-medium text-ink-primary">Supported Key Profiles</p>
                   <p className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-ink-secondary">
-                    <kbd className="rounded border border-border-strong bg-surface-2 px-1.5 py-0.5 font-mono text-accent">
+                    <kbd className="rounded-md border border-border-strong bg-surface-2 px-1.5 py-0.5 font-mono text-accent">
                       PgUp / PgDn
                     </kbd>
-                    <kbd className="rounded border border-border-strong bg-surface-2 px-1.5 py-0.5 font-mono text-accent">
+                    <kbd className="rounded-md border border-border-strong bg-surface-2 px-1.5 py-0.5 font-mono text-accent">
                       ← / →
                     </kbd>
-                    <kbd className="rounded border border-border-strong bg-surface-2 px-1.5 py-0.5 font-mono text-accent">
+                    <kbd className="rounded-md border border-border-strong bg-surface-2 px-1.5 py-0.5 font-mono text-accent">
                       ↑ / ↓
                     </kbd>
                   </p>
                 </div>
-                <div className="rounded-lg border border-border-subtle bg-surface-1 px-3 py-2">
+                <div className="rounded-md border border-border-subtle bg-surface-1 px-3 py-2">
                   <p className="font-medium text-ink-primary">Stage HUD Pedal Modes</p>
                   <p className="mt-1 text-[11px] leading-snug text-ink-secondary">
-                    Switch between <strong className="text-ink-primary">Scroll Page</strong> (~82%
-                    viewport jump on active/popped-out pane) and{' '}
+                    Switch between <strong className="text-ink-primary">Scroll Page</strong> (one
+                    page at a time on the active chart) and{' '}
                     <strong className="text-ink-primary">Prev / Next Song</strong> in the Stage HUD.
                   </p>
                 </div>
@@ -398,7 +385,7 @@ export function ShortcutsModal() {
                           {item.keys.map((keyLabel) => (
                             <kbd
                               key={keyLabel}
-                              className="rounded border border-border-strong bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent"
+                              className="rounded-md border border-border-strong bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent"
                             >
                               {keyLabel}
                             </kbd>
@@ -416,67 +403,64 @@ export function ShortcutsModal() {
         {/* Tab 3: Storage & Privacy (incl. iOS 7-day Safari eviction tip) */}
         {activeTab === 'storage' && (
           <div data-testid="guide-panel-storage" className="space-y-3.5">
-            <div className="rounded-xl border border-border-subtle bg-canvas p-3.5">
-              <div className="flex items-center gap-2">
-                <HardDrive className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-                <h3 className="text-xs font-semibold text-ink-primary">
-                  Local-First, Zero-Server Architecture
-                </h3>
+            <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-canvas">
+              <div className="p-3.5">
+                <div className="flex items-center gap-2">
+                  <HardDrive className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                  <h3 className="text-xs font-semibold text-ink-primary">
+                    Local Storage &amp; Cloud Sync
+                  </h3>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                  Whipleash stores your songbook, PDFs, scores, and audio directly on this device in
+                  browser storage. There are no Whipleash accounts or cloud servers.
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
+                  Optional cloud sync connects directly to your personal{' '}
+                  <strong className="text-ink-primary">Dropbox</strong> (folder{' '}
+                  <code className="text-ink-primary">/Apps/Whipleash/</code>) or{' '}
+                  <strong className="text-ink-primary">Google Drive</strong> (its own{' '}
+                  <code className="text-ink-primary">/Whipleash/</code> folder only).
+                </p>
               </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
-                Whipleash stores your entire songbook, PDFs, scores, and audio locally on this
-                device inside your browser&apos;s IndexedDB database. There are no Whipleash backend
-                servers, no accounts, and no analytics trackers.
-              </p>
-              <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
-                Optional cloud sync connects your browser directly to your personal{' '}
-                <strong className="text-ink-primary">Dropbox</strong> (App Folder{' '}
-                <code className="text-ink-primary">/Apps/Whipleash/</code>) or{' '}
-                <strong className="text-ink-primary">Google Drive</strong> (restricted{' '}
-                <code className="text-ink-primary">drive.file</code> scope).
-              </p>
-            </div>
 
-            {/* Honest iOS / iPadOS Safari 7-Day Tab Eviction Tip */}
-            <div
-              data-testid="guide-ios-eviction-tip"
-              className="rounded-xl border border-accent-border bg-accent-soft p-3.5"
-            >
-              <div className="flex items-center gap-2">
-                <Smartphone className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                <h3 className="text-xs font-semibold text-ink-primary">
-                  iPhone &amp; iPad Safari Tip (7-Day Storage Limit)
-                </h3>
+              {/* iPhone & iPad Safari 7-Day Storage Note */}
+              <div data-testid="guide-ios-eviction-tip" className="p-3.5">
+                <div className="flex items-center gap-2">
+                  <Smartphone className="h-4 w-4 shrink-0 text-ink-secondary" aria-hidden="true" />
+                  <h3 className="text-xs font-semibold text-ink-primary">
+                    iPhone &amp; iPad Safari (7-Day Limit)
+                  </h3>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                  Safari on iOS and iPadOS may clear local data for regular browser tabs unused for{' '}
+                  <strong className="text-ink-primary">7 days</strong>. Tap{' '}
+                  <strong className="text-ink-primary">Share → Add to Home Screen</strong> and open
+                  Whipleash from your Home Screen, and pair with Cloud Sync or periodic{' '}
+                  <code className="text-ink-primary">.zip</code> backups.
+                </p>
               </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
-                Safari on iOS and iPadOS may automatically evict local data for regular browser tabs
-                that haven&apos;t been opened for <strong className="text-ink-primary">7 days</strong>.
-                To keep your offline songbook durable on iOS/iPadOS, tap{' '}
-                <strong className="text-ink-primary">Share → Add to Home Screen</strong> and open
-                Whipleash from the Home Screen icon — and pair with Dropbox/Google Drive sync or
-                periodic <code className="text-ink-primary">.zip</code> backups.
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Link
                 to="/settings"
                 onClick={closeShortcuts}
-                className="inline-flex min-h-[44px] items-center rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] items-center rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[32px]"
               >
                 Open Settings &amp; Sync
               </Link>
               <Link
                 to="/privacy"
                 onClick={closeShortcuts}
-                className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[32px]"
               >
                 Privacy Policy
               </Link>
               <Link
                 to="/terms"
                 onClick={closeShortcuts}
-                className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[32px]"
               >
                 Terms of Use
               </Link>

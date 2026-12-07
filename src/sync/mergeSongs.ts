@@ -39,7 +39,7 @@ export function toPurgedSongStub(
 }
 
 /**
- * Audit A7: Returns true iff the local library consists solely of untouched
+ * Returns true iff the local library consists solely of untouched
  * sample records (`isSample === true` & `localDirty === 0`) and the user has
  * never edited the library (`!hasUserEdited`).
  */
@@ -68,7 +68,7 @@ export function isUntouchedSampleLibrary(
 
 /**
  * Pure, deterministic 3-way song merge with two-state `purgedAt` tombstone handling:
- * - Remote `purgedAt != null`: if local was edited strictly after remote `deletedAt`
+ * - Remote `purgedAt != null`: if local was edited after (`>`) remote `deletedAt`
  *   (`local.updatedAt > remote.deletedAt && !local.deletedAt`), preserve local edits as a
  *   Conflict Copy while writing the minimal purged stub on the original ID. Otherwise
  *   `purgedAt` wins cleanly with zero zombie resurrection.

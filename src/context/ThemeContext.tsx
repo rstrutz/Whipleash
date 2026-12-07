@@ -42,13 +42,39 @@ function readStoredTheme(followSystem: boolean): WhipleashTheme {
   return attr === 'light' ? 'light' : 'dark';
 }
 
+let themeSwitchRaf: number | null = null;
+
 function applyThemeToDocument(theme: WhipleashTheme): void {
   if (typeof document === 'undefined') return;
-  document.documentElement.dataset.theme = theme;
-  document.documentElement.style.colorScheme = theme;
+  const root = document.documentElement;
+  const isChanging = root.dataset.theme !== undefined && root.dataset.theme !== theme;
+
+  if (isChanging) {
+    if (themeSwitchRaf !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(themeSwitchRaf);
+      themeSwitchRaf = null;
+    }
+    root.classList.add('theme-switching');
+  }
+
+  root.dataset.theme = theme;
+  root.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
     meta.setAttribute('content', theme === 'light' ? '#FFFFFF' : '#0E0E11');
+  }
+
+  if (isChanging) {
+    // Force a synchronous style flush before re-enabling transitions on the next frame
+    void root.offsetHeight;
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      themeSwitchRaf = window.requestAnimationFrame(() => {
+        root.classList.remove('theme-switching');
+        themeSwitchRaf = null;
+      });
+    } else {
+      root.classList.remove('theme-switching');
+    }
   }
 }
 
@@ -73,7 +99,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     applyThemeToDocument(theme);
   }, [theme]);
 
-  // Listen to OS color scheme changes strictly when Follow OS Theme is enabled
+  // Listen to OS color scheme changes only when Follow OS Theme is enabled
   useEffect(() => {
     if (!followSystem || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return;

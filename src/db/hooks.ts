@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './index';
+import { DEMO_SONG_BACH_ID, DEMO_SONG_WAYFARING_ID } from './demoPack';
 import type { Folder, Setlist, Song } from './schema';
 
 export function useFolders(): Folder[] {
@@ -170,8 +171,8 @@ export function useDemoContentSummary(enabled = true): DemoContentSummary | unde
       demoFolderCount: demoFolders.filter((f) => f.deletedAt === null).length,
       demoSetlistCount: demoSetlists.length,
       hasAllDemoSongs:
-        activeDemoSongs.some((s) => s.id === 'sample-song-midnight-static') &&
-        activeDemoSongs.some((s) => s.id === 'sample-song-amber-horizon'),
+        activeDemoSongs.some((s) => s.id === DEMO_SONG_WAYFARING_ID) &&
+        activeDemoSongs.some((s) => s.id === DEMO_SONG_BACH_ID),
     };
   }, [enabled]);
 }

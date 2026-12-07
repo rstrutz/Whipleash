@@ -6,17 +6,17 @@ import type {
   EpochMs,
 } from './schema';
 
-export const DEMO_FOLDER_ID = 'sample-folder-demo-repertoire';
-export const DEMO_SONG_MIDNIGHT_ID = 'sample-song-midnight-static';
-export const DEMO_SONG_AMBER_ID = 'sample-song-amber-horizon';
-export const DEMO_SETLIST_FRIDAY_ID = 'sample-setlist-friday-gig';
+export const DEMO_FOLDER_ID = 'sample-folder-sample-songs';
+export const DEMO_SONG_WAYFARING_ID = 'sample-song-wayfaring-stranger';
+export const DEMO_SONG_BACH_ID = 'sample-song-cello-suite-prelude';
+export const DEMO_SETLIST_REHEARSAL_ID = 'sample-setlist-rehearsal';
 
 export const DEMO_MEDIA_IDS = {
-  midnightAudio: 'sample-media-midnight-audio',
-  midnightPdf: 'sample-media-midnight-pdf',
-  midnightCover: 'sample-media-midnight-cover',
-  amberScore: 'sample-media-amber-score',
-  amberCover: 'sample-media-amber-cover',
+  wayfaringAudio: 'sample-media-wayfaring-audio',
+  wayfaringPdf: 'sample-media-wayfaring-pdf',
+  wayfaringCover: 'sample-media-wayfaring-cover',
+  bachScore: 'sample-media-cello-suite-score',
+  bachCover: 'sample-media-cello-suite-cover',
 } as const;
 
 export interface DemoMediaAssetSpec {
@@ -29,39 +29,39 @@ export interface DemoMediaAssetSpec {
 
 export const DEMO_MEDIA_ASSETS: readonly DemoMediaAssetSpec[] = [
   {
-    mediaId: DEMO_MEDIA_IDS.midnightAudio,
-    publicPath: '/demo-assets/midnight-static-loop.m4a',
-    fileName: 'midnight-static-loop.m4a',
+    mediaId: DEMO_MEDIA_IDS.wayfaringAudio,
+    publicPath: '/demo-assets/wayfaring-stranger-loop.m4a',
+    fileName: 'wayfaring-stranger-loop.m4a',
     mimeType: 'audio/mp4',
-    fallbackSize: 68028,
+    fallbackSize: 71534,
   },
   {
-    mediaId: DEMO_MEDIA_IDS.midnightPdf,
-    publicPath: '/demo-assets/midnight-static-chart.pdf',
-    fileName: 'midnight-static-chart.pdf',
+    mediaId: DEMO_MEDIA_IDS.wayfaringPdf,
+    publicPath: '/demo-assets/wayfaring-stranger-lead-sheet.pdf',
+    fileName: 'wayfaring-stranger-lead-sheet.pdf',
     mimeType: 'application/pdf',
-    fallbackSize: 2068,
+    fallbackSize: 2953,
   },
   {
-    mediaId: DEMO_MEDIA_IDS.midnightCover,
-    publicPath: '/demo-assets/midnight-static-cover.png',
-    fileName: 'midnight-static-cover.png',
+    mediaId: DEMO_MEDIA_IDS.wayfaringCover,
+    publicPath: '/demo-assets/wayfaring-stranger-cover.png',
+    fileName: 'wayfaring-stranger-cover.png',
     mimeType: 'image/png',
-    fallbackSize: 7948,
+    fallbackSize: 942,
   },
   {
-    mediaId: DEMO_MEDIA_IDS.amberScore,
-    publicPath: '/demo-assets/amber-horizon-score.mxl',
-    fileName: 'amber-horizon-score.mxl',
+    mediaId: DEMO_MEDIA_IDS.bachScore,
+    publicPath: '/demo-assets/cello-suite-prelude.mxl',
+    fileName: 'cello-suite-prelude.mxl',
     mimeType: 'application/vnd.recordare.musicxml',
-    fallbackSize: 1961,
+    fallbackSize: 2458,
   },
   {
-    mediaId: DEMO_MEDIA_IDS.amberCover,
-    publicPath: '/demo-assets/amber-horizon-cover.png',
-    fileName: 'amber-horizon-cover.png',
+    mediaId: DEMO_MEDIA_IDS.bachCover,
+    publicPath: '/demo-assets/cello-suite-prelude-cover.png',
+    fileName: 'cello-suite-prelude-cover.png',
     mimeType: 'image/png',
-    fallbackSize: 3331,
+    fallbackSize: 1057,
   },
 ] as const;
 
@@ -95,14 +95,14 @@ export function buildDemoPackEntities(
   },
 ): DemoPackEntities {
   const folderDirty = dirtyOverrides?.folders?.has(DEMO_FOLDER_ID) ? 1 : 0;
-  const midnightDirty = dirtyOverrides?.songs?.has(DEMO_SONG_MIDNIGHT_ID) ? 1 : 0;
-  const amberDirty = dirtyOverrides?.songs?.has(DEMO_SONG_AMBER_ID) ? 1 : 0;
-  const setlistDirty = dirtyOverrides?.setlists?.has(DEMO_SETLIST_FRIDAY_ID) ? 1 : 0;
+  const wayfaringDirty = dirtyOverrides?.songs?.has(DEMO_SONG_WAYFARING_ID) ? 1 : 0;
+  const bachDirty = dirtyOverrides?.songs?.has(DEMO_SONG_BACH_ID) ? 1 : 0;
+  const setlistDirty = dirtyOverrides?.setlists?.has(DEMO_SETLIST_REHEARSAL_ID) ? 1 : 0;
 
   const folders: Folder[] = [
     {
       id: DEMO_FOLDER_ID,
-      name: 'Demo Repertoire',
+      name: 'Sample Songs',
       sortOrder: 0,
       icon: 'guitar',
       isSample: true,
@@ -114,196 +114,234 @@ export function buildDemoPackEntities(
 
   const songs: Song[] = [
     {
-      id: DEMO_SONG_MIDNIGHT_ID,
+      id: DEMO_SONG_WAYFARING_ID,
       folderId: DEMO_FOLDER_ID,
-      title: 'Midnight Static (Demo)',
-      tags: ['demo', 'opener', 'live'],
-      coverMediaId: DEMO_MEDIA_IDS.midnightCover,
+      title: 'Wayfaring Stranger',
+      tags: ['band', 'rehearsal', 'opener'],
+      coverMediaId: DEMO_MEDIA_IDS.wayfaringCover,
       metadata: {
-        artist: 'Whipleash Studio',
+        artist: 'Traditional',
         tuning: 'E Std',
         key: 'Em',
-        bpm: 118,
+        bpm: 112,
         timeSignature: '4/4',
-        instrument: 'Electric Guitar',
+        instrument: 'Full Band',
         status: 'ready',
-        duration: '3:48',
+        duration: '3:45',
         startingNote: 'E4 (vocal)',
       },
       blocks: [
         {
-          id: 'sample-block-ms-lyrics',
+          id: 'sample-block-ws-lyrics',
           type: 'lyrics',
-          title: 'Lyrics & Chords (ChordPro)',
-          content: `{comment: Verse 1 — Clean neck pickup}
-[Em9]Streetlights humming on the [Cmaj7]wet concrete
-[Em9]Tuning up before the [Cmaj7]doors swing wide
-[Em9]Amber glow across the [Cmaj7]pedalboard
-[Gmaj7]Count it in and let the [Dadd9]room collide
+          title: 'Lyrics & Chords',
+          content: `{comment: Verse 1 · Acoustic & vocal}
+I am a [Em]poor wayfaring stranger
+Traveling [Am]through this world of [Em]woe
+Yet there's no sickness, toil, nor danger
+In that bright [C]land to [B7]which I [Em]go
 
-{comment: Chorus — Drive pedal ON}
-[Gmaj7]Hold the pulse in [Dadd9]midnight static
-[Em9]Ring the open strings [Cmaj7]across the floor
-[Gmaj7]Every bar is locked and [Dadd9]automatic
-[Em9]Bring the chorus back [Cmaj7]one time more
+{comment: Chorus · Full band}
+I'm going [G]there to see my [D]father
+I'm going [G]there no more to [B7]roam
+I'm only [Em]going over Jordan
+I'm only [C]going [B7]over [Em]home
 
-{comment: Bridge — Half-time breakdown}
-[Am7]Drop the kick and let the [Bm7]cymbals breathe
-[Cmaj7]Two bars quiet on the [Dsus4]upbeat [D]cue`,
+{comment: Verse 2 · Bass & swells}
+I know dark [Em]clouds will gather 'round me
+I know my [Am]way is rough and [Em]steep
+Yet beauteous fields lie just before me
+Where God's re[C]deemed their [B7]vigils [Em]keep
+
+{comment: Outro · Half-time}
+I'm only [Em]going over Jordan
+I'm only [C]going [B7]over [Em]home`,
         },
         {
-          id: 'sample-block-ms-chords',
+          id: 'sample-block-ws-chords',
           type: 'chords',
-          title: 'Chord Progression',
+          title: 'Band Roadmap',
           sections: [
             {
-              id: 'sample-sec-ms-verse',
+              id: 'sample-sec-ws-intro',
+              label: 'Intro',
+              repeat: 2,
+              items: [
+                { kind: 'chord', id: 'sample-c-ws-1', root: 'E', suffix: 'm' },
+                { kind: 'bar', id: 'sample-c-ws-2' },
+                { kind: 'chord', id: 'sample-c-ws-3', root: 'A', suffix: 'm' },
+                { kind: 'bar', id: 'sample-c-ws-4' },
+                { kind: 'chord', id: 'sample-c-ws-5', root: 'C', suffix: '' },
+                { kind: 'chord', id: 'sample-c-ws-6', root: 'B', suffix: '7' },
+                { kind: 'bar', id: 'sample-c-ws-7' },
+                { kind: 'chord', id: 'sample-c-ws-8', root: 'E', suffix: 'm' },
+              ],
+            },
+            {
+              id: 'sample-sec-ws-verse',
               label: 'Verse',
               repeat: 2,
               items: [
-                { kind: 'chord', id: 'sample-c-ms-1', root: 'E', suffix: 'm9' },
-                { kind: 'bar', id: 'sample-c-ms-2' },
-                { kind: 'chord', id: 'sample-c-ms-3', root: 'C', suffix: 'maj7' },
-                { kind: 'bar', id: 'sample-c-ms-4' },
-                { kind: 'chord', id: 'sample-c-ms-5', root: 'E', suffix: 'm9' },
-                { kind: 'bar', id: 'sample-c-ms-6' },
-                { kind: 'chord', id: 'sample-c-ms-7', root: 'C', suffix: 'maj7' },
+                { kind: 'chord', id: 'sample-c-ws-9', root: 'E', suffix: 'm' },
+                { kind: 'bar', id: 'sample-c-ws-10' },
+                { kind: 'chord', id: 'sample-c-ws-11', root: 'A', suffix: 'm' },
+                { kind: 'bar', id: 'sample-c-ws-12' },
+                { kind: 'chord', id: 'sample-c-ws-13', root: 'E', suffix: 'm' },
+                { kind: 'bar', id: 'sample-c-ws-14' },
+                { kind: 'chord', id: 'sample-c-ws-15', root: 'C', suffix: '' },
+                { kind: 'chord', id: 'sample-c-ws-16', root: 'B', suffix: '7' },
               ],
             },
             {
-              id: 'sample-sec-ms-chorus',
+              id: 'sample-sec-ws-chorus',
               label: 'Chorus',
-              repeat: 2,
               items: [
-                { kind: 'chord', id: 'sample-c-ms-8', root: 'G', suffix: 'maj7' },
-                { kind: 'bar', id: 'sample-c-ms-9' },
-                { kind: 'chord', id: 'sample-c-ms-10', root: 'D', suffix: 'add9' },
-                { kind: 'bar', id: 'sample-c-ms-11' },
-                { kind: 'chord', id: 'sample-c-ms-12', root: 'E', suffix: 'm9' },
-                { kind: 'bar', id: 'sample-c-ms-13' },
-                { kind: 'chord', id: 'sample-c-ms-14', root: 'C', suffix: 'maj7' },
-              ],
-            },
-            {
-              id: 'sample-sec-ms-bridge',
-              label: 'Bridge',
-              items: [
-                { kind: 'chord', id: 'sample-c-ms-15', root: 'A', suffix: 'm7' },
-                { kind: 'bar', id: 'sample-c-ms-16' },
-                { kind: 'chord', id: 'sample-c-ms-17', root: 'B', suffix: 'm7' },
-                { kind: 'bar', id: 'sample-c-ms-18' },
-                { kind: 'chord', id: 'sample-c-ms-19', root: 'C', suffix: 'maj7' },
-                { kind: 'bar', id: 'sample-c-ms-20' },
-                { kind: 'chord', id: 'sample-c-ms-21', root: 'D', suffix: 'sus4' },
-                { kind: 'chord', id: 'sample-c-ms-22', root: 'D', suffix: '' },
+                { kind: 'chord', id: 'sample-c-ws-17', root: 'G', suffix: '' },
+                { kind: 'bar', id: 'sample-c-ws-18' },
+                { kind: 'chord', id: 'sample-c-ws-19', root: 'D', suffix: '' },
+                { kind: 'bar', id: 'sample-c-ws-20' },
+                { kind: 'chord', id: 'sample-c-ws-21', root: 'G', suffix: '' },
+                { kind: 'bar', id: 'sample-c-ws-22' },
+                { kind: 'chord', id: 'sample-c-ws-23', root: 'B', suffix: '7' },
+                { kind: 'break', id: 'sample-c-ws-24' },
+                { kind: 'chord', id: 'sample-c-ws-25', root: 'E', suffix: 'm' },
+                { kind: 'bar', id: 'sample-c-ws-26' },
+                { kind: 'chord', id: 'sample-c-ws-27', root: 'A', suffix: 'm' },
+                { kind: 'bar', id: 'sample-c-ws-28' },
+                { kind: 'chord', id: 'sample-c-ws-29', root: 'C', suffix: '' },
+                { kind: 'chord', id: 'sample-c-ws-30', root: 'B', suffix: '7' },
+                { kind: 'bar', id: 'sample-c-ws-31' },
+                { kind: 'chord', id: 'sample-c-ws-32', root: 'E', suffix: 'm' },
               ],
             },
           ],
         },
         {
-          id: 'sample-block-ms-audio',
+          id: 'sample-block-ws-audio',
           type: 'audio',
-          title: 'Backing Groove (Practice Loop)',
-          mediaId: DEMO_MEDIA_IDS.midnightAudio,
-          fileName: 'midnight-static-loop.m4a',
+          title: 'Backing Track (112 BPM)',
+          mediaId: DEMO_MEDIA_IDS.wayfaringAudio,
+          fileName: 'wayfaring-stranger-loop.m4a',
           mimeType: 'audio/mp4',
           loops: [
             {
-              id: 'sample-loop-ms-1',
+              id: 'sample-loop-ws-1',
               label: 'Verse Groove',
               start: 0.0,
-              end: 4.1,
+              end: 4.3,
             },
             {
-              id: 'sample-loop-ms-2',
-              label: 'Chorus Lift',
-              start: 4.1,
-              end: 8.1,
+              id: 'sample-loop-ws-2',
+              label: 'Turnaround',
+              start: 4.3,
+              end: 8.5,
             },
           ],
         },
         {
-          id: 'sample-block-ms-pdf',
+          id: 'sample-block-ws-pdf',
           type: 'pdf',
-          title: 'Lead Chart (2-Page PDF)',
-          mediaId: DEMO_MEDIA_IDS.midnightPdf,
-          fileName: 'midnight-static-chart.pdf',
+          title: 'Band Lead Sheet (PDF)',
+          mediaId: DEMO_MEDIA_IDS.wayfaringPdf,
+          fileName: 'wayfaring-stranger-lead-sheet.pdf',
         },
         {
-          id: 'sample-block-ms-notes',
+          id: 'sample-block-ws-notes',
           type: 'notes',
-          title: 'Rehearsal & Stage Cues',
-          content: `### Quick Try-Out Tips
-- **Transpose live:** Click the \`Transpose\` control above to shift lyrics & chord charts together (supports Capo & European \`H / B\` notation in Settings).
-- **Side-by-side reading:** Press \`P\` (or tap **Pop Out**) to open the PDF or Lyrics in a resizable Side Reader or Dual Split pane.
-- **Practice faster or slower:** Tap **Verse Groove** or **Chorus Lift** in the Audio Deck and test \`0.75×\` pitch-locked speed.
-- **Stage ready:** Press \`M\` for the **118 BPM** click track, or press \`G\` to enter distraction-free **Stage Mode** with Bluetooth foot-pedal paging.`,
+          title: 'Band Cues',
+          content: `### Count-In & Dynamics
+- **Intro:** 4-bar acoustic guitar pick-up on Em at 112 BPM; vocal enters on beat 1 of bar 5.
+- **Chorus 1:** Full band enters on the pickup to G; 2-part harmony on "see my father" and "no more to roam".
+- **Turnaround:** Accent the C to B7 push together before resolving back to Em.
+- **Ending:** Drop to half-time on the final two lines; let Em ring until vocal cuts off.`,
         },
       ],
       isSample: true,
-      localDirty: midnightDirty,
+      localDirty: wayfaringDirty,
       updatedAt: now,
       deletedAt: null,
     },
     {
-      id: DEMO_SONG_AMBER_ID,
+      id: DEMO_SONG_BACH_ID,
       folderId: DEMO_FOLDER_ID,
-      title: 'Amber Horizon (Demo)',
-      tags: ['demo', 'drop-d', 'instrumental'],
-      coverMediaId: DEMO_MEDIA_IDS.amberCover,
+      title: 'Cello Suite No. 1 (Prelude)',
+      tags: ['solo', 'fingerstyle', 'drop-d'],
+      coverMediaId: DEMO_MEDIA_IDS.bachCover,
       metadata: {
-        artist: 'Whipleash Studio',
+        artist: 'J.S. Bach',
         tuning: 'Drop D',
-        key: 'Dm',
-        bpm: 96,
+        key: 'D',
+        bpm: 88,
         timeSignature: '4/4',
-        instrument: 'Guitar & Bass',
+        instrument: 'Solo Guitar',
         status: 'learning',
-        duration: '2:56',
+        duration: '2:35',
+        startingNote: 'D2 (open D)',
       },
       blocks: [
         {
-          id: 'sample-block-ah-score',
+          id: 'sample-block-bach-score',
           type: 'score',
-          title: 'Interactive Score (8-Bar MusicXML)',
-          mediaId: DEMO_MEDIA_IDS.amberScore,
-          fileName: 'amber-horizon-score.mxl',
+          title: 'Prelude BWV 1007 (8 Bars)',
+          mediaId: DEMO_MEDIA_IDS.bachScore,
+          fileName: 'cello-suite-prelude.mxl',
           defaultTrackIndex: 0,
         },
         {
-          id: 'sample-block-ah-tab',
+          id: 'sample-block-bach-tab',
           type: 'tab',
-          title: 'Drop D Main Motif (ASCII Tab)',
-          content: `Tuning: Drop D (D A D G B E)   Tempo: 96 BPM
+          title: 'Drop D Tab (Bars 1–4)',
+          content: `Tuning: Drop D (D A D G B e)   Tempo: 88 BPM   Key: D Major
 
-  Bar 1 (D5)       Bar 2            Bar 3 (Bb5 -> C5) Bar 4 (A5)
-e|----------------|----------------|-----------------|-----------------|
-B|----------------|----------------|-----------------|-----------------|
-G|----------2-----|-------0--2-----|---------0-------|-------0---------|
-D|-------0--------|----3-----------|----3------------|----2-----2------|
-A|----0-----------|----------------|1-----------3----|0----------------|
-D|-0--------------|-0--------------|-----------------|-----------------|
+  Bar 1 (D)                         Bar 2 (G/D)
+e|---------------------------------|---------------------------------|
+B|---------------------------------|---------------------------------|
+G|---------------------------------|-----0---0---0-------0---0---0---|
+D|-----4-2-4---4-------4-2-4---4---|-------4---------------4---------|
+A|---0-------0---0---0-------0---0-|---2-------2---2---2-------2---2-|
+D|-0---------------0---------------|-0---------------0---------------|
 
-  Bar 5 (Horizon)  Bar 6 (G5)       Bar 7 (Bb5 -> C5) Bar 8 (Resolve)
-e|----------------|----------------|-----------------|-----------------|
-B|----3--1--------|----------------|-----------------|----------3------|
-G|----------2-----|-------3--2-----|-----------------|-----------------|
-D|----------------|----0-----------|----0-------2----|-------0---------|
-A|----------------|----------------|1--------3-------|----0------------|
-D|-0--------------|-5--------------|-----------------|-0---------------|`,
+  Bar 3 (A7/D)                      Bar 4 (D)
+e|---------------------------------|---------------------------------|
+B|---------------------------------|---------------------------------|
+G|-----0---0---0-------0---0---0---|---------------------------------|
+D|-------4---------------4---------|---0-4-2-4-0-4-0---0-4-2-4-0-4-0-|
+A|---4-------4---4---4-------4---4-|---------------------------------|
+D|-0---------------0---------------|-0---------------0---------------|`,
         },
         {
-          id: 'sample-block-ah-notes',
+          id: 'sample-block-bach-chords',
+          type: 'chords',
+          title: 'Pedal-D Outline (Bars 1–4)',
+          sections: [
+            {
+              id: 'sample-sec-bach-pedal',
+              label: 'Opening Pedal-D',
+              items: [
+                { kind: 'chord', id: 'sample-c-bach-1', root: 'D', suffix: '' },
+                { kind: 'bar', id: 'sample-c-bach-2' },
+                { kind: 'chord', id: 'sample-c-bach-3', root: 'G', suffix: '', bass: 'D' },
+                { kind: 'bar', id: 'sample-c-bach-4' },
+                { kind: 'chord', id: 'sample-c-bach-5', root: 'A', suffix: '7', bass: 'D' },
+                { kind: 'bar', id: 'sample-c-bach-6' },
+                { kind: 'chord', id: 'sample-c-bach-7', root: 'D', suffix: '' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'sample-block-bach-notes',
           type: 'notes',
-          title: 'Arrangement Notes',
-          content: `### Drop D Tuning Check
-- Drop low **E → D** before the intro count-in (notice the **Tuning Alert** badge on *Friday Gig (Demo)* between *Midnight Static* and *Amber Horizon*).
-- Switch between **Guitar (Drop D)** and **Bass (Drop D)** tracks directly inside the interactive score above, or toggle \`Tab | Tab+Std | Std\` views.
-- Tap **Play** on the score to load the on-demand MIDI Soundbank (\`~1.3 MB\`, cached offline after first play).`,
+          title: 'Practice Checklist',
+          content: `### Solo Practice Focus
+- **Tuning:** Drop low E down to D2; verify octave unison with open 4th string D3.
+- **Pedal Ring:** Keep the open 6th-string D ringing cleanly across bars 1–4 without muting the 5th string.
+- **Left Hand:** Keep finger 3 anchored on 4th string fret 4 (F#) through bars 2 and 3.
+- **Tempo Ladder:** Drill even 16th-note subdivisions at 64 BPM and 76 BPM before playing at 88 BPM.`,
         },
       ],
       isSample: true,
-      localDirty: amberDirty,
+      localDirty: bachDirty,
       updatedAt: now - 1000,
       deletedAt: null,
     },
@@ -311,27 +349,27 @@ D|-0--------------|-5--------------|-----------------|-0---------------|`,
 
   const setlists: Setlist[] = [
     {
-      id: DEMO_SETLIST_FRIDAY_ID,
-      name: 'Friday Gig (Demo)',
+      id: DEMO_SETLIST_REHEARSAL_ID,
+      name: 'Rehearsal Setlist',
       items: [
         {
           type: 'divider',
           id: 'sample-sl-div-1',
-          label: 'Set 1 — Opener',
+          label: 'Set 1',
         },
         {
           type: 'song',
           id: 'sample-sl-item-1',
-          songId: DEMO_SONG_MIDNIGHT_ID,
-          titleSnapshot: 'Midnight Static (Demo)',
-          note: '4-bar count-in, clean neck pickup',
+          songId: DEMO_SONG_WAYFARING_ID,
+          titleSnapshot: 'Wayfaring Stranger',
+          note: '4-bar acoustic count-in, full band in on chorus',
         },
         {
           type: 'song',
           id: 'sample-sl-item-2',
-          songId: DEMO_SONG_AMBER_ID,
-          titleSnapshot: 'Amber Horizon (Demo)',
-          note: 'Drop low E to D — let final chord ring',
+          songId: DEMO_SONG_BACH_ID,
+          titleSnapshot: 'Cello Suite No. 1 (Prelude)',
+          note: 'Drop low E to D, let open D pedal ring',
         },
         {
           type: 'divider',

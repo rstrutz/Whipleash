@@ -4,11 +4,7 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   GripVertical,
-  Maximize2,
-  PanelRight,
-  PanelRightClose,
   Trash2,
 } from 'lucide-react';
 import { isMediaBlock, isUnknownSongBlock, type SongBlock } from '../../db/schema';
@@ -136,14 +132,14 @@ export function SortableBlockCard({
 
         <span
           title={label}
-          className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 ${badgeClass}`}
+          className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ${badgeClass}`}
         >
           <Icon className="h-3 w-3" />
           <span className="hidden sm:inline">{label}</span>
         </span>
 
         {isUnknown || readOnly ? (
-          <span className="min-w-0 flex-1 truncate px-1.5 py-0.5 text-[13px] font-semibold text-ink-primary">
+          <span className="min-w-0 flex-1 truncate px-1.5 py-0.5 text-sm font-semibold text-ink-primary">
             {block.title || defaultLabel}
           </span>
         ) : (
@@ -162,7 +158,7 @@ export function SortableBlockCard({
             }}
             placeholder={defaultLabel}
             aria-label="Element title"
-            className="min-w-[80px] flex-1 truncate rounded bg-transparent px-1.5 py-0.5 text-[13px] font-medium text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base"
+            className="min-w-[80px] flex-1 truncate rounded-md bg-transparent px-1.5 py-0.5 text-sm font-medium text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base"
           />
         )}
 
@@ -179,19 +175,9 @@ export function SortableBlockCard({
               onClick={() => onPopOut(block.id)}
               title={isDesktop ? 'Pop out to Side Reader (P)' : 'Open Full Screen'}
               aria-label={isDesktop ? `Pop out ${block.title || defaultLabel}` : `Open ${block.title || defaultLabel} full screen`}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center rounded-md px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px]"
             >
-              {isDesktop ? (
-                <>
-                  <PanelRight className="h-3.5 w-3.5" />
-                  <span className="hidden lg:inline">Pop Out</span>
-                </>
-              ) : (
-                <>
-                  <Maximize2 className="h-3.5 w-3.5" />
-                  <span>Full Screen</span>
-                </>
-              )}
+              <span>{isDesktop ? 'Pop Out' : 'Full Screen'}</span>
             </button>
           )}
 
@@ -244,18 +230,16 @@ export function SortableBlockCard({
               type="button"
               data-testid={`stub-focus-btn-${block.id}`}
               onClick={() => onFocusPoppedOut(block.id)}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
             >
-              <ExternalLink className="h-3 w-3 text-accent" />
               <span>Focus</span>
             </button>
             <button
               type="button"
               data-testid={`stub-dock-btn-${block.id}`}
               onClick={() => onDockBlock(block.id)}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-md bg-accent-soft px-2.5 py-1 text-[11px] font-medium text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
             >
-              <PanelRightClose className="h-3 w-3" />
               <span>Dock</span>
             </button>
           </div>

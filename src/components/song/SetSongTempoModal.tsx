@@ -23,8 +23,8 @@ interface SetSongTempoModalProps {
 
 /**
  * Song-Native Tempo setup modal opened when clicking Metronome or pressing `M`
- * on a song that has no `metadata.bpm` yet (strictly conditionally mounted when open).
- * In Stage Mode (`readOnly`), starts an ephemeral session click with ZERO Dexie writes.
+ * on a song that has no `metadata.bpm` yet (conditionally mounted when open).
+ * In Stage Mode (`readOnly`), starts an ephemeral session click with zero Dexie writes.
  */
 export function SetSongTempoModal({
   song,
@@ -134,7 +134,7 @@ export function SetSongTempoModal({
             onClick={() => void commitTempo(true)}
             className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-45 sm:flex-initial md:min-h-[36px]"
           >
-            <Play className="h-3.5 w-3.5 fill-current" />
+            <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
             <span>
               {readOnly ? (saving ? 'Starting…' : 'Start Click') : saving ? 'Saving…' : 'Save & Start'}
             </span>
@@ -205,7 +205,7 @@ export function SetSongTempoModal({
                 : 'border-accent-border bg-canvas text-ink-primary hover:bg-surface-2'
             }`}
           >
-            <span className="text-sm font-bold tracking-wide text-accent">TAP TEMPO</span>
+            <span className="text-sm font-semibold tracking-wide text-accent">TAP TEMPO</span>
             <span className="mt-0.5 text-[11px] text-ink-secondary tabular-nums">
               {tapCount === 0
                 ? 'Tap steadily on the beat'
@@ -234,7 +234,7 @@ export function SetSongTempoModal({
                   data-testid={`set-tempo-sig-${preset.replace('/', '-')}`}
                   aria-pressed={active}
                   onClick={() => setTimeSig(preset)}
-                  className={`inline-flex min-h-[44px] items-center justify-center rounded-lg px-1.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[34px] md:px-1 ${
+                  className={`inline-flex min-h-[44px] items-center justify-center rounded-lg px-1.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:px-1 ${
                     active
                       ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                       : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'

@@ -12,7 +12,7 @@ export function MarkdownRenderer({ content }: MarkdownRendererProps) {
         remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
-            <h1 className="border-b border-border-subtle pb-1 text-lg font-semibold text-ink-primary">
+            <h1 className="border-b border-border-subtle pb-1 text-xl font-semibold text-ink-primary">
               {children}
             </h1>
           ),
@@ -49,7 +49,7 @@ export function MarkdownRenderer({ content }: MarkdownRendererProps) {
             return isBlock ? (
               <code className="block font-mono text-xs text-ink-primary">{children}</code>
             ) : (
-              <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-accent">
+              <code className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-accent">
                 {children}
               </code>
             );

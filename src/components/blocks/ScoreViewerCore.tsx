@@ -43,6 +43,15 @@ import {
   SoundfontOfflineError,
   fetchSoundfontBuffer,
 } from '../../utils/soundfontCache';
+import {
+  canApplyPlaybackSpeedNow,
+  createInitialScoreCountInState,
+  onPlayRequested,
+  onPlayerPositionChanged,
+  onPlayerStateChanged,
+  shouldFreezeBeatCursor,
+  type ScoreCountInState,
+} from '../../utils/scoreCountIn';
 import { isDemoMediaId } from '../../db/demoPack';
 import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
@@ -175,7 +184,7 @@ export function ScoreViewerCore({
   const [soundfontOfflineNotice, setSoundfontOfflineNotice] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
 
-  // Popovers (strictly Esc Layer 1)
+  // Popovers (Esc Layer 1)
   const [trackMenuOpen, setTrackMenuOpen] = useState(false);
   const [practiceMenuOpen, setPracticeMenuOpen] = useState(false);
   const [savingDefaultTrack, setSavingDefaultTrack] = useState(false);
@@ -189,6 +198,9 @@ export function ScoreViewerCore({
   const scoreRef = useRef<AlphaTabTypes.model.Score | null>(null);
   const soundfontReadyRef = useRef(false);
   const stage2ActivatingRef = useRef<Promise<boolean> | null>(null);
+  const countInStateRef = useRef<ScoreCountInState>(createInitialScoreCountInState());
+  const countInStartTickRef = useRef<number>(0);
+  const pendingSpeedRef = useRef<number | null>(null);
   const resizeTimerRef = useRef<number | null>(null);
   const lastWidthRef = useRef<number>(0);
   const restoredScrollRef = useRef(false);
@@ -268,13 +280,30 @@ export function ScoreViewerCore({
     countIn,
   ]);
 
-  // Register on AudioCoordinator 'media' channel by raw block.id (Guardrail #15 + Phase 6 Space seam)
+  // In alphaTab@1.9.0, AlphaSynth.pause() mid-count-in leaves _notPlayedSamples > 0
+  // while output.play() clears the ring buffer on resume, deadlocking checkForFinish().
+  // Calling api.stop() resets _notPlayedSamples = 0 cleanly; restore saved beat tick if needed.
+  const pauseOrStopScore = useCallback((api: AlphaTabTypes.AlphaTabApi | null) => {
+    if (!api) return;
+    if (shouldFreezeBeatCursor(countInStateRef.current)) {
+      const savedTick = countInStartTickRef.current;
+      const hasLoopRange = api.playbackRange !== null;
+      api.stop();
+      if (!hasLoopRange && savedTick > 0) {
+        api.tickPosition = savedTick;
+      }
+    } else {
+      api.pause();
+    }
+  }, []);
+
+  // Register on AudioCoordinator 'media' channel by raw block.id (Guardrail #15)
   useEffect(() => {
     return audioCoordinator.register(
       block.id,
       () => {
         try {
-          apiRef.current?.pause();
+          pauseOrStopScore(apiRef.current);
         } catch {
           // Ignore pause errors on unmounting score
         }
@@ -282,9 +311,9 @@ export function ScoreViewerCore({
       'media',
       () => handlePlayPauseRef.current(),
     );
-  }, [block.id]);
+  }, [block.id, pauseOrStopScore]);
 
-  // Helper to apply A-B bar playback range onto alphaTab player
+  // Helper to apply A-B bar playback range onto alphaTab player (skips redundant seeks)
   const syncLoopRangeToApi = useCallback(
     (startBar: number | null, endBar: number | null, enabled: boolean) => {
       const api = apiRef.current;
@@ -302,15 +331,41 @@ export function ScoreViewerCore({
         const startTick = score.masterBars[sIdx].start;
         const endMaster = score.masterBars[eIdx];
         const endTick = endMaster.start + endMaster.calculateDuration();
-        api.playbackRange = { startTick, endTick };
-        api.isLooping = true;
+        const currentRange = api.playbackRange;
+        if (
+          !currentRange ||
+          currentRange.startTick !== startTick ||
+          currentRange.endTick !== endTick
+        ) {
+          api.playbackRange = { startTick, endTick };
+        }
+        if (!api.isLooping) {
+          api.isLooping = true;
+        }
       } else {
-        api.playbackRange = null;
-        api.isLooping = false;
+        if (api.playbackRange !== null) {
+          api.playbackRange = null;
+        }
+        if (api.isLooping) {
+          api.isLooping = false;
+        }
       }
     },
     [],
   );
+
+  // Flush any speed change deferred while worker was in count-in
+  const flushPendingSpeedToApi = useCallback(() => {
+    const api = apiRef.current;
+    if (!api || !soundfontReadyRef.current) return;
+    if (!canApplyPlaybackSpeedNow(countInStateRef.current)) return;
+    const nextSpeed = pendingSpeedRef.current;
+    if (nextSpeed === null) return;
+    pendingSpeedRef.current = null;
+    if (Math.abs(api.playbackSpeed - nextSpeed) > 1e-6) {
+      api.playbackSpeed = nextSpeed;
+    }
+  }, []);
 
   // Stage 1: Visual-First alphaTab initialization (ZERO SoundFont fetch!)
   useEffect(() => {
@@ -325,6 +380,8 @@ export function ScoreViewerCore({
     setIsPlaying(false);
     soundfontReadyRef.current = false;
     stage2ActivatingRef.current = null;
+    countInStateRef.current = createInitialScoreCountInState();
+    pendingSpeedRef.current = null;
     restoredScrollRef.current = false;
 
     const mountEl = mountNodeRef.current;
@@ -353,7 +410,7 @@ export function ScoreViewerCore({
           viewModeRef.current,
           true,
         );
-        // Strictly Stage 1: player disabled, NO soundFont URL!
+        // Stage 1: player disabled, no soundFont URL until first Play tap
         settings.player.playerMode = alphaTab.PlayerMode.Disabled;
         settings.player.soundFont = null;
         settings.player.scrollMode = alphaTab.ScrollMode.OffScreen;
@@ -364,6 +421,45 @@ export function ScoreViewerCore({
 
         const api = new alphaTab.AlphaTabApi(mountEl, settings);
         apiRef.current = api;
+
+        // Pin .at-cursor-beat stationary during 1-bar MIDI count-in so racing seek/reflow
+        // frames never animate the playhead forward and snap it back when notes start.
+        const defaultCursorHandler = new alphaTab.ToNextBeatAnimatingCursorHandler();
+        api.customCursorHandler = {
+          onAttach(cursors) {
+            defaultCursorHandler.onAttach(cursors);
+          },
+          onDetach(cursors) {
+            defaultCursorHandler.onDetach(cursors);
+          },
+          placeBarCursor(barCursor, beatBounds) {
+            defaultCursorHandler.placeBarCursor(barCursor, beatBounds);
+          },
+          placeBeatCursor(beatCursor, beatBounds, startBeatX) {
+            defaultCursorHandler.placeBeatCursor(beatCursor, beatBounds, startBeatX);
+          },
+          transitionBeatCursor(
+            beatCursor,
+            beatBounds,
+            startBeatX,
+            nextBeatX,
+            duration,
+            cursorMode,
+          ) {
+            if (shouldFreezeBeatCursor(countInStateRef.current)) {
+              defaultCursorHandler.placeBeatCursor(beatCursor, beatBounds, startBeatX);
+              return;
+            }
+            defaultCursorHandler.transitionBeatCursor(
+              beatCursor,
+              beatBounds,
+              startBeatX,
+              nextBeatX,
+              duration,
+              cursorMode,
+            );
+          },
+        };
 
         api.error.on((err: unknown) => {
           if (cancelled) return;
@@ -442,6 +538,16 @@ export function ScoreViewerCore({
         api.playerStateChanged.on((args) => {
           if (cancelled) return;
           const playing = args.state === alphaTab.synth.PlayerState.Playing;
+          const prevCountInState = countInStateRef.current;
+          const nextCountInState = onPlayerStateChanged(
+            prevCountInState,
+            playing,
+            Boolean(args.stopped),
+          );
+          countInStateRef.current = nextCountInState;
+          if (prevCountInState.phase !== 'playing' && nextCountInState.phase === 'playing') {
+            flushPendingSpeedToApi();
+          }
           setIsPlaying(playing);
           if (playing) {
             audioCoordinator.notifyPlay(block.id);
@@ -452,6 +558,14 @@ export function ScoreViewerCore({
 
         api.playerPositionChanged.on((args) => {
           if (cancelled) return;
+          if (!args.isSeek) {
+            const prevCountInState = countInStateRef.current;
+            const nextCountInState = onPlayerPositionChanged(prevCountInState, false);
+            countInStateRef.current = nextCountInState;
+            if (prevCountInState.phase !== 'playing' && nextCountInState.phase === 'playing') {
+              flushPendingSpeedToApi();
+            }
+          }
           const score = scoreRef.current;
           if (!score || score.masterBars.length === 0) return;
           const tick = args.currentTick;
@@ -501,6 +615,8 @@ export function ScoreViewerCore({
       scoreRef.current = null;
       soundfontReadyRef.current = false;
       stage2ActivatingRef.current = null;
+      countInStateRef.current = createInitialScoreCountInState();
+      pendingSpeedRef.current = null;
       if (api) {
         try {
           api.destroy();
@@ -509,7 +625,7 @@ export function ScoreViewerCore({
         }
       }
     };
-  }, [url, block.id]);
+  }, [url, block.id, flushPendingSpeedToApi]);
 
   // Re-apply theme engraving ink live on Dark Studio <-> Outdoor Light switch
   useEffect(() => {
@@ -618,7 +734,7 @@ export function ScoreViewerCore({
     [tracks, viewMode],
   );
 
-  // Track Mute / Solo toggles (imperative alphaTab calls strictly outside React state updaters)
+  // Track Mute / Solo toggles (imperative alphaTab calls outside React state updaters)
   const handleToggleTrackMute = (trackIdx: number) => {
     const target = tracksRef.current.find((t) => t.index === trackIdx);
     if (!target) return;
@@ -663,20 +779,31 @@ export function ScoreViewerCore({
   // Speed & Count-In controls
   const handleSpeedChange = (nextSpeed: number) => {
     setSpeed(nextSpeed);
-    if (apiRef.current && soundfontReadyRef.current) {
-      apiRef.current.playbackSpeed = nextSpeed;
+    const api = apiRef.current;
+    if (!api || !soundfontReadyRef.current) return;
+    if (!canApplyPlaybackSpeedNow(countInStateRef.current)) {
+      pendingSpeedRef.current = nextSpeed;
+      return;
+    }
+    pendingSpeedRef.current = null;
+    if (Math.abs(api.playbackSpeed - nextSpeed) > 1e-6) {
+      api.playbackSpeed = nextSpeed;
     }
   };
 
   const handleToggleCountIn = () => {
     const next = !countInRef.current;
     setCountIn(next);
-    if (apiRef.current && soundfontReadyRef.current) {
-      apiRef.current.countInVolume = next ? 1 : 0;
+    const api = apiRef.current;
+    if (api && soundfontReadyRef.current) {
+      const nextVolume = next ? 1 : 0;
+      if (api.countInVolume !== nextVolume) {
+        api.countInVolume = nextVolume;
+      }
     }
   };
 
-  // Thumb-safe Set A / Set B bar loop controls
+  // Set A / Set B bar loop controls
   const handleSetLoopA = () => {
     const bar = Math.max(1, Math.min(totalBars || 1, currentBar));
     let nextB = loopEndBar;
@@ -717,7 +844,7 @@ export function ScoreViewerCore({
     syncLoopRangeToApi(null, null, false);
   };
 
-  // Stage 2: Strictly on-demand SoundFont download + synthesizer activation on first Play tap
+  // Stage 2: on-demand SoundFont download + synthesizer activation on first Play tap
   const ensureStage2PlayerReady = useCallback(async (): Promise<boolean> => {
     if (soundfontReadyRef.current) return true;
     if (stage2ActivatingRef.current) return stage2ActivatingRef.current;
@@ -732,7 +859,7 @@ export function ScoreViewerCore({
       setAudioError(null);
 
       try {
-        // Fetch sonivox.sf2 strictly from whipleash-soundfont-v1 cache or network
+        // Fetch sonivox.sf2 from whipleash-soundfont-v1 cache or network
         const sfBytes = await fetchSoundfontBuffer();
         if (!apiRef.current) return false;
 
@@ -788,8 +915,13 @@ export function ScoreViewerCore({
         soundfontReadyRef.current = true;
 
         // Apply active practice parameters (speed, count-in, mute/solo, bar loop)
-        api.playbackSpeed = speedRef.current;
-        api.countInVolume = countInRef.current ? 1 : 0;
+        if (Math.abs(api.playbackSpeed - speedRef.current) > 1e-6) {
+          api.playbackSpeed = speedRef.current;
+        }
+        const initialCountInVolume = countInRef.current ? 1 : 0;
+        if (api.countInVolume !== initialCountInVolume) {
+          api.countInVolume = initialCountInVolume;
+        }
 
         const score = scoreRef.current;
         if (score) {
@@ -825,7 +957,7 @@ export function ScoreViewerCore({
     if (!api || engineLoading || loadingSoundfont) return;
 
     if (isPlaying) {
-      api.pause();
+      pauseOrStopScore(api);
       return;
     }
 
@@ -833,13 +965,30 @@ export function ScoreViewerCore({
     if (!ready || !apiRef.current) return;
 
     try {
-      // Ensure loop & count-in settings are synced immediately prior to play
-      apiRef.current.playbackSpeed = speedRef.current;
-      apiRef.current.countInVolume = countInRef.current ? 1 : 0;
+      const activeApi = apiRef.current;
+      // Arm count-in cursor gating BEFORE any pre-play sync or play() call so racing
+      // seek RAFs cannot animate .at-cursor-beat forward during count-in.
+      const countInEnabled = countInRef.current;
+      if (countInEnabled || countInStateRef.current.workerHasUnfinishedCountIn) {
+        countInStartTickRef.current = activeApi.tickPosition;
+      }
+      countInStateRef.current = onPlayRequested(countInStateRef.current, countInEnabled);
+
+      const targetCountInVolume = countInEnabled ? 1 : 0;
+      if (activeApi.countInVolume !== targetCountInVolume) {
+        activeApi.countInVolume = targetCountInVolume;
+      }
+      if (
+        canApplyPlaybackSpeedNow(countInStateRef.current) &&
+        Math.abs(activeApi.playbackSpeed - speedRef.current) > 1e-6
+      ) {
+        activeApi.playbackSpeed = speedRef.current;
+      }
       syncLoopRangeToApi(loopStartBar, loopEndBar, loopEnabled);
       audioCoordinator.notifyPlay(block.id);
-      apiRef.current.play();
+      activeApi.play();
     } catch (err) {
+      countInStateRef.current = createInitialScoreCountInState();
       setAudioError(formatUserError(err, 'Unable to start score playback.'));
     }
   };
@@ -913,7 +1062,7 @@ export function ScoreViewerCore({
       {totalBars > 0 && (
         <span
           data-testid="score-bar-counter"
-          className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle"
+          className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle"
         >
           Bar {currentBar}/{totalBars}
         </span>
@@ -979,7 +1128,7 @@ export function ScoreViewerCore({
         data-testid="score-track-popover"
         className="absolute inset-x-0 top-full z-50 mt-1.5 rounded-xl border border-border-subtle bg-surface-1 p-2 shadow-2xl sm:left-0 sm:right-auto sm:w-[320px]"
       >
-        <p className="px-2 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+        <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
           Tracks ({tracks.length})
         </p>
         <div className="max-h-60 space-y-1 overflow-y-auto">
@@ -999,7 +1148,7 @@ export function ScoreViewerCore({
                   aria-checked={isCurrent}
                   data-testid={`score-track-option-${t.index}`}
                   onClick={() => handleSelectTrack(t.index)}
-                  className="min-h-[44px] min-w-0 flex-1 truncate rounded px-2 text-left text-xs font-medium text-ink-primary md:min-h-[32px]"
+                  className="min-h-[44px] min-w-0 flex-1 truncate rounded-md px-2 text-left text-xs font-medium text-ink-primary md:min-h-[32px]"
                 >
                   {t.name}
                 </button>
@@ -1010,7 +1159,7 @@ export function ScoreViewerCore({
                   aria-pressed={t.muted}
                   title={t.muted ? 'Unmute track' : 'Mute track'}
                   onClick={() => handleToggleTrackMute(t.index)}
-                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-xs font-bold transition-colors md:h-8 md:w-8 md:text-[11px] ${
+                  className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
                     t.muted
                       ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
                       : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
@@ -1025,7 +1174,7 @@ export function ScoreViewerCore({
                   aria-pressed={t.solo}
                   title={t.solo ? 'Unsolo track' : 'Solo track'}
                   onClick={() => handleToggleTrackSolo(t.index)}
-                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-xs font-bold transition-colors md:h-8 md:w-8 md:text-[11px] ${
+                  className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
                     t.solo
                       ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                       : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
@@ -1099,27 +1248,15 @@ export function ScoreViewerCore({
             disabled={engineLoading || loadingSoundfont || Boolean(renderError) || engineOfflineError}
             onClick={() => void handlePlayPause()}
             aria-label={isPlaying ? 'Pause score playback' : 'Play score audio'}
-            className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px] ${
-              isPlaying
-                ? 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
-                : 'bg-emerald-600 text-white hover:bg-emerald-500'
-            }`}
+            title={isPlaying ? 'Pause score playback' : 'Play score audio'}
+            className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-45 md:h-9 md:w-9"
           >
             {loadingSoundfont ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Loading…</span>
-              </>
+              <Loader2 className="h-4 w-4 animate-spin" />
             ) : isPlaying ? (
-              <>
-                <Pause className="h-4 w-4 fill-current" />
-                <span>Pause</span>
-              </>
+              <Pause className="h-4 w-4 fill-current" />
             ) : (
-              <>
-                <Play className="h-4 w-4 fill-current" />
-                <span>Play</span>
-              </>
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
             )}
           </button>
 
@@ -1134,7 +1271,7 @@ export function ScoreViewerCore({
             }}
             aria-haspopup="menu"
             aria-expanded={trackMenuOpen}
-            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-45 md:min-h-[34px] md:max-w-sm"
+            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-45 md:min-h-[32px] md:max-w-sm"
           >
             <span className="min-w-0 flex-1 truncate">
               {activeTrack ? activeTrack.name : block.fileName || 'Loading tracks…'}
@@ -1191,7 +1328,7 @@ export function ScoreViewerCore({
 
               {/* Notation View Filter */}
               <div className="space-y-1.5">
-                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   Notation
                 </p>
                 {renderViewModeFilter(true)}
@@ -1199,7 +1336,7 @@ export function ScoreViewerCore({
 
               {/* Speed Grid (Zero Horizontal Clipping at 375px) */}
               <div className="space-y-1.5">
-                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   Speed ({Math.round(speed * 100)}%)
                 </p>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -1212,7 +1349,7 @@ export function ScoreViewerCore({
                         data-testid={`score-speed-${Math.round(rate * 100)}`}
                         aria-pressed={active}
                         onClick={() => handleSpeedChange(rate)}
-                        className={`min-h-[44px] rounded-lg px-2 text-xs font-medium tabular-nums transition-colors ${
+                        className={`min-h-[44px] select-none rounded-lg px-2 text-xs font-medium tabular-nums transition-colors ${
                           active
                             ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                             : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -1227,7 +1364,7 @@ export function ScoreViewerCore({
 
               {/* Count-In & Bar A-B Loop */}
               <div className="space-y-1.5">
-                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   Count-In &amp; Bar Loop
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1296,7 +1433,7 @@ export function ScoreViewerCore({
               {/* Mobile Inline Zoom */}
               {mode === 'inline' && (
                 <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-2.5">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                     Score Zoom
                   </span>
                   {zoomControlsGroup}
@@ -1306,7 +1443,7 @@ export function ScoreViewerCore({
           )}
         </div>
 
-        {/* Desktop Row 2: Speed (50%–125%) + Count-In + Thumb-Safe Bar A-B Loop (max 2 tidy rows) */}
+        {/* Desktop Row 2: Speed (50%–125%), Count-In, and Bar A-B Loop */}
         {isDesktop && (
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -1319,7 +1456,7 @@ export function ScoreViewerCore({
                     data-testid={`score-speed-${Math.round(rate * 100)}`}
                     aria-pressed={active}
                     onClick={() => handleSpeedChange(rate)}
-                    className={`min-h-[28px] shrink-0 rounded-md px-2 text-[11px] font-medium tabular-nums transition-colors ${
+                    className={`min-h-[28px] shrink-0 select-none rounded-md px-2 text-[11px] font-medium tabular-nums transition-colors ${
                       active
                         ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                         : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -1396,7 +1533,7 @@ export function ScoreViewerCore({
           </div>
         )}
 
-        {/* Honest Stage 2 Offline SoundFont Fallback Banner (visual score stays readable!) */}
+        {/* Offline SoundFont fallback notice (visual score remains readable) */}
         {soundfontOfflineNotice && (
           <div
             role="alert"
@@ -1458,7 +1595,7 @@ export function ScoreViewerCore({
           <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
             <FileWarning className="h-6 w-6 text-danger" />
             <p className="text-xs text-ink-secondary">
-              {blobError ?? renderError ?? 'Score file was not found in local IndexedDB storage.'}
+              {blobError ?? renderError ?? 'Score file was not found in local storage.'}
             </p>
           </div>
         ) : (

@@ -8,7 +8,7 @@ async function assertNoHorizontalOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-test.describe('Whipleash V2.0 Pre-Release Smoke Suite', () => {
+test.describe('Whipleash V2.0.1 Smoke Suite', () => {
   test('standalone /privacy and /terms routes render zero WelcomeModal and zero WhipleashDB', async ({
     page,
   }) => {
@@ -35,45 +35,45 @@ test.describe('Whipleash V2.0 Pre-Release Smoke Suite', () => {
     expect(errors).toEqual([]);
   });
 
-  test('fresh-profile WelcomeModal, Demo Pack exploration, 3-tab Guide, and Clear/Restore Demo Content', async ({
+  test('fresh-profile WelcomeModal, Public-Domain Sample Pack, 3-tab Guide, and Clear/Restore Sample Songs', async ({
     page,
   }, testInfo) => {
     const isMobileViewport = testInfo.project.name.includes('mobile');
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    // 1. Fresh profile opens WelcomeModal with LED-free mark and CTAs
+    // 1. Fresh profile opens WelcomeModal with calm 3-row rack & local storage disclosure
     await page.goto('/');
     const welcome = page.getByTestId('welcome-modal');
     await expect(welcome).toBeVisible();
-    await expect(welcome.getByTestId('welcome-brand-mark')).toBeVisible();
-    await expect(welcome.getByTestId('welcome-storage-disclosure')).toContainText('IndexedDB');
+    await expect(welcome.getByTestId('welcome-storage-disclosure')).toContainText('Stored on This Device');
+    await expect(welcome.getByTestId('welcome-storage-disclosure')).toContainText('No account required');
     await expect(welcome.getByTestId('welcome-connect-sync-btn')).toBeVisible();
     await expect(welcome.getByTestId('welcome-explore-demo-btn')).toBeVisible();
 
-    // 2. Click [Explore Demo Song] -> sets whipleash:guideSeen='1' and opens Midnight Static (Demo)
+    // 2. Click [Open Sample Song] -> sets whipleash:guideSeen='1' and opens Wayfaring Stranger
     await welcome.getByTestId('welcome-explore-demo-btn').click();
     await expect(welcome).toHaveCount(0);
-    await expect(page).toHaveURL(/\/songs\/sample-song-midnight-static$/);
+    await expect(page).toHaveURL(/\/songs\/sample-song-wayfaring-stranger$/);
 
     const guideSeen = await page.evaluate(() => localStorage.getItem('whipleash:guideSeen'));
     expect(guideSeen).toBe('1');
 
-    // Verify Midnight Static (Demo) rich elements: Lyrics, Chords, Audio + 2 Saved Loops, PDF, Notes
-    await expect(page.getByText('Streetlights humming on the')).toBeVisible();
-    await expect(page.getByTestId('audio-player-sample-block-ms-audio')).toBeVisible();
-    await expect(page.getByTestId('audio-loop-chip-sample-loop-ms-1')).toContainText('Verse Groove');
-    await expect(page.getByTestId('audio-loop-chip-sample-loop-ms-2')).toContainText('Chorus Lift');
-    await expect(page.getByTestId('pdf-page-counter')).toContainText('1/2', { timeout: 15_000 });
+    // Verify Wayfaring Stranger elements: Lyrics, Chords, Audio + 2 Saved Loops, 1-page PDF, Notes
+    await expect(page.getByText('poor wayfaring stranger')).toBeVisible();
+    await expect(page.getByTestId('audio-player-sample-block-ws-audio')).toBeVisible();
+    await expect(page.getByTestId('audio-loop-chip-sample-loop-ws-1')).toContainText('Verse Groove');
+    await expect(page.getByTestId('audio-loop-chip-sample-loop-ws-2')).toContainText('Turnaround');
+    await expect(page.getByTestId('pdf-page-counter')).toContainText('1/1', { timeout: 15_000 });
     await assertNoHorizontalOverflow(page);
 
     // 3. Reloading never re-shows WelcomeModal
     await page.reload();
     await expect(page.getByTestId('welcome-modal')).toHaveCount(0);
-    await expect(page.getByText('Streetlights humming on the')).toBeVisible();
+    await expect(page.getByText('poor wayfaring stranger')).toBeVisible();
 
-    // 4. Open Amber Horizon (Demo) -> verify alphaTab 8-bar Drop D SVG score + ASCII Tab
-    await page.goto('/songs/sample-song-amber-horizon');
+    // 4. Open Cello Suite No. 1 (Prelude) -> verify alphaTab 8-bar Drop D SVG score + ASCII Tab + Chords
+    await page.goto('/songs/sample-song-cello-suite-prelude');
     await expect(page.getByTestId('score-bar-counter')).toContainText('Bar 1/8', {
       timeout: 20_000,
     });
@@ -82,17 +82,18 @@ test.describe('Whipleash V2.0 Pre-Release Smoke Suite', () => {
     });
     await assertNoHorizontalOverflow(page);
 
-    // 5. Open Friday Gig (Demo) Setlist -> verify both demo songs present
-    await page.goto('/setlists/sample-setlist-friday-gig');
+    // 5. Open Rehearsal Setlist -> verify both sample songs & tuning switch callout
+    await page.goto('/setlists/sample-setlist-rehearsal');
     await expect(
-      page.getByText('Friday Gig (Demo)').locator('visible=true').first(),
+      page.getByText('Rehearsal Setlist').locator('visible=true').first(),
     ).toBeVisible();
     await expect(
-      page.getByText('Midnight Static (Demo)').locator('visible=true').first(),
+      page.getByText('Wayfaring Stranger').locator('visible=true').first(),
     ).toBeVisible();
     await expect(
-      page.getByText('Amber Horizon (Demo)').locator('visible=true').first(),
+      page.getByText('Cello Suite No. 1 (Prelude)').locator('visible=true').first(),
     ).toBeVisible();
+    await expect(page.getByTestId('tuning-switch-callout')).toContainText('E Std → Drop D');
     await assertNoHorizontalOverflow(page);
 
     // 6. Open 3-Tab Guide via ? (Desktop) or Mobile Tools sheet
@@ -119,13 +120,13 @@ test.describe('Whipleash V2.0 Pre-Release Smoke Suite', () => {
     await page.keyboard.press('Escape');
     await expect(guide).toHaveCount(0);
 
-    // 7. SettingsPage: verify iOS 7-day tip, quiet 1-line legal footer, Clear Demo Content (Bin = 0), and Restore
+    // 7. SettingsPage: verify iOS 7-day note, quiet 1-line legal footer, Clear Sample Songs (Bin = 0), and Restore
     await page.goto('/settings');
     await expect(page.getByTestId('settings-ios-storage-tip')).toContainText('7 days');
     await expect(page.getByText('5 files')).toBeVisible();
 
     const footer = page.getByTestId('settings-legal-footer');
-    await expect(footer).toContainText('Whipleash v2.0.0');
+    await expect(footer).toContainText('Whipleash v2.0.1');
     await expect(footer).toContainText('AGPL-3.0');
     await expect(footer).toContainText('Source');
     await expect(footer).toContainText('Third-Party Notices');
@@ -141,14 +142,14 @@ test.describe('Whipleash V2.0 Pre-Release Smoke Suite', () => {
     } else {
       await clearDemoBtn.click();
     }
-    await expect(page.getByTestId('settings-demo-notice')).toContainText('Cleared demo songs');
+    await expect(page.getByTestId('settings-demo-notice')).toContainText('Cleared sample songs');
     await expect(page.getByTestId('settings-restore-demo-btn')).toBeVisible();
 
     // Verify Bin count stayed 0 (pure-local clear skips Bin)
     await expect(page.getByTestId('settings-bin-btn')).not.toContainText('1');
     await expect(page.getByTestId('settings-bin-btn')).not.toContainText('2');
 
-    // Restore Demo Songs brings them back
+    // Restore Sample Songs brings them back
     const restoreDemoBtn = page.getByTestId('settings-restore-demo-btn');
     await restoreDemoBtn.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     if (isMobileViewport) {
@@ -156,37 +157,37 @@ test.describe('Whipleash V2.0 Pre-Release Smoke Suite', () => {
     } else {
       await restoreDemoBtn.click();
     }
-    await expect(page.getByTestId('settings-demo-notice')).toContainText('Restored Demo Repertoire');
+    await expect(page.getByTestId('settings-demo-notice')).toContainText('Restored Sample Songs');
     await expect(page.getByTestId('settings-clear-demo-btn')).toBeVisible();
 
     // Library horizontal overflow check at 375px / 1440px
     await page.goto('/library');
     await expect(
-      page.getByText('Midnight Static (Demo)').locator('visible=true').first(),
+      page.getByText('Wayfaring Stranger').locator('visible=true').first(),
     ).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
     expect(pageErrors).toEqual([]);
   });
 
-  test('unfetched demo media viewed offline renders calm fallback card with zero crash', async ({
+  test('unfetched sample media viewed offline renders calm fallback card with zero crash', async ({
     page,
     context,
   }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    // Block /demo-assets/** on initial fresh visit so demo blobs remain unfetched
+    // Block /demo-assets/** on initial fresh visit so sample blobs remain unfetched
     await page.route('**/demo-assets/**', (route) => route.abort('internetdisconnected'));
 
     await page.addInitScript(() => {
       localStorage.setItem('whipleash:guideSeen', '1');
     });
 
-    await page.goto('/songs/sample-song-midnight-static');
-    await expect(page.getByText('Streetlights humming on the')).toBeVisible();
+    await page.goto('/songs/sample-song-wayfaring-stranger');
+    await expect(page.getByText('poor wayfaring stranger')).toBeVisible();
 
-    // Wait for both AudioBlock and lazy-loaded PdfViewerCore to render their demo fallback cards
+    // Wait for both AudioBlock and lazy-loaded PdfViewerCore to render their offline fallback cards
     const offlineCards = page.getByTestId('demo-media-offline-card');
     await expect(offlineCards).toHaveCount(2, { timeout: 15_000 });
 

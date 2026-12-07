@@ -27,7 +27,7 @@ function UnknownElementCard({ block }: { block: UnknownSongBlock }) {
         <p className="font-medium text-ink-primary">Update Whipleash to view this element</p>
         <p className="mt-1 text-[11px] text-ink-secondary">
           This song contains a newer element type (
-          <code className="rounded bg-surface-2 px-1 py-0.5 text-ink-primary">{block.type}</code>).
+          <code className="rounded-md bg-surface-2 px-1 py-0.5 text-ink-primary">{block.type}</code>).
           Its data is safely preserved and will sync untouched.
         </p>
       </div>

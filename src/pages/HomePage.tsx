@@ -2,11 +2,8 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
-  Clock,
   FolderOpen,
-  ListMusic,
   Music2,
-  Plus,
   Share2,
   Trash2,
 } from 'lucide-react';
@@ -35,7 +32,7 @@ function RecentSongRow({ song }: { song: Song }) {
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {song.coverMediaId && (
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border-subtle bg-surface-2">
+          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-2">
             {coverUrl ? (
               <img
                 src={coverUrl}
@@ -45,33 +42,34 @@ function RecentSongRow({ song }: { song: Song }) {
             ) : (
               <Music2 className="h-4 w-4 text-ink-muted" aria-hidden="true" />
             )}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/10 light:ring-black/10"
+            />
           </div>
         )}
 
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13.5px] font-medium text-ink-primary group-hover:text-accent">
+          <p className="truncate text-sm font-medium text-ink-primary group-hover:text-accent">
             {song.title}
           </p>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-secondary">
-            {song.metadata.artist && <span className="truncate">{song.metadata.artist}</span>}
-            {song.metadata.artist && (song.metadata.key || song.metadata.tuning) && (
-              <span aria-hidden="true">·</span>
-            )}
-            {song.metadata.key && (
-              <span className="font-medium text-ink-secondary">Key {song.metadata.key}</span>
-            )}
-            {song.metadata.tuning && (
-              <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary ring-1 ring-border-subtle">
-                {song.metadata.tuning}
-              </span>
-            )}
-          </div>
+          {(song.metadata.artist || song.metadata.key || song.metadata.tuning) && (
+            <p className="mt-0.5 truncate text-xs text-ink-secondary">
+              {[
+                song.metadata.artist,
+                song.metadata.key ? `Key ${song.metadata.key}` : null,
+                song.metadata.tuning,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
         </div>
       </div>
 
       {statusInfo && (
         <span
-          className={`shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 ${statusInfo.badgeClass}`}
+          className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ${statusInfo.badgeClass}`}
         >
           {statusInfo.label}
         </span>
@@ -142,18 +140,15 @@ export function HomePage() {
             className="space-y-2.5 md:col-span-7"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Clock className="h-4 w-4 text-accent" aria-hidden="true" />
-                <h1
-                  id="home-recent-heading"
-                  className="text-sm font-semibold tracking-tight text-ink-primary"
-                >
-                  Recently Opened
-                </h1>
-              </div>
+              <h1
+                id="home-recent-heading"
+                className="text-balance text-sm font-semibold tracking-tight text-ink-primary"
+              >
+                Recently Opened
+              </h1>
               <Link
                 to="/library"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent-soft md:min-h-[32px] md:px-2"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px] md:px-2"
               >
                 <span>All Library</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -171,15 +166,14 @@ export function HomePage() {
                     <Music2 className="h-5 w-5" />
                   </span>
                   <p className="text-sm font-medium text-ink-primary">No songs yet</p>
-                  <p className="mt-1 max-w-xs text-xs text-ink-secondary">
+                  <p className="mt-1 max-w-xs text-pretty text-xs text-ink-secondary">
                     Create your first song or drop a .whipleash bundle right onto this page.
                   </p>
                   <button
                     type="button"
                     onClick={openNewSongModal}
-                    className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[38px]"
+                    className="mt-4 inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-hover md:min-h-[36px]"
                   >
-                    <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                     <span>New Song</span>
                   </button>
                 </div>
@@ -198,15 +192,12 @@ export function HomePage() {
             {/* Folders Shortcuts */}
             <section aria-labelledby="home-folders-heading" className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <FolderOpen className="h-4 w-4 text-accent" aria-hidden="true" />
-                  <h2
-                    id="home-folders-heading"
-                    className="text-sm font-semibold tracking-tight text-ink-primary"
-                  >
-                    Folders
-                  </h2>
-                </div>
+                <h2
+                  id="home-folders-heading"
+                  className="text-sm font-semibold tracking-tight text-ink-primary"
+                >
+                  Folders
+                </h2>
                 <span className="text-xs text-ink-secondary tabular-nums">
                   {activeSongs.length} {activeSongs.length === 1 ? 'song' : 'songs'}
                 </span>
@@ -219,7 +210,7 @@ export function HomePage() {
                   className="flex min-h-[46px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2/70"
                 >
                   <span className="flex min-w-0 items-center gap-2.5 text-xs font-medium text-ink-primary">
-                    <Music2 className="h-4 w-4 shrink-0 text-accent" />
+                    <Music2 className="h-4 w-4 shrink-0 text-ink-secondary" />
                     <span className="truncate">All Songs</span>
                   </span>
                   <span className="shrink-0 text-xs text-ink-secondary tabular-nums">
@@ -256,7 +247,7 @@ export function HomePage() {
                         <span className="flex min-w-0 items-center gap-2.5 text-xs font-medium text-ink-primary">
                           <FolderIconGlyph
                             icon={folder.icon}
-                            className="h-4 w-4 shrink-0 text-accent"
+                            className="h-4 w-4 shrink-0 text-ink-secondary"
                           />
                           <span className="truncate">{folder.name}</span>
                         </span>
@@ -278,7 +269,7 @@ export function HomePage() {
                   );
                 })}
 
-                {/* Mobile Folders Footer Bin link (NEVER a floating FAB on mobile — V2-D6) */}
+                {/* Mobile Folders Footer Bin link */}
                 {!isDesktop && (
                   <button
                     type="button"
@@ -303,18 +294,15 @@ export function HomePage() {
             {/* Setlists Shortcuts */}
             <section aria-labelledby="home-setlists-heading" className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ListMusic className="h-4 w-4 text-accent" aria-hidden="true" />
-                  <h2
-                    id="home-setlists-heading"
-                    className="text-sm font-semibold tracking-tight text-ink-primary"
-                  >
-                    Setlists
-                  </h2>
-                </div>
+                <h2
+                  id="home-setlists-heading"
+                  className="text-sm font-semibold tracking-tight text-ink-primary"
+                >
+                  Setlists
+                </h2>
                 <Link
                   to="/setlists"
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:bg-accent-soft md:min-h-[32px] md:px-2"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px] md:px-2"
                 >
                   <span>Manage</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -324,7 +312,7 @@ export function HomePage() {
               <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1 divide-y divide-border-subtle">
                 {!setlists || setlists.length === 0 ? (
                   <div className="px-4 py-6 text-center text-xs text-ink-secondary">
-                    No setlists yet — create one for your next gig or rehearsal.
+                    No setlists yet. Create one for your next gig or rehearsal.
                   </div>
                 ) : (
                   setlists.slice(0, 6).map((setlist) => {

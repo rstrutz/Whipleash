@@ -20,7 +20,7 @@ export interface TraversalState {
 /**
  * Computes Prev/Next neighbors for a song inside a Setlist:
  * - Automatically skips type === 'divider' entries and deleted/missing songs.
- * - Indexes strictly by itemId (NOT songId) so duplicate songs in a single
+ * - Indexes by itemId (not songId) so duplicate songs in a single
  *   setlist traverse cleanly without looping.
  */
 export function computeSetlistTraversal(

@@ -1,11 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
   Gauge,
   ImagePlus,
   Loader2,
-  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import { FolderIconGlyph } from '../../config/folderIcons';
@@ -261,7 +258,7 @@ export function SongMetadataEditorBody({
       {/* Song Cover Art Control (<= 30 KB Safari-Safe Pipeline) */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-1 p-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border-subtle bg-canvas text-ink-muted">
+          <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-canvas text-ink-muted">
             {coverUrl ? (
               <img
                 src={coverUrl}
@@ -271,11 +268,15 @@ export function SongMetadataEditorBody({
             ) : (
               <ImagePlus className="h-5 w-5" />
             )}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/10 light:ring-black/10"
+            />
           </div>
           <div>
             <p className="text-xs font-semibold text-ink-primary">Cover Art</p>
             <p className="text-[11px] text-ink-secondary">
-              Auto-cropped square thumbnail (≤ 30 KB, syncs offline).
+              Auto-cropped square thumbnail, synced across devices.
             </p>
           </div>
         </div>
@@ -487,7 +488,7 @@ export function SongMetadataEditorBody({
                 setTapFlash(true);
                 window.setTimeout(() => setTapFlash(false), 110);
               }}
-              className={`inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-3 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[34px] md:px-2.5 ${
+              className={`inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:px-2.5 ${
                 tapFlash
                   ? 'bg-accent-bg text-accent-fg'
                   : 'bg-accent-soft text-accent ring-1 ring-accent-border hover:opacity-90'
@@ -502,7 +503,7 @@ export function SongMetadataEditorBody({
                 onClick={onOpenMetronomeOptions}
                 title="Metronome options"
                 aria-label="Metronome options"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[34px] md:min-w-0 md:px-2"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:min-w-0 md:px-2"
               >
                 <Gauge className="h-4 w-4 shrink-0 text-accent md:h-3.5 md:w-3.5" />
                 <span>Options</span>
@@ -723,132 +724,173 @@ export function SongMetadataStrip({
       song.tags.length > 0,
   );
 
+  const inlineSegments: Array<{ key: string; node: ReactNode }> = [];
+
+  inlineSegments.push({
+    key: 'folder',
+    node: currentFolder ? (
+      <span className="inline-flex items-center gap-1 font-medium text-ink-primary">
+        <FolderIconGlyph icon={currentFolder.icon} className="h-3.5 w-3.5 text-ink-secondary" />
+        <span>{currentFolder.name}</span>
+      </span>
+    ) : (
+      <span className="text-ink-muted">Unfiled</span>
+    ),
+  });
+
+  if (meta.artist) {
+    inlineSegments.push({
+      key: 'artist',
+      node: <span className="text-ink-primary">{meta.artist}</span>,
+    });
+  }
+
+  if (meta.tuning) {
+    inlineSegments.push({
+      key: 'tuning',
+      node: <span className="font-medium text-ink-primary">{meta.tuning}</span>,
+    });
+  }
+
+  if (meta.key) {
+    inlineSegments.push({
+      key: 'key',
+      node: (
+        <span
+          data-testid="metadata-key-pill"
+          className={
+            semitones !== 0 ? 'font-semibold text-accent' : 'font-medium text-ink-primary'
+          }
+        >
+          Key {soundedKeyDisplay ?? meta.key}
+        </span>
+      ),
+    });
+  }
+
+  if (capoFret > 0) {
+    inlineSegments.push({
+      key: 'capo-helper',
+      node: (
+        <span data-testid="metadata-capo-helper-pill" className="font-semibold text-accent">
+          Capo {capoFret}
+          {shapeKeyDisplay ? ` (Play ${shapeKeyDisplay})` : ''}
+        </span>
+      ),
+    });
+  }
+
+  if (meta.bpm !== undefined) {
+    inlineSegments.push({
+      key: 'bpm',
+      node: (
+        <span className="inline-flex items-center gap-1.5 tabular-nums">
+          <span className="text-ink-primary">{meta.bpm} BPM</span>
+          <CompactTapTempoButton songId={song.id} testId="strip-tap-tempo-btn" />
+        </span>
+      ),
+    });
+  }
+
+  if (meta.capo !== undefined && meta.capo > 0) {
+    inlineSegments.push({
+      key: 'saved-capo',
+      node: <span className="tabular-nums">Capo {meta.capo}</span>,
+    });
+  }
+
+  if (meta.timeSignature) {
+    inlineSegments.push({
+      key: 'time-sig',
+      node: <span className="tabular-nums">{meta.timeSignature}</span>,
+    });
+  }
+
+  if (meta.instrument) {
+    inlineSegments.push({
+      key: 'instrument',
+      node: <span>{meta.instrument}</span>,
+    });
+  }
+
+  if (meta.duration) {
+    inlineSegments.push({
+      key: 'duration',
+      node: <span className="tabular-nums">{meta.duration}</span>,
+    });
+  }
+
+  if (meta.startingNote) {
+    inlineSegments.push({
+      key: 'starting-note',
+      node: (
+        <span
+          data-testid="metadata-starting-note-pill"
+          className={semitones !== 0 ? 'font-medium text-accent' : undefined}
+        >
+          Start: {startingNoteDisplay ?? meta.startingNote}
+        </span>
+      ),
+    });
+  }
+
+  if (statusInfo) {
+    inlineSegments.push({
+      key: 'status',
+      node: (
+        <span className="inline-flex items-center gap-1.5 font-medium text-ink-primary">
+          <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusInfo.dotClass}`} />
+          <span>{statusInfo.label}</span>
+        </span>
+      ),
+    });
+  }
+
+  if (song.tags.length > 0) {
+    inlineSegments.push({
+      key: 'tags',
+      node: (
+        <span className="text-ink-muted">
+          {song.tags.map((tag) => `#${tag}`).join(' ')}
+        </span>
+      ),
+    });
+  }
+
   return (
     <section
       aria-label="Song metadata"
       className="border-b border-border-subtle bg-surface-1/60"
     >
-      <div className="flex items-start justify-between gap-3 px-4 py-2.5 md:px-6">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+      <div className="flex items-center justify-between gap-3 px-4 py-2 md:px-6">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-secondary">
           {coverUrl && (
-            <img
-              src={coverUrl}
-              alt={`${song.title} cover`}
-              data-testid="song-cover-thumbnail"
-              className="mr-1 h-8 w-8 shrink-0 rounded-md border border-border-subtle object-cover"
-            />
-          )}
-
-          {currentFolder ? (
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle">
-              <FolderIconGlyph icon={currentFolder.icon} className="h-3 w-3 text-accent" />
-              {currentFolder.name}
-            </span>
-          ) : (
-            <span className="inline-flex items-center rounded-md bg-surface-2/70 px-2 py-0.5 text-xs text-ink-secondary ring-1 ring-border-subtle">
-              Unfiled
+            <span className="relative mr-1.5 h-8 w-8 shrink-0 overflow-hidden rounded-md bg-surface-2">
+              <img
+                src={coverUrl}
+                alt={`${song.title} cover`}
+                data-testid="song-cover-thumbnail"
+                className="h-full w-full object-cover"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/10 light:ring-black/10"
+              />
             </span>
           )}
 
-          {meta.artist && (
-            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-primary ring-1 ring-border-subtle">
-              {meta.artist}
-            </span>
-          )}
-
-          {meta.tuning && (
-            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle">
-              {meta.tuning}
-            </span>
-          )}
-
-          {meta.key && (
-            <span
-              data-testid="metadata-key-pill"
-              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ${
-                semitones !== 0
-                  ? 'bg-accent-soft text-accent ring-accent-border'
-                  : 'bg-surface-2 text-ink-primary ring-border-subtle'
-              }`}
-            >
-              Key {soundedKeyDisplay ?? meta.key}
-            </span>
-          )}
-
-          {capoFret > 0 && (
-            <span
-              data-testid="metadata-capo-helper-pill"
-              className="inline-flex items-center rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent ring-1 ring-accent-border"
-            >
-              Capo {capoFret}
-              {shapeKeyDisplay ? ` · Play ${shapeKeyDisplay}` : ''}
-            </span>
-          )}
-
-          {meta.bpm !== undefined && (
-            <span className="inline-flex items-center gap-1">
-              <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary tabular-nums ring-1 ring-border-subtle">
-                {meta.bpm} BPM
+          {hasAnyPopulatedInfo ? (
+            inlineSegments.map((seg, idx) => (
+              <span key={seg.key} className="inline-flex items-center gap-1.5">
+                {idx > 0 && (
+                  <span aria-hidden="true" className="text-ink-muted">
+                    ·
+                  </span>
+                )}
+                {seg.node}
               </span>
-              <CompactTapTempoButton songId={song.id} testId="strip-tap-tempo-btn" />
-            </span>
-          )}
-
-          {meta.capo !== undefined && meta.capo > 0 && (
-            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary tabular-nums ring-1 ring-border-subtle">
-              Note: Capo {meta.capo}
-            </span>
-          )}
-
-          {meta.timeSignature && (
-            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary tabular-nums ring-1 ring-border-subtle">
-              {meta.timeSignature}
-            </span>
-          )}
-
-          {meta.instrument && (
-            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary ring-1 ring-border-subtle">
-              {meta.instrument}
-            </span>
-          )}
-
-          {meta.duration && (
-            <span className="inline-flex items-center rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink-secondary tabular-nums ring-1 ring-border-subtle">
-              {meta.duration}
-            </span>
-          )}
-
-          {meta.startingNote && (
-            <span
-              data-testid="metadata-starting-note-pill"
-              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs ring-1 ${
-                semitones !== 0
-                  ? 'bg-accent-soft font-medium text-accent ring-accent-border'
-                  : 'bg-surface-2 text-ink-secondary ring-border-subtle'
-              }`}
-            >
-              Start: {startingNoteDisplay ?? meta.startingNote}
-            </span>
-          )}
-
-          {statusInfo && (
-            <span
-              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ${statusInfo.badgeClass}`}
-            >
-              {statusInfo.label}
-            </span>
-          )}
-
-          {song.tags.map((tag) => (
-            <span
-              key={tag.toLowerCase()}
-              className="inline-flex items-center rounded-md bg-canvas px-2 py-0.5 text-[11px] text-ink-secondary ring-1 ring-border-subtle"
-            >
-              #{tag}
-            </span>
-          ))}
-
-          {!hasAnyPopulatedInfo && (
+            ))
+          ) : (
             <span className="text-xs text-ink-secondary">No song details yet</span>
           )}
         </div>
@@ -861,19 +903,13 @@ export function SongMetadataStrip({
             data-testid="desktop-edit-info-btn"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`inline-flex shrink-0 items-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
               expanded
                 ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                 : 'bg-surface-2 text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover'
             }`}
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
             <span>{expanded ? 'Done' : 'Edit Info'}</span>
-            {expanded ? (
-              <ChevronUp className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" />
-            )}
           </button>
         </div>
       </div>

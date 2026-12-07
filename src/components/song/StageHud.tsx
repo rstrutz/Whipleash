@@ -8,14 +8,13 @@ import {
   EyeOff,
   Footprints,
   LogOut,
+  Monitor,
   Moon,
   Music2,
   Search,
   SkipForward,
   Sun,
   SunMedium,
-  Zap,
-  ZapOff,
 } from 'lucide-react';
 import type { Song } from '../../db/schema';
 import { useMusicPrefs } from '../../context/MusicPrefsContext';
@@ -47,7 +46,14 @@ interface StageHudProps {
   onRequestSetTempo: () => void;
 }
 
-function getWakeLockMeta(status: WakeLockStatus): {
+const TEXT_SCALE_SHORT: Record<string, string> = {
+  sm: 'S',
+  md: 'M',
+  lg: 'L',
+  xl: 'XL',
+};
+
+function getScreenAwakeMeta(status: WakeLockStatus): {
   label: string;
   shortLabel: string;
   title: string;
@@ -57,42 +63,42 @@ function getWakeLockMeta(status: WakeLockStatus): {
   switch (status) {
     case 'active':
       return {
-        label: 'Screen Awake (Wake Lock Active)',
-        shortLabel: 'Awake',
-        title: 'Screen Wake Lock is active',
+        label: 'Stay Awake',
+        shortLabel: 'Stay Awake',
+        title: 'Screen will stay awake during Stage Mode',
         active: true,
         canRetry: false,
       };
     case 'reacquiring':
       return {
-        label: 'Reacquiring Wake Lock (tap screen)',
-        shortLabel: 'Tap to wake',
-        title: 'Wake Lock paused — tap to keep screen awake',
+        label: 'Auto-Sleep',
+        shortLabel: 'Auto-Sleep',
+        title: 'Stay awake paused. Tap to keep screen awake.',
         active: false,
         canRetry: true,
       };
     case 'denied':
       return {
-        label: 'Wake Lock Blocked (tap to retry)',
-        shortLabel: 'Wake Off',
-        title: 'Wake Lock was blocked by the browser — tap to retry',
+        label: 'Stay awake blocked',
+        shortLabel: 'Auto-Sleep',
+        title: 'Stay awake blocked by browser. Tap to retry.',
         active: false,
         canRetry: true,
       };
     case 'unsupported':
       return {
-        label: 'Wake Lock Unsupported on This Browser',
-        shortLabel: 'No Wake API',
-        title: 'Screen Wake Lock API is unavailable on this browser',
+        label: 'Auto-Sleep',
+        shortLabel: 'Auto-Sleep',
+        title: 'Auto-Sleep (this browser cannot keep the screen awake)',
         active: false,
         canRetry: false,
       };
     case 'idle':
     default:
       return {
-        label: 'Wake Lock Inactive',
-        shortLabel: 'Wake Idle',
-        title: 'Tap to acquire Screen Wake Lock',
+        label: 'Auto-Sleep',
+        shortLabel: 'Auto-Sleep',
+        title: 'Auto-Sleep. Tap to keep the screen awake.',
         active: false,
         canRetry: true,
       };
@@ -137,9 +143,9 @@ export function StageHud({
   const transposeSummaryLabel =
     transposeSummaryParts.length > 0
       ? transposeSummaryParts.join(' · ')
-      : `Text ${textScale.toUpperCase()}`;
+      : `Text ${TEXT_SCALE_SHORT[textScale] ?? textScale.toUpperCase()}`;
 
-  const wakeMeta = getWakeLockMeta(wakeLock.status);
+  const wakeMeta = getScreenAwakeMeta(wakeLock.status);
   const positionLabel =
     traversal && traversal.currentIndex >= 0 && traversal.total > 0
       ? `${traversal.currentIndex + 1} / ${traversal.total}`
@@ -164,7 +170,7 @@ export function StageHud({
           onClick={onShowHud}
           aria-label="Show Stage HUD (Esc)"
           title="Show Stage HUD (Esc)"
-          className="pointer-events-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface-1/90 px-3 py-1.5 text-xs font-semibold text-ink-primary shadow-xl backdrop-blur-md transition-colors hover:bg-surface-2 md:min-h-[34px] md:min-w-0"
+          className="pointer-events-auto inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface-1 px-3 py-1.5 text-xs font-semibold text-ink-primary shadow-xl transition-colors hover:bg-surface-2 md:min-h-[32px] md:min-w-0"
         >
           <Eye className="h-4 w-4 shrink-0 text-accent" />
           <span className="sm:hidden">HUD</span>
@@ -204,32 +210,30 @@ export function StageHud({
             <div className="flex min-w-0 items-center gap-2">
               <h1
                 data-testid="stage-hud-title"
-                className="truncate text-sm font-bold tracking-tight text-ink-primary lg:text-base"
+                className="truncate text-sm font-semibold tracking-tight text-ink-primary lg:text-base"
               >
                 {song.title}
               </h1>
 
               {song.metadata.tuning && (
-                <span className="hidden shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[11px] font-semibold text-ink-primary ring-1 ring-border-subtle lg:inline">
-                  {song.metadata.tuning}
+                <span className="hidden shrink-0 text-xs font-medium text-ink-secondary lg:inline">
+                  · {song.metadata.tuning}
                 </span>
               )}
 
               {song.metadata.key && (
                 <span
-                  className={`hidden shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ring-1 xl:inline ${
-                    semitones !== 0
-                      ? 'bg-accent-soft text-accent ring-accent-border'
-                      : 'bg-canvas text-ink-primary ring-border-subtle'
+                  className={`hidden shrink-0 text-xs font-medium xl:inline ${
+                    semitones !== 0 ? 'font-semibold text-accent' : 'text-ink-secondary'
                   }`}
                 >
-                  Key {soundedKeyDisplay ?? song.metadata.key}
+                  · Key {soundedKeyDisplay ?? song.metadata.key}
                 </span>
               )}
 
               {effectiveCapo > 0 && (
-                <span className="hidden shrink-0 rounded bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent ring-1 ring-accent-border xl:inline">
-                  Capo {effectiveCapo}
+                <span className="hidden shrink-0 text-xs font-semibold text-accent xl:inline">
+                  · Capo {effectiveCapo}
                 </span>
               )}
 
@@ -295,16 +299,16 @@ export function StageHud({
               aria-label={wakeMeta.label}
               className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors disabled:cursor-default ${
                 wakeMeta.active
-                  ? 'border-success-border bg-success-soft text-success'
+                  ? 'border-accent-border bg-accent-soft text-accent'
                   : wakeLock.status === 'unsupported'
                     ? 'border-border-subtle bg-canvas text-ink-muted'
-                    : 'border-accent-border bg-accent-soft text-accent hover:opacity-90'
+                    : 'border-border-subtle bg-surface-2 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary'
               }`}
             >
               {wakeMeta.active ? (
-                <Zap className="h-3.5 w-3.5 shrink-0" />
+                <Sun className="h-3.5 w-3.5 shrink-0" />
               ) : (
-                <ZapOff className="h-3.5 w-3.5 shrink-0" />
+                <Monitor className="h-3.5 w-3.5 shrink-0" />
               )}
               <span className="hidden xl:inline">{wakeMeta.shortLabel}</span>
             </button>
@@ -339,7 +343,7 @@ export function StageHud({
               <div
                 role="group"
                 aria-label="Stage song traversal"
-                className="flex shrink-0 items-center gap-0.5 rounded-md border border-border-subtle bg-canvas p-0.5"
+                className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border-subtle bg-canvas p-0.5"
               >
                 <button
                   type="button"
@@ -352,7 +356,7 @@ export function StageHud({
                       : 'No previous song'
                   }
                   aria-label="Previous song"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="inline-flex h-7 w-7 select-none items-center justify-center rounded-md text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
@@ -375,7 +379,7 @@ export function StageHud({
                       : 'No next song'
                   }
                   aria-label="Next song"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="inline-flex h-7 w-7 select-none items-center justify-center rounded-md text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -387,7 +391,7 @@ export function StageHud({
     );
   }
 
-  // MOBILE PINNED STAGE HUD (< 768px, 52px + safe-area, strictly 3 clean >=44x44px clusters)
+  // MOBILE PINNED STAGE HUD (< 768px, 52px + safe-area, 3 >=44x44px clusters)
   return (
     <>
       <header
@@ -421,7 +425,7 @@ export function StageHud({
             className="flex h-11 min-w-0 flex-1 items-center justify-between gap-1 rounded-lg px-2 text-left transition-colors hover:bg-surface-2"
           >
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold leading-tight text-ink-primary">
+              <p className="truncate text-sm font-semibold leading-tight text-ink-primary">
                 {song.title}
               </p>
               {activeGigCue ? (
@@ -450,7 +454,7 @@ export function StageHud({
               disabled={!traversal?.prev}
               onClick={() => onNavigateNeighbor(traversal?.prev)}
               aria-label="Previous song"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-l-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
+              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-l-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -460,7 +464,7 @@ export function StageHud({
               disabled={!traversal?.next}
               onClick={() => onNavigateNeighbor(traversal?.next)}
               aria-label="Next song"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-r-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
+              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-r-lg text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-30"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -480,75 +484,99 @@ export function StageHud({
               song.metadata.artist,
             ]
               .filter(Boolean)
-              .join(' — ') || undefined
+              .join(' · ') || undefined
           }
           size="sm"
           mobileSheet
           modalId="stage-mobile-sheet"
           testId="stage-mobile-sheet"
+          footer={
+            <button
+              type="button"
+              data-testid="stage-exit-btn"
+              onClick={() => {
+                closeMobileSheet();
+                onExitStage();
+              }}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Exit Stage Mode</span>
+            </button>
+          }
         >
-          <div className="space-y-3">
+          <div className="space-y-2.5 pb-3">
             {/* Highlighted Synced Gig Cue */}
             {activeGigCue && (
               <div
                 data-testid="stage-sheet-cue"
-                className="rounded-xl border border-accent-border bg-accent-soft px-3.5 py-2.5"
+                className="rounded-lg border border-accent-border bg-accent-soft px-3.5 py-2"
               >
-                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-accent">
-                  Gig Cue
+                <p className="text-[11px] font-semibold text-accent">
+                  Gig cue
                 </p>
                 <p className="mt-0.5 text-sm font-semibold text-ink-primary">{activeGigCue}</p>
               </div>
             )}
 
-            {/* Key / Tuning / Capo / BPM / Start Note Readout */}
-            <div className="flex flex-wrap gap-1.5 text-xs">
-              {song.metadata.tuning && (
-                <span className="rounded-md bg-surface-2 px-2 py-1 font-medium text-ink-primary ring-1 ring-border-subtle">
-                  {song.metadata.tuning}
-                </span>
-              )}
-              {song.metadata.key && (
-                <span
-                  className={`rounded-md px-2 py-1 font-medium ring-1 ${
-                    semitones !== 0
-                      ? 'bg-accent-soft text-accent ring-accent-border'
-                      : 'bg-surface-2 text-ink-primary ring-border-subtle'
-                  }`}
-                >
-                  Key {soundedKeyDisplay ?? song.metadata.key}
-                </span>
-              )}
-              {effectiveCapo > 0 && (
-                <span className="rounded-md bg-accent-soft px-2 py-1 font-medium text-accent ring-1 ring-accent-border">
-                  Capo {effectiveCapo}
-                  {capoFret > 0 && shapeKeyDisplay ? ` · Play ${shapeKeyDisplay}` : ''}
-                </span>
-              )}
-              {song.metadata.bpm !== undefined && (
-                <span className="rounded-md bg-surface-2 px-2 py-1 font-semibold text-ink-primary tabular-nums ring-1 ring-border-subtle">
-                  {song.metadata.bpm} BPM
-                  {song.metadata.timeSignature ? ` · ${song.metadata.timeSignature}` : ''}
-                </span>
-              )}
-              {startingNoteDisplay && (
-                <span className="rounded-md bg-surface-2 px-2 py-1 text-ink-secondary ring-1 ring-border-subtle">
-                  Start: {startingNoteDisplay}
-                </span>
-              )}
-              <span className="rounded-md bg-canvas px-2 py-1 text-[11px] text-ink-muted ring-1 ring-border-subtle">
-                {chordNotation === 'euro' ? 'H / B' : 'B / Bb'}
-              </span>
+            {/* Key / Tuning / Capo / BPM / Start Note Readout (Flat Inline Text) */}
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-secondary tabular-nums">
+              {[
+                song.metadata.tuning ? (
+                  <span key="tuning" className="font-medium text-ink-primary">
+                    {song.metadata.tuning}
+                  </span>
+                ) : null,
+                song.metadata.key ? (
+                  <span
+                    key="key"
+                    className={
+                      semitones !== 0 ? 'font-semibold text-accent' : 'font-medium text-ink-primary'
+                    }
+                  >
+                    Key {soundedKeyDisplay ?? song.metadata.key}
+                  </span>
+                ) : null,
+                effectiveCapo > 0 ? (
+                  <span key="capo" className="font-semibold text-accent">
+                    Capo {effectiveCapo}
+                    {capoFret > 0 && shapeKeyDisplay ? ` (Play ${shapeKeyDisplay})` : ''}
+                  </span>
+                ) : null,
+                song.metadata.bpm !== undefined ? (
+                  <span key="bpm" className="text-ink-primary">
+                    {song.metadata.bpm} BPM
+                    {song.metadata.timeSignature ? ` · ${song.metadata.timeSignature}` : ''}
+                  </span>
+                ) : null,
+                startingNoteDisplay ? (
+                  <span key="start">Start: {startingNoteDisplay}</span>
+                ) : null,
+                <span key="notation" className="text-ink-muted">
+                  {chordNotation === 'euro' ? 'H / B' : 'B / Bb'}
+                </span>,
+              ]
+                .filter(Boolean)
+                .map((item, idx) => (
+                  <span key={idx} className="inline-flex items-center gap-1.5">
+                    {idx > 0 && (
+                      <span aria-hidden="true" className="text-ink-muted">
+                        ·
+                      </span>
+                    )}
+                    {item}
+                  </span>
+                ))}
             </div>
 
             {/* Ephemeral Transpose / Capo / Text-Size Inline Expandable Panel (zero clipping inside sheet) */}
-            <div className="rounded-xl border border-border-subtle bg-canvas">
+            <div className="rounded-lg border border-border-subtle bg-canvas">
               <button
                 type="button"
                 data-testid="stage-mobile-transpose-toggle"
                 aria-expanded={mobileTransposeOpen}
                 onClick={() => setMobileTransposeOpen((v) => !v)}
-                className="flex min-h-[48px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+                className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-surface-2"
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <Music2 className="h-4 w-4 shrink-0 text-accent" />
@@ -589,7 +617,7 @@ export function StageHud({
               type="button"
               data-testid="stage-mobile-pedal-mode-btn"
               onClick={onTogglePedalMode}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+              className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2 text-left transition-colors hover:bg-surface-2"
             >
               <span className="flex items-center gap-2.5">
                 {pedalMode === 'scroll' ? (
@@ -603,7 +631,7 @@ export function StageHud({
                   </span>
                   <span className="block text-[11px] text-ink-secondary">
                     {pedalMode === 'scroll'
-                      ? 'Scrolls active chart page by ~82%'
+                      ? 'Scrolls down one page at a time'
                       : 'Steps to Previous / Next song'}
                   </span>
                 </span>
@@ -624,13 +652,13 @@ export function StageHud({
                   wakeLockController.acquire();
                 }
               }}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2 disabled:cursor-default"
+              className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2 text-left transition-colors hover:bg-surface-2 disabled:cursor-default"
             >
               <span className="flex items-center gap-2.5">
                 {wakeMeta.active ? (
-                  <Zap className="h-4 w-4 text-success" />
+                  <Sun className="h-4 w-4 text-accent" />
                 ) : (
-                  <ZapOff className="h-4 w-4 text-accent" />
+                  <Monitor className="h-4 w-4 text-ink-secondary" />
                 )}
                 <span className="text-xs font-medium text-ink-primary">{wakeMeta.label}</span>
               </span>
@@ -647,12 +675,12 @@ export function StageHud({
                 type="button"
                 data-testid="stage-mobile-theme-btn"
                 onClick={toggleTheme}
-                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
               >
                 {theme === 'dark' ? (
-                  <SunMedium className="h-4 w-4 text-accent" />
+                  <SunMedium className="h-4 w-4 shrink-0 text-accent" />
                 ) : (
-                  <Moon className="h-4 w-4 text-accent" />
+                  <Moon className="h-4 w-4 shrink-0 text-accent" />
                 )}
                 <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
               </button>
@@ -664,10 +692,10 @@ export function StageHud({
                   closeMobileSheet();
                   openQuickSearch();
                 }}
-                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
               >
-                <Search className="h-4 w-4 text-accent" />
-                <span>Jump Song</span>
+                <Search className="h-4 w-4 shrink-0 text-accent" />
+                <span>Jump</span>
               </button>
 
               <button
@@ -677,26 +705,12 @@ export function StageHud({
                   closeMobileSheet();
                   onHideHud();
                 }}
-                className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2 py-2 text-[11px] font-medium text-ink-primary hover:bg-surface-2"
               >
-                <EyeOff className="h-4 w-4 text-ink-secondary" />
+                <EyeOff className="h-4 w-4 shrink-0 text-ink-secondary" />
                 <span>Hide HUD</span>
               </button>
             </div>
-
-            {/* Prominent Exit Stage Action */}
-            <button
-              type="button"
-              data-testid="stage-exit-btn"
-              onClick={() => {
-                closeMobileSheet();
-                onExitStage();
-              }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-accent-bg px-4 py-2.5 text-xs font-bold text-accent-fg transition-colors hover:bg-accent-bg-hover"
-            >
-              <LogOut className="h-4 w-4" />
-              <span>Exit Stage Mode</span>
-            </button>
           </div>
         </Modal>
       )}

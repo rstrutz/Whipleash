@@ -33,8 +33,8 @@ interface SongMetronomeSlotProps {
  * - 1-tap Play/Stop if `song.metadata.bpm` is set, else opens `<SetSongTempoModal>`
  * - Desktop: subtle `▾` caret OR right-click opens Layer-1 Metronome Options popover
  * - Mobile: long-press opens Mobile `<Modal mobileSheet>` (also accessible via Song Info)
- * - Web Animations beat pulse runs strictly inside the button ref (respects prefers-reduced-motion,
- *   zero layout shift, ZERO `SongPage` re-renders on tick)
+ * - Web Animations beat pulse runs inside the button ref (respects prefers-reduced-motion,
+ *   zero layout shift, no `SongPage` re-renders on tick)
  */
 export function SongMetronomeSlot({
   song,
@@ -84,7 +84,7 @@ export function SongMetronomeSlot({
     metronomeEngine.syncSongTempo(song.metadata.bpm, song.metadata.timeSignature);
   }, [song.id, song.metadata.bpm, song.metadata.timeSignature]);
 
-  // Imperative zero-re-render Web Animations beat pulse strictly inside the header button
+  // Imperative zero-re-render Web Animations beat pulse inside the header button
   useEffect(() => {
     return metronomeEngine.subscribeBeat((evt) => {
       const el = pulseRingRef.current;
@@ -254,7 +254,7 @@ export function SongMetronomeSlot({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0.5 rounded-md border-2 border-accent opacity-0"
         />
-        <Gauge className="relative h-4.5 w-4.5 shrink-0" />
+        <Gauge className="relative h-4 w-4 shrink-0" />
         {!iconOnly && displayBpm !== undefined && (
           <span className="relative text-[11px] font-semibold tabular-nums leading-none">
             {displayBpm}
@@ -298,19 +298,19 @@ export function SongMetronomeSlot({
                 ? `Stop metronome (${displayBpm} BPM, ${activeMeter})`
                 : `Start metronome (${displayBpm} BPM, ${activeMeter})`
             }
-            className={`relative inline-flex h-full items-center gap-1.5 overflow-hidden tabular-nums transition-colors hover:bg-surface-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
-              isStage ? 'px-2.5 text-sm font-bold lg:text-base' : 'px-2 text-xs font-semibold'
+            className={`relative inline-flex h-full select-none items-center gap-1.5 overflow-hidden tabular-nums transition-colors hover:bg-surface-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
+              isStage ? 'px-2.5 text-sm font-semibold lg:text-base' : 'px-2 text-xs font-semibold'
             }`}
           >
             <span
               ref={pulseRingRef}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0.5 rounded bg-accent/25 opacity-0"
+              className="pointer-events-none absolute inset-0.5 rounded-md bg-accent/25 opacity-0"
             />
             <Gauge className={isStage ? 'relative h-4 w-4 shrink-0' : 'relative h-3.5 w-3.5 shrink-0'} />
             <span className="relative">{displayBpm}</span>
             {isStage && (
-              <span className="relative text-[10.5px] font-semibold uppercase tracking-wide opacity-80">
+              <span className="relative text-[11px] font-semibold uppercase tracking-wide opacity-80">
                 BPM
               </span>
             )}
@@ -325,7 +325,7 @@ export function SongMetronomeSlot({
             aria-label="Metronome options"
             title="Metronome options"
             onClick={() => (optionsOpen ? onCloseOptions() : onOpenOptions())}
-            className={`inline-flex h-full w-6 items-center justify-center border-l transition-colors hover:bg-surface-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
+            className={`inline-flex h-full w-6 select-none items-center justify-center border-l transition-colors hover:bg-surface-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
               snap.isPlaying ? 'border-accent-border' : 'border-border-subtle text-ink-secondary'
             }`}
           >
@@ -343,12 +343,12 @@ export function SongMetronomeSlot({
           onContextMenu={handleDesktopContextMenu}
           title="Set Song Tempo & Metronome (M)"
           aria-label="Set song tempo for metronome"
-          className="relative inline-flex h-8 items-center gap-1.5 overflow-hidden rounded-md border border-border-subtle bg-surface-2 px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="relative inline-flex h-8 select-none items-center gap-1.5 overflow-hidden rounded-md border border-border-subtle bg-surface-2 px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <span
             ref={pulseRingRef}
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0.5 rounded bg-accent/25 opacity-0"
+            className="pointer-events-none absolute inset-0.5 rounded-md bg-accent/25 opacity-0"
           />
           <Gauge className="relative h-3.5 w-3.5 shrink-0" />
           <span className="relative hidden lg:inline">BPM</span>

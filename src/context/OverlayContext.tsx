@@ -31,7 +31,7 @@ interface OverlayContextValue {
   hasBlockingModal: boolean;
   /** True whenever ANY Layer 1 modal, bottom sheet, dropdown, or popover is open (suppresses Space). */
   hasOpenLayer1: boolean;
-  /** True while in-place Phase 7 Stage Mode is active (hides AppShell top bar & yields ←/→ pedals). */
+  /** True while in-place Stage Mode is active (hides AppShell top bar & yields ←/→ pedals). */
   stageModeActive: boolean;
   setStageModeActive: (active: boolean) => void;
   quickSearchOpen: boolean;
@@ -69,7 +69,7 @@ interface OverlayContextValue {
   registerBlockingModal: (id: string, onClose: () => void) => () => void;
   registerDismissibleDropdown: (id: string, onClose: () => void) => () => void;
 
-  /** Layers 3–7: Pop-Out & Stage Mode seams (strictly 1 layer per Esc press). */
+  /** Layers 3–7: Pop-Out & Stage Mode seams (1 layer per Esc press). */
   registerPopOutFullscreen: (onExitFullscreen: () => void) => () => void;
   registerDualSplitPaneB: (onClosePaneB: () => void) => () => void;
   registerSideReader: (onDockSideReader: () => void) => () => void;
@@ -83,8 +83,8 @@ interface OverlayContextValue {
    * 3. Exit Pop-Out Fullscreen
    * 4. Close Dual Split Pane B
    * 5. Dock Side Reader
-   * 6. Restore Hidden Stage HUD (Phase 7 seam)
-   * 7. Exit Stage Mode (Phase 7 seam)
+   * 6. Restore Hidden Stage HUD
+   * 7. Exit Stage Mode
    */
   dismissTopLayer: () => boolean;
 }
@@ -315,13 +315,13 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       return true;
     }
 
-    // Layer 6: Restore Hidden Stage HUD (Phase 7 seam)
+    // Layer 6: Restore Hidden Stage HUD
     if (stageHudRestoreRef.current) {
       stageHudRestoreRef.current();
       return true;
     }
 
-    // Layer 7: Exit Stage Mode (Phase 7 seam)
+    // Layer 7: Exit Stage Mode
     if (stageModeExitRef.current) {
       stageModeExitRef.current();
       return true;

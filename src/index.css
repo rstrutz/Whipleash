@@ -7,7 +7,8 @@
  * Two-Palette Sunlight-Grade Semantic Token System:
  * - Dark Studio (data-theme="dark"): warm studio dark, #0E0E11 base, #F59E0B brand/accent
  * - Outdoor High-Contrast Light (data-theme="light"): #FFFFFF base, #09090B ink (20:1),
- *   #3F3F46 secondary ink (>= 9.5:1), #D4D4D8 1px borders, #B45309 brand/accent (>= 5.0:1)
+ *   #3F3F46 secondary ink (>= 9.5:1), #D4D4D8 1px borders, #92400E accent text (>= 5.5:1),
+ *   #B45309 brand mark & CTA fill
  */
 :root,
 [data-theme="dark"] {
@@ -29,11 +30,18 @@
   --accent-soft-bg: rgba(245, 158, 11, 0.16);
   --accent-soft-border: rgba(245, 158, 11, 0.42);
   --danger-text: #FDA4AF;
+  --danger-bg: #E11D48;
+  --danger-bg-hover: #F43F5E;
+  --danger-fg: #FFFFFF;
   --danger-soft-bg: rgba(244, 63, 94, 0.14);
   --danger-border: rgba(244, 63, 94, 0.42);
   --success-text: #34D399;
+  --success-bg: #059669;
+  --success-bg-hover: #10B981;
+  --success-fg: #FFFFFF;
   --success-soft-bg: rgba(16, 185, 129, 0.14);
   --success-border: rgba(16, 185, 129, 0.36);
+  --scrim-bg: rgba(0, 0, 0, 0.72);
   --scrollbar-thumb: #32323D;
   --scrollbar-thumb-hover: #4A4A5A;
   --selection-bg: rgba(245, 158, 11, 0.30);
@@ -53,18 +61,25 @@
   --text-secondary: #3F3F46;
   --text-muted: #52525B;
   --brand-mark: #B45309;
-  --accent-text: #B45309;
+  --accent-text: #92400E;
   --accent-bg: #B45309;
   --accent-bg-hover: #92400E;
   --accent-fg: #FFFFFF;
   --accent-soft-bg: rgba(180, 83, 9, 0.12);
   --accent-soft-border: rgba(180, 83, 9, 0.38);
   --danger-text: #BE123C;
+  --danger-bg: #BE123C;
+  --danger-bg-hover: #9F1239;
+  --danger-fg: #FFFFFF;
   --danger-soft-bg: rgba(225, 29, 72, 0.10);
   --danger-border: rgba(225, 29, 72, 0.36);
   --success-text: #047857;
+  --success-bg: #047857;
+  --success-bg-hover: #065F46;
+  --success-fg: #FFFFFF;
   --success-soft-bg: rgba(5, 150, 105, 0.11);
   --success-border: rgba(5, 150, 105, 0.36);
+  --scrim-bg: rgba(9, 9, 11, 0.45);
   --scrollbar-thumb: #C4C4CC;
   --scrollbar-thumb-hover: #9E9EA9;
   --selection-bg: rgba(180, 83, 9, 0.22);
@@ -91,11 +106,18 @@
   --color-accent-soft: var(--accent-soft-bg);
   --color-accent-border: var(--accent-soft-border);
   --color-danger: var(--danger-text);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-bg-hover: var(--danger-bg-hover);
+  --color-danger-fg: var(--danger-fg);
   --color-danger-soft: var(--danger-soft-bg);
   --color-danger-border: var(--danger-border);
   --color-success: var(--success-text);
+  --color-success-bg: var(--success-bg);
+  --color-success-bg-hover: var(--success-bg-hover);
+  --color-success-fg: var(--success-fg);
   --color-success-soft: var(--success-soft-bg);
   --color-success-border: var(--success-border);
+  --color-scrim: var(--scrim-bg);
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -150,8 +172,40 @@
     border-radius: 9999px;
   }
 
-  *::-webkit-scrollbar-thumb:hover {
-    background-color: var(--scrollbar-thumb-hover);
+  @media (hover: hover) {
+    *::-webkit-scrollbar-thumb:hover {
+      background-color: var(--scrollbar-thumb-hover);
+    }
+  }
+}
+
+/* Synchronous 1-frame theme switch without transition smear */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+@keyframes whipleash-modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal-panel-enter {
+  animation: whipleash-modal-enter 120ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-panel-enter {
+    animation: none;
   }
 }
 
@@ -163,7 +217,7 @@
   -webkit-touch-callout: none;
 }
 
-/* Cross-platform iPadOS / touch-tablet parity (V2-D4): zero hover-only dead ends */
+/* Touch-tablet parity: avoid hover-only controls on coarse pointers */
 @media (hover: none), (pointer: coarse) {
   .touch-reveal {
     opacity: 1 !important;
@@ -201,11 +255,11 @@
 }
 
 /*
- * Zero-Library @media print Gig Sheets (Firefox / Safari / Chrome Safe):
+ * Native @media print Gig Sheets (Firefox / Safari / Chrome Safe):
  * - Forces block flow + height: auto + overflow: visible on root/shell wrappers
  *   so Firefox never clips Page 2+ behind flex / 100dvh / overflow: hidden.
- * - Pure high-contrast B&W semantic tokens with ZERO Sync LED (V2-D7).
- * - Preserves native alphaTab SVG scores (inverting Dark Studio light ink to crisp black).
+ * - High-contrast B&W semantic tokens without Sync LED.
+ * - Preserves native alphaTab SVG scores (rendering dark vector ink on white).
  */
 @page {
   margin: 12mm;
@@ -254,7 +308,7 @@
     box-shadow: none !important;
   }
 
-  /* Strictly hide global chrome, Sync LED (V2-D7), modals, toasts, and interactive toolbars */
+  /* Hide global chrome, Sync LED, modals, toasts, and interactive toolbars in print */
   .no-print,
   [data-testid="desktop-top-bar"],
   [data-testid="mobile-top-bar"],

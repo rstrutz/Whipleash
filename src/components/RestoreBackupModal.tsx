@@ -154,7 +154,7 @@ function RestoreBackupModalContent({
             type="button"
             onClick={onClose}
             disabled={restoring}
-            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[32px]"
           >
             Cancel
           </button>
@@ -164,9 +164,9 @@ function RestoreBackupModalContent({
               data-testid="restore-backup-confirm-btn"
               disabled={!canConfirm}
               onClick={() => void handleRestore()}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px] ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px] ${
                 mode === 'replace'
-                  ? 'bg-rose-600 text-white hover:bg-rose-500'
+                  ? 'bg-danger-bg text-danger-fg hover:bg-danger-bg-hover'
                   : 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
               }`}
             >
@@ -207,7 +207,7 @@ function RestoreBackupModalContent({
           <div className="rounded-lg border border-border-subtle bg-canvas p-3.5">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
-                <Archive className="h-4 w-4 text-sky-500 light:text-sky-700" />
+                <Archive className="h-4 w-4 text-accent" />
                 Backup Preview
               </span>
               <span className="text-[11px] text-ink-secondary">
@@ -216,26 +216,26 @@ function RestoreBackupModalContent({
             </div>
 
             <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-              <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
-                <p className="text-[10px] text-ink-secondary">Songs</p>
+              <div className="rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1.5">
+                <p className="text-[11px] text-ink-secondary">Songs</p>
                 <p className="font-semibold text-ink-primary tabular-nums">
                   {parsed.manifest.counts.songs}
                 </p>
               </div>
-              <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
-                <p className="text-[10px] text-ink-secondary">Folders</p>
+              <div className="rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1.5">
+                <p className="text-[11px] text-ink-secondary">Folders</p>
                 <p className="font-semibold text-ink-primary tabular-nums">
                   {parsed.manifest.counts.folders}
                 </p>
               </div>
-              <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
-                <p className="text-[10px] text-ink-secondary">Setlists</p>
+              <div className="rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1.5">
+                <p className="text-[11px] text-ink-secondary">Setlists</p>
                 <p className="font-semibold text-ink-primary tabular-nums">
                   {parsed.manifest.counts.setlists}
                 </p>
               </div>
-              <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
-                <p className="text-[10px] text-ink-secondary">Media</p>
+              <div className="rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1.5">
+                <p className="text-[11px] text-ink-secondary">Media</p>
                 <p className="font-semibold text-ink-primary tabular-nums">
                   {parsed.manifest.counts.mediaFiles} ({formatFileSize(parsed.totalMediaBytes)})
                 </p>
@@ -257,7 +257,7 @@ function RestoreBackupModalContent({
             {parsed.quotaWarning && (
               <div
                 role="alert"
-                className="mt-2.5 flex items-start gap-2 rounded border border-accent-border bg-accent-soft p-2 text-[11px] text-ink-primary"
+                className="mt-2.5 flex items-start gap-2 rounded-md border border-accent-border bg-accent-soft p-2 text-[11px] text-ink-primary"
               >
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                 <span>{parsed.quotaWarning}</span>
@@ -278,7 +278,7 @@ function RestoreBackupModalContent({
                 name="restore-mode"
                 checked={mode === 'merge'}
                 onChange={() => setMode('merge')}
-                className="mt-0.5 accent-amber-600"
+                className="mt-0.5 accent-[var(--accent-bg)]"
               />
               <div className="min-w-0 text-xs">
                 <p className="font-semibold text-ink-primary">
@@ -304,7 +304,7 @@ function RestoreBackupModalContent({
                 name="restore-mode"
                 checked={mode === 'replace'}
                 onChange={() => setMode('replace')}
-                className="mt-0.5 accent-rose-600"
+                className="mt-0.5 accent-[var(--danger-bg)]"
               />
               <div className="min-w-0 text-xs">
                 <p className="font-semibold text-danger">Replace Entire Library</p>
@@ -349,13 +349,13 @@ function RestoreBackupModalContent({
                   <p className="text-xs font-medium text-ink-primary">
                     Cloud Sync ({providerLabel}) Safety Choice:
                   </p>
-                  <label className="flex cursor-pointer items-start gap-2 rounded border border-border-subtle bg-canvas p-2.5 text-xs">
+                  <label className="flex cursor-pointer items-start gap-2 rounded-md border border-border-subtle bg-canvas p-2.5 text-xs">
                     <input
                       type="radio"
                       name="replace-cloud-action"
                       checked={cloudAction === 'disconnect'}
                       onChange={() => setCloudAction('disconnect')}
-                      className="mt-0.5 accent-amber-600"
+                      className="mt-0.5 accent-[var(--accent-bg)]"
                     />
                     <span>
                       <strong className="text-ink-primary">
@@ -366,13 +366,13 @@ function RestoreBackupModalContent({
                       </span>
                     </span>
                   </label>
-                  <label className="flex cursor-pointer items-start gap-2 rounded border border-danger-border bg-canvas p-2.5 text-xs">
+                  <label className="flex cursor-pointer items-start gap-2 rounded-md border border-danger-border bg-canvas p-2.5 text-xs">
                     <input
                       type="radio"
                       name="replace-cloud-action"
                       checked={cloudAction === 'overwrite-cloud'}
                       onChange={() => setCloudAction('overwrite-cloud')}
-                      className="mt-0.5 accent-rose-600"
+                      className="mt-0.5 accent-[var(--danger-bg)]"
                     />
                     <span>
                       <strong className="text-danger">
@@ -392,7 +392,7 @@ function RestoreBackupModalContent({
                   htmlFor="replace-confirm-input"
                   className="mb-1 block text-xs font-medium text-danger"
                 >
-                  Type <code className="rounded bg-danger-soft px-1 py-0.5">REPLACE</code> to
+                  Type <code className="rounded-md bg-danger-soft px-1 py-0.5">REPLACE</code> to
                   confirm:
                 </label>
                 <input

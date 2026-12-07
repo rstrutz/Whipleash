@@ -1,4 +1,4 @@
-import { Tag, X } from 'lucide-react';
+import { Tag } from 'lucide-react';
 import type { TagSummary } from '../../db/hooks';
 
 interface TagFilterBarProps {
@@ -59,7 +59,7 @@ export function TagFilterBar({
           >
             <span>#{tag.label}</span>
             {!compact && tag.count > 0 && (
-              <span className="tabular-nums text-[10px] opacity-75">{tag.count}</span>
+              <span className="tabular-nums text-[11px] opacity-75">{tag.count}</span>
             )}
           </button>
         );
@@ -69,10 +69,9 @@ export function TagFilterBar({
         <button
           type="button"
           onClick={onClearFilters}
-          className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-border-strong bg-canvas px-3 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[30px] md:px-2.5 md:py-0.5 md:text-[11px]"
+          className="inline-flex min-h-[44px] items-center rounded-full border border-border-strong bg-canvas px-3 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[30px] md:px-2.5 md:py-0.5 md:text-[11px]"
         >
-          <X className="h-3 w-3" />
-          <span>Clear all</span>
+          Clear all
         </button>
       )}
     </div>

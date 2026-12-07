@@ -20,7 +20,7 @@ interface SetlistPrintSheetProps {
 /**
  * Pure block-flow @media print gig sheet for SetlistDetailPage:
  * - Zero flex/height-locked ancestors so Firefox/Safari/Chrome never clip Page 2+
- * - Pure high-contrast B&W with ZERO Sync LED (V2-D7)
+ * - Pure high-contrast B&W with zero Sync LED
  * - `break-inside: avoid` on every song row & tuning-switch callout strip
  * - Supports 2 layouts: 'stage-floor' (default large floor-readable) & 'compact-band' (FOH/Band)
  */
@@ -132,7 +132,7 @@ export function SetlistPrintSheet({
                       )}
                     </div>
                     {metaBits.length > 0 && (
-                      <span className="shrink-0 font-mono text-[10.5px] tabular-nums">
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums">
                         {metaBits.join(' · ')}
                       </span>
                     )}

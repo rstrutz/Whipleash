@@ -67,7 +67,7 @@ export async function addSongBlock(
     if (!song || song.deletedAt !== null) {
       throw new Error('Song not found.');
     }
-    // Phase 4 Top-of-Stack Insertion: always prepend new elements at index 0
+    // Top-of-Stack Insertion: always prepend new elements at index 0
     await database.songs.update(songId, {
       blocks: [newBlock, ...song.blocks],
       updatedAt: now,
@@ -197,7 +197,7 @@ export async function updateSongBlockContent(
 
 /**
  * WAL-backed persistence for structured ChordsBlock sections (250ms debounced builder).
- * Persists strictly canonical Anglo-American `CanonicalPitch` values (`B`/`Bb`).
+ * Persists canonical Anglo-American `CanonicalPitch` values (`B`/`Bb`).
  */
 export async function updateChordsBlockSections(
   songId: string,

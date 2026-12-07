@@ -32,50 +32,52 @@ export interface ElementMetaEntry {
   Icon: typeof FileText;
 }
 
+const NEUTRAL_ELEMENT_BADGE = 'bg-surface-2 text-ink-secondary ring-border-subtle';
+
 const KNOWN_ELEMENT_META: Record<KnownSongBlockType, ElementMetaEntry> = {
   lyrics: {
     label: 'Lyrics',
-    badgeClass: 'bg-surface-2 text-ink-secondary ring-border-subtle',
+    badgeClass: NEUTRAL_ELEMENT_BADGE,
     Icon: FileText,
   },
   notes: {
     label: 'Notes',
-    badgeClass: 'bg-accent-soft text-accent ring-accent-border',
+    badgeClass: NEUTRAL_ELEMENT_BADGE,
     Icon: StickyNote,
   },
   chords: {
     label: 'Chords',
-    badgeClass: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 ring-cyan-500/30',
+    badgeClass: NEUTRAL_ELEMENT_BADGE,
     Icon: Music,
   },
   tab: {
     label: 'ASCII Tab',
-    badgeClass: 'bg-accent-soft text-accent ring-accent-border',
+    badgeClass: NEUTRAL_ELEMENT_BADGE,
     Icon: FileCode2,
   },
   score: {
     label: 'Score',
-    badgeClass: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 ring-indigo-500/30',
+    badgeClass: NEUTRAL_ELEMENT_BADGE,
     Icon: FileMusic,
   },
   pdf: {
     label: 'PDF Chart',
-    badgeClass: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 ring-sky-500/30',
+    badgeClass: NEUTRAL_ELEMENT_BADGE,
     Icon: FileSpreadsheet,
   },
   audio: {
     label: 'Practice Audio',
-    badgeClass: 'bg-success-soft text-success ring-success-border',
+    badgeClass: NEUTRAL_ELEMENT_BADGE,
     Icon: FileAudio,
   },
   youtube: {
     label: 'YouTube',
-    badgeClass: 'bg-danger-soft text-danger ring-danger-border',
+    badgeClass: NEUTRAL_ELEMENT_BADGE,
     Icon: Video,
   },
   file: {
     label: 'Image / File',
-    badgeClass: 'bg-violet-500/15 text-violet-700 dark:text-violet-300 ring-violet-500/30',
+    badgeClass: NEUTRAL_ELEMENT_BADGE,
     Icon: Paperclip,
   },
 };

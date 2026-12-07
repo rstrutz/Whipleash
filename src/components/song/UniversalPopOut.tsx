@@ -7,15 +7,9 @@ import {
   type RefObject,
 } from 'react';
 import {
-  ArrowLeftRight,
-  ArrowUpDown,
   ChevronDown,
   Columns2,
-  Maximize2,
-  Minimize2,
-  PanelRightClose,
   Rows2,
-  X,
 } from 'lucide-react';
 import type { Song, SongBlock } from '../../db/schema';
 import {
@@ -166,11 +160,11 @@ function PopOutPane({
       }}
       className="print-flow-root flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
     >
-      {/* Single Merged Pane Header */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border-subtle bg-surface-1 px-2.5 py-1.5 print:border-b print:border-black print:bg-white print:px-0">
+      {/* Single Merged Pane Header (locked h-10 desktop bar so Dual Split seams align pixel-for-pixel) */}
+      <div className="flex h-12 shrink-0 flex-nowrap items-center justify-between gap-1.5 border-b border-border-subtle bg-surface-1 px-2.5 md:h-10 print:h-auto print:border-b print:border-black print:bg-white print:px-0">
         <div className="flex min-w-0 items-center gap-1.5">
           {isDual && (
-            <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-accent ring-1 ring-accent-border">
+            <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-ink-secondary ring-1 ring-border-subtle">
               {paneRole === 'paneA' ? 'A' : 'B'}
             </span>
           )}
@@ -187,7 +181,7 @@ function PopOutPane({
                   {...ariaProps}
                   className="inline-flex min-h-[44px] min-w-0 max-w-[200px] items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-2 md:min-h-[28px] md:px-1.5"
                 >
-                  <Icon className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
                   <span className="truncate">{title}</span>
                   <ChevronDown className="h-3 w-3 shrink-0 text-ink-muted" />
                 </button>
@@ -195,15 +189,18 @@ function PopOutPane({
             />
           ) : (
             <span className="inline-flex min-w-0 max-w-[200px] items-center gap-1.5 px-1 text-xs font-semibold text-ink-primary">
-              <Icon className="h-3.5 w-3.5 shrink-0 text-accent" />
+              <Icon className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
               <span className="truncate">{title}</span>
             </span>
           )}
         </div>
 
-        <div className="no-print flex shrink-0 flex-wrap items-center gap-1">
+        <div className="no-print flex shrink-0 flex-nowrap items-center gap-1">
           {/* Portaled Element Controls (PDF zoom/page/Night Paper, Edit/Read, Tab A-/A+, etc.) */}
-          <div ref={setHeaderSlotEl} className="flex shrink-0 flex-wrap items-center gap-1" />
+          <div
+            ref={setHeaderSlotEl}
+            className="flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          />
 
           {/* Split 50/50 Picker (Single Pane Only, hidden when song has < 2 elements) */}
           {!isDual && canSplit && splitCandidateItems.length > 0 && (
@@ -222,9 +219,9 @@ function PopOutPane({
                   className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
                 >
                   {!isDesktop && isVerticalSplit ? (
-                    <Rows2 className="h-3.5 w-3.5 text-accent" />
+                    <Rows2 className="h-3.5 w-3.5 text-ink-secondary sm:hidden" />
                   ) : (
-                    <Columns2 className="h-3.5 w-3.5 text-accent" />
+                    <Columns2 className="h-3.5 w-3.5 text-ink-secondary sm:hidden" />
                   )}
                   <span className="hidden sm:inline">Split 50/50</span>
                 </button>
@@ -240,13 +237,8 @@ function PopOutPane({
               onClick={onSwap}
               title={isVerticalSplit ? 'Swap top & bottom panes' : 'Swap left & right panes'}
               aria-label={isVerticalSplit ? 'Swap top and bottom panes' : 'Swap left and right panes'}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
             >
-              {isVerticalSplit ? (
-                <ArrowUpDown className="h-3.5 w-3.5 text-accent" />
-              ) : (
-                <ArrowLeftRight className="h-3.5 w-3.5 text-accent" />
-              )}
               <span>Swap</span>
             </button>
           )}
@@ -259,14 +251,9 @@ function PopOutPane({
               onClick={isFullscreen ? onExitFullscreen : onEnterFullscreen}
               title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Full Screen'}
               aria-label={isFullscreen ? 'Exit full screen' : 'Enter full screen'}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary md:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary md:min-h-[28px]"
             >
-              {isFullscreen ? (
-                <Minimize2 className="h-3.5 w-3.5" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5" />
-              )}
-              <span className="hidden xl:inline">{isFullscreen ? 'Exit Full' : 'Full'}</span>
+              <span>{isFullscreen ? 'Exit Full' : 'Full'}</span>
             </button>
           )}
 
@@ -278,10 +265,9 @@ function PopOutPane({
               onClick={onClosePaneB}
               title="Close Split Pane B (Esc)"
               aria-label="Close second split pane"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary md:min-h-[28px] md:min-w-0 md:px-2"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary md:min-h-[28px] md:min-w-0 md:px-2"
             >
-              <X className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Close</span>
+              <span>Close</span>
             </button>
           ) : (
             <button
@@ -290,9 +276,8 @@ function PopOutPane({
               onClick={onDockAll}
               title={isDesktop ? 'Dock back inline' : 'Close full screen'}
               aria-label={isDesktop ? 'Dock back inline' : 'Close full screen'}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px] md:min-w-0 md:px-2"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
             >
-              <PanelRightClose className="h-3.5 w-3.5" />
               <span>{isDesktop ? 'Dock' : 'Done'}</span>
             </button>
           )}
@@ -597,10 +582,10 @@ export function UniversalPopOut({
   const isFullscreenOverlay = state.isFullscreen || !isDesktop;
   const isSideDesktop = !isFullscreenOverlay && !isDual;
 
-  // Render ONE stable <div> root across Side Reader, Desktop Dual, and Fullscreen
-  // so PDF canvases and Phase 5 alphaTab scores NEVER unmount/remount on mode transitions.
-  // Keep {content} strictly as child 0 and place the absolute-positioned left drag handle
-  // as child 1 so React preserves the subtree identity unconditionally.
+  // Render one stable <div> root across Side Reader, Desktop Dual, and Fullscreen
+  // so PDF canvases and alphaTab scores never unmount/remount on mode transitions.
+  // Keep {content} as child 0 and place the absolute-positioned left drag handle
+  // as child 1 so React preserves subtree identity unconditionally.
   return (
     <div
       ref={rootRef}

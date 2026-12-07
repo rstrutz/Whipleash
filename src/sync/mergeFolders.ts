@@ -44,7 +44,7 @@ export function toPurgedFolderStub(
 
 /**
  * Pure, deterministic folder merge supporting two-state `purgedAt` tombstones:
- * - If remote has `purgedAt != null`: if local was edited strictly after remote `deletedAt`
+ * - If remote has `purgedAt != null`: if local was edited after (`>`) remote `deletedAt`
  *   (`local.updatedAt > remote.deletedAt && !local.deletedAt`), preserve local edits as a
  *   Conflict Copy; otherwise `purgedAt` wins cleanly as a minimal stub (zero zombie resurrection).
  * - Symmetrically handles local `purgedAt != null` against remote.

@@ -40,12 +40,18 @@ function SongCoverSlot({ song }: { song: Song }) {
 
   if (song.coverMediaId && url) {
     return (
-      <img
-        src={url}
-        alt={`${song.title} cover`}
-        data-testid="song-row-cover-img"
-        className="h-10 w-10 shrink-0 rounded-md border border-border-subtle object-cover"
-      />
+      <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-md bg-surface-2">
+        <img
+          src={url}
+          alt={`${song.title} cover`}
+          data-testid="song-row-cover-img"
+          className="h-full w-full object-cover"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/10 light:ring-black/10"
+        />
+      </span>
     );
   }
 
@@ -61,9 +67,9 @@ function SongCoverSlot({ song }: { song: Song }) {
 }
 
 /**
- * Zero nested interactive controls (Audit C3):
- * Uses a plain flex container with a semantic <Link> sibling alongside desktop
- * tag buttons / Share / ... controls (NEVER <button> inside <div role="button"> or <Link>).
+ * Song row without nested interactive controls:
+ * Uses a flex container with a semantic <Link> sibling alongside desktop
+ * tag buttons / Share / overflow controls.
  */
 export function SongRow({
   song,
@@ -138,7 +144,7 @@ export function SongRow({
     <div
       data-testid={`song-row-${song.id}`}
       className={`group relative flex min-h-[52px] items-center gap-2 border-b border-border-subtle transition-colors ${
-        compact ? 'px-3 py-2' : 'px-4 py-2.5 md:px-4'
+        compact ? 'px-3 py-2' : 'pr-1.5 md:px-4 md:py-2.5'
       } ${
         isSelected
           ? 'bg-surface-2/90 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-accent'
@@ -151,7 +157,9 @@ export function SongRow({
           to={`/songs/${song.id}`}
           state={linkState}
           aria-current={isSelected ? 'page' : undefined}
-          className="flex min-w-0 items-center gap-3 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className={`flex min-w-0 items-center gap-3 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+            compact ? '' : 'min-h-[52px] py-2.5 pl-4 pr-1 md:min-h-0 md:p-0'
+          }`}
         >
           {showCoverColumn && !compact && <SongCoverSlot song={song} />}
 
@@ -160,7 +168,7 @@ export function SongRow({
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-baseline gap-2">
                 <span
-                  className={`truncate text-[14px] font-medium leading-snug ${
+                  className={`truncate text-sm font-medium leading-snug ${
                     isSelected ? 'text-ink-primary' : 'text-ink-primary group-hover:text-accent'
                   }`}
                 >
@@ -176,14 +184,14 @@ export function SongRow({
 
               <div className="flex shrink-0 items-center gap-1.5">
                 {song.metadata.tuning && (
-                  <span className="rounded bg-surface-1 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary ring-1 ring-border-subtle">
+                  <span className="text-[11px] font-medium text-ink-secondary">
                     {song.metadata.tuning}
                   </span>
                 )}
 
                 {statusInfo && !compact && (
                   <span
-                    className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 ${statusInfo.badgeClass}`}
+                    className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ${statusInfo.badgeClass}`}
                   >
                     {statusInfo.label}
                   </span>
@@ -197,7 +205,7 @@ export function SongRow({
                 )}
 
                 {showFolderBadge && !compact && (
-                  <span className="hidden items-center gap-1 rounded bg-surface-1 px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle md:inline-flex">
+                  <span className="hidden items-center gap-1 rounded-md bg-surface-1 px-1.5 py-0.5 text-[11px] text-ink-secondary ring-1 ring-border-subtle md:inline-flex">
                     {folder ? (
                       <>
                         <FolderIconGlyph icon={folder.icon} className="h-3 w-3 text-accent" />
@@ -237,11 +245,11 @@ export function SongRow({
           </div>
         </Link>
 
-        {/* Desktop Sibling Interactive Tag Filter Buttons (strictly outside <Link>) */}
+        {/* Desktop Sibling Interactive Tag Filter Buttons (outside <Link>) */}
         {!compact && isDesktop && song.tags.length > 0 && (
           <div
             className={`mt-1.5 flex flex-wrap items-center gap-1 ${
-              showCoverColumn ? 'pl-[52px]' : ''
+              showCoverColumn ? 'pl-12' : ''
             }`}
           >
             {song.tags.map((tag) => {
@@ -252,7 +260,7 @@ export function SongRow({
                   type="button"
                   onClick={() => onToggleTag(tag)}
                   aria-pressed={active}
-                  className={`rounded px-1.5 py-0.5 text-[10.5px] leading-none transition-colors ${
+                  className={`rounded-md px-1.5 py-0.5 text-[11px] leading-none transition-colors ${
                     active
                       ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                       : 'bg-surface-2 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary'

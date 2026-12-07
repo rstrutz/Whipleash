@@ -13,10 +13,8 @@ import { createPortal } from 'react-dom';
 import {
   Bold,
   Check,
-  Eye,
   Italic,
   Music,
-  Pencil,
   RotateCcw,
   X,
 } from 'lucide-react';
@@ -354,13 +352,13 @@ export function LyricsBlock({
           aria-label={showChords ? 'Hide chords' : 'Show chords'}
           title={showChords ? 'Hide chords' : 'Show chords'}
           onClick={() => setShowChords((v) => !v)}
-          className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md px-2.5 text-xs font-medium ring-1 transition-colors md:min-h-[28px] md:min-w-0 md:px-2 ${
+          className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2.5 text-xs font-medium ring-1 transition-colors md:min-h-[28px] md:min-w-0 md:px-2 ${
             showChords
-              ? 'bg-accent-soft text-accent ring-accent-border'
+              ? 'bg-surface-2 text-ink-primary ring-border-strong'
               : 'bg-surface-2 text-ink-secondary ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
           }`}
         >
-          <Music className="h-3.5 w-3.5" />
+          <Music className="h-3.5 w-3.5 sm:hidden" />
           <span className="hidden sm:inline">{showChords ? 'Chords On' : 'Chords Off'}</span>
         </button>
       )}
@@ -370,19 +368,9 @@ export function LyricsBlock({
           type="button"
           data-testid={`lyrics-toggle-edit-${block.id}`}
           onClick={toggleMode}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
         >
-          {isEditing ? (
-            <>
-              <Eye className="h-3.5 w-3.5 text-accent" />
-              <span>View</span>
-            </>
-          ) : (
-            <>
-              <Pencil className="h-3.5 w-3.5 text-accent" />
-              <span>Edit</span>
-            </>
-          )}
+          <span>{isEditing ? 'View' : 'Edit'}</span>
         </button>
       )}
     </div>
@@ -410,7 +398,7 @@ export function LyricsBlock({
                 onClick={() => wrapSelection('[', ']')}
                 title="Insert chord brackets [ ]"
                 aria-label="Insert chord brackets"
-                className="inline-flex min-h-[44px] min-w-[44px] flex-1 items-center justify-center rounded-md bg-canvas px-2 font-mono text-xs font-bold text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-2 md:min-h-[32px] md:flex-none md:px-2.5"
+                className="inline-flex min-h-[44px] min-w-[44px] flex-1 select-none items-center justify-center rounded-md bg-canvas px-2 font-mono text-xs font-semibold text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-2 md:min-h-[32px] md:flex-none md:px-2.5"
               >
                 [ ]
               </button>
@@ -465,7 +453,7 @@ export function LyricsBlock({
                 onClick={() => wrapSelection('**', '**')}
                 title="Bold (Cmd/Ctrl+B)"
                 aria-label="Bold"
-                className="inline-flex min-h-[44px] min-w-[44px] flex-1 items-center justify-center rounded-md bg-canvas px-2 text-xs font-bold text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-2 md:min-h-[32px] md:flex-none md:px-2.5"
+                className="inline-flex min-h-[44px] min-w-[44px] flex-1 select-none items-center justify-center rounded-md bg-canvas px-2 text-xs font-semibold text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-2 md:min-h-[32px] md:flex-none md:px-2.5"
               >
                 <Bold className="h-3.5 w-3.5" />
               </button>
@@ -484,7 +472,7 @@ export function LyricsBlock({
               </button>
 
               {chordNotation === 'euro' && (
-                <span className="ml-auto hidden px-1.5 text-[10.5px] text-ink-muted md:inline">
+                <span className="ml-auto hidden px-1.5 text-[11px] text-ink-muted md:inline">
                   Stored canonical (B/Bb) · View H/B
                 </span>
               )}
@@ -534,7 +522,7 @@ export function LyricsBlock({
                       onPointerDown={keepKeyboardFocus}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => handleInsertChordFromPicker(root)}
-                      className="flex min-h-[44px] items-center justify-center rounded-lg bg-canvas text-xs font-bold text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2 md:min-h-[34px]"
+                      className="flex min-h-[44px] select-none items-center justify-center rounded-lg bg-canvas text-xs font-semibold text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2 md:min-h-[32px]"
                     >
                       {formatPitchForNotation(root, chordNotation)}
                       {chordPickerSuffix}
@@ -581,7 +569,7 @@ export function LyricsBlock({
                     handleChange(pasteUndoRaw);
                     setPasteUndoRaw(null);
                   }}
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded bg-surface-1 px-2.5 py-0.5 text-xs font-semibold text-accent ring-1 ring-accent-border hover:bg-surface-2 md:min-h-[28px] md:px-2 md:text-[11px]"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md bg-surface-1 px-2.5 py-0.5 text-xs font-semibold text-accent ring-1 ring-accent-border hover:bg-surface-2 md:min-h-[28px] md:px-2 md:text-[11px]"
                 >
                   <RotateCcw className="h-3 w-3" />
                   <span>Keep raw</span>
@@ -590,7 +578,7 @@ export function LyricsBlock({
                   type="button"
                   onClick={() => setPasteUndoRaw(null)}
                   aria-label="Dismiss paste notice"
-                  className="inline-flex h-11 w-11 items-center justify-center rounded text-ink-secondary hover:text-ink-primary md:h-7 md:w-7"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary hover:text-ink-primary md:h-7 md:w-7"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -626,7 +614,7 @@ export function LyricsBlock({
             }}
             className="w-full rounded-lg border border-dashed border-border-strong bg-inset px-4 py-6 text-center text-xs text-ink-secondary transition-colors hover:border-accent hover:text-ink-primary"
           >
-            Empty lyrics — click or double-click to write ChordPro lyrics or paste a chord sheet.
+            Empty lyrics. Click to write lyrics or paste a chord sheet.
           </button>
         )
       ) : (
@@ -653,7 +641,7 @@ export function LyricsBlock({
               return (
                 <h4
                   key={lineIdx}
-                  className="pt-2 text-xs font-bold uppercase tracking-wider text-accent first:pt-0"
+                  className="pt-2 text-xs font-semibold uppercase tracking-wider text-accent first:pt-0"
                 >
                   {line.text}
                 </h4>
@@ -683,7 +671,7 @@ export function LyricsBlock({
                     return (
                       <span
                         key={idx}
-                        className={`font-bold text-accent ${scaleClasses.chord}`}
+                        className={`font-semibold text-accent ${scaleClasses.chord}`}
                       >
                         {label}
                       </span>
@@ -730,7 +718,7 @@ export function LyricsBlock({
                     <span key={rIdx} className="inline-flex flex-col items-start">
                       <span
                         aria-hidden={!chordLabel || undefined}
-                        className={`min-h-[1.15em] pr-1.5 font-bold leading-none text-accent select-none ${scaleClasses.chord}`}
+                        className={`min-h-[1.15em] pr-1.5 font-semibold leading-none text-accent select-none ${scaleClasses.chord}`}
                       >
                         {chordLabel || '\u00A0'}
                       </span>

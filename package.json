@@ -1,9 +1,9 @@
 {
   "name": "whipleash",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.0.1",
   "license": "AGPL-3.0-only",
-  "description": "Offline-first songbook, interactive score reader, audio A–B loop trainer, and stage setlist manager for musicians.",
+  "description": "Modular songbook for musicians and bands, from demos to gigs.",
   "homepage": "https://whipleash.app",
   "repository": {
     "type": "git",

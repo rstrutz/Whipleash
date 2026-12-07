@@ -167,7 +167,7 @@ export function shouldPreferFlatsForKey(keyStr: string | undefined): boolean | u
 }
 
 /**
- * Converts a canonical Anglo-American pitch (`B` / `Bb`) strictly at display/export boundaries.
+ * Converts a canonical Anglo-American pitch (`B` / `Bb`) at display/export boundaries.
  */
 export function formatPitchForNotation(
   pitch: CanonicalPitch,

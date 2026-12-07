@@ -303,7 +303,7 @@ export function SetlistDetailPage() {
         }}
       >
         <div className="mx-auto w-full max-w-5xl space-y-2">
-          {/* Row 1: Calm Mobile (Back, Title, Share, ...) & Desktop Header */}
+          {/* Row 1: Mobile (Back, Title, Share, ...) & Desktop Header */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-1.5 md:gap-2.5">
               <Link
@@ -311,11 +311,11 @@ export function SetlistDetailPage() {
                 aria-label="Back to Setlists"
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1 rounded-lg text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-8 md:w-auto md:px-2"
               >
-                <ArrowLeft className="h-4.5 w-4.5 md:h-3.5 md:w-3.5" />
+                <ArrowLeft className="h-4 w-4 md:h-3.5 md:w-3.5" />
                 <span className="hidden md:inline">Setlists</span>
               </Link>
               <div className="min-w-0 flex-1">
-                <h1 className="truncate text-sm font-semibold text-ink-primary sm:text-base">
+                <h1 className="text-balance truncate text-sm font-semibold text-ink-primary sm:text-base">
                   {setlist.name}
                 </h1>
               </div>
@@ -360,9 +360,8 @@ export function SetlistDetailPage() {
                         aria-label="Print gig sheet"
                         title="Print gig sheet"
                         {...ariaProps}
-                        className="inline-flex h-8 items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
+                        className="inline-flex h-8 items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
                       >
-                        <Printer className="h-3.5 w-3.5" />
                         <span>Print</span>
                       </button>
                     )}
@@ -378,7 +377,7 @@ export function SetlistDetailPage() {
                 title="Share setlist"
                 className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:h-8 md:w-8 md:rounded-md md:border md:border-border-subtle md:bg-surface-2"
               >
-                <Share2 className="h-4.5 w-4.5 md:h-3.5 md:w-3.5" />
+                <Share2 className="h-4 w-4 md:h-3.5 md:w-3.5" />
               </button>
 
               <DropdownMenu
@@ -403,7 +402,7 @@ export function SetlistDetailPage() {
             </div>
           </div>
 
-          {/* Row 2: Calm Mobile Action Row (Rehearsal, Stage, + Add — all >=44x44px) OR Desktop Add + Intelligence */}
+          {/* Row 2: Mobile Action Row (Rehearsal, Stage, + Add) OR Desktop Add + Intelligence */}
           {!isDesktop ? (
             <div
               data-testid="setlist-mobile-action-row"
@@ -457,9 +456,8 @@ export function SetlistDetailPage() {
                   type="button"
                   data-testid="setlist-add-songs-btn"
                   onClick={() => setAddSongsOpen(true)}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+                  className="inline-flex h-8 items-center rounded-md bg-surface-2 px-3 text-xs font-semibold text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
                 >
-                  <Plus className="h-3.5 w-3.5 stroke-[2.5] text-accent" />
                   <span>Add Songs</span>
                 </button>
 
@@ -467,9 +465,8 @@ export function SetlistDetailPage() {
                   type="button"
                   data-testid="setlist-add-divider-btn"
                   onClick={() => void handleAddDivider()}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md bg-canvas px-3 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                  className="inline-flex h-8 items-center rounded-md bg-canvas px-3 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary"
                 >
-                  <Plus className="h-3.5 w-3.5 text-accent" />
                   <span>Add Divider</span>
                 </button>
               </div>
@@ -477,33 +474,42 @@ export function SetlistDetailPage() {
               {/* Desktop Setlist Intelligence Summary */}
               <div
                 data-testid="setlist-intelligence-summary"
-                className="flex flex-wrap items-center gap-2 text-[11.5px] text-ink-secondary tabular-nums"
+                className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-secondary tabular-nums"
               >
                 <span className="font-semibold text-ink-primary">
                   {formatSongCountEnglish(analysis.totalPlayableCount)}
                 </span>
                 {analysis.totalKnownDurationSeconds > 0 && (
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="h-3 w-3 text-accent" />
-                    <span>{formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
-                  </span>
+                  <>
+                    <span aria-hidden="true" className="text-ink-muted">·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3 w-3 text-ink-muted" />
+                      <span>{formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
+                    </span>
+                  </>
                 )}
                 {analysis.totalMissingDurationCount > 0 && (
-                  <span
-                    data-testid="setlist-missing-duration-badge"
-                    className="rounded bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle"
-                  >
-                    {formatMissingDurationEnglish(analysis.totalMissingDurationCount)}
-                  </span>
+                  <>
+                    <span aria-hidden="true" className="text-ink-muted">·</span>
+                    <span
+                      data-testid="setlist-missing-duration-badge"
+                      className="text-ink-muted"
+                    >
+                      {formatMissingDurationEnglish(analysis.totalMissingDurationCount)}
+                    </span>
+                  </>
                 )}
                 {analysis.tuningSwitchCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-0.5 text-[10.5px] font-semibold text-accent ring-1 ring-accent-border">
-                    <ArrowLeftRight className="h-3 w-3" />
-                    <span>
-                      {analysis.tuningSwitchCount}{' '}
-                      {analysis.tuningSwitchCount === 1 ? 'tuning switch' : 'tuning switches'}
+                  <>
+                    <span aria-hidden="true" className="text-ink-muted">·</span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-accent">
+                      <ArrowLeftRight className="h-3 w-3" />
+                      <span>
+                        {analysis.tuningSwitchCount}{' '}
+                        {analysis.tuningSwitchCount === 1 ? 'tuning switch' : 'tuning switches'}
+                      </span>
                     </span>
-                  </span>
+                  </>
                 )}
               </div>
             </div>
@@ -513,13 +519,16 @@ export function SetlistDetailPage() {
           {!isDesktop && analysis.totalPlayableCount > 0 && (
             <div
               data-testid="setlist-intelligence-summary"
-              className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-secondary tabular-nums"
+              className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-ink-secondary tabular-nums"
             >
               <span className="font-semibold text-ink-primary">
                 {formatSongCountEnglish(analysis.totalPlayableCount)}
               </span>
               {analysis.totalKnownDurationSeconds > 0 && (
-                <span>· {formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
+                <>
+                  <span aria-hidden="true" className="text-ink-muted">·</span>
+                  <span>{formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
+                </>
               )}
               {analysis.totalMissingDurationCount > 0 && (
                 <span data-testid="setlist-missing-duration-badge" className="text-ink-muted">
@@ -527,10 +536,13 @@ export function SetlistDetailPage() {
                 </span>
               )}
               {analysis.tuningSwitchCount > 0 && (
-                <span className="font-semibold text-accent">
-                  · {analysis.tuningSwitchCount}{' '}
-                  {analysis.tuningSwitchCount === 1 ? 'tuning switch' : 'tuning switches'}
-                </span>
+                <>
+                  <span aria-hidden="true" className="text-ink-muted">·</span>
+                  <span className="font-semibold text-accent">
+                    {analysis.tuningSwitchCount}{' '}
+                    {analysis.tuningSwitchCount === 1 ? 'tuning switch' : 'tuning switches'}
+                  </span>
+                </>
               )}
             </div>
           )}
@@ -566,17 +578,15 @@ export function SetlistDetailPage() {
                 <button
                   type="button"
                   onClick={() => setAddSongsOpen(true)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg hover:bg-accent-bg-hover md:min-h-[36px]"
+                  className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary hover:border-border-strong hover:bg-surface-hover md:min-h-[36px]"
                 >
-                  <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                   <span>Add Songs</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleAddDivider()}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover md:min-h-[36px]"
+                  className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover md:min-h-[36px]"
                 >
-                  <Plus className="h-3.5 w-3.5 text-accent" />
                   <span>Add Divider</span>
                 </button>
               </div>
@@ -593,15 +603,15 @@ export function SetlistDetailPage() {
                 items={orderedItems.map((i) => i.id)}
                 strategy={verticalListSortingStrategy}
               >
-                <div className="flex flex-col gap-2">
+                <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1 divide-y divide-border-subtle">
                   {analysis.items.map((entry) => {
                     const { item } = entry;
                     return (
-                      <div key={item.id} className="space-y-1.5">
+                      <div key={item.id} className="divide-y divide-border-subtle">
                         {entry.tuningSwitchBefore && (
                           <div
                             data-testid="tuning-switch-callout"
-                            className="flex items-center gap-2 rounded-md border border-accent-border bg-accent-soft px-3 py-1 text-[11px] font-semibold text-accent"
+                            className="flex items-center gap-2 bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent"
                           >
                             <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
                             <span>
@@ -650,7 +660,7 @@ export function SetlistDetailPage() {
         </div>
       </div>
 
-      {/* Zero-Library Firefox-Safe @media print Gig Sheet */}
+      {/* Native @media print Gig Sheet */}
       <SetlistPrintSheet setlist={optimisticSetlist ?? setlist} analysis={analysis} layout={printLayout} />
 
       {addSongsOpen && (

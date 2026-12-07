@@ -54,7 +54,7 @@ export async function clearSoundfontCache(): Promise<void> {
 }
 
 /**
- * Fetches `sonivox.sf2` strictly on demand (first Play tap or Settings Download button):
+ * Fetches `sonivox.sf2` on demand (first Play tap or Settings Download button):
  * 1. Checks `whipleash-soundfont-v1` Cache Storage first (works completely offline once cached).
  * 2. If uncached and offline, throws `SoundfontOfflineError` cleanly without failing visual scores.
  * 3. If uncached and online, fetches `/alphatab/soundfont/sonivox.sf2`, stores in

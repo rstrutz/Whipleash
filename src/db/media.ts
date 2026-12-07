@@ -66,7 +66,7 @@ export function normalizeMimeByExtension(
 
 /**
  * Checks navigator.storage.estimate() before loading a File into RAM so
- * oversized uploads fail fast with a calm QuotaExceededError rather than crashing.
+ * oversized uploads fail fast with a QuotaExceededError rather than crashing.
  */
 async function precheckStorageQuota(file: File): Promise<void> {
   if (typeof navigator === 'undefined' || !navigator.storage?.estimate) {
@@ -132,7 +132,7 @@ export async function saveMediaFile(
   } catch (err) {
     if (isQuotaExceededError(err)) {
       throw new MediaQuotaError(
-        `Device storage is full — could not save "${file.name}". Free up space or clean up unused media in Settings.`,
+        `Device storage is full. Could not save "${file.name}". Free up space or clean up unused media in Settings.`,
       );
     }
     throw err;
@@ -149,7 +149,7 @@ export interface MediaObjectUrlHandle {
 
 /**
  * Reconstructs a Blob from MediaBlobRecord + MediaMeta.mimeType and returns a
- * revocable Object URL. Call revoke() strictly on component unmount or mediaId change.
+ * revocable Object URL. Call revoke() on component unmount or mediaId change.
  */
 export async function getMediaObjectUrl(
   mediaId: string,
@@ -194,10 +194,10 @@ export interface OrphanCleanupResult {
 }
 
 /**
- * Zero-OOM local orphan-media cleanup (Audit A1):
+ * Local orphan-media cleanup:
  * - Protects BOTH active AND recoverable binned songs (`!song.purgedAt`) across
  *   both `blocks[].mediaId` (`score`, `pdf`, `audio`, `file`) and `song.coverMediaId`.
- * - Enumerates cached local blobs strictly via `primaryKeys()` (NEVER `mediaBlobs.toArray()`).
+ * - Enumerates cached local blobs via `primaryKeys()` (never `mediaBlobs.toArray()`).
  * - Deletes unreferenced local blobs and orphaned `mediaMeta` rows atomically.
  */
 export async function cleanupUnusedLocalMedia(

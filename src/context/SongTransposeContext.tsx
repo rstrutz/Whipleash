@@ -92,7 +92,7 @@ export function SongTransposeProvider({
     }
   }, []);
 
-  // Reset ephemeral transpose/capo preview strictly on [songId, itemId] switch
+  // Reset ephemeral transpose/capo preview on [songId, itemId] switch
   useEffect(() => {
     setSemitonesState(0);
     setCapoFretState(0);

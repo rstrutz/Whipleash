@@ -3,32 +3,14 @@ import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
-  Archive,
   Check,
   ChevronDown,
   ChevronRight,
-  Cloud,
-  CloudDownload,
-  CloudOff,
-  Download,
   FolderSync,
-  HardDrive,
-  Home,
-  Info,
-  Library,
   Loader2,
-  LogOut,
   Moon,
-  Music,
-  Palette,
   RefreshCw,
-  RotateCcw,
-  ShieldCheck,
-  Smartphone,
-  Sparkles,
   Sun,
-  Trash2,
-  Upload,
 } from 'lucide-react';
 import { db } from '../db';
 import { useBinCount, useDemoContentSummary } from '../db/hooks';
@@ -71,7 +53,7 @@ import {
 } from '../utils/soundfontCache';
 import { Modal } from '../components/ui/Modal';
 
-const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.0.0';
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.0.1';
 const REPO_URL = 'https://github.com/rstrutz/whipleash';
 
 interface StorageQuotaInfo {
@@ -234,12 +216,12 @@ export function SettingsPage() {
       await refreshQuota();
       setSoundfontNotice({
         kind: 'success',
-        message: `MIDI Soundbank cached offline (${formatFileSize(sizeBytes)}).`,
+        message: `Score Playback Soundbank cached offline (${formatFileSize(sizeBytes)}).`,
       });
     } catch (err) {
       setSoundfontNotice({
         kind: 'error',
-        message: formatUserError(err, 'Failed to download MIDI Soundbank.'),
+        message: formatUserError(err, 'Failed to download Score Playback Soundbank.'),
       });
     } finally {
       setSoundfontBusy(null);
@@ -256,12 +238,12 @@ export function SettingsPage() {
       await refreshQuota();
       setSoundfontNotice({
         kind: 'success',
-        message: 'MIDI Soundbank cleared from local cache.',
+        message: 'Score Playback Soundbank cleared from local cache.',
       });
     } catch (err) {
       setSoundfontNotice({
         kind: 'error',
-        message: formatUserError(err, 'Failed to clear MIDI Soundbank.'),
+        message: formatUserError(err, 'Failed to clear Score Playback Soundbank.'),
       });
     } finally {
       setSoundfontBusy(null);
@@ -284,24 +266,24 @@ export function SettingsPage() {
         res.tombstonedSetlists;
 
       if (total === 0) {
-        setDemoNotice({ kind: 'success', message: 'No demo items left to clear.' });
+        setDemoNotice({ kind: 'success', message: 'No sample songs left to clear.' });
       } else if (res.hadSyncedItems) {
         setDemoNotice({
           kind: 'success',
           message:
-            'Cleared demo content and queued cloud-sync removal tombstones (Songs/Folders purged, Setlist tombstoned).',
+            'Cleared sample songs. They will also be removed on your other synced devices.',
         });
       } else {
         setDemoNotice({
           kind: 'success',
           message:
-            'Cleared demo songs, folder, setlist, and demo media straight from local storage (Bin untouched).',
+            'Cleared sample songs, folder, setlist, and sample media from local storage (Bin untouched).',
         });
       }
     } catch (err) {
       setDemoNotice({
         kind: 'error',
-        message: formatUserError(err, 'Failed to clear demo content.'),
+        message: formatUserError(err, 'Failed to clear sample songs.'),
       });
     } finally {
       setDemoBusy(null);
@@ -330,13 +312,13 @@ export function SettingsPage() {
         kind: 'success',
         message:
           res.offlineMediaPending > 0
-            ? 'Restored Demo Repertoire. Demo media will download automatically on your next online visit.'
-            : 'Restored Demo Repertoire (2 demo songs, folder, setlist, and media).',
+            ? 'Restored Sample Songs. Sample media will download automatically on your next online visit.'
+            : 'Restored Sample Songs (2 songs, folder, setlist, and media).',
       });
     } catch (err) {
       setDemoNotice({
         kind: 'error',
-        message: formatUserError(err, 'Failed to restore demo songs.'),
+        message: formatUserError(err, 'Failed to restore sample songs.'),
       });
     } finally {
       setDemoBusy(null);
@@ -426,12 +408,12 @@ export function SettingsPage() {
       setConnectMessage(null);
       setOverrideNotice({
         kind: 'success',
-        message: 'Custom OAuth overrides saved.',
+        message: 'Custom sync keys saved.',
       });
     } catch (err) {
       setOverrideNotice({
         kind: 'error',
-        message: formatUserError(err, 'Failed to save OAuth overrides.'),
+        message: formatUserError(err, 'Failed to save custom sync keys.'),
       });
     } finally {
       setSavingOverrides(false);
@@ -449,12 +431,12 @@ export function SettingsPage() {
       setConnectMessage(null);
       setOverrideNotice({
         kind: 'success',
-        message: 'Custom OAuth overrides cleared — using app defaults.',
+        message: 'Custom sync keys cleared. Using app defaults.',
       });
     } catch (err) {
       setOverrideNotice({
         kind: 'error',
-        message: formatUserError(err, 'Failed to clear OAuth overrides.'),
+        message: formatUserError(err, 'Failed to clear custom sync keys.'),
       });
     } finally {
       setSavingOverrides(false);
@@ -562,7 +544,7 @@ export function SettingsPage() {
       if (res.removedCount === 0) {
         setCleanupNotice({
           kind: 'success',
-          message: 'All cached local media is actively referenced — nothing to remove.',
+          message: 'All cached local media is in use. Nothing to remove.',
         });
       } else {
         setCleanupNotice({
@@ -642,16 +624,16 @@ export function SettingsPage() {
         }}
       >
         <div className="mx-auto w-full max-w-3xl">
-          <h1 className="text-sm font-semibold text-ink-primary sm:text-base">
+          <h1 className="text-balance text-sm font-semibold text-ink-primary sm:text-base">
             Settings &amp; Sync
           </h1>
-          <p className="text-xs text-ink-secondary">
-            Theme, start page, bring-your-own-cloud sync, offline media caching, and local backups.
+          <p className="text-pretty text-xs text-ink-secondary">
+            Theme, start page, cloud sync, offline storage, and backups.
           </p>
         </div>
       </div>
 
-      {/* Scrollable Settings Cards */}
+      {/* Scrollable Settings Racks */}
       <div
         className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-6"
         style={{
@@ -661,43 +643,37 @@ export function SettingsPage() {
         }}
       >
         <div className="mx-auto w-full max-w-3xl space-y-5">
-          {/* 0. Appearance & Start Page Card */}
+          {/* 0. Appearance & Navigation Rack */}
           <section
             aria-labelledby="settings-appearance-heading"
-            className="rounded-xl border border-border-subtle bg-surface-1 p-4 sm:p-5"
+            className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
           >
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-accent">
-                <Palette className="h-4.5 w-4.5" />
-              </span>
-              <div>
-                <h2
-                  id="settings-appearance-heading"
-                  className="text-sm font-semibold text-ink-primary"
-                >
-                  Appearance &amp; Navigation
-                </h2>
-                <p className="text-xs text-ink-secondary">
-                  Dark Studio for stages &amp; practice rooms, Outdoor High-Contrast Light for direct
-                  sunlight.
-                </p>
-              </div>
+            <div className="border-b border-border-subtle px-4 py-3.5 sm:px-5">
+              <h2
+                id="settings-appearance-heading"
+                className="text-balance text-sm font-semibold text-ink-primary"
+              >
+                Appearance &amp; Navigation
+              </h2>
+              <p className="mt-0.5 text-pretty text-xs text-ink-secondary">
+                Dark Studio for practice rooms and stages, Outdoor Light for direct sunlight.
+              </p>
             </div>
 
-            <div className="mt-4 space-y-2.5">
+            <div className="divide-y divide-border-subtle">
               {/* Theme Palette Picker */}
-              <div className="flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-canvas p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                 <div>
                   <p className="text-xs font-medium text-ink-primary">Color Theme</p>
                   <p className="mt-0.5 text-[11px] text-ink-secondary">
-                    1-tap switch also available in the top bar (Desktop) or Tools sheet (Mobile).
+                    Also available in the top bar or Tools sheet.
                   </p>
                 </div>
                 <div
                   role="radiogroup"
                   aria-label="Color theme"
                   data-testid="settings-theme-group"
-                  className="inline-flex shrink-0 rounded-md border border-border-subtle bg-surface-1 p-0.5"
+                  className="inline-flex shrink-0 rounded-lg border border-border-subtle bg-canvas p-0.5"
                 >
                   <button
                     type="button"
@@ -705,9 +681,9 @@ export function SettingsPage() {
                     aria-checked={theme === 'dark'}
                     data-testid="settings-theme-dark"
                     onClick={() => setTheme('dark')}
-                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       theme === 'dark'
-                        ? 'bg-accent-bg text-accent-fg'
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
                     }`}
                   >
@@ -720,9 +696,9 @@ export function SettingsPage() {
                     aria-checked={theme === 'light'}
                     data-testid="settings-theme-light"
                     onClick={() => setTheme('light')}
-                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       theme === 'light'
-                        ? 'bg-accent-bg text-accent-fg'
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
                     }`}
                   >
@@ -732,14 +708,14 @@ export function SettingsPage() {
                 </div>
               </div>
 
-              {/* Quiet "Follow OS Theme" Toggle */}
-              <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas px-3 py-2.5">
+              {/* Follow OS Theme Toggle */}
+              <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 px-4 py-3 sm:px-5">
                 <span className="min-w-0">
                   <span className="block text-xs font-medium text-ink-primary">
                     Follow OS Theme
                   </span>
                   <span className="block text-[11px] text-ink-secondary">
-                    Automatically match your device light or dark setting.
+                    Match your device light or dark appearance automatically.
                   </span>
                 </span>
                 <input
@@ -747,18 +723,18 @@ export function SettingsPage() {
                   data-testid="settings-follow-os-theme"
                   checked={followSystem}
                   onChange={(e) => setFollowSystem(e.target.checked)}
-                  className="h-4 w-4 shrink-0 accent-amber-600"
+                  className="h-4 w-4 shrink-0 accent-[var(--accent-bg)]"
                 />
               </label>
 
-              {/* 1-Line Default Start Page Toggle */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-canvas px-3 py-2.5">
+              {/* Default Start Page Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
                 <span className="text-xs font-medium text-ink-primary">Default Start Page</span>
                 <div
                   role="radiogroup"
                   aria-label="Default Start Page"
                   data-testid="settings-default-route-toggle"
-                  className="inline-flex shrink-0 rounded-md border border-border-subtle bg-surface-1 p-0.5"
+                  className="inline-flex shrink-0 rounded-lg border border-border-subtle bg-canvas p-0.5"
                 >
                   <button
                     type="button"
@@ -766,13 +742,12 @@ export function SettingsPage() {
                     aria-checked={defaultRoute === 'home'}
                     data-testid="settings-default-route-home"
                     onClick={() => setDefaultRoute('home')}
-                    className={`inline-flex min-h-[44px] items-center gap-1 rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       defaultRoute === 'home'
-                        ? 'bg-accent-bg text-accent-fg'
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
                     }`}
                   >
-                    <Home className="h-3.5 w-3.5" />
                     <span>Home</span>
                   </button>
                   <button
@@ -781,31 +756,30 @@ export function SettingsPage() {
                     aria-checked={defaultRoute === 'library'}
                     data-testid="settings-default-route-library"
                     onClick={() => setDefaultRoute('library')}
-                    className={`inline-flex min-h-[44px] items-center gap-1 rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       defaultRoute === 'library'
-                        ? 'bg-accent-bg text-accent-fg'
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
                     }`}
                   >
-                    <Library className="h-3.5 w-3.5" />
                     <span>Library</span>
                   </button>
                 </div>
               </div>
 
-              {/* Chord Notation Toggle (International B/Bb vs European H/B) */}
-              <div className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-canvas p-3 sm:flex-row sm:items-center sm:justify-between">
+              {/* Chord Notation Toggle */}
+              <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                 <div>
                   <p className="text-xs font-medium text-ink-primary">Chord Notation</p>
                   <p className="mt-0.5 text-[11px] text-ink-secondary">
-                    Display &amp; export spelling only. Songs always sync canonically (B / Bb).
+                    Display and export spelling only. Your saved songs stay unchanged.
                   </p>
                 </div>
                 <div
                   role="radiogroup"
                   aria-label="Chord notation"
                   data-testid="settings-chord-notation-toggle"
-                  className="inline-flex shrink-0 rounded-md border border-border-subtle bg-surface-1 p-0.5"
+                  className="inline-flex shrink-0 rounded-lg border border-border-subtle bg-canvas p-0.5"
                 >
                   <button
                     type="button"
@@ -813,9 +787,9 @@ export function SettingsPage() {
                     aria-checked={chordNotation === 'intl'}
                     data-testid="settings-notation-intl"
                     onClick={() => setChordNotation('intl')}
-                    className={`inline-flex min-h-[44px] items-center gap-1 rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       chordNotation === 'intl'
-                        ? 'bg-accent-bg text-accent-fg'
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
                     }`}
                   >
@@ -827,9 +801,9 @@ export function SettingsPage() {
                     aria-checked={chordNotation === 'euro'}
                     data-testid="settings-notation-euro"
                     onClick={() => setChordNotation('euro')}
-                    className={`inline-flex min-h-[44px] items-center gap-1 rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
                       chordNotation === 'euro'
-                        ? 'bg-accent-bg text-accent-fg'
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
                     }`}
                   >
@@ -840,45 +814,34 @@ export function SettingsPage() {
             </div>
           </section>
 
-          {/* 1. Cloud Sync Card (BYOC: Dropbox PKCE Recommended + Google Drive Hardened) */}
+          {/* 1. Cloud Sync Rack */}
           <section
             aria-labelledby="settings-cloud-sync-heading"
-            className="rounded-xl border border-border-subtle bg-surface-1 p-4 sm:p-5"
+            className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-accent">
-                  {isOnline ? (
-                    <Cloud className="h-4.5 w-4.5" />
-                  ) : (
-                    <CloudOff className="h-4.5 w-4.5 text-ink-secondary" />
-                  )}
-                </span>
-                <div>
-                  <h2
-                    id="settings-cloud-sync-heading"
-                    className="text-sm font-semibold text-ink-primary"
-                  >
-                    Cloud Sync (Zero-Server BYOC)
-                  </h2>
-                  <p className="text-xs text-ink-secondary">
-                    Sync directly from your browser to your own Dropbox or Google Drive.
-                  </p>
-                </div>
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-border-subtle px-4 py-3.5 sm:px-5">
+              <div>
+                <h2
+                  id="settings-cloud-sync-heading"
+                  className="text-balance text-sm font-semibold text-ink-primary"
+                >
+                  Cloud Sync
+                </h2>
+                <p className="mt-0.5 text-pretty text-xs text-ink-secondary">
+                  Sync your library with your own Dropbox or Google Drive.
+                </p>
               </div>
 
               <span
                 data-testid="settings-sync-badge"
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${
+                className={`text-xs font-medium ${
                   !isOnline
-                    ? 'bg-surface-2 text-ink-secondary ring-border-subtle'
-                    : isSyncing
-                      ? 'bg-accent-soft text-accent ring-accent-border'
-                      : reconnectNeeded
-                        ? 'bg-accent-soft text-accent ring-accent-border'
-                        : isConnected
-                          ? 'bg-success-soft text-success ring-success-border'
-                          : 'bg-surface-2 text-ink-secondary ring-border-subtle'
+                    ? 'text-ink-muted'
+                    : isSyncing || reconnectNeeded
+                      ? 'text-accent'
+                      : isConnected
+                        ? 'text-success'
+                        : 'text-ink-muted'
                 }`}
               >
                 {!isOnline
@@ -893,771 +856,707 @@ export function SettingsPage() {
               </span>
             </div>
 
-            {switchSuccessNotice && (
-              <div
-                role="status"
-                className="mt-3.5 rounded-lg border border-success-border bg-success-soft px-3 py-2 text-xs text-success"
-              >
-                {switchSuccessNotice}
-              </div>
-            )}
-
-            {(connectMessage || oauthError) && (
-              <div
-                role="alert"
-                data-testid="settings-connect-error"
-                className="mt-3.5 flex items-start gap-2 rounded-lg border border-accent-border bg-accent-soft px-3 py-2 text-xs text-ink-primary"
-              >
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
-                <span className="break-words">{connectMessage || oauthError}</span>
-              </div>
-            )}
-
-            {!activeConnection ? (
-              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-                {/* Dropbox PKCE — Default Recommended */}
+            <div className="space-y-3.5 px-4 py-4 sm:px-5">
+              {switchSuccessNotice && (
                 <div
-                  data-testid="provider-card-dropbox"
-                  className="flex flex-col justify-between rounded-lg border border-accent-border bg-canvas p-4"
+                  role="status"
+                  className="rounded-lg border border-success-border bg-success-soft px-3 py-2 text-xs text-success"
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-ink-primary">Dropbox</h3>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[10.5px] font-semibold text-accent ring-1 ring-accent-border">
-                        <Sparkles className="h-3 w-3" />
-                        Recommended
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
-                      Stays signed in · Manual folder files supported
-                    </p>
-                    <p className="mt-2 text-[11px] text-ink-secondary">
-                      Folder: <code className="text-ink-primary">/Apps/Whipleash/</code>
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleConnectProvider('dropbox', false)}
-                    disabled={!isOnline || connectingProvider !== null}
-                    className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
-                  >
-                    {connectingProvider === 'dropbox' ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>Connecting Dropbox…</span>
-                      </>
-                    ) : (
-                      <>
-                        <Cloud className="h-3.5 w-3.5" />
-                        <span>Connect Dropbox</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {/* Google Drive — Secondary Hardened */}
-                <div
-                  data-testid="provider-card-google-drive"
-                  className="flex flex-col justify-between rounded-lg border border-border-subtle bg-canvas p-4"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-ink-primary">Google Drive</h3>
-                      <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10.5px] font-medium text-ink-secondary ring-1 ring-border-subtle">
-                        Secondary
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
-                      Uses Google account · Periodic reconnect required
-                    </p>
-                    <p className="mt-2 text-[11px] text-ink-secondary">
-                      Folder: <code className="text-ink-primary">/Whipleash/</code>
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleConnectProvider('google-drive', true)}
-                    disabled={!isOnline || connectingProvider !== null}
-                    className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
-                  >
-                    {connectingProvider === 'google-drive' ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>Connecting Google Drive…</span>
-                      </>
-                    ) : (
-                      <>
-                        <Cloud className="h-3.5 w-3.5 text-ink-secondary" />
-                        <span>Connect Google Drive</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div
-                data-testid="connected-provider-card"
-                className="mt-4 rounded-lg border border-border-subtle bg-canvas p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-md bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent ring-1 ring-accent-border">
-                        <FolderSync className="h-3.5 w-3.5" />
-                        {activeProviderLabel}
-                      </span>
-                      <span className="text-[11px] text-ink-secondary">
-                        Root: <code className="text-ink-primary">{activeRootPath}</code>
-                      </span>
-                    </div>
-
-                    <div className="pt-0.5">
-                      {activeConnection.displayName && (
-                        <p
-                          data-testid="connected-account-name"
-                          className="truncate text-sm font-medium text-ink-primary"
-                        >
-                          {activeConnection.displayName}
-                        </p>
-                      )}
-                      <p
-                        data-testid="connected-account-email"
-                        className="truncate text-xs text-ink-secondary"
-                      >
-                        {activeConnection.accountEmail || activeConnection.accountId || 'Connected account'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  {reconnectNeeded ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleReconnectActive()}
-                      disabled={!isOnline || connectingProvider !== null}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px]"
-                    >
-                      <RefreshCw
-                        className={`h-3.5 w-3.5 ${connectingProvider ? 'animate-spin' : ''}`}
-                      />
-                      <span>Reconnect {activeProviderLabel}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void syncNow('manual')}
-                      disabled={!isOnline || isSyncing}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                      <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
-                    </button>
-                  )}
-
-                  {activeConnection.provider === 'google-drive' && !reconnectNeeded && (
-                    <button
-                      type="button"
-                      onClick={() => void handleReconnectActive()}
-                      disabled={!isOnline || connectingProvider !== null}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-45 md:min-h-[34px]"
-                    >
-                      <span>Refresh Session</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    data-testid="open-account-switcher-btn"
-                    onClick={() => {
-                      setSwitchError(null);
-                      setSwitchModalOpen(true);
-                    }}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger md:min-h-[34px]"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    <span>Disconnect / Switch Account</span>
-                  </button>
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-surface-1 px-3 py-2 text-xs text-ink-secondary">
-                  <span>
-                    Last synced:{' '}
-                    <strong className="font-medium text-ink-primary">
-                      {formatTimestamp(lastSyncAt)}
-                    </strong>
-                  </span>
-                  <span className="tabular-nums">
-                    {isSyncing && progress
-                      ? progress.label
-                      : pendingDirtyCount > 0
-                        ? `${pendingDirtyCount} local ${pendingDirtyCount === 1 ? 'change' : 'changes'} pending`
-                        : 'All local changes synced'}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {showDriveFileCallout && (
-              <div
-                data-testid="gdrive-scope-callout"
-                className="mt-4 flex items-start gap-2.5 rounded-lg border border-accent-border bg-accent-soft p-3 text-xs leading-relaxed text-ink-secondary"
-              >
-                <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-                <p>
-                  <strong className="font-semibold text-ink-primary">Google Drive note:</strong>{' '}
-                  Whipleash requests only Google&apos;s privacy-restricted{' '}
-                  <code className="font-medium text-accent">drive.file</code> scope (it can never
-                  read unrelated Drive files). Because of this restriction, files manually dropped
-                  into <code className="text-ink-primary">/Whipleash/</code> via Google Drive&apos;s
-                  web UI are invisible to Whipleash — always add PDFs, audio, and attachments inside
-                  the app, or choose <strong className="text-ink-primary">Dropbox</strong> if you
-                  want to drop files directly into your cloud folder.
-                </p>
-              </div>
-            )}
-
-            {/* Collapsed Advanced / Self-Hosting Accordion */}
-            <div className="mt-4 rounded-lg border border-border-subtle bg-canvas">
-              <button
-                type="button"
-                data-testid="advanced-oauth-toggle"
-                aria-expanded={advancedOpen}
-                onClick={() => setAdvancedOpen((prev) => !prev)}
-                className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary md:min-h-[38px]"
-              >
-                <span>Advanced / Self-Hosting (Custom OAuth Keys)</span>
-                {advancedOpen ? (
-                  <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" />
-                ) : (
-                  <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" />
-                )}
-              </button>
-
-              {advancedOpen && (
-                <div className="space-y-3 border-t border-border-subtle px-3.5 py-3.5">
-                  <p className="text-[11.5px] leading-relaxed text-ink-secondary">
-                    Optional overrides for self-hosted builds. Keys are saved locally only when you
-                    click <strong className="text-ink-primary">Save Override</strong>.
-                  </p>
-
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="override-dropbox-app-key"
-                      className="block text-xs font-medium text-ink-primary"
-                    >
-                      Dropbox App Key
-                      {envDefaults.dropboxAppKey && (
-                        <span className="ml-1.5 text-[11px] font-normal text-ink-secondary">
-                          (env default pre-configured)
-                        </span>
-                      )}
-                    </label>
-                    <input
-                      id="override-dropbox-app-key"
-                      type="text"
-                      value={dropboxAppKeyInput}
-                      onChange={(e) => setDropboxAppKeyInput(e.target.value)}
-                      placeholder="e.g. a1b2c3d4e5f6g7h"
-                      autoComplete="off"
-                      spellCheck={false}
-                      className="w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-1.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="override-google-client-id"
-                      className="block text-xs font-medium text-ink-primary"
-                    >
-                      Google OAuth Web Client ID
-                      {envDefaults.googleClientId && (
-                        <span className="ml-1.5 text-[11px] font-normal text-ink-secondary">
-                          (env default pre-configured)
-                        </span>
-                      )}
-                    </label>
-                    <input
-                      id="override-google-client-id"
-                      type="text"
-                      value={googleClientIdInput}
-                      onChange={(e) => setGoogleClientIdInput(e.target.value)}
-                      placeholder="1234567890-xxxx.apps.googleusercontent.com"
-                      autoComplete="off"
-                      spellCheck={false}
-                      className="w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-1.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      data-testid="save-oauth-override-btn"
-                      onClick={() => void handleSaveOverrides()}
-                      disabled={savingOverrides}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-50 md:min-h-[34px]"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      <span>Save Override</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      data-testid="clear-oauth-override-btn"
-                      onClick={() => void handleClearOverrides()}
-                      disabled={savingOverrides}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[34px]"
-                    >
-                      <span>Clear Override</span>
-                    </button>
-                  </div>
-
-                  {overrideNotice && (
-                    <p
-                      role={overrideNotice.kind === 'error' ? 'alert' : 'status'}
-                      className={`text-xs ${
-                        overrideNotice.kind === 'error' ? 'text-danger' : 'text-success'
-                      }`}
-                    >
-                      {overrideNotice.message}
-                    </p>
-                  )}
+                  {switchSuccessNotice}
                 </div>
               )}
+
+              {(connectMessage || oauthError) && (
+                <div
+                  role="alert"
+                  data-testid="settings-connect-error"
+                  className="flex items-start gap-2 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
+                >
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span className="break-words">{connectMessage || oauthError}</span>
+                </div>
+              )}
+
+              {!activeConnection ? (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {/* Dropbox */}
+                  <div
+                    data-testid="provider-card-dropbox"
+                    className="flex flex-col justify-between rounded-lg border border-border-subtle bg-canvas p-4"
+                  >
+                    <div>
+                      <h3 className="text-sm font-semibold text-ink-primary">Dropbox</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                        Stays signed in · Supports dropping files into your sync folder
+                      </p>
+                      <p className="mt-2 text-[11px] text-ink-muted">
+                        Folder: <code className="text-ink-primary">/Apps/Whipleash/</code>
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleConnectProvider('dropbox', false)}
+                      disabled={!isOnline || connectingProvider !== null}
+                      className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                    >
+                      {connectingProvider === 'dropbox' ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>Connecting Dropbox…</span>
+                        </>
+                      ) : (
+                        <span>Connect Dropbox</span>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Google Drive */}
+                  <div
+                    data-testid="provider-card-google-drive"
+                    className="flex flex-col justify-between rounded-lg border border-border-subtle bg-canvas p-4"
+                  >
+                    <div>
+                      <h3 className="text-sm font-semibold text-ink-primary">Google Drive</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                        Uses Google account · Periodic reconnect required
+                      </p>
+                      <p className="mt-2 text-[11px] text-ink-muted">
+                        Folder: <code className="text-ink-primary">/Whipleash/</code>
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleConnectProvider('google-drive', true)}
+                      disabled={!isOnline || connectingProvider !== null}
+                      className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                    >
+                      {connectingProvider === 'google-drive' ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>Connecting Google Drive…</span>
+                        </>
+                      ) : (
+                        <span>Connect Google Drive</span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  data-testid="connected-provider-card"
+                  className="rounded-lg border border-border-subtle bg-canvas p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-ink-primary">
+                          <FolderSync className="h-3.5 w-3.5 text-accent" />
+                          {activeProviderLabel}
+                        </span>
+                        <span className="text-ink-muted">·</span>
+                        <span className="text-[11px] text-ink-secondary">
+                          Folder: <code className="text-ink-primary">{activeRootPath}</code>
+                        </span>
+                      </div>
+
+                      <div className="pt-0.5">
+                        {activeConnection.displayName && (
+                          <p
+                            data-testid="connected-account-name"
+                            className="truncate text-sm font-medium text-ink-primary"
+                          >
+                            {activeConnection.displayName}
+                          </p>
+                        )}
+                        <p
+                          data-testid="connected-account-email"
+                          className="truncate text-xs text-ink-secondary"
+                        >
+                          {activeConnection.accountEmail || activeConnection.accountId || 'Connected account'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    {reconnectNeeded ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleReconnectActive()}
+                        disabled={!isOnline || connectingProvider !== null}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${connectingProvider ? 'animate-spin' : ''}`}
+                        />
+                        <span>Reconnect {activeProviderLabel}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void syncNow('manual')}
+                        disabled={!isOnline || isSyncing}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px]"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                        <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
+                      </button>
+                    )}
+
+                    {activeConnection.provider === 'google-drive' && !reconnectNeeded && (
+                      <button
+                        type="button"
+                        onClick={() => void handleReconnectActive()}
+                        disabled={!isOnline || connectingProvider !== null}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-45 md:min-h-[36px]"
+                      >
+                        <span>Refresh Session</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      data-testid="open-account-switcher-btn"
+                      onClick={() => {
+                        setSwitchError(null);
+                        setSwitchModalOpen(true);
+                      }}
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger md:min-h-[36px]"
+                    >
+                      <span>Disconnect / Switch Account</span>
+                    </button>
+                  </div>
+
+                  <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3 text-xs text-ink-secondary">
+                    <span>
+                      Last synced:{' '}
+                      <strong className="font-medium text-ink-primary">
+                        {formatTimestamp(lastSyncAt)}
+                      </strong>
+                    </span>
+                    <span className="tabular-nums">
+                      {isSyncing && progress
+                        ? progress.label
+                        : pendingDirtyCount > 0
+                          ? `${pendingDirtyCount} local ${pendingDirtyCount === 1 ? 'change' : 'changes'} pending`
+                          : 'All local changes synced'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Collapsed Advanced / Self-Hosting Accordion */}
+              <div className="rounded-lg border border-border-subtle bg-canvas">
+                <button
+                  type="button"
+                  data-testid="advanced-oauth-toggle"
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen((prev) => !prev)}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary md:min-h-[36px]"
+                >
+                  <span>Advanced / Self-Hosting</span>
+                  {advancedOpen ? (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" />
+                  )}
+                </button>
+
+                {advancedOpen && (
+                  <div className="space-y-3 border-t border-border-subtle px-3.5 py-3.5">
+                    <p className="text-[11px] leading-relaxed text-ink-secondary">
+                      Optional overrides for self-hosted builds. Keys are saved locally only when you
+                      click <strong className="text-ink-primary">Save Override</strong>.
+                    </p>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="override-dropbox-app-key"
+                        className="block text-xs font-medium text-ink-primary"
+                      >
+                        Dropbox App Key
+                        {envDefaults.dropboxAppKey && (
+                          <span className="ml-1.5 text-[11px] font-normal text-ink-secondary">
+                            (env default pre-configured)
+                          </span>
+                        )}
+                      </label>
+                      <input
+                        id="override-dropbox-app-key"
+                        type="text"
+                        value={dropboxAppKeyInput}
+                        onChange={(e) => setDropboxAppKeyInput(e.target.value)}
+                        placeholder="e.g. a1b2c3d4e5f6g7h"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-1.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="override-google-client-id"
+                        className="block text-xs font-medium text-ink-primary"
+                      >
+                        Google Web Client ID
+                        {envDefaults.googleClientId && (
+                          <span className="ml-1.5 text-[11px] font-normal text-ink-secondary">
+                            (env default pre-configured)
+                          </span>
+                        )}
+                      </label>
+                      <input
+                        id="override-google-client-id"
+                        type="text"
+                        value={googleClientIdInput}
+                        onChange={(e) => setGoogleClientIdInput(e.target.value)}
+                        placeholder="1234567890-xxxx.apps.googleusercontent.com"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-1.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        data-testid="save-oauth-override-btn"
+                        onClick={() => void handleSaveOverrides()}
+                        disabled={savingOverrides}
+                        className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[32px]"
+                      >
+                        <span>Save Override</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="clear-oauth-override-btn"
+                        onClick={() => void handleClearOverrides()}
+                        disabled={savingOverrides}
+                        className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-ink-primary disabled:opacity-50 md:min-h-[32px]"
+                      >
+                        <span>Clear Override</span>
+                      </button>
+                    </div>
+
+                    {overrideNotice && (
+                      <p
+                        role={overrideNotice.kind === 'error' ? 'alert' : 'status'}
+                        className={`text-xs ${
+                          overrideNotice.kind === 'error' ? 'text-danger' : 'text-success'
+                        }`}
+                      >
+                        {overrideNotice.message}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
+
+            {showDriveFileCallout && (
+              <p
+                data-testid="gdrive-scope-callout"
+                className="border-t border-border-subtle px-4 py-3 text-xs leading-relaxed text-ink-secondary sm:px-5"
+              >
+                <strong className="font-medium text-ink-primary">Google Drive note:</strong>{' '}
+                Whipleash only sees files created inside the app. Add PDFs, audio, and attachments
+                in Whipleash, or choose Dropbox if you want to drop files directly into your cloud
+                folder.
+              </p>
+            )}
           </section>
 
-          {/* 2. Storage & Offline Health Card */}
+          {/* 2. Storage & Offline Health Rack */}
           <section
             aria-labelledby="settings-storage-heading"
-            className="rounded-xl border border-border-subtle bg-surface-1 p-4 sm:p-5"
+            className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-success">
-                  <HardDrive className="h-4.5 w-4.5" />
-                </span>
-                <div>
-                  <h2
-                    id="settings-storage-heading"
-                    className="text-sm font-semibold text-ink-primary"
-                  >
-                    Storage &amp; Offline Health
-                  </h2>
-                  <p className="text-xs text-ink-secondary">
-                    Local offline storage on this device and cached sheet music &amp; audio
-                  </p>
-                </div>
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-border-subtle px-4 py-3.5 sm:px-5">
+              <div>
+                <h2
+                  id="settings-storage-heading"
+                  className="text-balance text-sm font-semibold text-ink-primary"
+                >
+                  Device Storage
+                </h2>
+                <p className="mt-0.5 text-pretty text-xs text-ink-secondary">
+                  Local offline storage on this device and cached sheet music and audio.
+                </p>
               </div>
 
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${
-                  persistentStorage === 'granted'
-                    ? 'bg-success-soft text-success ring-success-border'
-                    : 'bg-surface-2 text-ink-secondary ring-border-subtle'
+                className={`text-xs font-medium ${
+                  persistentStorage === 'granted' ? 'text-success' : 'text-ink-muted'
                 }`}
               >
-                <ShieldCheck className="h-3 w-3" />
                 {persistentStorage === 'granted'
-                  ? 'Persistent Storage'
+                  ? 'Protected'
                   : persistentStorage === 'denied'
                     ? 'Standard Storage'
                     : 'Local Storage'}
               </span>
             </div>
 
-            <div className="mt-4 flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-canvas p-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-ink-primary">Offline Media Cache</p>
-                <p className="mt-0.5 text-[11px] text-ink-secondary">
-                  Cover thumbnails (≤ 30 KB) always auto-cache in both modes.
-                </p>
-              </div>
-              <div
-                role="radiogroup"
-                aria-label="Offline Media Cache mode"
-                data-testid="media-cache-mode-toggle"
-                className="inline-flex shrink-0 rounded-md border border-border-subtle bg-surface-1 p-0.5"
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={mediaCacheMode === 'auto'}
-                  onClick={() => void handleMediaCacheModeChange('auto')}
-                  className={`min-h-[44px] rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
-                    mediaCacheMode === 'auto'
-                      ? 'bg-accent-bg text-accent-fg'
-                      : 'text-ink-secondary hover:text-ink-primary'
-                  }`}
-                >
-                  Auto-cache (≤ 25 MB)
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={mediaCacheMode === 'on-demand'}
-                  onClick={() => void handleMediaCacheModeChange('on-demand')}
-                  className={`min-h-[44px] rounded px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
-                    mediaCacheMode === 'on-demand'
-                      ? 'bg-accent-bg text-accent-fg'
-                      : 'text-ink-secondary hover:text-ink-primary'
-                  }`}
-                >
-                  On-Demand Only
-                </button>
-              </div>
-            </div>
-
-            <div className="mt-3 space-y-1.5 rounded-lg border border-border-subtle bg-canvas p-3">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-ink-secondary">Browser Storage Quota</span>
-                <span className="font-mono text-ink-primary tabular-nums">
-                  {quota.supported
-                    ? `${formatMegabytes(quota.usageBytes)} / ${formatMegabytes(quota.quotaBytes)}`
-                    : 'Unavailable in this browser'}
-                </span>
-              </div>
-              {quota.supported && (
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-                  <div
-                    className="h-full rounded-full bg-emerald-500 transition-all"
-                    style={{ width: `${quotaPct}%` }}
-                  />
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-2 pt-2 text-xs sm:grid-cols-4">
-                <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
-                  <p className="text-[10.5px] text-ink-secondary">Cached Media</p>
-                  <p className="mt-0.5 font-medium text-ink-primary tabular-nums">
-                    {mediaStats?.cachedCount ?? 0} files
-                  </p>
-                </div>
-                <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
-                  <p className="text-[10.5px] text-ink-secondary">Cache Size</p>
-                  <p className="mt-0.5 font-medium text-ink-primary tabular-nums">
-                    {formatFileSize(mediaStats?.cachedBytes ?? 0)}
-                  </p>
-                </div>
-                <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
-                  <p className="text-[10.5px] text-ink-secondary">Pending Cloud</p>
-                  <p className="mt-0.5 font-medium text-ink-primary tabular-nums">
-                    {mediaStats?.pendingCloudCount ?? 0}
-                  </p>
-                </div>
-                <div className="rounded border border-border-subtle bg-surface-1 px-2.5 py-1.5">
-                  <p className="text-[10.5px] text-ink-secondary">Unused Media</p>
-                  <p className="mt-0.5 font-medium text-ink-primary tabular-nums">
-                    {mediaStats?.unusedBlobCount ?? 0}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Quiet MIDI Soundbank Row (Stage 2 alphaTab sonivox.sf2 in whipleash-soundfont-v1) */}
-            <div
-              data-testid="settings-soundfont-row"
-              className="mt-3 flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-canvas p-3 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="flex min-w-0 items-start gap-2.5">
-                <Music className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" />
+            <div className="divide-y divide-border-subtle">
+              {/* Offline Media Cache Mode */}
+              <div className="flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="text-xs font-medium text-ink-primary">
-                      MIDI Soundbank (Guitar Pro / MusicXML Audio)
-                    </p>
-                    <span
-                      data-testid="settings-soundfont-status"
-                      className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ring-1 ${
-                        soundfontStatus.cached
-                          ? 'bg-success-soft text-success ring-success-border'
-                          : 'bg-surface-2 text-ink-secondary ring-border-subtle'
-                      }`}
-                    >
-                      {soundfontStatus.cached
-                        ? `Cached${soundfontStatus.sizeBytes ? ` · ${formatFileSize(soundfontStatus.sizeBytes)}` : ''}`
-                        : 'Not Downloaded'}
-                    </span>
-                  </div>
+                  <p className="text-xs font-medium text-ink-primary">Offline Media Cache</p>
                   <p className="mt-0.5 text-[11px] text-ink-secondary">
-                    Visual scores work offline without this. Pre-download (~1.3 MB) for offline score
-                    audio synthesis.
+                    Cover thumbnails always stay cached offline.
                   </p>
                 </div>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1.5">
-                {!soundfontStatus.cached ? (
+                <div
+                  role="radiogroup"
+                  aria-label="Offline Media Cache mode"
+                  data-testid="media-cache-mode-toggle"
+                  className="inline-flex shrink-0 rounded-lg border border-border-subtle bg-canvas p-0.5"
+                >
                   <button
                     type="button"
-                    data-testid="settings-soundfont-download-btn"
-                    disabled={!isOnline || soundfontBusy !== null}
-                    onClick={() => void handleDownloadSoundfont()}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px]"
+                    role="radio"
+                    aria-checked={mediaCacheMode === 'auto'}
+                    onClick={() => void handleMediaCacheModeChange('auto')}
+                    className={`min-h-[44px] rounded-md px-3 py-1 text-xs font-medium tabular-nums transition-colors md:min-h-[32px] md:px-2.5 ${
+                      mediaCacheMode === 'auto'
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
+                        : 'text-ink-secondary hover:text-ink-primary'
+                    }`}
                   >
-                    {soundfontBusy === 'download' ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-                        <span>Downloading…</span>
-                      </>
-                    ) : (
-                      <>
-                        <CloudDownload className="h-3.5 w-3.5 text-accent" />
-                        <span>Download</span>
-                      </>
+                    Auto-cache (≤ 25 MB)
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={mediaCacheMode === 'on-demand'}
+                    onClick={() => void handleMediaCacheModeChange('on-demand')}
+                    className={`min-h-[44px] rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                      mediaCacheMode === 'on-demand'
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
+                        : 'text-ink-secondary hover:text-ink-primary'
+                    }`}
+                  >
+                    On-Demand Only
+                  </button>
+                </div>
+              </div>
+
+              {/* Browser Storage Quota + 1-Line Inline Summary */}
+              <div className="space-y-2 px-4 py-3.5 sm:px-5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-ink-primary">Used Storage</span>
+                  <span className="font-mono text-ink-secondary tabular-nums">
+                    {quota.supported
+                      ? `${formatMegabytes(quota.usageBytes)} / ${formatMegabytes(quota.quotaBytes)}`
+                      : 'Unavailable in this browser'}
+                  </span>
+                </div>
+                {quota.supported && (
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                    <div
+                      className="h-full rounded-full bg-success transition-all"
+                      style={{ width: `${quotaPct}%` }}
+                    />
+                  </div>
+                )}
+
+                <p className="text-xs text-ink-secondary tabular-nums">
+                  <span className="font-medium text-ink-primary">
+                    {mediaStats?.cachedCount ?? 0}{' '}
+                    {(mediaStats?.cachedCount ?? 0) === 1 ? 'file' : 'files'}
+                  </span>
+                  {' cached · '}
+                  <span>{formatFileSize(mediaStats?.cachedBytes ?? 0)}</span>
+                  {' · '}
+                  <span>{mediaStats?.pendingCloudCount ?? 0} waiting to sync</span>
+                  {' · '}
+                  <span>{mediaStats?.unusedBlobCount ?? 0} unused</span>
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                  {(mediaStats?.pendingCloudCount ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void syncNow('manual')}
+                      disabled={!isOnline || !isConnected || isSyncing}
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-65 md:min-h-[32px]"
+                    >
+                      <span>Download Pending Media</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => void handleCleanupUnused()}
+                    disabled={cleaningUp}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[32px]"
+                  >
+                    {cleaningUp && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>Clean Up Unused Media</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="settings-bin-btn"
+                    onClick={openBin}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[32px]"
+                  >
+                    <span>Open Bin</span>
+                    {binCount > 0 && (
+                      <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent tabular-nums">
+                        {binCount}
+                      </span>
                     )}
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="settings-soundfont-clear-btn"
-                    disabled={soundfontBusy !== null}
-                    onClick={() => void handleClearSoundfont()}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 md:min-h-[32px]"
+
+                  {persistentStorage === 'denied' && (
+                    <button
+                      type="button"
+                      onClick={() => void requestPersistentStorage()}
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[32px]"
+                    >
+                      <span>Protect Offline Storage</span>
+                    </button>
+                  )}
+                </div>
+
+                {cleanupNotice && (
+                  <p
+                    data-testid="orphan-cleanup-result"
+                    role={cleanupNotice.kind === 'error' ? 'alert' : 'status'}
+                    className={`text-xs ${
+                      cleanupNotice.kind === 'error' ? 'text-danger' : 'text-success'
+                    }`}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Clear</span>
-                  </button>
+                    {cleanupNotice.message}
+                  </p>
                 )}
               </div>
-            </div>
 
-            {soundfontNotice && (
-              <p
-                role={soundfontNotice.kind === 'error' ? 'alert' : 'status'}
-                className={`mt-2 text-xs ${
-                  soundfontNotice.kind === 'error' ? 'text-danger' : 'text-success'
-                }`}
+              {/* MIDI Soundbank Row */}
+              <div
+                data-testid="settings-soundfont-row"
+                className="px-4 py-3 sm:px-5"
               >
-                {soundfontNotice.message}
-              </p>
-            )}
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs font-medium text-ink-primary">
+                        Score Playback Soundbank
+                      </p>
+                      <span
+                        data-testid="settings-soundfont-status"
+                        className={`text-[11px] font-medium tabular-nums ${
+                          soundfontStatus.cached ? 'text-success' : 'text-ink-muted'
+                        }`}
+                      >
+                        {soundfontStatus.cached
+                          ? `Cached${soundfontStatus.sizeBytes ? ` · ${formatFileSize(soundfontStatus.sizeBytes)}` : ''}`
+                          : 'Not downloaded'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-ink-secondary">
+                      Scores display offline without this. Download once (1.3 MB) to play Guitar Pro audio offline.
+                    </p>
+                  </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void syncNow('manual')}
-                disabled={!isOnline || !isConnected || isSyncing}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[34px]"
-              >
-                <CloudDownload className="h-3.5 w-3.5 text-accent" />
-                <span>Re-check &amp; Download Pending Media</span>
-              </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {!soundfontStatus.cached ? (
+                      <button
+                        type="button"
+                        data-testid="settings-soundfont-download-btn"
+                        disabled={!isOnline || soundfontBusy !== null}
+                        onClick={() => void handleDownloadSoundfont()}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px]"
+                      >
+                        {soundfontBusy === 'download' ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>Downloading…</span>
+                          </>
+                        ) : (
+                          <span>Download</span>
+                        )}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="settings-soundfont-clear-btn"
+                        disabled={soundfontBusy !== null}
+                        onClick={() => void handleClearSoundfont()}
+                        className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 md:min-h-[32px]"
+                      >
+                        <span>Clear</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => void handleCleanupUnused()}
-                disabled={cleaningUp}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[34px]"
-              >
-                {cleaningUp ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="h-3.5 w-3.5 text-ink-secondary" />
+                {soundfontNotice && (
+                  <p
+                    role={soundfontNotice.kind === 'error' ? 'alert' : 'status'}
+                    className={`mt-2 text-xs ${
+                      soundfontNotice.kind === 'error' ? 'text-danger' : 'text-success'
+                    }`}
+                  >
+                    {soundfontNotice.message}
+                  </p>
                 )}
-                <span>Clean Up Unused Local Media</span>
-              </button>
+              </div>
 
-              <button
-                type="button"
-                data-testid="settings-bin-btn"
-                onClick={openBin}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[34px]"
-              >
-                <Trash2 className="h-3.5 w-3.5 text-accent" />
-                <span>Open Bin</span>
-                {binCount > 0 && (
-                  <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent tabular-nums">
-                    {binCount}
-                  </span>
-                )}
-              </button>
-
-              {persistentStorage === 'denied' && (
-                <button
-                  type="button"
-                  onClick={() => void requestPersistentStorage()}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary md:min-h-[34px]"
+              {/* Install App Row */}
+              {(canInstall || isStandalone) && (
+                <div
+                  data-testid="settings-install-app-row"
+                  className="px-4 py-3 sm:px-5"
                 >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>Request Persistence</span>
-                </button>
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-ink-primary">Install Whipleash App</p>
+                      <p className="mt-0.5 text-[11px] text-ink-secondary">
+                        {isStandalone
+                          ? 'Running as an installed app on this device.'
+                          : 'Install to your home screen or app drawer for full-screen offline access.'}
+                      </p>
+                    </div>
+                    {isStandalone ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-success">
+                        <Check className="h-3.5 w-3.5" />
+                        Installed
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="settings-install-app-btn"
+                        disabled={installingPwa}
+                        onClick={() => void handleInstallApp()}
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[32px]"
+                      >
+                        <span>{installingPwa ? 'Installing…' : 'Install App'}</span>
+                      </button>
+                    )}
+                  </div>
+                  {installNotice && (
+                    <p role="status" className="mt-2 text-xs text-success">
+                      {installNotice}
+                    </p>
+                  )}
+                </div>
               )}
-            </div>
 
-            {cleanupNotice && (
-              <p
-                data-testid="orphan-cleanup-result"
-                role={cleanupNotice.kind === 'error' ? 'alert' : 'status'}
-                className={`mt-2.5 text-xs ${
-                  cleanupNotice.kind === 'error' ? 'text-danger' : 'text-success'
-                }`}
+              {/* Sample Songs Cleanup & Restore */}
+              <div
+                data-testid="settings-demo-repertoire-row"
+                className="px-4 py-3 sm:px-5"
               >
-                {cleanupNotice.message}
-              </p>
-            )}
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-ink-primary">Sample Songs</p>
+                    <p className="mt-0.5 text-[11px] text-ink-secondary tabular-nums">
+                      {demoSummary?.hasDemoContent
+                        ? `${demoSummary.demoSongCount} sample ${demoSummary.demoSongCount === 1 ? 'song' : 'songs'} installed. Clearing removes only sample items and skips the Bin.`
+                        : 'Sample songs cleared. Restore them anytime.'}
+                    </p>
+                  </div>
 
-            {/* Honest iOS / iPadOS Safari 7-Day Storage Eviction Guidance */}
-            <div
-              data-testid="settings-ios-storage-tip"
-              className="mt-4 flex items-start gap-2.5 rounded-lg border border-accent-border bg-accent-soft p-3 text-xs leading-relaxed text-ink-secondary"
-            >
-              <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-              <p>
-                <strong className="font-semibold text-ink-primary">
-                  iPhone &amp; iPad Safari note:
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {demoSummary?.hasDemoContent && (
+                      <button
+                        type="button"
+                        data-testid="settings-clear-demo-btn"
+                        disabled={demoBusy !== null}
+                        onClick={() => void handleClearDemoClick()}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[32px]"
+                      >
+                        {demoBusy === 'clear' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        <span>Clear Sample Songs</span>
+                      </button>
+                    )}
+
+                    {(!demoSummary || !demoSummary.hasAllDemoSongs) && (
+                      <button
+                        type="button"
+                        data-testid="settings-restore-demo-btn"
+                        disabled={demoBusy !== null}
+                        onClick={() => void handleRestoreDemoClick()}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[32px]"
+                      >
+                        {demoBusy === 'restore' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        <span>Restore Sample Songs</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {confirmSyncedDemoClear && (
+                  <div
+                    role="alert"
+                    className="mt-2.5 flex flex-col gap-2 rounded-lg border border-border-strong bg-canvas p-2.5 text-xs text-ink-primary sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <span className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                      <span>
+                        Sample songs have been synced to your cloud. Clearing will also remove them
+                        on your other synced devices.
+                      </span>
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmSyncedDemoClear(false)}
+                        className="min-h-[44px] rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary md:min-h-[32px]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="settings-confirm-clear-demo-btn"
+                        onClick={() => void executeClearDemoContent()}
+                        className="min-h-[44px] rounded-md bg-danger-bg px-2.5 py-1 text-xs font-semibold text-danger-fg hover:bg-danger-bg-hover md:min-h-[32px]"
+                      >
+                        Confirm Clear
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {demoNotice && (
+                  <p
+                    data-testid="settings-demo-notice"
+                    role={demoNotice.kind === 'error' ? 'alert' : 'status'}
+                    className={`mt-2 text-xs ${
+                      demoNotice.kind === 'error' ? 'text-danger' : 'text-success'
+                    }`}
+                  >
+                    {demoNotice.message}
+                  </p>
+                )}
+              </div>
+
+              {/* iPhone & iPad Safari 7-Day Storage Footnote */}
+              <p
+                data-testid="settings-ios-storage-tip"
+                className="px-4 py-3 text-xs leading-relaxed text-ink-secondary sm:px-5"
+              >
+                <strong className="font-medium text-ink-primary">
+                  iPhone &amp; iPad Safari:
                 </strong>{' '}
-                Safari may evict local IndexedDB data for browser tabs left unopened for{' '}
-                <strong className="text-ink-primary">7 days</strong>. Tap{' '}
-                <strong className="text-ink-primary">Share → Add to Home Screen</strong> on iOS /
-                iPadOS for durable standalone storage, and pair with Cloud Sync or periodic{' '}
+                Browser tabs left unopened for <strong className="text-ink-primary">7 days</strong>{' '}
+                may clear local data. Tap{' '}
+                <strong className="text-ink-primary">Share → Add to Home Screen</strong> for
+                durable offline storage, and keep Cloud Sync or{' '}
                 <code className="text-ink-primary">.zip</code> backups.
               </p>
             </div>
-
-            {/* Optional Settings-Only Android / Desktop PWA Install Row (never a first-visit nag banner) */}
-            {(canInstall || isStandalone) && (
-              <div
-                data-testid="settings-install-app-row"
-                className="mt-3 flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-canvas p-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-ink-primary">Install Whipleash App</p>
-                  <p className="mt-0.5 text-[11px] text-ink-secondary">
-                    {isStandalone
-                      ? 'Running as an installed standalone PWA on this device.'
-                      : 'Install to your home screen or app drawer for full-screen offline access.'}
-                  </p>
-                </div>
-                {isStandalone ? (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success-soft px-2.5 py-0.5 text-[11px] font-medium text-success ring-1 ring-success-border">
-                    <Check className="h-3 w-3" />
-                    Installed
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="settings-install-app-btn"
-                    disabled={installingPwa}
-                    onClick={() => void handleInstallApp()}
-                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-50 md:min-h-[34px]"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>{installingPwa ? 'Installing…' : 'Install App'}</span>
-                  </button>
-                )}
-              </div>
-            )}
-            {installNotice && (
-              <p role="status" className="mt-2 text-xs text-success">
-                {installNotice}
-              </p>
-            )}
-
-            {/* Demo Repertoire Cleanup & Restore */}
-            <div
-              data-testid="settings-demo-repertoire-row"
-              className="mt-3 rounded-lg border border-border-subtle bg-canvas p-3"
-            >
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-ink-primary">Demo Repertoire</p>
-                  <p className="mt-0.5 text-[11px] text-ink-secondary">
-                    {demoSummary?.hasDemoContent
-                      ? `${demoSummary.demoSongCount} demo ${demoSummary.demoSongCount === 1 ? 'song' : 'songs'} installed. Clearing removes only sample items & media (skips Bin).`
-                      : 'Demo content cleared. Restore the sample songs and setlist anytime.'}
-                  </p>
-                </div>
-
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  {demoSummary?.hasDemoContent && (
-                    <button
-                      type="button"
-                      data-testid="settings-clear-demo-btn"
-                      disabled={demoBusy !== null}
-                      onClick={() => void handleClearDemoClick()}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[34px]"
-                    >
-                      {demoBusy === 'clear' ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-3.5 w-3.5" />
-                      )}
-                      <span>Clear Demo Content</span>
-                    </button>
-                  )}
-
-                  {(!demoSummary || !demoSummary.hasAllDemoSongs) && (
-                    <button
-                      type="button"
-                      data-testid="settings-restore-demo-btn"
-                      disabled={demoBusy !== null}
-                      onClick={() => void handleRestoreDemoClick()}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 disabled:opacity-50 md:min-h-[34px]"
-                    >
-                      {demoBusy === 'restore' ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <RotateCcw className="h-3.5 w-3.5" />
-                      )}
-                      <span>Restore Demo Songs</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {confirmSyncedDemoClear && (
-                <div
-                  role="alert"
-                  className="mt-2.5 flex flex-col gap-2 rounded-lg border border-accent-border bg-accent-soft p-2.5 text-xs text-ink-primary sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <span className="flex items-start gap-2">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
-                    <span>
-                      Demo items have been synced to your cloud. Clearing will emit removal
-                      tombstones so they are also removed on your other synced devices.
-                    </span>
-                  </span>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmSyncedDemoClear(false)}
-                      className="min-h-[44px] rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary md:min-h-[30px]"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="settings-confirm-clear-demo-btn"
-                      onClick={() => void executeClearDemoContent()}
-                      className="min-h-[44px] rounded-md bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500 md:min-h-[30px]"
-                    >
-                      Confirm Clear
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {demoNotice && (
-                <p
-                  data-testid="settings-demo-notice"
-                  role={demoNotice.kind === 'error' ? 'alert' : 'status'}
-                  className={`mt-2 text-xs ${
-                    demoNotice.kind === 'error' ? 'text-danger' : 'text-success'
-                  }`}
-                >
-                  {demoNotice.message}
-                </p>
-              )}
-            </div>
           </section>
 
-          {/* 3. Local Backup & Dual-Mode Restore (.zip) Card */}
+          {/* 3. Local Backup & Restore (.zip) Rack */}
           <section
             aria-labelledby="settings-backup-heading"
-            className="rounded-xl border border-border-subtle bg-surface-1 p-4 sm:p-5"
+            className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
           >
             <input
               ref={restoreInputRef}
@@ -1678,125 +1577,114 @@ export function SettingsPage() {
               tabIndex={-1}
             />
 
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-sky-400 light:text-sky-700">
-                <Archive className="h-4.5 w-4.5" />
-              </span>
-              <div>
-                <h2
-                  id="settings-backup-heading"
-                  className="text-sm font-semibold text-ink-primary"
-                >
-                  Local Backup &amp; Restore
-                </h2>
-                <p className="text-xs text-ink-secondary">
-                  Export or restore your entire V2 songbook and cached media as a portable{' '}
-                  <code className="text-ink-primary">.zip</code> archive.
-                </p>
-              </div>
+            <div className="border-b border-border-subtle px-4 py-3.5 sm:px-5">
+              <h2
+                id="settings-backup-heading"
+                className="text-balance text-sm font-semibold text-ink-primary"
+              >
+                Local Backup &amp; Restore
+              </h2>
+              <p className="mt-0.5 text-pretty text-xs text-ink-secondary">
+                Export or restore your songbook and cached media as a portable{' '}
+                <code className="text-ink-primary">.zip</code> archive.
+              </p>
             </div>
 
-            {backupPreflight?.exceedsWarning && (
-              <div
-                role="alert"
-                data-testid="backup-size-warning"
-                className="mt-3.5 flex items-start gap-2 rounded-lg border border-accent-border bg-accent-soft p-3 text-xs leading-relaxed text-ink-primary"
-              >
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-                <div>
-                  <p className="font-semibold">
-                    Large backup (~{formatFileSize(backupPreflight.totalBytes)})
-                  </p>
-                  <p className="mt-0.5 text-[11.5px] text-ink-secondary">
-                    Exceeds the recommended {formatFileSize(backupPreflight.warnBytes)} browser ZIP
-                    guideline. You can export the full archive or skip large audio files (~
-                    {formatFileSize(backupPreflight.nonAudioBytes)} without audio).
-                  </p>
-                </div>
-              </div>
-            )}
-
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-testid="export-full-backup-btn"
-                onClick={() => void handleExportZip(false)}
-                disabled={exportingZip}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
-              >
-                {exportingZip ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-                    <span>Building ZIP…</span>
-                  </>
-                ) : (
-                  <>
-                    <Archive className="h-3.5 w-3.5 text-accent" />
-                    <span>Export Full Backup (.zip)</span>
-                  </>
-                )}
-              </button>
-
-              {backupPreflight && backupPreflight.audioMediaCount > 0 && (
-                <button
-                  type="button"
-                  data-testid="export-no-audio-backup-btn"
-                  onClick={() => void handleExportZip(true)}
-                  disabled={exportingZip}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
+            <div className="space-y-3 px-4 py-4 sm:px-5">
+              {backupPreflight?.exceedsWarning && (
+                <div
+                  role="alert"
+                  data-testid="backup-size-warning"
+                  className="flex items-start gap-2 rounded-lg border border-border-strong bg-canvas p-3 text-xs leading-relaxed text-ink-primary"
                 >
-                  <span>Export Library, PDFs &amp; Tabs Only (Skip Large Audio)</span>
-                </button>
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+                  <div>
+                    <p className="font-semibold tabular-nums">
+                      Large backup (~{formatFileSize(backupPreflight.totalBytes)})
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-ink-secondary tabular-nums">
+                      Exceeds the recommended {formatFileSize(backupPreflight.warnBytes)} browser ZIP
+                      guideline. You can export the full archive or skip large audio files (~
+                      {formatFileSize(backupPreflight.nonAudioBytes)} without audio).
+                    </p>
+                  </div>
+                </div>
               )}
 
-              <button
-                type="button"
-                data-testid="restore-backup-btn"
-                onClick={() => restoreInputRef.current?.click()}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-soft px-3.5 py-2 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[36px]"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span>Restore Backup (.zip)</span>
-              </button>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  data-testid="export-full-backup-btn"
+                  onClick={() => void handleExportZip(false)}
+                  disabled={exportingZip}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
+                >
+                  {exportingZip ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Building ZIP…</span>
+                    </>
+                  ) : (
+                    <span>Export Full Backup (.zip)</span>
+                  )}
+                </button>
 
-              <button
-                type="button"
-                data-testid="settings-import-share-btn"
-                onClick={() => importShareInputRef.current?.click()}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[36px]"
-              >
-                <Upload className="h-3.5 w-3.5 text-ink-secondary" />
-                <span>Import Shared Bundle (.whipleash.zip)</span>
-              </button>
-            </div>
+                {backupPreflight && backupPreflight.audioMediaCount > 0 && (
+                  <button
+                    type="button"
+                    data-testid="export-no-audio-backup-btn"
+                    onClick={() => void handleExportZip(true)}
+                    disabled={exportingZip}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
+                  >
+                    <span>Export Without Large Audio</span>
+                  </button>
+                )}
 
-            <p className="mt-2.5 text-[11px] text-ink-secondary">
-              Includes <code className="text-ink-primary">manifest.json</code>,{' '}
-              <code className="text-ink-primary">meta/</code> (with{' '}
-              <code className="text-ink-primary">mediaMeta.json</code>),{' '}
-              <code className="text-ink-primary">songs/</code>, and{' '}
-              <code className="text-ink-primary">media/</code>. Excludes purged stubs &amp; orphan
-              files.
-            </p>
+                <button
+                  type="button"
+                  data-testid="restore-backup-btn"
+                  onClick={() => restoreInputRef.current?.click()}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[36px]"
+                >
+                  <span>Restore Backup (.zip)</span>
+                </button>
 
-            {zipNotice && (
-              <p
-                data-testid="zip-export-result"
-                role={zipNotice.kind === 'error' ? 'alert' : 'status'}
-                className={`mt-2.5 text-xs ${
-                  zipNotice.kind === 'error' ? 'text-danger' : 'text-success'
-                }`}
-              >
-                {zipNotice.message}
+                <button
+                  type="button"
+                  data-testid="settings-import-share-btn"
+                  onClick={() => importShareInputRef.current?.click()}
+                  className={`inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[36px] ${
+                    !(backupPreflight && backupPreflight.audioMediaCount > 0) ? 'sm:col-span-2' : ''
+                  }`}
+                >
+                  <span>Import Shared Bundle (.whipleash.zip)</span>
+                </button>
+              </div>
+
+              <p className="text-[11px] text-ink-secondary">
+                Includes all songs, folders, setlists, and cached media on this device.
               </p>
-            )}
+
+              {zipNotice && (
+                <p
+                  data-testid="zip-export-result"
+                  role={zipNotice.kind === 'error' ? 'alert' : 'status'}
+                  className={`text-xs ${
+                    zipNotice.kind === 'error' ? 'text-danger' : 'text-success'
+                  }`}
+                >
+                  {zipNotice.message}
+                </p>
+              )}
+            </div>
           </section>
 
-          {/* 4. Quiet 1-Line About & Legal Footer */}
+          {/* 4. Quiet Left-Aligned 1-Line Legal Footer */}
           <footer
             aria-label="About and legal"
             data-testid="settings-legal-footer"
-            className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 border-t border-border-subtle pt-4 text-center text-xs text-ink-secondary"
+            className="flex flex-wrap items-center justify-start gap-x-2 gap-y-1.5 border-t border-border-subtle pt-4 text-left text-xs text-ink-secondary"
           >
             <span className="font-medium text-ink-primary">Whipleash v{APP_VERSION}</span>
             <span aria-hidden="true">·</span>
@@ -1858,7 +1746,7 @@ export function SettingsPage() {
                 type="button"
                 onClick={closeSwitchModal}
                 disabled={switchingAccount !== null}
-                className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[34px]"
+                className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[32px]"
               >
                 Cancel
               </button>
@@ -1868,7 +1756,7 @@ export function SettingsPage() {
           <div className="space-y-3">
             <div className="rounded-lg border border-border-subtle bg-canvas p-3.5">
               <h3 className="text-xs font-semibold text-ink-primary">
-                Option 1 — Keep local library &amp; sync to new account
+                Option 1: Keep local library &amp; sync to new account
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                 Disconnects {activeProviderLabel} and clears cloud sync mappings while keeping all
@@ -1895,7 +1783,7 @@ export function SettingsPage() {
 
             <div className="rounded-lg border border-danger-border bg-danger-soft p-3.5">
               <h3 className="text-xs font-semibold text-danger">
-                Option 2 — Clear local data &amp; start fresh on new account
+                Option 2: Clear local data &amp; start fresh on new account
               </h3>
               <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                 Disconnects {activeProviderLabel} and permanently wipes all local songs, folders,
@@ -1908,9 +1796,8 @@ export function SettingsPage() {
                   type="button"
                   onClick={() => void handleExportZip(false)}
                   disabled={exportingZip || switchingAccount !== null}
-                  className="inline-flex shrink-0 items-center gap-1 font-semibold text-accent hover:opacity-85 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center font-semibold text-accent hover:opacity-85 disabled:opacity-50"
                 >
-                  <Archive className="h-3 w-3" />
                   <span>{exportingZip ? 'Exporting…' : 'Export .zip Backup'}</span>
                 </button>
               </div>
@@ -1920,7 +1807,7 @@ export function SettingsPage() {
                 data-testid="switch-option-clear-btn"
                 onClick={() => void handleSwitchClearLocal()}
                 disabled={switchingAccount !== null}
-                className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50 md:min-h-[36px]"
+                className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-danger-bg px-3 py-1.5 text-xs font-semibold text-danger-fg transition-colors hover:bg-danger-bg-hover disabled:opacity-50 md:min-h-[36px]"
               >
                 {switchingAccount === 'clear' ? (
                   <>

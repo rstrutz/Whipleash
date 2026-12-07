@@ -268,7 +268,7 @@ function emptyResult(status: SyncRunResult['status']): SyncRunResult {
 
 /**
  * Discards untouched local sample folders, songs, setlists, and sample-* media
- * blobs/meta when connecting to a non-empty cloud (Audit A7).
+ * blobs/meta when connecting to a non-empty cloud.
  */
 async function discardUntouchedSampleLibrary(
   database: WhipleashDB,
@@ -378,7 +378,7 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
         const remoteCloudIsNonEmpty =
           remoteFoldersFile !== null || remoteSetlistsFile !== null || songFiles.length > 0;
 
-        // 2. Untouched isSample Seed Guard (Audit A7) — works across BOTH Dropbox & Google Drive
+        // 2. Untouched isSample Seed Guard — works across both Dropbox & Google Drive
         if (remoteCloudIsNonEmpty) {
           const [localFoldersCheck, localSongsCheck, localSetlistsCheck, hasUserEdited] =
             await Promise.all([

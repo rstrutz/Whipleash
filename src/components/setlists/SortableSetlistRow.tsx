@@ -151,10 +151,8 @@ export function SortableSetlistRow({
         style={rowStyle}
         data-setlist-item-id={item.id}
         data-setlist-item-type="divider"
-        className={`flex min-h-[44px] items-center gap-1 rounded-lg border border-l-2 px-1 py-1 transition-opacity sm:gap-1.5 sm:px-1.5 ${
-          isDragging
-            ? 'opacity-35 border-accent border-l-accent bg-surface-2 text-ink-primary'
-            : 'border-border-strong border-l-accent bg-surface-2/80 text-ink-primary'
+        className={`flex min-h-[44px] items-center gap-1 bg-surface-2 px-1.5 py-1 text-ink-primary transition-opacity sm:gap-1.5 ${
+          isDragging ? 'opacity-35' : ''
         }`}
       >
         <button
@@ -191,7 +189,7 @@ export function SortableSetlistRow({
               }}
               aria-label="Section divider label"
               placeholder="Section label…"
-              className="min-h-[44px] w-full min-w-0 flex-1 rounded bg-canvas px-2 py-1 text-xs font-bold uppercase tracking-wide text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base sm:tracking-wider md:min-h-[28px] md:py-0.5"
+              className="min-h-[44px] w-full min-w-0 flex-1 rounded-md bg-canvas px-2 py-1 text-xs font-semibold uppercase tracking-wide text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base sm:tracking-wider md:min-h-[28px] md:py-0.5"
             />
           ) : (
             <button
@@ -203,7 +201,7 @@ export function SortableSetlistRow({
               }}
               title={`Rename section "${item.label}"`}
               aria-label={`Edit section divider label: ${item.label}`}
-              className="flex min-h-[44px] min-w-0 flex-1 items-center rounded px-1.5 py-1.5 text-left text-xs font-bold uppercase leading-snug tracking-wider text-ink-primary break-words transition-colors hover:bg-canvas/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent md:min-h-[28px] md:py-1"
+              className="flex min-h-[44px] min-w-0 flex-1 items-center rounded-md px-1.5 py-1.5 text-left text-xs font-semibold uppercase leading-snug tracking-wider text-ink-primary break-words transition-colors hover:bg-canvas/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent md:min-h-[28px] md:py-1"
             >
               <span className="min-w-0 break-words">{item.label}</span>
             </button>
@@ -212,7 +210,7 @@ export function SortableSetlistRow({
           {secLabelBits.length > 0 && (
             <span
               data-testid={`section-summary-${item.id}`}
-              className="inline-flex shrink-0 items-center rounded bg-canvas/90 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle sm:px-2"
+              className="inline-flex shrink-0 items-center px-1.5 text-[11px] font-medium text-ink-secondary tabular-nums"
             >
               <span className="sm:hidden">{compactSecBits.join(' · ')}</span>
               <span className="hidden sm:inline">{secLabelBits.join(' · ')}</span>
@@ -248,10 +246,8 @@ export function SortableSetlistRow({
         style={rowStyle}
         data-setlist-item-id={item.id}
         data-setlist-item-type={isBinned ? 'binned-song' : 'purged-song'}
-        className={`flex min-h-[48px] items-center gap-1.5 rounded-lg border px-1.5 py-1.5 ${
-          isDragging
-            ? 'opacity-35 border-accent bg-surface-2'
-            : 'border-border-subtle bg-surface-1/60'
+        className={`flex min-h-[48px] items-center gap-1.5 px-1.5 py-1.5 ${
+          isDragging ? 'opacity-35 bg-surface-2' : 'bg-surface-1/60'
         }`}
       >
         <button
@@ -272,8 +268,8 @@ export function SortableSetlistRow({
 
         <div className="flex min-w-0 flex-1 items-center gap-2 text-ink-secondary">
           <AlertCircle className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-          <span className="truncate text-[13px] italic">{displayLabel}</span>
-          <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+          <span className="truncate text-sm italic">{displayLabel}</span>
+          <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary">
             {isBinned ? 'In Bin' : 'Deleted'}
           </span>
         </div>
@@ -317,10 +313,8 @@ export function SortableSetlistRow({
       style={rowStyle}
       data-setlist-item-id={item.id}
       data-setlist-item-type="song"
-      className={`group rounded-lg border transition-colors ${
-        isDragging
-          ? 'opacity-35 border-accent bg-surface-2'
-          : 'border-border-subtle bg-surface-1 hover:border-border-strong hover:bg-surface-2/60'
+      className={`group transition-colors ${
+        isDragging ? 'opacity-35 bg-surface-2' : 'bg-surface-1 hover:bg-surface-2/60'
       }`}
     >
       <div className="flex min-h-[48px] items-center gap-1 px-1.5 py-1.5">
@@ -340,12 +334,12 @@ export function SortableSetlistRow({
           <GripVertical className="h-4 w-4" />
         </button>
 
-        {/* Main clickable open-song target (ZERO nested buttons inside) */}
+        {/* Main clickable open-song target (no nested buttons inside) */}
         <button
           type="button"
           data-testid={`setlist-song-open-${item.id}`}
           onClick={() => onOpenSong(song.id, item.id)}
-          className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 rounded px-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[38px]"
+          className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
         >
           <div className="flex min-w-0 items-center gap-2.5">
             {songNumber !== undefined && (
@@ -355,44 +349,43 @@ export function SortableSetlistRow({
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="truncate text-[13.5px] font-medium text-ink-primary group-hover:text-accent">
+                <span className="truncate text-sm font-medium text-ink-primary group-hover:text-accent">
                   {song.title}
                 </span>
                 {song.metadata.artist && (
-                  <span className="hidden truncate text-xs text-ink-secondary sm:inline">
+                  <span className="hidden truncate text-xs text-ink-secondary md:inline">
                     · {song.metadata.artist}
                   </span>
                 )}
               </div>
-              {song.metadata.artist && (
-                <p className="truncate text-[11px] text-ink-secondary sm:hidden">
-                  {song.metadata.artist}
+              {(song.metadata.artist || song.metadata.tuning) && (
+                <p className="truncate text-[11px] text-ink-secondary md:hidden">
+                  {[song.metadata.artist, song.metadata.tuning].filter(Boolean).join(' · ')}
                 </p>
               )}
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="hidden shrink-0 items-center gap-1.5 text-xs text-ink-secondary tabular-nums md:flex">
             {song.metadata.tuning && (
-              <span className="rounded bg-canvas px-1.5 py-0.5 text-[10.5px] font-medium text-ink-secondary ring-1 ring-border-subtle">
-                {song.metadata.tuning}
-              </span>
+              <span className="font-medium text-ink-secondary">{song.metadata.tuning}</span>
             )}
             {keyDisplay && (
-              <span className="hidden rounded bg-canvas px-1.5 py-0.5 text-[10.5px] text-ink-secondary ring-1 ring-border-subtle sm:inline">
+              <span>
+                {song.metadata.tuning ? '· ' : ''}
                 {keyDisplay}
               </span>
             )}
             {song.metadata.duration && (
-              <span className="hidden font-mono text-[10.5px] text-ink-muted tabular-nums md:inline">
+              <span className="text-ink-muted">
+                {song.metadata.tuning || keyDisplay ? '· ' : ''}
                 {song.metadata.duration}
               </span>
             )}
             {statusInfo && (
-              <span
-                className={`hidden rounded px-1.5 py-0.5 text-[10.5px] font-medium ring-1 lg:inline ${statusInfo.badgeClass}`}
-              >
-                {statusInfo.label}
+              <span className="hidden items-center gap-1 lg:inline-flex">
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusInfo.dotClass}`} />
+                <span className="text-[11px] font-medium text-ink-secondary">{statusInfo.label}</span>
               </span>
             )}
           </div>
@@ -410,9 +403,11 @@ export function SortableSetlistRow({
           aria-label={item.note ? `Edit gig cue for ${song.title}` : `Add gig cue for ${song.title}`}
           title={item.note ? 'Edit gig cue' : 'Add 1-line gig cue'}
           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-surface-2 md:h-8 md:w-8 ${
-            item.note || editingNote
+            editingNote
               ? 'text-accent'
-              : 'text-ink-muted hover:text-ink-primary'
+              : item.note
+                ? 'text-ink-secondary hover:text-ink-primary'
+                : 'text-ink-muted hover:text-ink-primary'
           }`}
         >
           <MessageSquare className="h-3.5 w-3.5" />
@@ -430,17 +425,19 @@ export function SortableSetlistRow({
         </button>
       </div>
 
-      {/* Full-width mobile gig cue below title/badge row (< sm), aligned nicely on sm+ */}
+      {/* Inline gig cue grouped directly with its song row (no divider between song & cue) */}
       {item.note && !editingNote && (
         <p
           data-testid={`setlist-item-cue-${item.id}`}
-          className="-mt-0.5 border-t border-border-subtle/50 px-3 py-1.5 text-[11.5px] font-medium leading-snug text-accent sm:mt-0 sm:border-t-0 sm:pb-2 sm:pl-[58px] sm:pr-4 sm:pt-0 sm:truncate"
+          className={`pb-2.5 pr-4 pt-0 text-xs font-normal leading-snug text-ink-secondary md:truncate md:pb-2 ${
+            songNumber !== undefined ? 'pl-22 md:pl-19' : 'pl-14 md:pl-11'
+          }`}
         >
           {item.note}
         </p>
       )}
 
-      {/* Inline 1-line synced gig cue editor (strictly outside any outer button) */}
+      {/* Inline 1-line synced gig cue editor (outside any outer button) */}
       {editingNote && (
         <form
           onSubmit={(e) => void handleSaveNote(e)}
@@ -458,7 +455,7 @@ export function SortableSetlistRow({
             data-testid={`setlist-item-note-input-${item.id}`}
             className="min-h-[44px] min-w-0 flex-1 rounded-md border border-border-subtle bg-surface-1 px-2.5 py-1 text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[32px]"
           />
-          <span className="hidden shrink-0 font-mono text-[10px] text-ink-muted tabular-nums sm:inline">
+          <span className="hidden shrink-0 font-mono text-[11px] text-ink-muted tabular-nums sm:inline">
             {noteDraft.trim().length}/{MAX_SETLIST_NOTE_CHARS}
           </span>
           <button

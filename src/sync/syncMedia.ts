@@ -141,7 +141,7 @@ export async function uploadLocalMedia(
 
 /**
  * Sequential remote media caching pass:
- * - ZERO `db.mediaBlobs.toArray()` (uses `primaryKeys()` only — Audit A1).
+ * - Never calls `db.mediaBlobs.toArray()` (uses `primaryKeys()` only).
  * - Honors `syncKV['mediaCacheMode']`:
  *   - `'auto'` (default): caches remote media <= 25 MB; marks > 25 MB as `'remote-only'`.
  *   - `'on-demand'`: marks non-cover remote media as `'remote-only'`.

@@ -48,7 +48,7 @@ export function pruneCollapsedBlockIds(blockIds: Iterable<string>): number {
 }
 
 /**
- * Persists block collapse state STRICTLY in localStorage (NEVER in Dexie)
+ * Persists block collapse state in localStorage only (never in Dexie)
  * so collapsing/expanding blocks mid-rehearsal never flips song.localDirty.
  */
 export function useCollapsedBlocks() {

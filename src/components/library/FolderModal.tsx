@@ -68,7 +68,7 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px]"
           >
             Cancel
           </button>
@@ -76,7 +76,7 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
             type="submit"
             form="folder-modal-form"
             disabled={!name.trim() || saving}
-            className="min-h-[44px] rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[34px]"
+            className="min-h-[44px] rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px]"
           >
             {saving ? 'Saving…' : folder ? 'Save Changes' : 'Create Folder'}
           </button>
@@ -122,7 +122,7 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
                   aria-pressed={selected}
                   aria-label={label}
                   title={label}
-                  className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] font-medium transition-colors md:min-h-[42px] ${
+                  className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-medium transition-colors md:min-h-[42px] ${
                     selected
                       ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                       : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
@@ -197,7 +197,7 @@ export function DeleteFolderModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[34px]"
+            className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px]"
           >
             Cancel
           </button>
@@ -205,7 +205,7 @@ export function DeleteFolderModal({
             type="button"
             onClick={() => void handleConfirm()}
             disabled={deleting}
-            className="min-h-[44px] rounded-md bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50 md:min-h-[34px]"
+            className="min-h-[44px] rounded-md bg-danger-bg px-3.5 py-1.5 text-xs font-semibold text-danger-fg transition-colors hover:bg-danger-bg-hover disabled:opacity-50 md:min-h-[32px]"
           >
             {deleting ? 'Moving to Bin…' : 'Move Folder to Bin'}
           </button>
