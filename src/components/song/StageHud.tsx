@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsDown,
   Eye,
   EyeOff,
   Footprints,
@@ -11,6 +12,7 @@ import {
   Monitor,
   Moon,
   Music2,
+  Pause,
   Search,
   SkipForward,
   Sun,
@@ -21,10 +23,12 @@ import { useMusicPrefs } from '../../context/MusicPrefsContext';
 import { useOverlay } from '../../context/OverlayContext';
 import { useSongTranspose } from '../../context/SongTransposeContext';
 import { useTheme } from '../../context/ThemeContext';
+import type { AutoScrollController } from '../../hooks/useAutoScroll';
 import type { TraversalNeighbor, TraversalState } from '../../utils/traversal';
 import type { StagePedalMode } from '../../utils/stagePrefs';
 import { useWakeLockStatus, wakeLockController, type WakeLockStatus } from '../../utils/wakeLock';
 import { Modal } from '../ui/Modal';
+import { AutoScrollControls } from './AutoScrollControls';
 import { SongMetronomeSlot } from './SongMetronomeSlot';
 import { SongTransposeControls, SongTransposeTrigger } from './SongTransposeBar';
 
@@ -44,6 +48,9 @@ interface StageHudProps {
   onOpenMetronomeOptions: () => void;
   onCloseMetronomeOptions: () => void;
   onRequestSetTempo: () => void;
+  autoScroll: AutoScrollController;
+  mobileScrollBarOpen: boolean;
+  onToggleMobileAutoScroll: () => void;
 }
 
 const TEXT_SCALE_SHORT: Record<string, string> = {
@@ -121,6 +128,9 @@ export function StageHud({
   onOpenMetronomeOptions,
   onCloseMetronomeOptions,
   onRequestSetTempo,
+  autoScroll,
+  mobileScrollBarOpen,
+  onToggleMobileAutoScroll,
 }: StageHudProps) {
   const { theme, toggleTheme } = useTheme();
   const { openQuickSearch } = useOverlay();
@@ -247,7 +257,7 @@ export function StageHud({
                 <span
                   data-testid="stage-hud-cue"
                   title={activeGigCue}
-                  className="max-w-[240px] truncate rounded-md bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent ring-1 ring-accent-border"
+                  className="max-w-[260px] truncate rounded-md bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent ring-1 ring-accent-border xl:max-w-[320px]"
                 >
                   {activeGigCue}
                 </span>
@@ -255,8 +265,14 @@ export function StageHud({
             </div>
           </div>
 
-          {/* Right: Crisp Arm's-Length BPM/Metronome + Transpose + Pedal + Wake Lock + Theme + Hide + Prev/Next */}
+          {/* Right: Auto-Scroll + BPM/Metronome + Transpose + Pedal + Wake Lock + Theme + Hide + Prev/Next */}
           <div className="flex shrink-0 items-center gap-1.5">
+            <AutoScrollControls
+              controller={autoScroll}
+              variant="hud"
+              testIdPrefix="stage-autoscroll"
+            />
+
             <SongMetronomeSlot
               song={song}
               isDesktop
@@ -278,15 +294,15 @@ export function StageHud({
               onClick={onTogglePedalMode}
               title={
                 pedalMode === 'scroll'
-                  ? 'Pedal Mode: Scroll page (click to switch to Song Next/Prev)'
-                  : 'Pedal Mode: Song Next/Prev (click to switch to Scroll page)'
+                  ? 'Pedal Mode: Page turn (click to switch to Song Next/Prev)'
+                  : 'Pedal Mode: Song Next/Prev (click to switch to Page turn)'
               }
-              aria-label={`Pedal mode: ${pedalMode === 'scroll' ? 'Scroll' : 'Song'}`}
+              aria-label={`Pedal mode: ${pedalMode === 'scroll' ? 'Page' : 'Song'}`}
               className="inline-flex h-8 items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover"
             >
-              <Footprints className="h-3.5 w-3.5 text-accent" />
-              <span className="hidden lg:inline">
-                {pedalMode === 'scroll' ? 'Scroll' : 'Song'}
+              <Footprints className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
+              <span className="hidden xl:inline">
+                {pedalMode === 'scroll' ? 'Page' : 'Song'}
               </span>
             </button>
 
@@ -303,7 +319,7 @@ export function StageHud({
               disabled={!wakeMeta.canRetry}
               title={wakeMeta.title}
               aria-label={wakeMeta.label}
-              className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors disabled:cursor-default ${
+              className={`inline-flex h-8 w-8 items-center justify-center gap-1 rounded-md border text-[11px] font-semibold transition-colors disabled:cursor-default 2xl:w-auto 2xl:px-2 ${
                 wakeMeta.active
                   ? 'border-accent-border bg-accent-soft text-accent'
                   : wakeLock.status === 'unsupported'
@@ -316,7 +332,7 @@ export function StageHud({
               ) : (
                 <Monitor className="h-3.5 w-3.5 shrink-0" />
               )}
-              <span className="hidden xl:inline">{wakeMeta.shortLabel}</span>
+              <span className="hidden 2xl:inline">{wakeMeta.shortLabel}</span>
             </button>
 
             <button
@@ -450,6 +466,42 @@ export function StageHud({
               ) : null}
             </div>
             <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" />
+          </button>
+
+          {/* 1-Tap 44x44px Auto-Scroll Trigger */}
+          <button
+            type="button"
+            data-testid="stage-mobile-autoscroll-btn"
+            disabled={!autoScroll.canScroll}
+            aria-pressed={autoScroll.isRunning}
+            aria-label={
+              !autoScroll.canScroll
+                ? 'Auto-scroll unavailable, fits view'
+                : autoScroll.isRunning
+                  ? 'Pause auto-scroll'
+                  : 'Start auto-scroll'
+            }
+            title={
+              !autoScroll.canScroll
+                ? 'Fits view (no scrolling needed)'
+                : autoScroll.isRunning
+                  ? 'Pause auto-scroll'
+                  : 'Start auto-scroll'
+            }
+            onClick={onToggleMobileAutoScroll}
+            className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35 ${
+              autoScroll.isRunning
+                ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                : mobileScrollBarOpen
+                  ? 'bg-surface-2 text-ink-primary'
+                  : 'text-ink-secondary hover:bg-surface-2 hover:text-ink-primary'
+            }`}
+          >
+            {autoScroll.isRunning ? (
+              <Pause className="h-4 w-4 fill-current" />
+            ) : (
+              <ChevronsDown className="h-5 w-5" />
+            )}
           </button>
 
           {/* Cluster 3: Flush 44x44px Prev / Next Pair (88px total) */}
@@ -621,6 +673,13 @@ export function StageHud({
               )}
             </div>
 
+            {/* Smart Duration-Estimated Auto-Scroll Row */}
+            <AutoScrollControls
+              controller={autoScroll}
+              variant="sheet"
+              testIdPrefix="stage-autoscroll"
+            />
+
             {/* Pedal Mode Selector */}
             <button
               type="button"
@@ -646,7 +705,7 @@ export function StageHud({
                 </span>
               </span>
               <span className="rounded-md bg-accent-soft px-2 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border">
-                {pedalMode === 'scroll' ? 'Scroll' : 'Song'}
+                {pedalMode === 'scroll' ? 'Page' : 'Song'}
               </span>
             </button>
 

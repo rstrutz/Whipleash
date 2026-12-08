@@ -230,6 +230,76 @@ html.theme-switching *::after {
   }
 }
 
+/* Theme-aware studio mixer fader track & thumb (strong contrast in Outdoor Light & Dark Studio) */
+.studio-mix-slider {
+  --slider-fill: 0%;
+  --slider-active-color: var(--accent-bg);
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+.studio-mix-slider[data-muted="true"] {
+  --slider-active-color: var(--text-muted);
+}
+
+.studio-mix-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--slider-active-color) 0%,
+    var(--slider-active-color) var(--slider-fill),
+    var(--border-strong) var(--slider-fill),
+    var(--border-strong) 100%
+  );
+}
+
+.studio-mix-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 9999px;
+  background: var(--slider-active-color);
+  border: 2px solid var(--bg-base);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.studio-mix-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--border-strong);
+}
+
+.studio-mix-slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--slider-active-color);
+}
+
+.studio-mix-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--slider-active-color);
+  border: 2px solid var(--bg-base);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.studio-mix-slider:focus-visible {
+  outline: none;
+}
+
+.studio-mix-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--accent-text);
+}
+
+.studio-mix-slider:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 2px var(--accent-text);
+}
+
 /* Dark Studio opt-in Night Paper mode for PDF sheet music (native white in Outdoor Light) */
 [data-theme="dark"] .pdf-night-paper canvas {
   filter: invert(0.92) hue-rotate(180deg) contrast(0.95);

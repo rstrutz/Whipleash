@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -11,17 +12,33 @@ import {
   Columns2,
   Rows2,
 } from 'lucide-react';
-import type { Song, SongBlock } from '../../db/schema';
+import { isUnknownSongBlock, type Song, type SongBlock } from '../../db/schema';
 import {
   useRegisterDualSplitPaneB,
   useRegisterPopOutFullscreen,
   useRegisterSideReader,
 } from '../../context/OverlayContext';
+import { useAutoScroll } from '../../hooks/useAutoScroll';
 import { useIsLandscape } from '../../hooks/useMediaQuery';
 import type { BlockReaderState } from '../../types/readerState';
+import {
+  AUTO_SCROLL_DEFAULT_MULTIPLIER,
+  clampAutoScrollMultiplier,
+} from '../../utils/autoScroll';
 import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 import { getElementDisplayTitle, getElementMeta } from '../../config/elementMeta';
+import { AutoScrollControls } from './AutoScrollControls';
 import { ElementRenderer } from './ElementRenderer';
+
+const AUTO_SCROLLABLE_BLOCK_TYPES = new Set([
+  'lyrics',
+  'chords',
+  'tab',
+  'notes',
+  'pdf',
+  'score',
+  'file',
+]);
 
 export type PopOutMode = 'closed' | 'side' | 'fullscreen' | 'dual';
 
@@ -38,6 +55,8 @@ interface UniversalPopOutProps {
   state: PopOutState;
   isDesktop: boolean;
   readOnly?: boolean;
+  stageModeActive?: boolean;
+  pedalYieldToken?: number;
   stageTopOffsetPx?: number;
   rootRef?: RefObject<HTMLDivElement | null>;
   splitRatio: number;
@@ -68,6 +87,8 @@ interface PopOutPaneProps {
   isVerticalSplit: boolean;
   canSplit: boolean;
   readOnly: boolean;
+  stageModeActive: boolean;
+  pedalYieldToken: number;
   availableBlocks: SongBlock[];
   onSwitchBlock: (blockId: string) => void;
   onOpenDualWith: (blockId: string) => void;
@@ -94,6 +115,8 @@ function PopOutPane({
   isVerticalSplit,
   canSplit,
   readOnly,
+  stageModeActive,
+  pedalYieldToken,
   availableBlocks,
   onSwitchBlock,
   onOpenDualWith,
@@ -109,9 +132,72 @@ function PopOutPane({
   style,
 }: PopOutPaneProps) {
   const [headerSlotEl, setHeaderSlotEl] = useState<HTMLDivElement | null>(null);
+  const paneRootRef = useRef<HTMLDivElement>(null);
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
+  const onReaderStateChangeRef = useRef(onReaderStateChange);
+  onReaderStateChangeRef.current = onReaderStateChange;
+  const restoredBodyScrollRef = useRef(false);
+
+  const [autoScrollMultiplier, setAutoScrollMultiplier] = useState<number>(() =>
+    clampAutoScrollMultiplier(
+      initialReaderState?.autoScrollMultiplier ?? AUTO_SCROLL_DEFAULT_MULTIPLIER,
+    ),
+  );
+
   const meta = getElementMeta(block);
   const Icon = meta.Icon;
   const title = getElementDisplayTitle(block);
+  const isFullBleedCanvas = block.type === 'pdf' || block.type === 'score';
+  const supportsAutoScroll =
+    !isUnknownSongBlock(block) && AUTO_SCROLLABLE_BLOCK_TYPES.has(block.type);
+
+  // Restore saved pane scrollTop for non-full-bleed charts on re-pop-out
+  useEffect(() => {
+    if (isFullBleedCanvas || restoredBodyScrollRef.current) return;
+    const saved = initialReaderState?.scrollTop;
+    const el = bodyScrollRef.current;
+    if (el && typeof saved === 'number' && saved > 0) {
+      el.scrollTop = saved;
+    }
+    restoredBodyScrollRef.current = true;
+  }, [isFullBleedCanvas, initialReaderState?.scrollTop]);
+
+  const handleMultiplierChange = useCallback((next: number) => {
+    const clamped = clampAutoScrollMultiplier(next);
+    setAutoScrollMultiplier(clamped);
+    onReaderStateChangeRef.current({ autoScrollMultiplier: clamped });
+  }, []);
+
+  const getPaneScrollElement = useCallback((): HTMLElement | null => {
+    if (!isFullBleedCanvas) {
+      return bodyScrollRef.current;
+    }
+    return (
+      paneRootRef.current?.querySelector<HTMLElement>('[data-stage-scroll-surface="true"]') ?? null
+    );
+  }, [isFullBleedCanvas]);
+
+  const getPaneObserveRoot = useCallback(() => paneRootRef.current, []);
+
+  const autoScroll = useAutoScroll({
+    enabled: supportsAutoScroll,
+    duration: song.metadata.duration,
+    getScrollElement: getPaneScrollElement,
+    getObserveRoot: getPaneObserveRoot,
+    multiplier: autoScrollMultiplier,
+    onMultiplierChange: handleMultiplierChange,
+    stageModeActive,
+    resetKey: `${song.id}:${block.id}`,
+  });
+
+  // Deterministic yield when a Stage Mode Bluetooth foot pedal fires
+  const lastPedalYieldRef = useRef(pedalYieldToken);
+  useEffect(() => {
+    if (pedalYieldToken !== lastPedalYieldRef.current) {
+      lastPedalYieldRef.current = pedalYieldToken;
+      autoScroll.yieldToManualInput();
+    }
+  }, [pedalYieldToken, autoScroll]);
 
   const splitCandidateItems: DropdownMenuItem[] = availableBlocks
     .filter((b) => b.id !== block.id)
@@ -142,11 +228,11 @@ function PopOutPane({
       };
     });
 
-  const isFullBleedCanvas = block.type === 'pdf' || block.type === 'score';
   const paneSurfaceKey = paneRole === 'paneB' ? 'popout-secondary' : 'popout-primary';
 
   return (
     <div
+      ref={paneRootRef}
       data-testid={`popout-pane-${paneRole}`}
       data-popout-block-id={block.id}
       style={style}
@@ -286,7 +372,15 @@ function PopOutPane({
 
       {/* Pane Body */}
       <div
+        ref={isFullBleedCanvas ? undefined : bodyScrollRef}
         data-stage-scroll-surface={isFullBleedCanvas ? undefined : 'true'}
+        onScroll={
+          isFullBleedCanvas
+            ? undefined
+            : (e) => {
+                onReaderStateChangeRef.current({ scrollTop: e.currentTarget.scrollTop });
+              }
+        }
         className={
           isFullBleedCanvas
             ? 'print-flow-root flex min-h-0 flex-1 flex-col overflow-hidden'
@@ -303,6 +397,14 @@ function PopOutPane({
           onReaderStateChange={onReaderStateChange}
         />
       </div>
+
+      {supportsAutoScroll && (
+        <AutoScrollControls
+          controller={autoScroll}
+          variant="rail"
+          testIdPrefix={`popout-${paneRole}-autoscroll`}
+        />
+      )}
     </div>
   );
 }
@@ -321,6 +423,8 @@ export function UniversalPopOut({
   state,
   isDesktop,
   readOnly = false,
+  stageModeActive = false,
+  pedalYieldToken = 0,
   stageTopOffsetPx = 0,
   rootRef,
   splitRatio,
@@ -487,6 +591,8 @@ export function UniversalPopOut({
         isVerticalSplit={isVerticalSplit}
         canSplit={canSplit}
         readOnly={readOnly}
+        stageModeActive={stageModeActive}
+        pedalYieldToken={pedalYieldToken}
         availableBlocks={song.blocks}
         onSwitchBlock={onSelectPrimary}
         onOpenDualWith={onSelectSecondary}
@@ -557,6 +663,8 @@ export function UniversalPopOut({
             isVerticalSplit={isVerticalSplit}
             canSplit={canSplit}
             readOnly={readOnly}
+            stageModeActive={stageModeActive}
+            pedalYieldToken={pedalYieldToken}
             availableBlocks={song.blocks}
             onSwitchBlock={onSelectSecondary}
             onOpenDualWith={onSelectSecondary}

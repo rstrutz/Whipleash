@@ -8,7 +8,7 @@ import {
   type BeatAccentTier,
   type ParsedTimeSignature,
 } from '../music/metronomeMeter';
-import { audioCoordinator } from './audioCoordinator';
+import { audioCoordinator, ensurePlaybackAudioSession } from './audioCoordinator';
 import {
   readMetronomePrefs,
   sanitizeMetronomePrefs,
@@ -47,20 +47,6 @@ function getAudioContextConstructor(): ExtendedAudioContextCtor | null {
   if (typeof window === 'undefined') return null;
   const w = window as Window & { webkitAudioContext?: ExtendedAudioContextCtor };
   return window.AudioContext ?? w.webkitAudioContext ?? null;
-}
-
-function configureIosPlaybackAudioSession(): void {
-  if (typeof navigator === 'undefined') return;
-  try {
-    const nav = navigator as Navigator & {
-      audioSession?: { type: string };
-    };
-    if (nav.audioSession && 'type' in nav.audioSession) {
-      nav.audioSession.type = 'playback';
-    }
-  } catch {
-    // Ignore unsupported or read-only audioSession implementations
-  }
 }
 
 /**
@@ -278,7 +264,7 @@ class MetronomeEngine {
     const Ctor = getAudioContextConstructor();
     if (!Ctor) return null;
 
-    configureIosPlaybackAudioSession();
+    ensurePlaybackAudioSession();
     const ctx = new Ctor();
     ctx.onstatechange = () => {
       const state = ctx.state as AudioContextState | 'interrupted';
@@ -390,7 +376,7 @@ class MetronomeEngine {
     this.meter = parseTimeSignature(timeSignature ?? this.meter.label);
     this.interrupted = false;
 
-    configureIosPlaybackAudioSession();
+    ensurePlaybackAudioSession();
     const ctx = this.ensureAudioContext();
     if (!ctx) {
       this.stop(false);

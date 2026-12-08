@@ -8,13 +8,18 @@ import {
 describe('changelogParser (zero-dependency CHANGELOG.md parser)', () => {
   it('parses the real repository CHANGELOG.md accurately', () => {
     const releases = getAppChangelogReleases();
-    expect(releases.length).toBeGreaterThanOrEqual(2);
+    expect(releases.length).toBeGreaterThanOrEqual(3);
 
     const latest = releases[0];
-    expect(latest.version).toBe('2.0.1');
-    expect(latest.date).toBe('2026-12-07');
-    expect(latest.bullets.length).toBeGreaterThanOrEqual(3);
-    expect(latest.bullets[0]).toContain('Public-Domain Sample Pack');
+    expect(latest.version).toBe('2.0.2');
+    expect(latest.date).toBe('2026-12-08');
+    expect(latest.bullets.length).toBeGreaterThanOrEqual(4);
+    expect(latest.bullets[0]).toContain('Smart Auto-Scroll');
+
+    const v201 = releases.find((r) => r.version === '2.0.1');
+    expect(v201).toBeDefined();
+    expect(v201?.date).toBe('2026-12-07');
+    expect(v201?.bullets[0]).toContain('Public-Domain Sample Pack');
 
     const v200 = releases.find((r) => r.version === '2.0.0');
     expect(v200).toBeDefined();

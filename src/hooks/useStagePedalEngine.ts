@@ -20,6 +20,7 @@ interface UseStagePedalEngineOptions {
   popOutRootRef: RefObject<HTMLDivElement | null>;
   onPrevSong: () => void;
   onNextSong: () => void;
+  onPedalAction?: () => void;
 }
 
 function isSeparatorTarget(target: EventTarget | null): boolean {
@@ -41,6 +42,7 @@ export function useStagePedalEngine({
   popOutRootRef,
   onPrevSong,
   onNextSong,
+  onPedalAction,
 }: UseStagePedalEngineOptions): void {
   const { hasOpenLayer1 } = useOverlay();
 
@@ -52,6 +54,7 @@ export function useStagePedalEngine({
     hasOpenLayer1,
     onPrevSong,
     onNextSong,
+    onPedalAction,
   });
   stateRef.current = {
     stageModeActive,
@@ -61,6 +64,7 @@ export function useStagePedalEngine({
     hasOpenLayer1,
     onPrevSong,
     onNextSong,
+    onPedalAction,
   };
 
   useEffect(() => {
@@ -85,6 +89,7 @@ export function useStagePedalEngine({
 
       e.preventDefault();
       e.stopPropagation();
+      cur.onPedalAction?.();
 
       if (action.mode === 'song') {
         if (action.direction === 'prev') {

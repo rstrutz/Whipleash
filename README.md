@@ -13,16 +13,16 @@
 Whipleash keeps lyrics, chord charts, ASCII tabs, Guitar Pro and MusicXML scores, PDFs, backing tracks, and rehearsal notes together in one place for every song. Everything saves directly on your device so charts, audio loops, and metronome clicks work without an internet connection at practice or on stage. Connect your own Dropbox or Google Drive account whenever you want to sync across phones, tablets, and laptops, or share songs and setlists as `.whipleash.zip` files.
 
 <p align="center">
-  <img src="docs/media/demo.gif" alt="Whipleash v2.0.1 walkthrough showing sample songs, transposition, Side Reader, Outdoor Light score engraving, setlists, and settings" width="840" />
+  <img src="docs/media/demo.gif" alt="Whipleash v2.0.2 walkthrough showing sample songs, transposition, Side Reader, Outdoor Light score engraving, setlists, and settings" width="840" />
 </p>
 
 ## Features
 
 - **Modular Song Workspace:** Build each song from typed elements in any order: ChordPro lyrics with inline chords, structured chord charts with a touch-friendly chromatic pad, monospace ASCII tabs, Guitar Pro (`.gp`, `.gp3` to `.gp5`, `.gpx`) and MusicXML (`.mxl`, `.musicxml`) scores, multi-page PDFs (with optional Night Paper invert in Dark Studio), practice audio tracks, Markdown notes, YouTube reference links, and image or file attachments.
-- **Transpose, Capo & Notation:** Shift ChordPro lyrics, chord charts, song key, and starting note together by semitone, preview capo shapes without modifying stored charts, adjust chart text size (`S` to `XL`), and switch between International (`B / Bb`) and European (`H / B`) chord spelling.
-- **Practice Audio, Scores & Metronome:** Slow down backing tracks (`0.5x` to `1.25x`) with pitch lock and saved A-B loops, play back Guitar Pro and MusicXML tracks with track switching, mute/solo, view filters (`Tab`, `Tab+Std`, `Std`), speed control, and bar looping, and run a built-in metronome (`30` to `300` BPM) with tap tempo and meter accents.
-- **Side Reader & Dual Split:** Pin any song element to a resizable Side Reader, open two elements side-by-side in Dual Split, swap panes without interrupting playback, or expand to full screen.
-- **Setlists, Stage Mode & Print:** Organize reorderable setlists with section dividers, per-song gig cues, tuning-change alerts, and runtime estimates. Switch to read-only Stage Mode with screen-awake support, Bluetooth foot-pedal paging (`PageUp/PageDown`, Left/Right, Up/Down in Scroll or Prev/Next Song mode), Dark Studio and Outdoor Light themes, and black-and-white print gig sheets.
+- **Transpose, Capo & Notation:** Shift ChordPro lyrics, chord charts, song key, starting note, and ending note together by semitone, preview capo shapes without modifying stored charts, adjust chart text size (`S` to `XL`), and switch between International (`B / Bb`) and European (`H / B`) chord spelling.
+- **Practice Audio, Scores & Metronome:** Slow down backing tracks (`0.5x` to `1.25x`) with pitch lock and saved A-B loops, play back Guitar Pro and MusicXML tracks with Master Volume, per-instrument track mixing (`0%` to `200%`), track switching, mute/solo, view filters (`Tab`, `Tab+Std`, `Std`), speed control, and bar looping, and run a built-in metronome (`30` to `300` BPM) with tap tempo, meter accents, and iOS silent-mode playback support.
+- **Side Reader, Dual Split & Auto-Scroll:** Pin any song element to a resizable Side Reader, open two elements side-by-side in Dual Split, swap panes without interrupting playback, expand to full screen, and run duration-estimated auto-scroll (`0.5x` to `2.0x`) that yields immediately to manual touch, wheel, keyboard, or foot-pedal input.
+- **Setlists, Stage Mode & Print:** Organize reorderable setlists with section dividers, per-song gig cues, tuning-change alerts, and runtime estimates. Switch to read-only Stage Mode with screen-awake support, smart auto-scroll, Bluetooth foot-pedal paging (`PageUp/PageDown`, Left/Right, Up/Down in Scroll or Prev/Next Song mode), Dark Studio and Outdoor Light themes, and black-and-white print gig sheets.
 - **Offline Storage, Cloud Sync & Sharing:** Your library lives on your device with a 30-item recoverable Bin, full `.zip` backup and restore, portable `.whipleash.zip` share bundles for bandmates, and optional direct sync with Dropbox or Google Drive.
 
 ## Screenshots

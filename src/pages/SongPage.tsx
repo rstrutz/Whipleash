@@ -56,6 +56,7 @@ import {
 import { SongAudioPoolProvider } from '../context/SongAudioPoolContext';
 import { SongTransposeProvider, useSongTranspose } from '../context/SongTransposeContext';
 import { isTypingTarget } from '../config/shortcuts';
+import { useAutoScroll } from '../hooks/useAutoScroll';
 import { useCollapsedBlocks } from '../hooks/useCollapsedBlocks';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../hooks/useMediaObjectUrl';
@@ -63,6 +64,7 @@ import { useShortcuts } from '../hooks/useShortcuts';
 import { useSidebarState } from '../hooks/useSidebarState';
 import { useStagePedalEngine } from '../hooks/useStagePedalEngine';
 import type { BlockReaderState } from '../types/readerState';
+import { AUTO_SCROLL_DEFAULT_MULTIPLIER } from '../utils/autoScroll';
 import {
   audioCoordinator,
   resolveSpacePlaybackAction,
@@ -90,6 +92,7 @@ import { Modal } from '../components/ui/Modal';
 import { AudioLoopUndoToast } from '../components/blocks/AudioSavedLoopsBar';
 import { BlockStack } from '../components/blocks/BlockStack';
 import { AddSongToSetlistModal } from '../components/setlists/AddSongToSetlistModal';
+import { AutoScrollControls } from '../components/song/AutoScrollControls';
 import { MobileMetronomeOptionsSheet } from '../components/song/MetronomeOptionsPanel';
 import { ResizableSongSidebar } from '../components/song/ResizableSongSidebar';
 import { SetSongTempoModal } from '../components/song/SetSongTempoModal';
@@ -226,6 +229,11 @@ export function SongPage() {
   // Stage Mode UI state (in-place zero-remount)
   const [stageHudHidden, setStageHudHidden] = useState(false);
   const [pedalMode, setPedalMode] = useState<StagePedalMode>(readStagePedalMode);
+  const [stageAutoScrollMultiplier, setStageAutoScrollMultiplier] = useState<number>(
+    AUTO_SCROLL_DEFAULT_MULTIPLIER,
+  );
+  const [mobileStageScrollBarOpen, setMobileStageScrollBarOpen] = useState(false);
+  const [pedalYieldToken, setPedalYieldToken] = useState(0);
 
   const {
     activeFolderId,
@@ -319,6 +327,8 @@ export function SongPage() {
     setMobileMoreSheetOpen(false);
     setSetTempoModalOpen(false);
     setMetronomeOptionsOpen(false);
+    setStageAutoScrollMultiplier(AUTO_SCROLL_DEFAULT_MULTIPLIER);
+    setMobileStageScrollBarOpen(false);
     lastInteractedBlockIdRef.current = null;
     lastMediaTargetIdRef.current = null;
     readerStateMapRef.current.clear();
@@ -407,6 +417,7 @@ export function SongPage() {
     setStageModeActive(false);
     setSetTempoModalOpen(false);
     setMetronomeOptionsOpen(false);
+    setMobileStageScrollBarOpen(false);
     if (song) {
       metronomeEngine.syncSongTempo(song.metadata.bpm, song.metadata.timeSignature);
     }
@@ -781,29 +792,64 @@ export function SongPage() {
     return first && first.type === 'song' && first.note ? first.note : undefined;
   }, [activeSetlist, id, activeItemId]);
 
+  const isDesktopNonFullscreenDual =
+    isDesktop && popOut.mode === 'dual' && !popOut.isFullscreen;
+  const isPopOutFullscreenOverlay =
+    popOut.mode !== 'closed' && (popOut.isFullscreen || !isDesktop);
+  const mainStageAutoScrollEnabled =
+    stageModeActive && !isDesktopNonFullscreenDual && !isPopOutFullscreenOverlay;
+
+  const getMainScrollElement = useCallback(() => mainScrollRef.current, []);
+
+  const stageAutoScroll = useAutoScroll({
+    enabled: mainStageAutoScrollEnabled,
+    duration: song?.metadata.duration,
+    getScrollElement: getMainScrollElement,
+    multiplier: stageAutoScrollMultiplier,
+    onMultiplierChange: setStageAutoScrollMultiplier,
+    stageModeActive,
+    resetKey: `${id ?? ''}:${activeItemId ?? ''}`,
+  });
+
   const navigateBack = useCallback(() => {
     flushTitle();
     audioCoordinator.stopAll();
     wakeLockController.release();
+    stageAutoScroll.pause();
+    setStageAutoScrollMultiplier(AUTO_SCROLL_DEFAULT_MULTIPLIER);
+    setMobileStageScrollBarOpen(false);
     setStageHudHidden(false);
     setStageModeActive(false);
     setPopOut(INITIAL_POPOUT_STATE);
     setAutoCollapsedByPopOut(false);
     navigate(traversal?.backTo ?? '/library');
-  }, [flushTitle, navigate, traversal, setStageModeActive]);
+  }, [flushTitle, navigate, traversal, setStageModeActive, stageAutoScroll]);
 
   const navigateToNeighbor = useCallback(
     (neighbor: TraversalNeighbor | null | undefined) => {
       if (!neighbor) return;
       flushTitle();
       audioCoordinator.pauseChannel('media');
+      stageAutoScroll.pause();
+      setStageAutoScrollMultiplier(AUTO_SCROLL_DEFAULT_MULTIPLIER);
+      setMobileStageScrollBarOpen(false);
       setPopOut(INITIAL_POPOUT_STATE);
       setAutoCollapsedByPopOut(false);
       lastInteractedSurfaceRef.current = 'main';
       navigate(neighbor.to);
     },
-    [flushTitle, navigate],
+    [flushTitle, navigate, stageAutoScroll],
   );
+
+  const handleToggleMobileStageAutoScroll = useCallback(() => {
+    setMobileStageScrollBarOpen(true);
+    stageAutoScroll.toggle();
+  }, [stageAutoScroll]);
+
+  const handlePedalYieldAutoScroll = useCallback(() => {
+    stageAutoScroll.yieldToManualInput();
+    setPedalYieldToken((prev) => prev + 1);
+  }, [stageAutoScroll]);
 
   // 3-Profile Bluetooth Pedal Engine (active inside Stage Mode)
   useStagePedalEngine({
@@ -816,6 +862,7 @@ export function SongPage() {
     popOutRootRef,
     onPrevSong: () => navigateToNeighbor(traversal?.prev),
     onNextSong: () => navigateToNeighbor(traversal?.next),
+    onPedalAction: handlePedalYieldAutoScroll,
   });
 
   // Shortcut `M`: Toggle Song-Native Metronome (or open SetSongTempoModal if BPM unset)
@@ -1305,9 +1352,6 @@ export function SongPage() {
       ]
     : [];
 
-  const isDesktopNonFullscreenDual =
-    isDesktop && popOut.mode === 'dual' && !popOut.isFullscreen;
-
   const stageTopOffsetPx =
     stageModeActive && !stageHudHidden ? (isDesktop ? 48 : 52) : 0;
 
@@ -1414,6 +1458,9 @@ export function SongPage() {
                 onOpenMetronomeOptions={() => setMetronomeOptionsOpen(true)}
                 onCloseMetronomeOptions={() => setMetronomeOptionsOpen(false)}
                 onRequestSetTempo={() => setSetTempoModalOpen(true)}
+                autoScroll={stageAutoScroll}
+                mobileScrollBarOpen={mobileStageScrollBarOpen}
+                onToggleMobileAutoScroll={handleToggleMobileStageAutoScroll}
               />
             ) : isDesktop ? (
               <header
@@ -1855,6 +1902,8 @@ export function SongPage() {
                 state={popOut}
                 isDesktop={isDesktop}
                 readOnly={stageModeActive}
+                stageModeActive={stageModeActive}
+                pedalYieldToken={pedalYieldToken}
                 stageTopOffsetPx={stageTopOffsetPx}
                 rootRef={popOutRootRef}
                 splitRatio={splitRatio}
@@ -1876,6 +1925,23 @@ export function SongPage() {
                 updateReaderState={updateReaderState}
               />
             </div>
+
+            {stageModeActive &&
+              !isDesktop &&
+              !stageHudHidden &&
+              mobileStageScrollBarOpen &&
+              popOut.mode === 'closed' && (
+                <AutoScrollControls
+                  controller={stageAutoScroll}
+                  variant="rail"
+                  testIdPrefix="stage-mobile-autoscroll"
+                  safeAreaBottom
+                  onDismiss={() => {
+                    stageAutoScroll.pause();
+                    setMobileStageScrollBarOpen(false);
+                  }}
+                />
+              )}
 
             {/* Conditionally Mounted Mobile Info Bottom Sheet */}
             {mobileInfoSheetOpen && (

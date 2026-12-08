@@ -32,8 +32,29 @@ import {
   loadAlphaTab,
   type AlphaTabModule,
 } from '../../utils/alphaTabLoader';
-import { audioCoordinator } from '../../utils/audioCoordinator';
+import {
+  audioCoordinator,
+  ensurePlaybackAudioSession,
+  unlockWebAudioContextSync,
+} from '../../utils/audioCoordinator';
 import { formatUserError } from '../../utils/errors';
+import {
+  DEFAULT_SCORE_MASTER_VOLUME,
+  createScoreTrackMix,
+  formatVolumePercent,
+  getTrackVolume,
+  hasActiveMixIndicator,
+  hasCustomTrackMix,
+  isTrackMuted,
+  isTrackSolo,
+  readScoreMasterVolume,
+  resetTrackMix,
+  setTrackMute,
+  setTrackSolo,
+  setTrackVolume,
+  writeScoreMasterVolume,
+  type ScoreTrackMixState,
+} from '../../music/scoreMix';
 import {
   SCORE_SCALE_STEPS,
   clampScoreScale,
@@ -55,6 +76,7 @@ import {
 import { isDemoMediaId } from '../../db/demoPack';
 import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
+import { ScoreMixPanel } from './ScoreMixPanel';
 
 const SPEED_OPTIONS = [0.5, 0.65, 0.75, 0.85, 1.0, 1.1, 1.25] as const;
 const RESIZE_DEBOUNCE_MS = 180;
@@ -64,8 +86,13 @@ interface TrackSummary {
   name: string;
   hasTab: boolean;
   hasStd: boolean;
-  muted: boolean;
-  solo: boolean;
+}
+
+function getAlphaTabAudioContext(api: AlphaTabTypes.AlphaTabApi | null): AudioContext | null {
+  const output = api?.player?.output as
+    | (AlphaTabTypes.synth.ISynthOutput & { context?: AudioContext | null })
+    | undefined;
+  return output?.context ?? null;
 }
 
 interface ScoreViewerCoreProps {
@@ -177,6 +204,10 @@ export function ScoreViewerCore({
   const [loopEnabled, setLoopEnabled] = useState<boolean>(
     initialReaderState?.scoreLoopEnabled ?? false,
   );
+  const [masterVolume, setMasterVolume] = useState<number>(readScoreMasterVolume);
+  const [trackMix, setTrackMix] = useState<ScoreTrackMixState>(() =>
+    createScoreTrackMix(initialReaderState),
+  );
 
   // Stage 2 audio playback state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -184,9 +215,10 @@ export function ScoreViewerCore({
   const [soundfontOfflineNotice, setSoundfontOfflineNotice] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
 
-  // Popovers (Esc Layer 1)
+  // Popovers & sheets (Esc Layer 1)
   const [trackMenuOpen, setTrackMenuOpen] = useState(false);
   const [practiceMenuOpen, setPracticeMenuOpen] = useState(false);
+  const [mixMenuOpen, setMixMenuOpen] = useState(false);
   const [savingDefaultTrack, setSavingDefaultTrack] = useState(false);
 
   const reactId = useId();
@@ -198,14 +230,30 @@ export function ScoreViewerCore({
   const scoreRef = useRef<AlphaTabTypes.model.Score | null>(null);
   const soundfontReadyRef = useRef(false);
   const stage2ActivatingRef = useRef<Promise<boolean> | null>(null);
+  const audioCtxCleanupRef = useRef<(() => void) | null>(null);
   const countInStateRef = useRef<ScoreCountInState>(createInitialScoreCountInState());
   const countInStartTickRef = useRef<number>(0);
   const pendingSpeedRef = useRef<number | null>(null);
   const resizeTimerRef = useRef<number | null>(null);
   const lastWidthRef = useRef<number>(0);
   const restoredScrollRef = useRef(false);
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
   const tracksRef = useRef(tracks);
   tracksRef.current = tracks;
+  const masterVolumeRef = useRef(masterVolume);
+  masterVolumeRef.current = masterVolume;
+  const lastNonZeroMasterVolumeRef = useRef<number>(
+    masterVolume > 0 ? masterVolume : DEFAULT_SCORE_MASTER_VOLUME,
+  );
+  const trackMixRef = useRef(trackMix);
+  trackMixRef.current = trackMix;
+  const loopStartBarRef = useRef(loopStartBar);
+  loopStartBarRef.current = loopStartBar;
+  const loopEndBarRef = useRef(loopEndBar);
+  loopEndBarRef.current = loopEndBar;
+  const loopEnabledRef = useRef(loopEnabled);
+  loopEnabledRef.current = loopEnabled;
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const viewModeRef = useRef(viewMode);
@@ -235,6 +283,13 @@ export function ScoreViewerCore({
     () => setPracticeMenuOpen(false),
   );
 
+  // Desktop Score Mix popover registers on Esc Layer 1; mobile Modal sheet registers itself
+  useRegisterDismissibleDropdown(
+    `score-mix-menu-${reactId}`,
+    isDesktop && mixMenuOpen,
+    () => setMixMenuOpen(false),
+  );
+
   // Close mobile Practice popover if viewport transitions to desktop
   useEffect(() => {
     if (isDesktop) {
@@ -242,18 +297,22 @@ export function ScoreViewerCore({
     }
   }, [isDesktop]);
 
-  // Close Track / Practice popovers on outside pointer click
+  // Close inline Track / Practice / Desktop Mix popovers on outside pointer click
   useEffect(() => {
-    if (!trackMenuOpen && !practiceMenuOpen) return;
+    const hasDesktopMixPopover = isDesktop && mixMenuOpen;
+    if (!trackMenuOpen && !practiceMenuOpen && !hasDesktopMixPopover) return;
     const onPointerDown = (e: MouseEvent) => {
       if (controlsRowRef.current && !controlsRowRef.current.contains(e.target as Node)) {
         setTrackMenuOpen(false);
         setPracticeMenuOpen(false);
+        if (isDesktop) {
+          setMixMenuOpen(false);
+        }
       }
     };
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [trackMenuOpen, practiceMenuOpen]);
+  }, [trackMenuOpen, practiceMenuOpen, mixMenuOpen, isDesktop]);
 
   // Persist reader state continuity for Single-Instance Pop-Out & inline re-docking
   useEffect(() => {
@@ -267,6 +326,9 @@ export function ScoreViewerCore({
       scoreLoopEndBar: loopEndBar,
       scoreLoopEnabled: loopEnabled,
       scoreCountIn: countIn,
+      trackVolumes: trackMix.trackVolumes,
+      trackMutes: trackMix.trackMutes,
+      trackSolos: trackMix.trackSolos,
     });
   }, [
     activeTrackIndex,
@@ -278,6 +340,7 @@ export function ScoreViewerCore({
     loopEndBar,
     loopEnabled,
     countIn,
+    trackMix,
   ]);
 
   // In alphaTab@1.9.0, AlphaSynth.pause() mid-count-in leaves _notPlayedSamples > 0
@@ -367,6 +430,64 @@ export function ScoreViewerCore({
     }
   }, []);
 
+  // Apply Master Volume & Per-Track Volume / Mute / Solo overrides onto alphaTab player
+  const applyScoreMixToApi = useCallback(
+    (api: AlphaTabTypes.AlphaTabApi | null, forceResetAll = false) => {
+      if (!api) return;
+      api.masterVolume = masterVolumeRef.current;
+
+      const score = scoreRef.current;
+      if (!score || !soundfontReadyRef.current) return;
+
+      const mix = trackMixRef.current;
+      for (const modelTrack of score.tracks) {
+        const idx = modelTrack.index;
+        const vol = getTrackVolume(mix, idx);
+        const muted = isTrackMuted(mix, idx);
+        const solo = isTrackSolo(mix, idx);
+
+        if (forceResetAll || idx in mix.trackVolumes) {
+          api.changeTrackVolume([modelTrack], vol);
+        }
+        if (forceResetAll || muted) {
+          api.changeTrackMute([modelTrack], muted);
+        }
+        if (forceResetAll || solo) {
+          api.changeTrackSolo([modelTrack], solo);
+        }
+      }
+    },
+    [],
+  );
+
+  // Reconcile iOS AudioContext 'interrupted' transitions truthfully while score is playing
+  const attachAudioContextInterruptListener = useCallback(
+    (api: AlphaTabTypes.AlphaTabApi | null) => {
+      audioCtxCleanupRef.current?.();
+      audioCtxCleanupRef.current = null;
+
+      const ctx = getAlphaTabAudioContext(api);
+      if (!ctx || typeof ctx.addEventListener !== 'function') return;
+
+      const onStateChange = () => {
+        const state = ctx.state as AudioContextState | 'interrupted';
+        if (state === 'interrupted' && isPlayingRef.current) {
+          try {
+            pauseOrStopScore(apiRef.current);
+          } catch {
+            // Ignore pause error on interrupted iOS audio session
+          }
+        }
+      };
+
+      ctx.addEventListener('statechange', onStateChange);
+      audioCtxCleanupRef.current = () => {
+        ctx.removeEventListener('statechange', onStateChange);
+      };
+    },
+    [pauseOrStopScore],
+  );
+
   // Stage 1: Visual-First alphaTab initialization (ZERO SoundFont fetch!)
   useEffect(() => {
     if (!url || !mountNodeRef.current) return;
@@ -421,6 +542,7 @@ export function ScoreViewerCore({
 
         const api = new alphaTab.AlphaTabApi(mountEl, settings);
         apiRef.current = api;
+        api.masterVolume = masterVolumeRef.current;
 
         // Pin .at-cursor-beat stationary during 1-bar MIDI count-in so racing seek/reflow
         // frames never animate the playhead forward and snap it back when notes start.
@@ -482,8 +604,6 @@ export function ScoreViewerCore({
             name: t.name?.trim() || `Track ${idx + 1}`,
             hasTab: t.staves.some((st) => st.showTablature),
             hasStd: t.staves.some((st) => st.showStandardNotation),
-            muted: false,
-            solo: false,
           }));
           setTracks(summary);
 
@@ -533,6 +653,11 @@ export function ScoreViewerCore({
           if (typeof barIdx === 'number' && Number.isFinite(barIdx)) {
             setCurrentBar(barIdx + 1);
           }
+        });
+
+        api.playerReady.on(() => {
+          if (cancelled || !soundfontReadyRef.current) return;
+          applyScoreMixToApi(api);
         });
 
         api.playerStateChanged.on((args) => {
@@ -609,6 +734,8 @@ export function ScoreViewerCore({
 
     return () => {
       cancelled = true;
+      audioCtxCleanupRef.current?.();
+      audioCtxCleanupRef.current = null;
       audioCoordinator.notifyPause(block.id);
       const api = apiRef.current;
       apiRef.current = null;
@@ -625,7 +752,7 @@ export function ScoreViewerCore({
         }
       }
     };
-  }, [url, block.id, flushPendingSpeedToApi]);
+  }, [url, block.id, flushPendingSpeedToApi, applyScoreMixToApi]);
 
   // Re-apply theme engraving ink live on Dark Studio <-> Outdoor Light switch
   useEffect(() => {
@@ -734,34 +861,78 @@ export function ScoreViewerCore({
     [tracks, viewMode],
   );
 
-  // Track Mute / Solo toggles (imperative alphaTab calls outside React state updaters)
-  const handleToggleTrackMute = (trackIdx: number) => {
-    const target = tracksRef.current.find((t) => t.index === trackIdx);
-    if (!target) return;
-    const nextMuted = !target.muted;
-    setTracks((prev) =>
-      prev.map((t) => (t.index === trackIdx ? { ...t, muted: nextMuted } : t)),
-    );
+  // Master Volume & Per-Track Volume / Mute / Solo (single source of truth across Track Picker & Score Mix)
+  const handleMasterVolumeChange = useCallback((nextVolume: number) => {
+    const saved = writeScoreMasterVolume(nextVolume);
+    if (saved > 0) {
+      lastNonZeroMasterVolumeRef.current = saved;
+    }
+    masterVolumeRef.current = saved;
+    setMasterVolume(saved);
+    if (apiRef.current) {
+      apiRef.current.masterVolume = saved;
+    }
+  }, []);
+
+  const handleToggleMasterMute = useCallback(() => {
+    if (masterVolumeRef.current > 0) {
+      lastNonZeroMasterVolumeRef.current = masterVolumeRef.current;
+      handleMasterVolumeChange(0);
+    } else {
+      const restored =
+        lastNonZeroMasterVolumeRef.current > 0
+          ? lastNonZeroMasterVolumeRef.current
+          : DEFAULT_SCORE_MASTER_VOLUME;
+      handleMasterVolumeChange(restored);
+    }
+  }, [handleMasterVolumeChange]);
+
+  const handleTrackVolumeChange = useCallback((trackIdx: number, nextVolume: number) => {
+    const nextMix = setTrackVolume(trackMixRef.current, trackIdx, nextVolume);
+    trackMixRef.current = nextMix;
+    setTrackMix(nextMix);
+
+    const score = scoreRef.current;
+    const api = apiRef.current;
+    if (api && score?.tracks[trackIdx] && soundfontReadyRef.current) {
+      api.changeTrackVolume([score.tracks[trackIdx]], getTrackVolume(nextMix, trackIdx));
+    }
+  }, []);
+
+  const handleToggleTrackMute = useCallback((trackIdx: number) => {
+    const nextMuted = !isTrackMuted(trackMixRef.current, trackIdx);
+    const nextMix = setTrackMute(trackMixRef.current, trackIdx, nextMuted);
+    trackMixRef.current = nextMix;
+    setTrackMix(nextMix);
+
     const score = scoreRef.current;
     const api = apiRef.current;
     if (api && score?.tracks[trackIdx] && soundfontReadyRef.current) {
       api.changeTrackMute([score.tracks[trackIdx]], nextMuted);
     }
-  };
+  }, []);
 
-  const handleToggleTrackSolo = (trackIdx: number) => {
-    const target = tracksRef.current.find((t) => t.index === trackIdx);
-    if (!target) return;
-    const nextSolo = !target.solo;
-    setTracks((prev) =>
-      prev.map((t) => (t.index === trackIdx ? { ...t, solo: nextSolo } : t)),
-    );
+  const handleToggleTrackSolo = useCallback((trackIdx: number) => {
+    const nextSolo = !isTrackSolo(trackMixRef.current, trackIdx);
+    const nextMix = setTrackSolo(trackMixRef.current, trackIdx, nextSolo);
+    trackMixRef.current = nextMix;
+    setTrackMix(nextMix);
+
     const score = scoreRef.current;
     const api = apiRef.current;
     if (api && score?.tracks[trackIdx] && soundfontReadyRef.current) {
       api.changeTrackSolo([score.tracks[trackIdx]], nextSolo);
     }
-  };
+  }, []);
+
+  const handleResetTrackMix = useCallback(() => {
+    const nextMix = resetTrackMix();
+    trackMixRef.current = nextMix;
+    setTrackMix(nextMix);
+    if (apiRef.current && soundfontReadyRef.current) {
+      applyScoreMixToApi(apiRef.current, true);
+    }
+  }, [applyScoreMixToApi]);
 
   // Persist optional defaultTrackIndex onto ScoreBlock in Dexie
   const handleSaveDefaultTrack = async (trackIdx: number) => {
@@ -844,6 +1015,37 @@ export function ScoreViewerCore({
     syncLoopRangeToApi(null, null, false);
   };
 
+  // Synchronously configure iOS playback AudioSession and unlock alphaTab's AudioContext
+  // inside the Play tap gesture BEFORE any async SoundFont fetch so WebKit never revokes audio.
+  const primeAlphaTabAudioInGesture = useCallback(
+    (api: AlphaTabTypes.AlphaTabApi, alphaTab: AlphaTabModule | null) => {
+      ensurePlaybackAudioSession();
+
+      if (
+        alphaTab &&
+        !soundfontReadyRef.current &&
+        api.settings.player.playerMode !== alphaTab.PlayerMode.EnabledSynthesizer
+      ) {
+        api.settings.player.playerMode = alphaTab.PlayerMode.EnabledSynthesizer;
+        api.settings.player.soundFont = null;
+        api.settings.player.enableCursor = true;
+        api.settings.player.scrollMode = alphaTab.ScrollMode.OffScreen;
+        if (scrollContainerRef.current) {
+          api.settings.player.scrollElement = scrollContainerRef.current;
+        }
+        api.updateSettings();
+      }
+
+      try {
+        api.player?.output?.activate();
+      } catch {
+        // Ignore transient output activation errors
+      }
+      unlockWebAudioContextSync(getAlphaTabAudioContext(api));
+    },
+    [],
+  );
+
   // Stage 2: on-demand SoundFont download + synthesizer activation on first Play tap
   const ensureStage2PlayerReady = useCallback(async (): Promise<boolean> => {
     if (soundfontReadyRef.current) return true;
@@ -863,14 +1065,17 @@ export function ScoreViewerCore({
         const sfBytes = await fetchSoundfontBuffer();
         if (!apiRef.current) return false;
 
-        // Enable synthesizer & cursors
-        api.settings.player.playerMode = alphaTab.PlayerMode.EnabledSynthesizer;
-        api.settings.player.enableCursor = true;
-        api.settings.player.scrollMode = alphaTab.ScrollMode.OffScreen;
-        if (scrollContainerRef.current) {
-          api.settings.player.scrollElement = scrollContainerRef.current;
+        // Ensure synthesizer & cursors are enabled (normally already primed synchronously in gesture)
+        if (api.settings.player.playerMode !== alphaTab.PlayerMode.EnabledSynthesizer) {
+          api.settings.player.playerMode = alphaTab.PlayerMode.EnabledSynthesizer;
+          api.settings.player.soundFont = null;
+          api.settings.player.enableCursor = true;
+          api.settings.player.scrollMode = alphaTab.ScrollMode.OffScreen;
+          if (scrollContainerRef.current) {
+            api.settings.player.scrollElement = scrollContainerRef.current;
+          }
+          api.updateSettings();
         }
-        api.updateSettings();
 
         // Wait for soundFontLoaded + playerReady (with safe timeout)
         await new Promise<void>((resolve, reject) => {
@@ -913,8 +1118,9 @@ export function ScoreViewerCore({
         });
 
         soundfontReadyRef.current = true;
+        attachAudioContextInterruptListener(api);
 
-        // Apply active practice parameters (speed, count-in, mute/solo, bar loop)
+        // Apply active practice parameters (speed, count-in, master & per-track mix, bar loop)
         if (Math.abs(api.playbackSpeed - speedRef.current) > 1e-6) {
           api.playbackSpeed = speedRef.current;
         }
@@ -922,20 +1128,24 @@ export function ScoreViewerCore({
         if (api.countInVolume !== initialCountInVolume) {
           api.countInVolume = initialCountInVolume;
         }
-
-        const score = scoreRef.current;
-        if (score) {
-          for (const t of tracks) {
-            const modelTrack = score.tracks[t.index];
-            if (!modelTrack) continue;
-            if (t.muted) api.changeTrackMute([modelTrack], true);
-            if (t.solo) api.changeTrackSolo([modelTrack], true);
-          }
-        }
-        syncLoopRangeToApi(loopStartBar, loopEndBar, loopEnabled);
+        applyScoreMixToApi(api);
+        syncLoopRangeToApi(
+          loopStartBarRef.current,
+          loopEndBarRef.current,
+          loopEnabledRef.current,
+        );
 
         return true;
       } catch (err) {
+        // Tear down uninitialized player on offline/fetch failure so no idle worker or AudioContext leaks
+        if (!soundfontReadyRef.current && apiRef.current && alphaTabModRef.current) {
+          try {
+            apiRef.current.settings.player.playerMode = alphaTabModRef.current.PlayerMode.Disabled;
+            apiRef.current.updateSettings();
+          } catch {
+            // Ignore cleanup errors
+          }
+        }
         if (err instanceof SoundfontOfflineError) {
           setSoundfontOfflineNotice(err.message);
         } else {
@@ -950,7 +1160,7 @@ export function ScoreViewerCore({
 
     stage2ActivatingRef.current = promise;
     return promise;
-  }, [tracks, loopStartBar, loopEndBar, loopEnabled, syncLoopRangeToApi]);
+  }, [applyScoreMixToApi, attachAudioContextInterruptListener, syncLoopRangeToApi]);
 
   const handlePlayPause = async () => {
     const api = apiRef.current;
@@ -961,11 +1171,35 @@ export function ScoreViewerCore({
       return;
     }
 
+    // Synchronous iOS Silent-Mode bypass & WebKit AudioContext unlock BEFORE any await
+    primeAlphaTabAudioInGesture(api, alphaTabModRef.current);
+
     const ready = await ensureStage2PlayerReady();
     if (!ready || !apiRef.current) return;
 
     try {
       const activeApi = apiRef.current;
+      // Re-assert playback audio session and recover suspended/interrupted iOS AudioContext
+      ensurePlaybackAudioSession();
+      try {
+        activeApi.player?.output?.activate();
+      } catch {
+        // Ignore transient activation errors
+      }
+      const audioCtx = getAlphaTabAudioContext(activeApi);
+      if (audioCtx) {
+        const ctxState = audioCtx.state as AudioContextState | 'interrupted';
+        if (ctxState === 'suspended' || ctxState === 'interrupted') {
+          unlockWebAudioContextSync(audioCtx);
+          if (ctxState === 'interrupted' && typeof audioCtx.resume === 'function') {
+            await Promise.race([
+              Promise.resolve(audioCtx.resume()).catch(() => {}),
+              new Promise<void>((resolve) => window.setTimeout(resolve, 120)),
+            ]);
+          }
+        }
+      }
+
       // Arm count-in cursor gating BEFORE any pre-play sync or play() call so racing
       // seek RAFs cannot animate .at-cursor-beat forward during count-in.
       const countInEnabled = countInRef.current;
@@ -978,13 +1212,20 @@ export function ScoreViewerCore({
       if (activeApi.countInVolume !== targetCountInVolume) {
         activeApi.countInVolume = targetCountInVolume;
       }
+      if (Math.abs(activeApi.masterVolume - masterVolumeRef.current) > 1e-6) {
+        activeApi.masterVolume = masterVolumeRef.current;
+      }
       if (
         canApplyPlaybackSpeedNow(countInStateRef.current) &&
         Math.abs(activeApi.playbackSpeed - speedRef.current) > 1e-6
       ) {
         activeApi.playbackSpeed = speedRef.current;
       }
-      syncLoopRangeToApi(loopStartBar, loopEndBar, loopEnabled);
+      syncLoopRangeToApi(
+        loopStartBarRef.current,
+        loopEndBarRef.current,
+        loopEnabledRef.current,
+      );
       audioCoordinator.notifyPlay(block.id);
       activeApi.play();
     } catch (err) {
@@ -1012,6 +1253,19 @@ export function ScoreViewerCore({
   }, [scale]);
 
   const hasActivePracticeTweaks = speed !== 1 || countIn || loopEnabled;
+  const masterMuted = masterVolume <= 0;
+  const customTrackMixActive = hasCustomTrackMix(trackMix, tracks.length);
+  const masterAdjusted = !masterMuted && Math.abs(masterVolume - DEFAULT_SCORE_MASTER_VOLUME) > 1e-6;
+  const mixIndicatorActive = hasActiveMixIndicator(masterVolume, trackMix, tracks.length);
+  const mixTriggerTitle = masterMuted
+    ? 'Score muted (open mix)'
+    : masterAdjusted && customTrackMixActive
+      ? `Score mix (Master ${formatVolumePercent(masterVolume)}, custom tracks)`
+      : masterAdjusted
+        ? `Score mix (Master ${formatVolumePercent(masterVolume)})`
+        : customTrackMixActive
+          ? 'Score mix (custom instrument mix)'
+          : 'Score mix and volume';
 
   const zoomControlsGroup = (
     <div
@@ -1135,6 +1389,8 @@ export function ScoreViewerCore({
           {tracks.map((t) => {
             const isCurrent = t.index === activeTrackIndex;
             const isDefault = block.defaultTrackIndex === t.index;
+            const muted = isTrackMuted(trackMix, t.index);
+            const solo = isTrackSolo(trackMix, t.index);
             return (
               <div
                 key={t.index}
@@ -1156,31 +1412,31 @@ export function ScoreViewerCore({
                 <button
                   type="button"
                   data-testid={`score-track-mute-${t.index}`}
-                  aria-pressed={t.muted}
-                  title={t.muted ? 'Unmute track' : 'Mute track'}
+                  aria-pressed={muted}
+                  title={muted ? 'Unmute track' : 'Mute track'}
                   onClick={() => handleToggleTrackMute(t.index)}
                   className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
-                    t.muted
+                    muted
                       ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
                       : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
                   }`}
                 >
-                  {t.muted ? <VolumeX className="h-3.5 w-3.5" /> : 'M'}
+                  {muted ? <VolumeX className="h-3.5 w-3.5" /> : 'M'}
                 </button>
 
                 <button
                   type="button"
                   data-testid={`score-track-solo-${t.index}`}
-                  aria-pressed={t.solo}
-                  title={t.solo ? 'Unsolo track' : 'Solo track'}
+                  aria-pressed={solo}
+                  title={solo ? 'Unsolo track' : 'Solo track'}
                   onClick={() => handleToggleTrackSolo(t.index)}
                   className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
-                    t.solo
+                    solo
                       ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                       : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
                   }`}
                 >
-                  {t.solo ? <Volume2 className="h-3.5 w-3.5" /> : 'S'}
+                  {solo ? <Volume2 className="h-3.5 w-3.5" /> : 'S'}
                 </button>
 
                 {!readOnly && (
@@ -1267,6 +1523,7 @@ export function ScoreViewerCore({
             disabled={tracks.length === 0}
             onClick={() => {
               setPracticeMenuOpen(false);
+              setMixMenuOpen(false);
               setTrackMenuOpen((v) => !v);
             }}
             aria-haspopup="menu"
@@ -1280,31 +1537,121 @@ export function ScoreViewerCore({
           </button>
 
           {isDesktop ? (
-            <div className="ml-auto shrink-0">{renderViewModeFilter(false)}</div>
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                data-testid={`score-mix-trigger-${block.id}`}
+                aria-haspopup="dialog"
+                aria-expanded={mixMenuOpen}
+                aria-label="Score mix and volume"
+                title={mixTriggerTitle}
+                onClick={() => {
+                  setTrackMenuOpen(false);
+                  setPracticeMenuOpen(false);
+                  setMixMenuOpen((v) => !v);
+                }}
+                className={`relative inline-flex h-8 shrink-0 select-none items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  masterMuted
+                    ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
+                    : mixMenuOpen
+                      ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
+                      : 'border border-border-subtle bg-canvas text-ink-primary hover:bg-surface-2'
+                }`}
+              >
+                {masterMuted ? (
+                  <VolumeX className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
+                )}
+                <span>Mix</span>
+                {mixIndicatorActive && !masterMuted && (
+                  <span
+                    data-testid={`score-mix-active-dot-${block.id}`}
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full bg-accent-bg"
+                  />
+                )}
+              </button>
+
+              {renderViewModeFilter(false)}
+            </div>
           ) : (
-            <button
-              type="button"
-              data-testid={`score-practice-trigger-${block.id}`}
-              aria-haspopup="dialog"
-              aria-expanded={practiceMenuOpen}
-              aria-label="Score practice controls"
-              onClick={() => {
-                setTrackMenuOpen(false);
-                setPracticeMenuOpen((v) => !v);
-              }}
-              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-medium tabular-nums transition-colors ${
-                practiceMenuOpen || hasActivePracticeTweaks
-                  ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
-                  : 'border border-border-subtle bg-canvas text-ink-primary hover:bg-surface-2'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-              <span>{Math.round(speed * 100)}%</span>
-              <ChevronDown className="h-3 w-3 shrink-0 opacity-75" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                data-testid={`score-mix-trigger-${block.id}`}
+                aria-haspopup="dialog"
+                aria-expanded={mixMenuOpen}
+                aria-label="Score mix and volume"
+                title={mixTriggerTitle}
+                onClick={() => {
+                  setTrackMenuOpen(false);
+                  setPracticeMenuOpen(false);
+                  setMixMenuOpen((v) => !v);
+                }}
+                className={`relative inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  masterMuted
+                    ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
+                    : mixMenuOpen
+                      ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
+                      : 'border border-border-subtle bg-canvas text-ink-primary hover:bg-surface-2'
+                }`}
+              >
+                {masterMuted ? (
+                  <VolumeX className="h-4 w-4 shrink-0" />
+                ) : (
+                  <Volume2 className="h-4 w-4 shrink-0" />
+                )}
+                {mixIndicatorActive && !masterMuted && (
+                  <span
+                    data-testid={`score-mix-active-dot-${block.id}`}
+                    aria-hidden="true"
+                    className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-accent-bg"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid={`score-practice-trigger-${block.id}`}
+                aria-haspopup="dialog"
+                aria-expanded={practiceMenuOpen}
+                aria-label="Score practice controls"
+                onClick={() => {
+                  setTrackMenuOpen(false);
+                  setMixMenuOpen(false);
+                  setPracticeMenuOpen((v) => !v);
+                }}
+                className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-medium tabular-nums transition-colors ${
+                  practiceMenuOpen || hasActivePracticeTweaks
+                    ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                    : 'border border-border-subtle bg-canvas text-ink-primary hover:bg-surface-2'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                <span>{Math.round(speed * 100)}%</span>
+                <ChevronDown className="h-3 w-3 shrink-0 opacity-75" />
+              </button>
+            </div>
           )}
 
           {renderTrackPopover()}
+
+          <ScoreMixPanel
+            open={mixMenuOpen}
+            isDesktop={isDesktop}
+            tracks={tracks}
+            masterVolume={masterVolume}
+            trackMix={trackMix}
+            modalId={`score-mix-sheet-${reactId}`}
+            onClose={() => setMixMenuOpen(false)}
+            onMasterVolumeChange={handleMasterVolumeChange}
+            onToggleMasterMute={handleToggleMasterMute}
+            onTrackVolumeChange={handleTrackVolumeChange}
+            onToggleTrackMute={handleToggleTrackMute}
+            onToggleTrackSolo={handleToggleTrackSolo}
+            onResetTrackMix={handleResetTrackMix}
+          />
 
           {/* Mobile Layer-1 Practice Controls Popover (< md) */}
           {!isDesktop && practiceMenuOpen && (

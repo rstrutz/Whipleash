@@ -4,6 +4,17 @@ All notable changes to Whipleash are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] - 2026-12-08
+
+### Added
+- **Smart Auto-Scroll:** Added duration-estimated auto-scroll (`0.5x` to `2.0x`) for Stage Mode, Side Reader, Dual Split, and Fullscreen views. Scroll speed fits your song's duration automatically (with a steady default pace when no duration is set), smooths slow tempos with sub-pixel pacing, and pauses the instant you scroll by hand, wheel, scrollbar, keyboard, or foot pedal.
+- **Score Mix & Master Volume:** Added a Score Mix panel for Guitar Pro and MusicXML charts with persistent Master Volume (`0%` to `100%` + mute) and per-instrument volume (`0%` to `200%` with a `100%` center mark and quick reset), mute, and solo controls that carry across inline, Side Reader, Dual Split, and Fullscreen views.
+- **Song Ending Note:** Added an optional `Ending Note` field alongside `Starting Note` in song creation, song metadata, Stage Mode, and print gig sheets, with live semitone transposition and one-click bake support.
+- **Home Intro & In-App Update Log:** Added a dismissible About Whipleash note on the Home screen (reopenable anytime from the footer) and a collapsed-by-default Update Log parsed straight from `CHANGELOG.md`.
+
+### Fixed
+- **iPhone & iPad Silent-Mode Playback:** Score audio and the built-in metronome now play through the iOS media channel even when the hardware mute switch is on, unlock reliably on first tap, and recover cleanly after phone calls or background interruptions.
+
 ## [2.0.1] - 2026-12-07
 
 ### Changed
