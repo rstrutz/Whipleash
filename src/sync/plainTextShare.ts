@@ -151,6 +151,18 @@ export function formatSongPlainTextBasic(
     }
   }
 
+  if (song.metadata.endingNote) {
+    const endDisplay = formatStartingNoteForDisplay(
+      song.metadata.endingNote,
+      semitones,
+      notation,
+      soundPreferFlats,
+    );
+    if (endDisplay) {
+      metaBits.push(`End: ${endDisplay}`);
+    }
+  }
+
   if (metaBits.length > 0) {
     parts.push(metaBits.join(' · '));
   }
@@ -326,6 +338,12 @@ export function formatSetlistPlainText(
         formatStartingNoteForDisplay(song.metadata.startingNote, 0, notation) ??
         song.metadata.startingNote;
       details.push(`Start: ${startLabel}`);
+    }
+    if (isFieldEnabled(item.id, 'endingNote') && song.metadata.endingNote) {
+      const endLabel =
+        formatStartingNoteForDisplay(song.metadata.endingNote, 0, notation) ??
+        song.metadata.endingNote;
+      details.push(`End: ${endLabel}`);
     }
     if (isFieldEnabled(item.id, 'instrument') && song.metadata.instrument) {
       details.push(song.metadata.instrument);

@@ -125,8 +125,14 @@ export function StageHud({
   const { theme, toggleTheme } = useTheme();
   const { openQuickSearch } = useOverlay();
   const { chordNotation, textScale } = useMusicPrefs();
-  const { semitones, capoFret, soundedKeyDisplay, shapeKeyDisplay, startingNoteDisplay } =
-    useSongTranspose();
+  const {
+    semitones,
+    capoFret,
+    soundedKeyDisplay,
+    shapeKeyDisplay,
+    startingNoteDisplay,
+    endingNoteDisplay,
+  } = useSongTranspose();
   const wakeLock = useWakeLockStatus();
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [mobileTransposeOpen, setMobileTransposeOpen] = useState(false);
@@ -551,6 +557,9 @@ export function StageHud({
                 ) : null,
                 startingNoteDisplay ? (
                   <span key="start">Start: {startingNoteDisplay}</span>
+                ) : null,
+                endingNoteDisplay ? (
+                  <span key="end">End: {endingNoteDisplay}</span>
                 ) : null,
                 <span key="notation" className="text-ink-muted">
                   {chordNotation === 'euro' ? 'H / B' : 'B / Bb'}

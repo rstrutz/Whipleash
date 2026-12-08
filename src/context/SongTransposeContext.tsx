@@ -42,6 +42,7 @@ export interface SongTransposeContextValue {
   soundedKeyDisplay: string | undefined;
   shapeKeyDisplay: string | undefined;
   startingNoteDisplay: string | undefined;
+  endingNoteDisplay: string | undefined;
   soundPreferFlats: boolean | undefined;
   shapePreferFlats: boolean | undefined;
   baking: boolean;
@@ -235,6 +236,17 @@ export function SongTransposeProvider({
     [song.metadata.startingNote, semitones, chordNotation, soundPreferFlats],
   );
 
+  const endingNoteDisplay = useMemo(
+    () =>
+      formatStartingNoteForDisplay(
+        song.metadata.endingNote,
+        semitones,
+        chordNotation,
+        soundPreferFlats,
+      ),
+    [song.metadata.endingNote, semitones, chordNotation, soundPreferFlats],
+  );
+
   const value = useMemo<SongTransposeContextValue>(
     () => ({
       semitones,
@@ -244,6 +256,7 @@ export function SongTransposeProvider({
       soundedKeyDisplay,
       shapeKeyDisplay,
       startingNoteDisplay,
+      endingNoteDisplay,
       soundPreferFlats,
       shapePreferFlats,
       baking,
@@ -266,6 +279,7 @@ export function SongTransposeProvider({
       soundedKeyDisplay,
       shapeKeyDisplay,
       startingNoteDisplay,
+      endingNoteDisplay,
       soundPreferFlats,
       shapePreferFlats,
       baking,
@@ -298,6 +312,7 @@ const FALLBACK_TRANSPOSE: SongTransposeContextValue = {
   soundedKeyDisplay: undefined,
   shapeKeyDisplay: undefined,
   startingNoteDisplay: undefined,
+  endingNoteDisplay: undefined,
   soundPreferFlats: undefined,
   shapePreferFlats: undefined,
   baking: false,

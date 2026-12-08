@@ -136,6 +136,16 @@ export function formatCompactSongSummary(
       ) ?? song.metadata.startingNote;
     parts.push(`Start ${startDisplay}`);
   }
+  if (song.metadata.endingNote && parts.length < 2) {
+    const endDisplay =
+      formatStartingNoteForDisplay(
+        song.metadata.endingNote,
+        semitones,
+        notation,
+        preferFlats,
+      ) ?? song.metadata.endingNote;
+    parts.push(`End ${endDisplay}`);
+  }
   if (song.metadata.tuning && parts.length < 2) parts.push(song.metadata.tuning);
   if (song.metadata.bpm !== undefined && parts.length < 2) parts.push(`${song.metadata.bpm} BPM`);
   if (parts.length === 0 && song.metadata.artist) parts.push(song.metadata.artist);

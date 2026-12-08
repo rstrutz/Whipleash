@@ -267,11 +267,14 @@ describe('Phase 7 Device-Local Prefs (export config, 20-setlist overrides cap, p
     expect(defaults.tuning).toBe(false);
     expect(defaults.capo).toBe(false);
     expect(defaults.bpm).toBe(false);
+    expect(defaults.startingNote).toBe(false);
+    expect(defaults.endingNote).toBe(false);
 
-    writeSetlistExportConfig({ key: true, dashes: false });
+    writeSetlistExportConfig({ key: true, endingNote: true, dashes: false });
     expect(window.localStorage.getItem(SETLIST_EXPORT_CONFIG_KEY)).toBeTruthy();
     const updated = readSetlistExportConfig();
     expect(updated.key).toBe(true);
+    expect(updated.endingNote).toBe(true);
     expect(updated.dashes).toBe(false);
     expect(updated.length).toBe(true);
   });

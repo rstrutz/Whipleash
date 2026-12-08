@@ -132,8 +132,13 @@ function SongPrintHeader({
   song: Song;
   activeGigCue?: string;
 }) {
-  const { capoFret, soundedKeyDisplay, shapeKeyDisplay, startingNoteDisplay } =
-    useSongTranspose();
+  const {
+    capoFret,
+    soundedKeyDisplay,
+    shapeKeyDisplay,
+    startingNoteDisplay,
+    endingNoteDisplay,
+  } = useSongTranspose();
   const meta = song.metadata;
   const effectiveCapo = capoFret > 0 ? capoFret : meta.capo && meta.capo > 0 ? meta.capo : 0;
 
@@ -151,6 +156,7 @@ function SongPrintHeader({
   if (meta.timeSignature) bits.push(meta.timeSignature);
   if (meta.duration) bits.push(meta.duration);
   if (startingNoteDisplay) bits.push(`Start: ${startingNoteDisplay}`);
+  if (endingNoteDisplay) bits.push(`End: ${endingNoteDisplay}`);
 
   return (
     <header

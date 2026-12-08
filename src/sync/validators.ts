@@ -276,6 +276,9 @@ export function validateSongMetadata(raw: unknown, filePath?: string): SongMetad
   if (typeof raw.startingNote === 'string' && raw.startingNote.trim()) {
     cleaned.startingNote = raw.startingNote.trim();
   }
+  if (typeof raw.endingNote === 'string' && raw.endingNote.trim()) {
+    cleaned.endingNote = raw.endingNote.trim();
+  }
 
   return cleaned;
 }

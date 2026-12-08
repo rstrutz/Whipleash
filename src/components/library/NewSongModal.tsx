@@ -5,6 +5,9 @@ import { useAllTags, useFolders, useSongs } from '../../db/hooks';
 import { TUNING_PRESETS } from '../../db/schema';
 import { createSong, setSongCover } from '../../db/mutations';
 import { useLibraryFilter } from '../../context/LibraryFilterContext';
+import { useMusicPrefs } from '../../context/MusicPrefsContext';
+import { normalizeKeyToCanonical } from '../../music/pitch';
+import { normalizeStartingNoteToCanonical } from '../../music/startingNote';
 import { formatUserError } from '../../utils/errors';
 import { Modal } from '../ui/Modal';
 import { TagInput } from './TagInput';
@@ -15,6 +18,7 @@ function NewSongModalContent() {
   const songs = useSongs();
   const allTags = useAllTags(songs);
   const { closeNewSongModal, activeFolderId } = useLibraryFilter();
+  const { chordNotation } = useMusicPrefs();
 
   const titleInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
@@ -32,6 +36,7 @@ function NewSongModalContent() {
   const [bpm, setBpm] = useState('');
   const [tuning, setTuning] = useState('');
   const [startingNote, setStartingNote] = useState('');
+  const [endingNote, setEndingNote] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
@@ -85,10 +90,11 @@ function NewSongModalContent() {
         tags: finalTags,
         metadata: {
           artist: artist.trim() || undefined,
-          key: keySignature.trim() || undefined,
+          key: normalizeKeyToCanonical(keySignature, chordNotation),
           bpm: bpmNum !== undefined && Number.isFinite(bpmNum) ? bpmNum : undefined,
           tuning: tuning.trim() || undefined,
-          startingNote: startingNote.trim() || undefined,
+          startingNote: normalizeStartingNoteToCanonical(startingNote, chordNotation),
+          endingNote: normalizeStartingNoteToCanonical(endingNote, chordNotation),
         },
       });
 
@@ -199,7 +205,7 @@ function NewSongModalContent() {
             onClick={() => setMoreDetailsOpen((v) => !v)}
             className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary md:min-h-[36px]"
           >
-            <span>+ More Details (Artist, Key, BPM, Tuning, Start Note, Cover)</span>
+            <span>+ More Details (Artist, Key, BPM, Tuning, Start/End Note, Cover)</span>
             {moreDetailsOpen ? (
               <ChevronUp className="h-4 w-4 shrink-0 text-ink-muted" />
             ) : (
@@ -210,7 +216,7 @@ function NewSongModalContent() {
           {moreDetailsOpen && (
             <div className="space-y-3 border-t border-border-subtle p-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
+                <div className="sm:col-span-2">
                   <label
                     htmlFor="new-song-artist"
                     className="mb-1 block text-xs font-medium text-ink-secondary"
@@ -277,6 +283,23 @@ function NewSongModalContent() {
                     value={startingNote}
                     onChange={(e) => setStartingNote(e.target.value)}
                     placeholder="e.g. F#4 (vocal)"
+                    className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="new-song-ending-note"
+                    className="mb-1 block text-xs font-medium text-ink-secondary"
+                  >
+                    Ending Note
+                  </label>
+                  <input
+                    id="new-song-ending-note"
+                    type="text"
+                    value={endingNote}
+                    onChange={(e) => setEndingNote(e.target.value)}
+                    placeholder="e.g. Em (hold)"
                     className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
                   />
                 </div>

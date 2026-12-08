@@ -97,6 +97,10 @@ export function SetlistPrintSheet({
               ? (formatStartingNoteForDisplay(song.metadata.startingNote, 0, chordNotation) ??
                 song.metadata.startingNote)
               : null;
+            const endDisplay = song.metadata.endingNote
+              ? (formatStartingNoteForDisplay(song.metadata.endingNote, 0, chordNotation) ??
+                song.metadata.endingNote)
+              : null;
 
             const metaBits: string[] = [];
             if (keyDisplay) metaBits.push(`Key ${keyDisplay}`);
@@ -108,6 +112,7 @@ export function SetlistPrintSheet({
             if (song.metadata.timeSignature) metaBits.push(song.metadata.timeSignature);
             if (song.metadata.duration) metaBits.push(song.metadata.duration);
             if (startDisplay) metaBits.push(`Start: ${startDisplay}`);
+            if (endDisplay) metaBits.push(`End: ${endDisplay}`);
 
             return (
               <div key={item.id} className="print-avoid-break">

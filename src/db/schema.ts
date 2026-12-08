@@ -13,6 +13,7 @@ export interface SongMetadata {
   status?: SongStatus;
   duration?: string;        // e.g. '3:45'
   startingNote?: string;    // e.g. 'F#4 (vocal)'
+  endingNote?: string;      // e.g. 'Em (hold)'
 }
 
 export interface Folder {
