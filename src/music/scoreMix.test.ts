@@ -120,7 +120,7 @@ describe('scoreMix pure helpers & localStorage persistence', () => {
     expect(isTrackSolo(mix, 1)).toBe(true);
     expect(hasCustomTrackMix(mix, 3)).toBe(true);
 
-    // Reset mix clears all per-track overrides cleanly
+    // Reset mix clears all per-track overrides
     const reset = resetTrackMix();
     expect(reset).toEqual({ trackVolumes: {}, trackMutes: {}, trackSolos: {} });
     expect(hasCustomTrackMix(reset, 3)).toBe(false);

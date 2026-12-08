@@ -5,6 +5,7 @@ import process from 'node:process';
 const ROOT_DIR = process.cwd();
 const SRC_DIR = path.join(ROOT_DIR, 'src');
 const INDEX_HTML = path.join(ROOT_DIR, 'index.html');
+const CHANGELOG_MD = path.join(ROOT_DIR, 'CHANGELOG.md');
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs']);
 
@@ -55,6 +56,9 @@ const G21_COPY_SLOP_REGEX = /(?:—|Copied!)/;
 const G21_COPY_SLOP_ALLOWLIST = new Set([
   'src/components/setlists/SetlistPrintSheet.tsx',
 ]);
+const CHANGELOG_JARGON_CASE_INSENSITIVE_REGEX =
+  /schemaVersion|\bDexie\b|\bMediaBlobRecord\b|\bMediaMeta\b|\bSyncKV\b|\bsessionStorage\b|\bUnknownSongBlock\b|@coderline\/alphatab|\balphaTab\b|Bravura\.woff2|sonivox\.sf2|\bAudioCoordinator\b|\bpurgedAt\b|\bWCAG\b|og-banner\.png|demo\.gif|\bBlockReaderState\b|\bWelcomeModal\b|youtube-nocookie\.com|@media print|pointer:\s*coarse|CHANGELOG\.md|studio-grade|distraction-free|seamless|effortless|out of the box|\bwhiplash\b/i;
+const CHANGELOG_JARGON_CASE_SENSITIVE_REGEX = /\b(?:WAL|PKCE|rAF)\b/;
 
 function walkSourceFiles(dir) {
   const results = [];
@@ -187,6 +191,51 @@ function main() {
       if (/accounts\.google\.com\/gsi\/client/i.test(line)) {
         violations.push(
           `index.html:${idx + 1}: Unconditional Google GSI script forbidden in index.html (must lazy-load).`,
+        );
+      }
+    });
+  }
+
+  // 1b. Check CHANGELOG.md release sections (rendered inside HomePage Update Log) for G20/G21
+  if (fs.existsSync(CHANGELOG_MD)) {
+    const changelog = fs.readFileSync(CHANGELOG_MD, 'utf8');
+    const changelogLines = changelog.split(/\r?\n/);
+    let inReleases = false;
+    changelogLines.forEach((line, idx) => {
+      const lineNo = idx + 1;
+      if (/^##\s+/.test(line.trim())) {
+        inReleases = true;
+      }
+      if (!inReleases) return;
+
+      const g20Ci = line.match(G20_JARGON_CASE_INSENSITIVE_REGEX);
+      if (g20Ci) {
+        violations.push(
+          `CHANGELOG.md:${lineNo}: [G20] Dev/storage/spec jargon "${g20Ci[0]}" is forbidden in musician-facing release notes.`,
+        );
+      }
+      const g20Acronym = line.match(G20_JARGON_ACRONYM_REGEX);
+      if (g20Acronym) {
+        violations.push(
+          `CHANGELOG.md:${lineNo}: [G20] Jargon/license term "${g20Acronym[0]}" is forbidden in musician-facing release notes.`,
+        );
+      }
+      const clCi = line.match(CHANGELOG_JARGON_CASE_INSENSITIVE_REGEX);
+      if (clCi) {
+        violations.push(
+          `CHANGELOG.md:${lineNo}: [G20] Internal jargon/buzzword/typo "${clCi[0]}" is forbidden in musician-facing release notes.`,
+        );
+      }
+      const clCs = line.match(CHANGELOG_JARGON_CASE_SENSITIVE_REGEX);
+      if (clCs) {
+        violations.push(
+          `CHANGELOG.md:${lineNo}: [G20] Internal acronym "${clCs[0]}" is forbidden in musician-facing release notes.`,
+        );
+      }
+      const g21 = line.match(G21_COPY_SLOP_REGEX);
+      if (g21) {
+        violations.push(
+          `CHANGELOG.md:${lineNo}: [G21] Forbidden copy token "${g21[0]}" in musician-facing release notes.`,
         );
       }
     });
@@ -353,7 +402,7 @@ function main() {
   }
 
   console.log(
-    `[check:guardrails] PASS: ${sourceFiles.length} source files + index.html verified cleanly.`,
+    `[check:guardrails] PASS: ${sourceFiles.length} source files + index.html + CHANGELOG.md verified.`,
   );
 }
 

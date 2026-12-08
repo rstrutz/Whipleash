@@ -62,9 +62,9 @@ function isInteractiveTouchTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Musician-first auto-scroll hook backed by `requestAnimationFrame`, a fractional
- * pixel accumulator, `dt` clamping, and zero-false-trigger manual input yield.
- * Never listens for Escape (Guardrail #14) and attaches zero listeners while paused.
+ * requestAnimationFrame auto-scroll hook with fractional pixel accumulation,
+ * dt clamping, and manual-input yield. Never listens for Escape (Guardrail #14)
+ * and attaches zero listeners while paused.
  */
 export function useAutoScroll({
   enabled,
@@ -118,13 +118,13 @@ export function useAutoScroll({
     setYieldedByUser(markYielded);
   }, []);
 
-  // Stop & reset cleanly on song/block switch or when surface becomes disabled
+  // Stop and reset on song/item/block switch or when surface is disabled
   useEffect(() => {
     stopLoopState(false);
   }, [resetKey, stopLoopState]);
 
   useEffect(() => {
-    if (!enabled && isRunningRef.current) {
+    if (!enabled) {
       stopLoopState(false);
     }
   }, [enabled, stopLoopState]);
@@ -176,7 +176,7 @@ export function useAutoScroll({
       );
       setCanScroll((prev) => (prev === nextCanScroll ? prev : nextCanScroll));
 
-      // Cleanly stop active rAF loop if resize/layout change eliminates overflow
+      // Stop active rAF loop if layout change eliminates overflow
       if (!nextCanScroll && isRunningRef.current) {
         stopLoopState(false);
       }
@@ -462,21 +462,40 @@ export function useAutoScroll({
     };
   }, [enabled, isRunning, stopLoopState]);
 
-  return {
-    isRunning,
-    canScroll,
-    multiplier: safeMultiplier,
-    durationSeconds,
-    formattedDuration,
-    paceSource,
-    yieldedByUser,
-    start,
-    pause,
-    toggle,
-    yieldToManualInput,
-    decreaseMultiplier,
-    increaseMultiplier,
-    resetMultiplier,
-    setMultiplier,
-  };
+  return useMemo(
+    () => ({
+      isRunning,
+      canScroll,
+      multiplier: safeMultiplier,
+      durationSeconds,
+      formattedDuration,
+      paceSource,
+      yieldedByUser,
+      start,
+      pause,
+      toggle,
+      yieldToManualInput,
+      decreaseMultiplier,
+      increaseMultiplier,
+      resetMultiplier,
+      setMultiplier,
+    }),
+    [
+      isRunning,
+      canScroll,
+      safeMultiplier,
+      durationSeconds,
+      formattedDuration,
+      paceSource,
+      yieldedByUser,
+      start,
+      pause,
+      toggle,
+      yieldToManualInput,
+      decreaseMultiplier,
+      increaseMultiplier,
+      resetMultiplier,
+      setMultiplier,
+    ],
+  );
 }

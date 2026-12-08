@@ -7,7 +7,7 @@ export const AUTO_SCROLL_DEFAULT_MULTIPLIER = 1.0;
 export const AUTO_SCROLL_MULTIPLIER_STEP = 0.1;
 
 /**
- * Calm default reading speed (~1.5 lyric lines/sec) used when a song has
+ * Default scroll speed (~1.5 lyric lines/sec) used when a song has
  * no duration or an unparseable duration string.
  */
 export const AUTO_SCROLL_FALLBACK_PX_PER_SEC = 24;
@@ -131,7 +131,7 @@ export function resolveAutoScrollDurationSeconds(rawDuration?: string | null): n
 
 /**
  * Formats parsed duration seconds into compact `m:ss` or `h:mm:ss` display text
- * for the quiet pace readout.
+ * for the pace readout.
  */
 export function formatAutoScrollDuration(durationSeconds: number | null): string | null {
   if (durationSeconds === null || !Number.isFinite(durationSeconds) || durationSeconds <= 0) {
@@ -150,7 +150,7 @@ export function formatAutoScrollDuration(durationSeconds: number | null): string
 
 /**
  * Computes base scroll speed (`px/sec`) at 1.0x dynamically from current container metrics
- * and song duration, falling back cleanly when duration is missing or unparseable.
+ * and song duration, falling back to default speed when duration is missing or invalid.
  */
 export function computeAutoScrollBaseRate(params: {
   scrollHeight: number;

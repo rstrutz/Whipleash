@@ -22,7 +22,7 @@ import { useAutoScroll, type AutoScrollController } from '../hooks/useAutoScroll
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('autoScroll pure engine (src/utils/autoScroll.ts)', () => {
-  it('parses valid song durations and falls back cleanly on missing or malformed strings', () => {
+  it('parses valid song durations and falls back on missing or malformed strings', () => {
     expect(resolveAutoScrollDurationSeconds('3:45')).toBe(225);
     expect(resolveAutoScrollDurationSeconds('0:45')).toBe(45);
     expect(resolveAutoScrollDurationSeconds('1:02:30')).toBe(3750);
@@ -122,7 +122,7 @@ describe('autoScroll pure engine (src/utils/autoScroll.ts)', () => {
     expect(scrollTop).toBe(24);
   });
 
-  it('scales cleanly across 0.5x to 2.0x multipliers and formats fixed-width labels', () => {
+  it('scales across 0.5x to 2.0x multipliers and formats fixed-width labels', () => {
     expect(clampAutoScrollMultiplier(0.1)).toBe(0.5);
     expect(clampAutoScrollMultiplier(3.5)).toBe(2.0);
     expect(clampAutoScrollMultiplier(Number.NaN)).toBe(1.0);
@@ -156,7 +156,7 @@ describe('autoScroll pure engine (src/utils/autoScroll.ts)', () => {
     expect(double.appliedPx).toBe(20);
   });
 
-  it('clamps large dt spikes (tab switch / wake from sleep) and stops cleanly at bottom', () => {
+  it('clamps large dt spikes (tab switch / wake from sleep) and stops at bottom', () => {
     // Base rate 100 px/s. A 5000ms spike must be clamped to AUTO_SCROLL_MAX_DT_MS (100ms) -> 10px max.
     const spiked = stepAutoScrollFrame(0, {
       dtMs: 5000,
@@ -311,14 +311,17 @@ describe('useAutoScroll hook (rAF loop, zero false yield, manual yield & cleanup
 
     let latestCtrl: AutoScrollController | null = null;
     let setHarnessResetKey: ((key: string) => void) | null = null;
+    let setHarnessEnabled: ((next: boolean) => void) | null = null;
 
     function Harness() {
       const [mult, setMult] = useState(1.0);
-      const [resetKey, setResetKey] = useState('song-1');
+      const [resetKey, setResetKey] = useState('song-1:item-a');
+      const [enabled, setEnabled] = useState(true);
       setHarnessResetKey = setResetKey;
+      setHarnessEnabled = setEnabled;
 
       latestCtrl = useAutoScroll({
-        enabled: true,
+        enabled,
         duration: options?.duration === undefined ? '0:10' : options.duration,
         getScrollElement: () => scrollEl,
         multiplier: mult,
@@ -346,6 +349,7 @@ describe('useAutoScroll hook (rAF loop, zero false yield, manual yield & cleanup
       cancelSpy,
       getCtrl: () => latestCtrl!,
       setResetKey: (key: string) => setHarnessResetKey?.(key),
+      setEnabled: (next: boolean) => setHarnessEnabled?.(next),
     };
   }
 
@@ -376,7 +380,7 @@ describe('useAutoScroll hook (rAF loop, zero false yield, manual yield & cleanup
     expect(getCtrl().isRunning).toBe(true);
     expect(getCtrl().yieldedByUser).toBe(false);
 
-    // Advance all the way to bottom (1000px) -> cleanly stops and resets
+    // Advance all the way to bottom (1000px) -> stops and resets
     act(() => {
       let t = 1050;
       for (let i = 0; i < 120 && getCtrl().isRunning; i += 1) {
@@ -388,7 +392,7 @@ describe('useAutoScroll hook (rAF loop, zero false yield, manual yield & cleanup
     expect(getCtrl().isRunning).toBe(false);
     expect(rafQueue.size).toBe(0);
 
-    // Pressing Play while already at bottom restarts cleanly from top
+    // Pressing Play while already at bottom restarts from top
     act(() => {
       getCtrl().start();
     });
@@ -435,20 +439,38 @@ describe('useAutoScroll hook (rAF loop, zero false yield, manual yield & cleanup
     expect(getCtrl().isRunning).toBe(false);
     expect(getCtrl().yieldedByUser).toBe(true);
 
-    // 4. Keyboard PageDown yields immediately
+    // 4. All 3 Bluetooth foot-pedal profiles yield immediately while Space and Escape never collide
+    for (const pedalKey of ['PageUp', 'PageDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+      act(() => {
+        getCtrl().start();
+      });
+      expect(getCtrl().isRunning).toBe(true);
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: pedalKey, bubbles: true }));
+      });
+      expect(getCtrl().isRunning).toBe(false);
+      expect(getCtrl().yieldedByUser).toBe(true);
+    }
+
+    // Space (Audio/Score Play) and Escape (7-layer Esc stack) do not pause or intercept auto-scroll
     act(() => {
       getCtrl().start();
     });
+    expect(getCtrl().isRunning).toBe(true);
     act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
-    expect(getCtrl().isRunning).toBe(false);
-    expect(getCtrl().yieldedByUser).toBe(true);
+    expect(getCtrl().isRunning).toBe(true);
+    expect(getCtrl().yieldedByUser).toBe(false);
   });
 
-  it('stops cleanly and cancels rAF on song navigation (resetKey change) and unmount', () => {
-    const { getCtrl, setResetKey, cancelSpy } = setupHarness();
+  it('resets on [songId, itemId] duplicate-setlist-item switch, enabled=false exit, and unmount with zero leaked listeners or frames', () => {
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+    const { getCtrl, setResetKey, setEnabled, cancelSpy } = setupHarness();
 
+    // 1. Stepping between two occurrences of the SAME song in a setlist (&item=item-a -> &item=item-b)
     act(() => {
       getCtrl().start();
     });
@@ -456,13 +478,57 @@ describe('useAutoScroll hook (rAF loop, zero false yield, manual yield & cleanup
     expect(rafQueue.size).toBe(1);
 
     act(() => {
-      setResetKey('song-2');
+      setResetKey('song-1:item-b');
     });
     expect(getCtrl().isRunning).toBe(false);
+    expect(getCtrl().yieldedByUser).toBe(false);
     expect(rafQueue.size).toBe(0);
     expect(cancelSpy).toHaveBeenCalled();
 
-    // Start again and unmount -> zero leaked frames
+    // 2. Navigating to a different songId resets running state and cancels rAF
+    act(() => {
+      getCtrl().start();
+    });
+    expect(getCtrl().isRunning).toBe(true);
+    act(() => {
+      setResetKey('song-2:item-c');
+    });
+    expect(getCtrl().isRunning).toBe(false);
+    expect(rafQueue.size).toBe(0);
+
+    // 3. Exiting Stage Mode (enabled -> false) stops rAF and clears stale yieldedByUser state
+    act(() => {
+      getCtrl().start();
+    });
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
+    });
+    expect(getCtrl().yieldedByUser).toBe(true);
+    act(() => {
+      setEnabled(false);
+    });
+    expect(getCtrl().isRunning).toBe(false);
+    expect(getCtrl().yieldedByUser).toBe(false);
+    expect(rafQueue.size).toBe(0);
+
+    // Re-enable, start, then disable while running -> cancels rAF with zero leaked keydown listeners
+    act(() => {
+      setEnabled(true);
+    });
+    act(() => {
+      getCtrl().start();
+    });
+    expect(rafQueue.size).toBe(1);
+    act(() => {
+      setEnabled(false);
+    });
+    expect(getCtrl().isRunning).toBe(false);
+    expect(rafQueue.size).toBe(0);
+
+    // 4. Unmount cancels any active rAF and removes every registered window keydown listener
+    act(() => {
+      setEnabled(true);
+    });
     act(() => {
       getCtrl().start();
     });
@@ -472,6 +538,11 @@ describe('useAutoScroll hook (rAF loop, zero false yield, manual yield & cleanup
       root = null;
     });
     expect(rafQueue.size).toBe(0);
+
+    const addedKeydowns = addSpy.mock.calls.filter(([evt]) => evt === 'keydown').length;
+    const removedKeydowns = removeSpy.mock.calls.filter(([evt]) => evt === 'keydown').length;
+    expect(addedKeydowns).toBeGreaterThan(0);
+    expect(removedKeydowns).toBe(addedKeydowns);
   });
 
   it('disables scroll on non-scrollable panes and stops active rAF loop when resize removes overflow', () => {
@@ -524,7 +595,7 @@ describe('useAutoScroll hook (rAF loop, zero false yield, manual yield & cleanup
       expect(shortHarness.getCtrl().isRunning).toBe(true);
       expect(rafQueue.size).toBe(1);
 
-      // Resize removes overflow -> canScroll flips false and cleanly cancels rAF loop
+      // Resize removes overflow -> canScroll flips false and cancels rAF loop
       Object.defineProperty(shortHarness.scrollEl, 'scrollHeight', {
         configurable: true,
         value: 500,

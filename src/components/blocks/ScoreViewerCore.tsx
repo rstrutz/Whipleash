@@ -460,7 +460,7 @@ export function ScoreViewerCore({
     [],
   );
 
-  // Reconcile iOS AudioContext 'interrupted' transitions truthfully while score is playing
+  // Pause score playback if iOS AudioContext enters 'interrupted'
   const attachAudioContextInterruptListener = useCallback(
     (api: AlphaTabTypes.AlphaTabApi | null) => {
       audioCtxCleanupRef.current?.();

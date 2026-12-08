@@ -24,16 +24,48 @@ describe('changelogParser (zero-dependency CHANGELOG.md parser)', () => {
     const v200 = releases.find((r) => r.version === '2.0.0');
     expect(v200).toBeDefined();
     expect(v200?.date).toBe('2026-12-05');
-    // Indented sub-bullets under Interactive Score & Practice Audio Engine are folded cleanly
+    // Indented sub-bullets under Interactive Scores & Practice Audio are folded into parent
     const scoreBullet = v200?.bullets.find((b) =>
-      b.includes('Interactive Score & Practice Audio Engine'),
+      b.includes('Interactive Scores & Practice Audio'),
     );
-    expect(scoreBullet).toContain('@coderline/alphatab');
-    expect(scoreBullet).toContain('Audio Pool');
+    expect(scoreBullet).toContain('Guitar Pro');
+    expect(scoreBullet).toContain('Saved A-B Loops');
     // No heading-only orphaned bullet left behind
-    expect(v200?.bullets.some((b) => b.trim() === '**Interactive Score & Practice Audio Engine:**')).toBe(
+    expect(v200?.bullets.some((b) => b.trim() === '**Interactive Scores & Practice Audio:**')).toBe(
       false,
     );
+
+    // Every musician-visible release entry must remain free of dev jargon, buzzwords, and em dashes
+    const allVisibleText = releases
+      .flatMap((r) => [r.summary ?? '', ...r.bullets])
+      .join('\n');
+    for (const banned of [
+      /schemaVersion/i,
+      /\bDexie\b/i,
+      /\bIndexedDB\b/i,
+      /\bMediaBlobRecord\b/,
+      /\bSyncKV\b/,
+      /\bsessionStorage\b/i,
+      /\bUnknownSongBlock\b/,
+      /@coderline\/alphatab/i,
+      /Bravura\.woff2/i,
+      /sonivox\.sf2/i,
+      /\bAudioCoordinator\b/,
+      /\bPKCE\b/,
+      /\bdrive\.file\b/i,
+      /\bpurgedAt\b/,
+      /\bWCAG\b/i,
+      /og-banner\.png/i,
+      /demo\.gif/i,
+      /\bBlockReaderState\b/,
+      /\bPWA\b/,
+      /CHANGELOG\.md/i,
+      /studio-grade|distraction-free|seamless|effortless|out of the box/i,
+      /\bwhiplash\b/i,
+      /—/,
+    ]) {
+      expect(allVisibleText).not.toMatch(banned);
+    }
   });
 
   it('supports multiple release header formats, summaries, both - and * bullets, and ignores preamble/empty sections', () => {

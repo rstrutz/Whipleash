@@ -1899,6 +1899,7 @@ export function SongPage() {
 
               <UniversalPopOut
                 song={song}
+                activeItemId={activeItemId}
                 state={popOut}
                 isDesktop={isDesktop}
                 readOnly={stageModeActive}

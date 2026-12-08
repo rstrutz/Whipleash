@@ -538,7 +538,7 @@ export function HomePage() {
           </div>
           </div>
 
-          {/* Quiet Footer Row: Collapsed-by-Default Update Log + Reopen Intro */}
+          {/* Collapsed-by-default Update Log and About Whipleash reopen row */}
           <section
             aria-label="Update log"
             data-testid="home-update-log-section"

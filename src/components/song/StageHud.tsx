@@ -71,7 +71,7 @@ function getScreenAwakeMeta(status: WakeLockStatus): {
     case 'active':
       return {
         label: 'Stay Awake',
-        shortLabel: 'Stay Awake',
+        shortLabel: 'Awake',
         title: 'Screen will stay awake during Stage Mode',
         active: true,
         canRetry: false,
@@ -79,7 +79,7 @@ function getScreenAwakeMeta(status: WakeLockStatus): {
     case 'reacquiring':
       return {
         label: 'Auto-Sleep',
-        shortLabel: 'Auto-Sleep',
+        shortLabel: 'Sleep',
         title: 'Stay awake paused. Tap to keep screen awake.',
         active: false,
         canRetry: true,
@@ -87,7 +87,7 @@ function getScreenAwakeMeta(status: WakeLockStatus): {
     case 'denied':
       return {
         label: 'Stay awake blocked',
-        shortLabel: 'Auto-Sleep',
+        shortLabel: 'Sleep',
         title: 'Stay awake blocked by browser. Tap to retry.',
         active: false,
         canRetry: true,
@@ -95,7 +95,7 @@ function getScreenAwakeMeta(status: WakeLockStatus): {
     case 'unsupported':
       return {
         label: 'Auto-Sleep',
-        shortLabel: 'Auto-Sleep',
+        shortLabel: 'Sleep',
         title: 'Auto-Sleep (this browser cannot keep the screen awake)',
         active: false,
         canRetry: false,
@@ -104,7 +104,7 @@ function getScreenAwakeMeta(status: WakeLockStatus): {
     default:
       return {
         label: 'Auto-Sleep',
-        shortLabel: 'Auto-Sleep',
+        shortLabel: 'Sleep',
         title: 'Auto-Sleep. Tap to keep the screen awake.',
         active: false,
         canRetry: true,
@@ -217,7 +217,7 @@ export function StageHud({
               onClick={onExitStage}
               title="Exit Stage Mode (G or Esc)"
               aria-label="Exit Stage Mode"
-              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-surface-2 px-2.5 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover"
+              className="inline-flex h-8 shrink-0 select-none items-center gap-1 rounded-md border border-border-strong bg-surface-2 px-2.5 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover"
             >
               <LogOut className="h-3.5 w-3.5 text-accent" />
               <span>Exit</span>
@@ -298,7 +298,7 @@ export function StageHud({
                   : 'Pedal Mode: Song Next/Prev (click to switch to Page turn)'
               }
               aria-label={`Pedal mode: ${pedalMode === 'scroll' ? 'Page' : 'Song'}`}
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover"
+              className="inline-flex h-8 select-none items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover"
             >
               <Footprints className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
               <span className="hidden xl:inline">
@@ -306,7 +306,7 @@ export function StageHud({
               </span>
             </button>
 
-            {/* Truthful Screen Wake Lock Status Indicator */}
+            {/* Screen Wake Lock Status Indicator */}
             <button
               type="button"
               data-testid="stage-wakelock-status"
@@ -319,7 +319,7 @@ export function StageHud({
               disabled={!wakeMeta.canRetry}
               title={wakeMeta.title}
               aria-label={wakeMeta.label}
-              className={`inline-flex h-8 w-8 items-center justify-center gap-1 rounded-md border text-[11px] font-semibold transition-colors disabled:cursor-default 2xl:w-auto 2xl:px-2 ${
+              className={`inline-flex h-8 w-8 select-none items-center justify-center gap-1 rounded-md border text-[11px] font-semibold transition-colors disabled:cursor-default xl:w-auto xl:px-2 ${
                 wakeMeta.active
                   ? 'border-accent-border bg-accent-soft text-accent'
                   : wakeLock.status === 'unsupported'
@@ -332,7 +332,7 @@ export function StageHud({
               ) : (
                 <Monitor className="h-3.5 w-3.5 shrink-0" />
               )}
-              <span className="hidden 2xl:inline">{wakeMeta.shortLabel}</span>
+              <span className="hidden xl:inline">{wakeMeta.shortLabel}</span>
             </button>
 
             <button
@@ -341,7 +341,7 @@ export function StageHud({
               onClick={toggleTheme}
               title={theme === 'dark' ? 'Switch to Outdoor Light' : 'Switch to Dark Studio'}
               aria-label={theme === 'dark' ? 'Switch to Outdoor Light' : 'Switch to Dark Studio'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
+              className="inline-flex h-8 w-8 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
             >
               {theme === 'dark' ? (
                 <Sun className="h-3.5 w-3.5 text-accent" />
@@ -356,7 +356,7 @@ export function StageHud({
               onClick={onHideHud}
               title="Hide Stage HUD (Esc to restore)"
               aria-label="Hide Stage HUD"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
+              className="inline-flex h-8 w-8 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
             >
               <EyeOff className="h-3.5 w-3.5" />
             </button>
@@ -699,7 +699,7 @@ export function StageHud({
                   </span>
                   <span className="block text-[11px] text-ink-secondary">
                     {pedalMode === 'scroll'
-                      ? 'Scrolls down one page at a time'
+                      ? 'Turns down one page at a time'
                       : 'Steps to Previous / Next song'}
                   </span>
                 </span>
@@ -709,7 +709,7 @@ export function StageHud({
               </span>
             </button>
 
-            {/* Truthful Screen Wake Lock Row */}
+            {/* Screen Wake Lock Row */}
             <button
               type="button"
               data-testid="stage-mobile-wakelock-status"

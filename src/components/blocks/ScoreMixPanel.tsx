@@ -71,8 +71,8 @@ function ScoreMixBody({
       {/* Master Score Volume */}
       <div className="space-y-2 pb-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-            Master Volume
+          <span className="text-[11px] font-medium text-ink-secondary">
+            Master volume
           </span>
           <button
             type="button"
@@ -86,7 +86,7 @@ function ScoreMixBody({
                 ? `Master volume ${formatVolumePercent(masterVolume)}, reset to 100%`
                 : 'Master volume 100%'
             }
-            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-end rounded px-1.5 font-mono text-xs font-medium tabular-nums transition-colors disabled:cursor-default md:min-h-[28px] md:min-w-0 ${
+            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-end rounded-md px-1.5 font-mono text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default md:min-h-[28px] md:min-w-0 ${
               masterModified
                 ? 'text-accent hover:bg-surface-2'
                 : 'text-ink-primary'
@@ -142,7 +142,7 @@ function ScoreMixBody({
       {/* Per-Instrument Track Mixer */}
       <div className="pt-3">
         <div className="mb-1.5 flex min-h-[28px] items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+          <span className="text-[11px] font-medium text-ink-secondary tabular-nums">
             Instruments{tracks.length > 0 ? ` (${tracks.length})` : ''}
           </span>
 
@@ -269,7 +269,7 @@ function ScoreMixBody({
                       onDoubleClick={() => onTrackVolumeChange(track.index, DEFAULT_TRACK_VOLUME)}
                       title={
                         volPercent === 100
-                          ? `${track.name} at unity gain (100%)`
+                          ? `${track.name} at 100%`
                           : `Reset ${track.name} to 100%`
                       }
                       aria-label={
@@ -277,7 +277,7 @@ function ScoreMixBody({
                           ? `${track.name} volume 100%`
                           : `Reset ${track.name} volume from ${formatVolumePercent(vol)} to 100%`
                       }
-                      className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded px-1.5 font-mono text-[11px] font-medium tabular-nums transition-colors disabled:cursor-default md:min-h-[28px] md:w-11 md:min-w-0 ${
+                      className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded-md px-1.5 font-mono text-[11px] font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default md:min-h-[28px] md:w-11 md:min-w-0 ${
                         volPercent !== 100
                           ? 'text-accent hover:bg-surface-2'
                           : 'text-ink-secondary'
@@ -298,7 +298,7 @@ function ScoreMixBody({
 
 /**
  * Conditionally mounted Score Mix popover (Desktop >= 768px) or portaled bottom sheet
- * (< 768px via shared Modal primitive). Registered cleanly on Esc Layer 1.
+ * (< 768px via shared Modal primitive), dismissed on Esc Layer 1.
  */
 export function ScoreMixPanel({
   open,
@@ -331,7 +331,7 @@ export function ScoreMixPanel({
             type="button"
             onClick={onClose}
             aria-label="Close Score Mix"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="inline-flex h-8 w-8 select-none items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <X className="h-4 w-4" />
           </button>

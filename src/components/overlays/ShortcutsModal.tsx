@@ -203,8 +203,8 @@ export function ShortcutsModal() {
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                   Assemble gig setlists with live tuning-change alerts, tap{' '}
-                  <kbd className="font-mono text-accent">G</kbd> for distraction-free Stage Mode
-                  with keep-screen-awake, smart duration auto-scroll, and foot-pedal paging, or
+                  <kbd className="font-mono text-accent">G</kbd> for read-only Stage Mode
+                  with keep-screen-awake, auto-scroll, and foot-pedal paging, or
                   print B&amp;W Gig Sheets.
                 </p>
               </div>
@@ -355,9 +355,10 @@ export function ShortcutsModal() {
                 <div className="rounded-md border border-border-subtle bg-surface-1 px-3 py-2">
                   <p className="font-medium text-ink-primary">Stage HUD Pedal Modes</p>
                   <p className="mt-1 text-[11px] leading-snug text-ink-secondary">
-                    Switch between <strong className="text-ink-primary">Scroll Page</strong> (one
-                    page at a time on the active chart) and{' '}
-                    <strong className="text-ink-primary">Prev / Next Song</strong> in the Stage HUD.
+                    Switch between <strong className="text-ink-primary">Page</strong> (one page at
+                    a time on the active chart) and{' '}
+                    <strong className="text-ink-primary">Song</strong> (previous or next song) in
+                    the Stage HUD.
                   </p>
                 </div>
               </div>

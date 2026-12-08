@@ -52,6 +52,7 @@ export interface PopOutState {
 
 interface UniversalPopOutProps {
   song: Song;
+  activeItemId?: string | null;
   state: PopOutState;
   isDesktop: boolean;
   readOnly?: boolean;
@@ -78,6 +79,7 @@ interface UniversalPopOutProps {
 
 interface PopOutPaneProps {
   song: Song;
+  activeItemId?: string | null;
   block: SongBlock;
   paneRole: 'single' | 'paneA' | 'paneB';
   otherPaneBlockId: string | null;
@@ -106,6 +108,7 @@ interface PopOutPaneProps {
 
 function PopOutPane({
   song,
+  activeItemId,
   block,
   paneRole,
   otherPaneBlockId,
@@ -187,17 +190,18 @@ function PopOutPane({
     multiplier: autoScrollMultiplier,
     onMultiplierChange: handleMultiplierChange,
     stageModeActive,
-    resetKey: `${song.id}:${block.id}`,
+    resetKey: `${song.id}:${activeItemId ?? ''}:${block.id}`,
   });
 
-  // Deterministic yield when a Stage Mode Bluetooth foot pedal fires
+  // Yield auto-scroll when a Stage Mode Bluetooth foot pedal fires
+  const { yieldToManualInput } = autoScroll;
   const lastPedalYieldRef = useRef(pedalYieldToken);
   useEffect(() => {
     if (pedalYieldToken !== lastPedalYieldRef.current) {
       lastPedalYieldRef.current = pedalYieldToken;
-      autoScroll.yieldToManualInput();
+      yieldToManualInput();
     }
-  }, [pedalYieldToken, autoScroll]);
+  }, [pedalYieldToken, yieldToManualInput]);
 
   const splitCandidateItems: DropdownMenuItem[] = availableBlocks
     .filter((b) => b.id !== block.id)
@@ -420,6 +424,7 @@ function PopOutPane({
  */
 export function UniversalPopOut({
   song,
+  activeItemId = null,
   state,
   isDesktop,
   readOnly = false,
@@ -582,6 +587,7 @@ export function UniversalPopOut({
       <PopOutPane
         key={primaryBlock.id}
         song={song}
+        activeItemId={activeItemId}
         block={primaryBlock}
         paneRole={isDual ? 'paneA' : 'single'}
         otherPaneBlockId={isDual && secondaryBlock ? secondaryBlock.id : null}
@@ -654,6 +660,7 @@ export function UniversalPopOut({
           <PopOutPane
             key={secondaryBlock.id}
             song={song}
+            activeItemId={activeItemId}
             block={secondaryBlock}
             paneRole="paneB"
             otherPaneBlockId={primaryBlock.id}

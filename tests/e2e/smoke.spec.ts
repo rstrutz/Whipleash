@@ -42,7 +42,7 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    // 1. Fresh profile opens WelcomeModal with calm 3-row rack & local storage disclosure
+    // 1. Fresh profile opens WelcomeModal with 3-row rack & local storage disclosure
     await page.goto('/');
     const welcome = page.getByTestId('welcome-modal');
     await expect(welcome).toBeVisible();
@@ -116,11 +116,11 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     await guide.getByTestId('guide-tab-storage').click();
     await expect(guide.getByTestId('guide-ios-eviction-tip')).toContainText('7 days');
 
-    // Esc Layer 1 dismisses Guide cleanly
+    // Esc Layer 1 dismisses Guide
     await page.keyboard.press('Escape');
     await expect(guide).toHaveCount(0);
 
-    // 7. SettingsPage: verify iOS 7-day note, quiet 1-line legal footer, Clear Sample Songs (Bin = 0), and Restore
+    // 7. SettingsPage: verify iOS 7-day note, 1-line legal footer, Clear Sample Songs (Bin = 0), and Restore
     await page.goto('/settings');
     await expect(page.getByTestId('settings-ios-storage-tip')).toContainText('7 days');
     await expect(page.getByText('5 files')).toBeVisible();
@@ -170,7 +170,7 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('unfetched sample media viewed offline renders calm fallback card with zero crash', async ({
+  test('unfetched sample media viewed offline renders fallback card with zero crash', async ({
     page,
     context,
   }) => {
@@ -191,7 +191,7 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     const offlineCards = page.getByTestId('demo-media-offline-card');
     await expect(offlineCards).toHaveCount(2, { timeout: 15_000 });
 
-    // Switch browser context offline and verify calm copy remains rendered with zero errors
+    // Switch browser context offline and verify fallback copy remains rendered with zero errors
     await context.setOffline(true);
     await expect(offlineCards.nth(0)).toContainText('Demo media downloads on next online visit');
     await expect(offlineCards.nth(1)).toContainText('Demo media downloads on next online visit');
@@ -211,7 +211,7 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
 
     await page.goto('/');
 
-    // 1. Intro box visible by default above Recent Songs, dismisses cleanly, persists across reload, and reopens
+    // 1. Intro box visible by default above Recent Songs, dismisses, persists across reload, and reopens
     const introPanel = page.getByTestId('home-intro-panel');
     await expect(introPanel).toBeVisible();
     await expect(introPanel).toContainText('About Whipleash');
@@ -228,7 +228,7 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     await expect(page.getByTestId('home-update-log-body')).toHaveCount(0);
     await assertNoHorizontalOverflow(page);
 
-    // Dismiss intro -> persists across reload -> quiet About Whipleash button appears
+    // Dismiss intro -> persists across reload -> About Whipleash button appears
     await page.getByTestId('home-intro-hide-btn').click();
     await expect(introPanel).toHaveCount(0);
     const dismissedFlag = await page.evaluate(() =>
@@ -249,7 +249,7 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     );
     expect(reopenedFlag).toBeNull();
 
-    // Expand update log -> parsed CHANGELOG.md releases render cleanly
+    // Expand update log -> parsed CHANGELOG.md releases render without dev jargon
     await updateToggle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await updateToggle.click();
     await expect(updateToggle).toHaveAttribute('aria-expanded', 'true');
@@ -260,6 +260,8 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     await expect(updateBody).toContainText('v2.0.1');
     await expect(updateBody).toContainText('Public-Domain Sample Pack');
     await expect(updateBody).toContainText('v2.0.0');
+    const updateBodyText = await updateBody.innerText();
+    expect(updateBodyText).not.toMatch(/schemaVersion|Dexie|IndexedDB|sonivox\.sf2|CHANGELOG\.md|AudioCoordinator|PKCE/i);
     await assertNoHorizontalOverflow(page);
 
     // 2. Create song with Ending Note in NewSongModal -> verify live Transpose + atomic Bake persistence
@@ -314,7 +316,7 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('Phase B Score Mix micro-polish & lazy SoundFont, plus Phase C Smart Auto-Scroll in Stage Mode & Pop-Out', async ({
+  test('Score Mix, lazy SoundFont, and Smart Auto-Scroll in Stage Mode & Pop-Out', async ({
     page,
   }, testInfo) => {
     const isMobileViewport = testInfo.project.name.includes('mobile');
@@ -352,8 +354,9 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     } else {
       await page.getByTestId('song-stage-slot').click();
       await expect(page.getByTestId('stage-hud-desktop')).toBeVisible();
-      // Idle Desktop HUD shows single compact Scroll trigger (no duplicate Scroll on Pedal Mode)
+      // Idle Desktop HUD shows compact Scroll trigger, Page pedal label, and readable Wake-Lock label
       await expect(page.getByTestId('stage-pedal-mode-btn')).toContainText('Page');
+      await expect(page.getByTestId('stage-wakelock-status')).toContainText(/Awake|Sleep/);
       await expect(page.getByTestId('stage-autoscroll-controls')).toHaveAttribute(
         'data-autoscroll-running',
         'false',
