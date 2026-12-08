@@ -199,12 +199,13 @@ export function ShortcutsModal() {
               </div>
               <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
-                  3. Setlists, Stage Mode &amp; Print
+                  3. Setlists, Stage Mode, Auto-Scroll &amp; Print
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                   Assemble gig setlists with live tuning-change alerts, tap{' '}
                   <kbd className="font-mono text-accent">G</kbd> for distraction-free Stage Mode
-                  with keep-screen-awake and foot-pedal paging, or print B&amp;W Gig Sheets.
+                  with keep-screen-awake, smart duration auto-scroll, and foot-pedal paging, or
+                  print B&amp;W Gig Sheets.
                 </p>
               </div>
               <div className="px-3.5 py-2.5">

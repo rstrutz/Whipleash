@@ -1,5 +1,110 @@
 export type AudioChannel = 'media' | 'click';
 
+type ExtendedAudioContextCtor = typeof AudioContext;
+
+const unlockedAudioContexts = new WeakSet<AudioContext>();
+
+function getAudioContextCtor(): ExtendedAudioContextCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as Window & { webkitAudioContext?: ExtendedAudioContextCtor };
+  return window.AudioContext ?? w.webkitAudioContext ?? null;
+}
+
+/**
+ * Synchronously switches iOS 17+ WebKit's AudioSession to `'playback'` so Web Audio
+ * (alphaTab, Metronome) and media playback remain audible when the hardware
+ * Ring/Silent switch is on Silent. Safely no-ops on browsers without `navigator.audioSession`.
+ */
+export function ensurePlaybackAudioSession(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  try {
+    const nav = navigator as Navigator & {
+      audioSession?: { type?: string };
+    };
+    if (nav.audioSession && 'type' in nav.audioSession) {
+      if (nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+      return nav.audioSession.type === 'playback';
+    }
+  } catch {
+    // Ignore unsupported or read-only audioSession implementations
+  }
+  return false;
+}
+
+/**
+ * Synchronously unlocks/resumes a Web Audio `AudioContext` inside a user gesture
+ * (handling both `'suspended'` and iOS `'interrupted'` states) and primes WebKit
+ * with a 1-sample silent buffer so audio remains unlocked across async fetches
+ * (such as Stage 2 lazy `sonivox.sf2` loading).
+ */
+export function unlockWebAudioContextSync(ctx?: AudioContext | null): void {
+  ensurePlaybackAudioSession();
+
+  if (ctx) {
+    try {
+      const state = ctx.state as AudioContextState | 'interrupted';
+      if (state === 'suspended' || state === 'interrupted') {
+        if (typeof ctx.resume === 'function') {
+          void Promise.resolve(ctx.resume()).catch(() => {
+            // Ignore transient resume rejections outside user gesture
+          });
+        }
+      }
+      if (
+        state !== 'closed' &&
+        (!unlockedAudioContexts.has(ctx) || state !== 'running') &&
+        typeof ctx.createBuffer === 'function' &&
+        typeof ctx.createBufferSource === 'function'
+      ) {
+        const sampleRate =
+          typeof ctx.sampleRate === 'number' && ctx.sampleRate > 0 ? ctx.sampleRate : 44100;
+        const buffer = ctx.createBuffer(1, 1, sampleRate);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.start(0);
+        unlockedAudioContexts.add(ctx);
+      }
+    } catch {
+      // Ignore Web Audio unlock errors on restricted contexts
+    }
+    return;
+  }
+
+  // Fallback when no active AudioContext exists yet: prime WebKit inside the gesture
+  const Ctor = getAudioContextCtor();
+  if (!Ctor) return;
+  let tempCtx: AudioContext | null = null;
+  try {
+    tempCtx = new Ctor();
+    if (typeof tempCtx.resume === 'function') {
+      void Promise.resolve(tempCtx.resume()).catch(() => {});
+    }
+    if (
+      typeof tempCtx.createBuffer === 'function' &&
+      typeof tempCtx.createBufferSource === 'function'
+    ) {
+      const sampleRate =
+        typeof tempCtx.sampleRate === 'number' && tempCtx.sampleRate > 0
+          ? tempCtx.sampleRate
+          : 44100;
+      const buffer = tempCtx.createBuffer(1, 1, sampleRate);
+      const source = tempCtx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(tempCtx.destination);
+      source.start(0);
+    }
+  } catch {
+    // Ignore fallback unlock errors
+  } finally {
+    if (tempCtx && typeof tempCtx.close === 'function') {
+      void Promise.resolve(tempCtx.close()).catch(() => {});
+    }
+  }
+}
+
 type PauseCallback = () => void;
 type TogglePlayCallback = () => void | Promise<void>;
 
@@ -185,6 +290,7 @@ class AudioCoordinator {
   }
 
   notifyPlay(id: string): void {
+    ensurePlaybackAudioSession();
     const entry = this.players.get(id);
     if (!entry) return;
 

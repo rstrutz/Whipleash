@@ -128,6 +128,7 @@ describe('V2 runtime validators & forward-compat shield (validators.ts)', () => 
           status: 'ready',
           duration: '4:05',
           startingNote: 'D4',
+          endingNote: '  Dm (hold)  ',
         },
         blocks: [...ALL_9_KNOWN_BLOCKS, futureRawBlock],
         tags: ['live', 'opener'],
@@ -162,6 +163,7 @@ describe('V2 runtime validators & forward-compat shield (validators.ts)', () => 
     expect(serialized.song.previousFolderId).toBe('folder-old');
     expect(serialized.song.coverMediaId).toBe('cover-1');
     expect(serialized.song.purgedAt).toBeNull();
+    expect(serialized.song.metadata.endingNote).toBe('Dm (hold)');
   });
 
   it('rejects schemaVersion > SUPPORTED_SCHEMA_VERSION (e.g. 3) with SyncSchemaTooNewError across all envelopes', () => {
@@ -424,7 +426,7 @@ describe('V2 runtime validators & forward-compat shield (validators.ts)', () => 
         id: 's-float',
         folderId: null,
         title: 'Float',
-        metadata: { bpm: 120.5, capo: 3.5 },
+        metadata: { bpm: 120.5, capo: 3.5, endingNote: '   ' },
         blocks: [],
         tags: [],
         updatedAt: 1,

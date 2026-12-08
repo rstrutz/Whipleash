@@ -18,4 +18,8 @@ export interface BlockReaderState {
   scoreLoopEndBar?: number | null;
   scoreLoopEnabled?: boolean;
   scoreCountIn?: boolean;
+  trackVolumes?: Record<number, number>;
+  trackMutes?: Record<number, boolean>;
+  trackSolos?: Record<number, boolean>;
+  autoScrollMultiplier?: number;
 }

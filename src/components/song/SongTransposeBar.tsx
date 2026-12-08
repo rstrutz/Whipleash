@@ -35,6 +35,7 @@ export function SongTransposeControls({
     soundedKeyDisplay,
     shapeKeyDisplay,
     startingNoteDisplay,
+    endingNoteDisplay,
     baking,
     bakeError,
     stepSemitones,
@@ -116,6 +117,16 @@ export function SongTransposeControls({
           >
             Starting Note:{' '}
             <strong className="font-medium text-ink-primary">{startingNoteDisplay}</strong>
+          </p>
+        )}
+
+        {endingNoteDisplay && (
+          <p
+            data-testid="transpose-ending-note-preview"
+            className="mt-1 text-[11px] text-ink-secondary"
+          >
+            Ending Note:{' '}
+            <strong className="font-medium text-ink-primary">{endingNoteDisplay}</strong>
           </p>
         )}
       </div>

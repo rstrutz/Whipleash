@@ -11,6 +11,7 @@ export const SONG_FIELD_KEYS = [
   'bpm',
   'timeSignature',
   'startingNote',
+  'endingNote',
   'instrument',
   'notes',
 ] as const;
@@ -27,6 +28,7 @@ export interface SetlistExportConfig {
   bpm: boolean;
   timeSignature: boolean;
   startingNote: boolean;
+  endingNote: boolean;
   instrument: boolean;
   notes: boolean;
 
@@ -51,6 +53,7 @@ export const DEFAULT_SETLIST_EXPORT_CONFIG: SetlistExportConfig = {
   bpm: false,
   timeSignature: false,
   startingNote: false,
+  endingNote: false,
   instrument: false,
   tuningSwitches: false,
   deletedSongs: false,
@@ -88,6 +91,10 @@ export function sanitizeSetlistExportConfig(raw: unknown): SetlistExportConfig {
       typeof obj.startingNote === 'boolean'
         ? obj.startingNote
         : DEFAULT_SETLIST_EXPORT_CONFIG.startingNote,
+    endingNote:
+      typeof obj.endingNote === 'boolean'
+        ? obj.endingNote
+        : DEFAULT_SETLIST_EXPORT_CONFIG.endingNote,
     instrument:
       typeof obj.instrument === 'boolean'
         ? obj.instrument

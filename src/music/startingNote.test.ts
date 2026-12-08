@@ -54,4 +54,23 @@ describe('pitch-aware startingNote parser & transposer', () => {
     expect(formatStartingNoteForDisplay('A4 (vocal)', 2, 'euro')).toBe('H4 (vocal)');
     expect(formatStartingNoteForDisplay('A4 (vocal)', 1, 'euro', true)).toBe('B4 (vocal)');
   });
+
+  it('parses, transposes, and formats chord-prefixed note cues (e.g. endingNote) across intl and euro', () => {
+    expect(parseStartingNote('Em (hold)')).toEqual({
+      pitch: 'E',
+      octave: undefined,
+      chordSuffix: 'm',
+      suffix: ' (hold)',
+    });
+    expect(transposeStartingNote('Em (hold)', 2)).toBe('F#m (hold)');
+    expect(transposeStartingNote('D/F# (ring out)', 2)).toBe('E/G# (ring out)');
+    expect(transposeStartingNote('Fade out', 3)).toBe('Fade out');
+    expect(transposeStartingNote('End on snare', -2)).toBe('End on snare');
+
+    expect(normalizeStartingNoteToCanonical('Hm (hold)', 'euro')).toBe('Bm (hold)');
+    expect(normalizeStartingNoteToCanonical('Bm (hold)', 'euro')).toBe('Bbm (hold)');
+    expect(formatStartingNoteForDisplay('Am (hold)', 2, 'intl')).toBe('Bm (hold)');
+    expect(formatStartingNoteForDisplay('Am (hold)', 2, 'euro')).toBe('Hm (hold)');
+    expect(formatStartingNoteForDisplay('Am (hold)', 1, 'euro', true)).toBe('Bm (hold)');
+  });
 });

@@ -52,6 +52,7 @@ const SONG_FIELD_PILLS: Array<{ key: SongFieldKey; label: string }> = [
   { key: 'bpm', label: 'BPM' },
   { key: 'timeSignature', label: 'Time Sig' },
   { key: 'startingNote', label: 'Start Note' },
+  { key: 'endingNote', label: 'End Note' },
   { key: 'instrument', label: 'Instrument' },
 ];
 
@@ -289,7 +290,7 @@ export function SetlistPlainTextDesignerModal({
               <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                 Song Fields
               </p>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+              <div className="flex flex-wrap gap-1.5">
                 {SONG_FIELD_PILLS.map((f) => {
                   const active = config[f.key];
                   return (
@@ -299,7 +300,7 @@ export function SetlistPlainTextDesignerModal({
                       data-testid={`designer-toggle-${f.key}`}
                       aria-pressed={active}
                       onClick={() => toggleGlobalKey(f.key)}
-                      className={`inline-flex min-h-[44px] w-full items-center justify-center rounded-md px-2.5 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[32px] ${
+                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2.5 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[32px] md:min-w-0 ${
                         active
                           ? 'bg-accent-soft text-accent ring-accent-border'
                           : 'bg-canvas text-ink-secondary ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -393,7 +394,7 @@ export function SetlistPlainTextDesignerModal({
                       </div>
 
                       {isOpen && (
-                        <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-5 sm:pl-7">
+                        <div className="mt-2 flex flex-wrap gap-1.5 sm:pl-7">
                           {SONG_FIELD_PILLS.map((f) => {
                             const hasOv = typeof itemOv[f.key] === 'boolean';
                             const effective = hasOv ? Boolean(itemOv[f.key]) : config[f.key];
@@ -404,7 +405,7 @@ export function SetlistPlainTextDesignerModal({
                                 data-testid={`designer-override-${itemId}-${f.key}`}
                                 aria-pressed={effective}
                                 onClick={() => handleToggleItemOverride(itemId, f.key)}
-                                className={`inline-flex min-h-[44px] w-full items-center justify-center rounded-md px-2 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[28px] md:text-[11px] ${
+                                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2.5 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[28px] md:min-w-0 md:px-2 md:text-[11px] ${
                                   effective
                                     ? 'bg-accent-soft text-accent ring-accent-border'
                                     : 'bg-surface-1 text-ink-muted ring-border-subtle hover:text-ink-primary'

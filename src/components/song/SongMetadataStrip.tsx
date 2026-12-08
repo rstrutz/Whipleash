@@ -51,6 +51,7 @@ interface MetadataDraft {
   status: '' | SongStatus;
   duration: string;
   startingNote: string;
+  endingNote: string;
 }
 
 function toDraft(meta: SongMetadata, notation: ChordNotation): MetadataDraft {
@@ -66,6 +67,9 @@ function toDraft(meta: SongMetadata, notation: ChordNotation): MetadataDraft {
     duration: meta.duration ?? '',
     startingNote: meta.startingNote
       ? (formatStartingNoteForDisplay(meta.startingNote, 0, notation) ?? meta.startingNote)
+      : '',
+    endingNote: meta.endingNote
+      ? (formatStartingNoteForDisplay(meta.endingNote, 0, notation) ?? meta.endingNote)
       : '',
   };
 }
@@ -95,6 +99,7 @@ function toMetadata(draft: MetadataDraft, notation: ChordNotation): SongMetadata
     status: draft.status || undefined,
     duration: draft.duration.trim() || undefined,
     startingNote: normalizeStartingNoteToCanonical(draft.startingNote, notation),
+    endingNote: normalizeStartingNoteToCanonical(draft.endingNote, notation),
   };
 }
 
@@ -589,24 +594,46 @@ export function SongMetadataEditorBody({
           />
         </div>
 
-        <div>
-          <label
-            htmlFor="meta-starting-note"
-            className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
-          >
-            Starting Note
-          </label>
-          <input
-            id="meta-starting-note"
-            type="text"
-            value={draft.startingNote}
-            onChange={(e) =>
-              schedulePatch((prev) => ({ ...prev, startingNote: e.target.value }))
-            }
-            onBlur={flushMetadata}
-            placeholder="e.g. F#4 (vocal)"
-            className={inputClass}
-          />
+        <div className="grid grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-2 lg:col-span-3">
+          <div>
+            <label
+              htmlFor="meta-starting-note"
+              className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+            >
+              Starting Note
+            </label>
+            <input
+              id="meta-starting-note"
+              type="text"
+              value={draft.startingNote}
+              onChange={(e) =>
+                schedulePatch((prev) => ({ ...prev, startingNote: e.target.value }))
+              }
+              onBlur={flushMetadata}
+              placeholder="e.g. F#4 (vocal)"
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="meta-ending-note"
+              className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-ink-secondary"
+            >
+              Ending Note
+            </label>
+            <input
+              id="meta-ending-note"
+              type="text"
+              value={draft.endingNote}
+              onChange={(e) =>
+                schedulePatch((prev) => ({ ...prev, endingNote: e.target.value }))
+              }
+              onBlur={flushMetadata}
+              placeholder="e.g. Em (hold)"
+              className={inputClass}
+            />
+          </div>
         </div>
 
         <div className="sm:col-span-2 lg:col-span-3">
@@ -697,6 +724,7 @@ export function SongMetadataStrip({
     soundedKeyDisplay,
     shapeKeyDisplay,
     startingNoteDisplay,
+    endingNoteDisplay,
   } = useSongTranspose();
 
   useEffect(() => {
@@ -721,6 +749,7 @@ export function SongMetadataStrip({
       meta.status ||
       meta.duration ||
       meta.startingNote ||
+      meta.endingNote ||
       song.tags.length > 0,
   );
 
@@ -829,6 +858,20 @@ export function SongMetadataStrip({
           className={semitones !== 0 ? 'font-medium text-accent' : undefined}
         >
           Start: {startingNoteDisplay ?? meta.startingNote}
+        </span>
+      ),
+    });
+  }
+
+  if (meta.endingNote) {
+    inlineSegments.push({
+      key: 'ending-note',
+      node: (
+        <span
+          data-testid="metadata-ending-note-pill"
+          className={semitones !== 0 ? 'font-medium text-accent' : undefined}
+        >
+          End: {endingNoteDisplay ?? meta.endingNote}
         </span>
       ),
     });

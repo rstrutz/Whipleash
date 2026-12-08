@@ -79,6 +79,7 @@ export function sanitizeMetadata(meta: SongMetadata): SongMetadata {
   }
   if (meta.duration?.trim()) cleaned.duration = meta.duration.trim();
   if (meta.startingNote?.trim()) cleaned.startingNote = meta.startingNote.trim();
+  if (meta.endingNote?.trim()) cleaned.endingNote = meta.endingNote.trim();
 
   return cleaned;
 }
@@ -486,11 +487,17 @@ export async function bakeSongTranspose(
       shift,
       preferFlats,
     );
+    const nextEndingNote = transposeStartingNote(
+      song.metadata.endingNote,
+      shift,
+      preferFlats,
+    );
 
     const nextMetadata: SongMetadata = {
       ...song.metadata,
       ...(nextKey !== undefined ? { key: nextKey } : {}),
       ...(nextStartingNote !== undefined ? { startingNote: nextStartingNote } : {}),
+      ...(nextEndingNote !== undefined ? { endingNote: nextEndingNote } : {}),
     };
 
     const nextBlocks: SongBlock[] = song.blocks.map((block) => {

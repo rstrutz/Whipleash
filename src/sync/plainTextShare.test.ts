@@ -13,6 +13,7 @@ function makeTestSong(): Song {
       key: 'Dm',
       bpm: 124,
       startingNote: 'A4 (vocal)',
+      endingNote: 'Em (hold)',
     },
     tags: ['rock'],
     blocks: [
@@ -57,9 +58,10 @@ describe('formatSongPlainTextBasic (Phase 5 Transpose + Capo + H/B export)', () 
       notation: 'euro',
     });
 
-    // Sounded key Dm + 2 = Em; startingNote A4 + 2 = B4 -> Euro H4
+    // Sounded key Dm + 2 = Em; startingNote A4 + 2 = B4 -> Euro H4; endingNote Em + 2 = F#m
     expect(out).toContain('Key: Em');
     expect(out).toContain('Start: H4 (vocal)');
+    expect(out).toContain('End: F#m (hold)');
     // Chords: Dm7+2=Em7, Bbmaj7+2=Cmaj7, A7+2=B7 -> Euro H7
     expect(out).toContain('[Verse ×2]\nEm7 | Cmaj7 | H7');
     // Lyrics: 2-line chord-over-lyric
@@ -74,13 +76,28 @@ describe('formatSongPlainTextBasic (Phase 5 Transpose + Capo + H/B export)', () 
       notation: 'intl',
     });
 
-    // Sounded key is Em, Capo 2 -> Play Dm shapes; startingNote stays sounded B4
+    // Sounded key is Em, Capo 2 -> Play Dm shapes; startingNote/endingNote stay sounded
     expect(out).toContain('Key: Em');
     expect(out).toContain('Capo 2 (Play Dm shapes)');
     expect(out).toContain('Start: B4 (vocal)');
+    expect(out).toContain('End: F#m (hold)');
     // Played chord shapes shift by semitones - capoFret = 0 -> Dm7 | Bbmaj7 | A7
     expect(out).toContain('[Verse ×2]\nDm7 | Bbmaj7 | A7');
     expect(out).toContain('Dm           Bb\nStreetlights humming in the rain');
+  });
+
+  it('omits End: cleanly when endingNote is empty and formats Euro H/B ending chords', () => {
+    const withoutEnding = makeTestSong();
+    delete withoutEnding.metadata.endingNote;
+    expect(formatSongPlainTextBasic(withoutEnding)).not.toContain('End:');
+
+    const euroEnd = makeTestSong();
+    euroEnd.metadata.endingNote = 'Am (hold)';
+    const out = formatSongPlainTextBasic(euroEnd, {
+      semitones: 2,
+      notation: 'euro',
+    });
+    expect(out).toContain('End: Hm (hold)');
   });
 });
 
@@ -98,6 +115,7 @@ describe('Phase 7 CI Module #9 — formatSetlistPlainText (English-Only Setlist 
       timeSignature: '4/4',
       duration: '3:45',
       startingNote: 'Bb4 (vocal)',
+      endingNote: 'Bm (hold)',
       instrument: 'Electric Guitar',
     },
     tags: [],
@@ -118,6 +136,7 @@ describe('Phase 7 CI Module #9 — formatSetlistPlainText (English-Only Setlist 
       bpm: 96,
       duration: '4:15',
       startingNote: 'B3 (guitar)',
+      endingNote: 'Bbm (fade)',
     },
     tags: [],
     blocks: [],
@@ -197,6 +216,7 @@ describe('Phase 7 CI Module #9 — formatSetlistPlainText (English-Only Setlist 
         capo: true,
         bpm: true,
         startingNote: true,
+        endingNote: true,
         tuningSwitches: true,
       },
     });
@@ -205,9 +225,9 @@ describe('Phase 7 CI Module #9 — formatSetlistPlainText (English-Only Setlist 
     expect(out).toContain('\nSet 1 — Electric (2 songs · 8 min)\n');
     expect(out).not.toContain('--- Set 1');
     // Euro H/B: Bm -> Hm, Bb4 -> B4; Bbm -> Bm, B3 -> H3
-    expect(out).toContain('Key Hm · Drop D · Capo 2 · 124 BPM · Start: B4 (vocal)');
+    expect(out).toContain('Key Hm · Drop D · Capo 2 · 124 BPM · Start: B4 (vocal) · End: Hm (hold)');
     expect(out).toContain('[Tuning switch: Drop D → E Std]');
-    expect(out).toContain('Key Bm · E Std · 96 BPM · Start: H3 (guitar)');
+    expect(out).toContain('Key Bm · E Std · 96 BPM · Start: H3 (guitar) · End: Bm (fade)');
   });
 
   it('applies per-item field overrides independently across duplicate occurrences of the same song', () => {

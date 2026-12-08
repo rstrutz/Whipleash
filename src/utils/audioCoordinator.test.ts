@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   audioCoordinator,
+  ensurePlaybackAudioSession,
   resolveSpacePlaybackAction,
+  unlockWebAudioContextSync,
   type SpaceResolverBlock,
 } from './audioCoordinator';
 
@@ -199,5 +201,101 @@ describe('Phase 6 Module #8: 2-channel AudioCoordinator & 5-step Space resolver'
         ],
       }),
     ).toEqual({ action: 'noop', targetId: null, step: 5 });
+  });
+});
+
+describe('iOS Silent-Mode bypass: ensurePlaybackAudioSession & unlockWebAudioContextSync', () => {
+  const originalAudioSessionDesc = Object.getOwnPropertyDescriptor(navigator, 'audioSession');
+
+  afterEach(() => {
+    if (originalAudioSessionDesc) {
+      Object.defineProperty(navigator, 'audioSession', originalAudioSessionDesc);
+    } else {
+      delete (navigator as Navigator & { audioSession?: unknown }).audioSession;
+    }
+  });
+
+  it('sets navigator.audioSession.type to "playback" when supported', () => {
+    const mockSession = { type: 'auto' };
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      writable: true,
+      value: mockSession,
+    });
+
+    expect(ensurePlaybackAudioSession()).toBe(true);
+    expect(mockSession.type).toBe('playback');
+  });
+
+  it('safely no-ops when navigator.audioSession is absent or read-only/throwing', () => {
+    delete (navigator as Navigator & { audioSession?: unknown }).audioSession;
+    expect(ensurePlaybackAudioSession()).toBe(false);
+
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      value: {
+        get type() {
+          return 'ambient';
+        },
+        set type(_value: string) {
+          throw new Error('Read-only audioSession');
+        },
+      },
+    });
+    expect(() => ensurePlaybackAudioSession()).not.toThrow();
+    expect(ensurePlaybackAudioSession()).toBe(false);
+  });
+
+  it('synchronously resumes suspended/interrupted AudioContext and triggers silent unlock buffer', () => {
+    const mockSession = { type: 'auto' };
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      writable: true,
+      value: mockSession,
+    });
+
+    const start = vi.fn();
+    const connect = vi.fn();
+    const resume = vi.fn(async () => {});
+    const createBuffer = vi.fn(() => ({ length: 1 }));
+    const createBufferSource = vi.fn(() => ({
+      buffer: null as unknown,
+      connect,
+      start,
+    }));
+
+    const interruptedCtx = {
+      state: 'interrupted',
+      sampleRate: 44100,
+      destination: {},
+      resume,
+      createBuffer,
+      createBufferSource,
+    } as unknown as AudioContext;
+
+    unlockWebAudioContextSync(interruptedCtx);
+
+    expect(mockSession.type).toBe('playback');
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(createBuffer).toHaveBeenCalledWith(1, 1, 44100);
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith(0);
+  });
+
+  it('configures playback audio session automatically inside audioCoordinator.notifyPlay()', () => {
+    const mockSession = { type: 'ambient' };
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      writable: true,
+      value: mockSession,
+    });
+
+    const unregister = audioCoordinator.register('score-ios', vi.fn(), 'media');
+    try {
+      audioCoordinator.notifyPlay('score-ios');
+      expect(mockSession.type).toBe('playback');
+    } finally {
+      unregister();
+    }
   });
 });

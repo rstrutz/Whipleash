@@ -6,6 +6,7 @@ import { WhipleashDB } from '../index';
 import type { Song } from '../schema';
 import { getSyncKV } from '../syncKV';
 import * as blocksMutations from './blocks';
+import { bakeSongTranspose, restoreSongTransposeSnapshot } from './songs';
 import {
   blockWalKey,
   clearPendingFlush,
@@ -99,7 +100,7 @@ describe('Unified sessionStorage WAL & visibilitychange flush guard', () => {
     stagePendingFlush(songMetadataWalKey(song.id), {
       kind: 'songMetadata',
       songId: song.id,
-      metadata: { artist: 'Band A', bpm: 136, key: 'Em', startingNote: 'E4' },
+      metadata: { artist: 'Band A', bpm: 136, key: 'Em', startingNote: 'E4', endingNote: 'Em (hold)' },
       updatedAt: t5,
     });
 
@@ -116,6 +117,7 @@ describe('Unified sessionStorage WAL & visibilitychange flush guard', () => {
       bpm: 136,
       key: 'Em',
       startingNote: 'E4',
+      endingNote: 'Em (hold)',
     });
     expect(updated?.blocks).toEqual([
       { id: 'blk-lyrics', title: 'Lyrics', type: 'lyrics', content: 'Updated verse lyrics' },
@@ -224,5 +226,49 @@ describe('Unified sessionStorage WAL & visibilitychange flush guard', () => {
         value: 'visible',
       });
     }
+  });
+
+  it('bakes transpose atomically across key, startingNote, and endingNote and restores losslessly on Undo', async () => {
+    const song = createFixtureSong({
+      metadata: {
+        key: 'Em',
+        startingNote: 'B4 (vocal)',
+        endingNote: 'Em (hold)',
+      },
+      blocks: [
+        { id: 'blk-lyrics', title: 'Lyrics', type: 'lyrics', content: '[Em]Hold the [G]line' },
+      ],
+    });
+    await testDb.songs.add(song);
+
+    const snapshot = await bakeSongTranspose(song.id, 2, testDb);
+    expect(snapshot).not.toBeNull();
+
+    const baked = await testDb.songs.get(song.id);
+    expect(baked?.metadata).toEqual({
+      key: 'F#m',
+      startingNote: 'C#5 (vocal)',
+      endingNote: 'F#m (hold)',
+    });
+    expect(baked?.blocks[0]).toEqual({
+      id: 'blk-lyrics',
+      title: 'Lyrics',
+      type: 'lyrics',
+      content: '[F#m]Hold the [A]line',
+    });
+
+    await restoreSongTransposeSnapshot(snapshot!, testDb);
+    const restored = await testDb.songs.get(song.id);
+    expect(restored?.metadata).toEqual({
+      key: 'Em',
+      startingNote: 'B4 (vocal)',
+      endingNote: 'Em (hold)',
+    });
+    expect(restored?.blocks[0]).toEqual({
+      id: 'blk-lyrics',
+      title: 'Lyrics',
+      type: 'lyrics',
+      content: '[Em]Hold the [G]line',
+    });
   });
 });

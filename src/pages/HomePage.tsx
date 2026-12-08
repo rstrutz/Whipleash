@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  ChevronDown,
+  ChevronRight,
   FolderOpen,
   Music2,
   Share2,
@@ -16,9 +18,65 @@ import type { Song } from '../db/schema';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../hooks/useMediaObjectUrl';
 import type { ShareBundleTarget } from '../sync/shareBundle';
+import {
+  getAppChangelogReleases,
+  parseInlineMarkdown,
+  type InlineMarkdownSegment,
+} from '../utils/changelogParser';
 import { filterAndSortLibrarySongs } from '../utils/libraryState';
+import { isHomeIntroDismissed, setHomeIntroDismissed } from '../utils/onboarding';
 import { DropBundleOverlay } from '../components/DropBundleOverlay';
 import { ShareModal } from '../components/ShareModal';
+
+const MAX_HOME_CHANGELOG_RELEASES = 3;
+const GITHUB_REPO_URL = 'https://github.com/rstrutz/Whipleash';
+const GITHUB_CHANGELOG_URL = 'https://github.com/rstrutz/Whipleash/blob/main/CHANGELOG.md';
+
+function renderInlineSegments(segments: InlineMarkdownSegment[], keyPrefix: string) {
+  return segments.map((seg, idx) => {
+    const key = `${keyPrefix}-${idx}`;
+    if (seg.kind === 'bold') {
+      return (
+        <strong key={key} className="font-medium text-ink-primary">
+          {seg.children ? renderInlineSegments(seg.children, key) : seg.text}
+        </strong>
+      );
+    }
+    if (seg.kind === 'italic') {
+      return (
+        <em key={key} className="italic">
+          {seg.text}
+        </em>
+      );
+    }
+    if (seg.kind === 'code') {
+      return (
+        <code
+          key={key}
+          className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[11px] text-ink-primary"
+        >
+          {seg.text}
+        </code>
+      );
+    }
+    return <Fragment key={key}>{seg.text}</Fragment>;
+  });
+}
+
+function GitHubIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="16"
+      height="16"
+      fill="currentColor"
+      aria-hidden="true"
+      className="h-4 w-4 shrink-0"
+    >
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+    </svg>
+  );
+}
 
 function RecentSongRow({ song }: { song: Song }) {
   const { url: coverUrl } = useMediaObjectUrl(song.coverMediaId);
@@ -89,6 +147,27 @@ export function HomePage() {
   const { openBin } = useOverlay();
 
   const [shareTarget, setShareTarget] = useState<ShareBundleTarget | null>(null);
+  const [introDismissed, setIntroDismissed] = useState<boolean>(isHomeIntroDismissed);
+  const [updateLogOpen, setUpdateLogOpen] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  const changelogReleases = useMemo(() => getAppChangelogReleases(), []);
+  const visibleReleases = useMemo(
+    () => changelogReleases.slice(0, MAX_HOME_CHANGELOG_RELEASES),
+    [changelogReleases],
+  );
+  const latestVersion = changelogReleases[0]?.version;
+
+  const handleDismissIntro = () => {
+    setHomeIntroDismissed(true);
+    setIntroDismissed(true);
+  };
+
+  const handleReopenIntro = () => {
+    setHomeIntroDismissed(false);
+    setIntroDismissed(false);
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const activeSongs = useMemo(() => songs ?? [], [songs]);
 
@@ -123,17 +202,120 @@ export function HomePage() {
   return (
     <DropBundleOverlay className="relative flex h-full w-full flex-col overflow-hidden bg-canvas">
       <div
+        ref={scrollContainerRef}
         className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-6 md:py-6"
         style={{
-          paddingBottom: 'calc(2.5rem + env(safe-area-inset-bottom))',
+          paddingBottom: 'calc(5.5rem + env(safe-area-inset-bottom))',
           paddingLeft: 'max(1rem, env(safe-area-inset-left))',
           paddingRight: 'max(1rem, env(safe-area-inset-right))',
         }}
       >
         <div
           data-testid="home-dashboard"
-          className="mx-auto grid w-full max-w-5xl grid-cols-1 gap-6 md:grid-cols-12"
+          className="mx-auto w-full max-w-5xl space-y-6"
         >
+          {/* Dismissible Creator Intro Box */}
+          {!introDismissed && (
+            <section
+              aria-labelledby="home-intro-heading"
+              data-testid="home-intro-panel"
+              className="rounded-lg border border-border-subtle bg-surface-1 p-4 md:p-5"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border-subtle pb-2.5">
+                <h2
+                  id="home-intro-heading"
+                  className="text-sm font-semibold tracking-tight text-ink-primary"
+                >
+                  About Whipleash
+                </h2>
+                <button
+                  type="button"
+                  data-testid="home-intro-hide-btn"
+                  onClick={handleDismissIntro}
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:min-w-0 md:px-2"
+                >
+                  Hide
+                </button>
+              </div>
+
+              <div className="mt-3 max-w-3xl space-y-3 text-pretty text-sm leading-relaxed text-ink-secondary">
+                <p>
+                  I came up with the idea for Whipleash after my long-term organizational
+                  frustration with my musical workflow. I had no fluid interface where I could
+                  categorize and save songs I was working on, personally or with my bands, save
+                  the sources and notes needed for them, and share them with the people I wanted
+                  to work on them with. I shared my early prototypes with other musically talented
+                  people around me, and now I can confidently say that the app is in a state where
+                  I&apos;m proud to share it with others in the hopes that it can help with
+                  similar issues too.
+                </p>
+
+                <p className="text-ink-primary">
+                  To illustrate how you might want to use the app, here is my workflow:
+                </p>
+
+                <ol className="list-decimal space-y-1.5 pl-5 text-ink-secondary marker:text-ink-muted">
+                  <li>I create a song in a folder for the specific project or band.</li>
+                  <li>
+                    Drop in a song&apos;s audio, tab, chords, or PDF when I want to work on it
+                    further or learn it.
+                  </li>
+                  <li>
+                    I can look into specific parts of the song with loops, chord notation,
+                    transpositions, and other built-in features without having to leave the song
+                    page once.
+                  </li>
+                  <li>
+                    If I want to share a song page with a bandmate, I can either share it as plain
+                    text or as a file they can import into their Whipleash.
+                  </li>
+                </ol>
+
+                <p>
+                  With this workflow, I build up a library of songs I can browse through and
+                  filter with tags in no time. Everything is free, stays on your device, and can
+                  be synced to your other devices through your own Dropbox or Google Drive
+                  accounts.
+                </p>
+
+                <p>
+                  I would really appreciate it if you sent me feedback. I plan to keep working on
+                  Whipleash over time, and I would be really glad to know that somebody else
+                  appreciates the idea.
+                </p>
+
+                <div className="border-t border-border-subtle pt-3 text-xs text-ink-secondary">
+                  <p className="font-medium text-ink-primary">Contact me through:</p>
+                  <div className="mt-1 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-x-1.5">
+                      <span>My email:</span>
+                      <a
+                        href="mailto:support@whipleash.app"
+                        className="inline-flex min-h-[44px] items-center font-medium text-ink-primary underline decoration-border-strong underline-offset-2 transition-colors hover:decoration-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-0"
+                      >
+                        support@whipleash.app
+                      </a>
+                      <span className="text-ink-muted">(routed to my main inbox)</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-1.5">
+                      <span>Or create an issue on the GitHub page of Whipleash:</span>
+                      <a
+                        href={GITHUB_REPO_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 font-medium text-ink-primary underline decoration-border-strong underline-offset-2 transition-colors hover:decoration-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-0"
+                      >
+                        <GitHubIcon />
+                        <span className="break-all">github.com/rstrutz/Whipleash</span>
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
           {/* Left Column: Recently Opened Songs */}
           <section
             aria-labelledby="home-recent-heading"
@@ -354,6 +536,110 @@ export function HomePage() {
               </div>
             </section>
           </div>
+          </div>
+
+          {/* Quiet Footer Row: Collapsed-by-Default Update Log + Reopen Intro */}
+          <section
+            aria-label="Update log"
+            data-testid="home-update-log-section"
+            className="rounded-lg border border-border-subtle bg-surface-1"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 md:px-4">
+              <button
+                type="button"
+                data-testid="home-update-log-toggle"
+                aria-expanded={updateLogOpen}
+                aria-controls="home-update-log-panel"
+                onClick={() => setUpdateLogOpen((prev) => !prev)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-1.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+              >
+                {updateLogOpen ? (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                )}
+                <span className="tabular-nums">
+                  {latestVersion ? `Update log · v${latestVersion}` : 'Update log'}
+                </span>
+              </button>
+
+              {introDismissed && (
+                <button
+                  type="button"
+                  data-testid="home-reopen-intro-btn"
+                  onClick={handleReopenIntro}
+                  className="inline-flex min-h-[44px] items-center rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:px-2"
+                >
+                  About Whipleash
+                </button>
+              )}
+            </div>
+
+            {updateLogOpen && (
+              <div
+                id="home-update-log-panel"
+                data-testid="home-update-log-body"
+                className="divide-y divide-border-subtle border-t border-border-subtle px-4 py-3 md:px-5"
+              >
+                {visibleReleases.length === 0 ? (
+                  <p className="text-xs text-ink-secondary">No release notes available.</p>
+                ) : (
+                  visibleReleases.map((release) => (
+                    <article
+                      key={release.version}
+                      className="max-w-3xl py-3 first:pt-0 last:pb-0"
+                    >
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <h3 className="text-xs font-semibold text-ink-primary tabular-nums">
+                          v{release.version}
+                        </h3>
+                        {release.date && (
+                          <span className="text-[11px] text-ink-muted tabular-nums">
+                            {release.date}
+                          </span>
+                        )}
+                      </div>
+
+                      {release.summary && (
+                        <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                          {renderInlineSegments(
+                            parseInlineMarkdown(release.summary),
+                            `${release.version}-summary`,
+                          )}
+                        </p>
+                      )}
+
+                      {release.bullets.length > 0 && (
+                        <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-ink-secondary marker:text-ink-muted">
+                          {release.bullets.map((bullet, bulletIdx) => (
+                            <li key={`${release.version}-b-${bulletIdx}`}>
+                              {renderInlineSegments(
+                                parseInlineMarkdown(bullet),
+                                `${release.version}-b-${bulletIdx}`,
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </article>
+                  ))
+                )}
+
+                {changelogReleases.length > MAX_HOME_CHANGELOG_RELEASES && (
+                  <div className="pt-3">
+                    <a
+                      href={GITHUB_CHANGELOG_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[44px] items-center text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-2 transition-colors hover:text-ink-primary hover:decoration-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+                    >
+                      View full changelog on GitHub
+                    </a>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
         </div>
       </div>
 
