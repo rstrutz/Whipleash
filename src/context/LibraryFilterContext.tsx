@@ -19,6 +19,7 @@ import {
   type LibraryFolderFilter,
   type LibrarySortBy,
   type LibraryStatusFilter,
+  type LibraryViewMode,
   type RecentSongsMap,
 } from '../utils/libraryState';
 
@@ -34,6 +35,8 @@ interface LibraryFilterContextValue {
   setStatusFilter: (status: LibraryStatusFilter) => void;
   sortBy: LibrarySortBy;
   setSortBy: (sort: LibrarySortBy) => void;
+  viewMode: LibraryViewMode;
+  setViewMode: (mode: LibraryViewMode) => void;
   clearFilters: () => void;
   hasActiveFilters: boolean;
   activeFilterCount: number;
@@ -61,6 +64,7 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
   const [selectedTags, setSelectedTags] = useState<string[]>(initial.selectedTags);
   const [statusFilter, setStatusFilter] = useState<LibraryStatusFilter>(initial.status);
   const [sortBy, setSortBy] = useState<LibrarySortBy>(initial.sort);
+  const [viewMode, setViewMode] = useState<LibraryViewMode>(initial.viewMode);
   const [orderedSongIds, setOrderedSongIdsState] = useState<string[]>(initial.orderedSongIds);
   const [recentSongs, setRecentSongs] = useState<RecentSongsMap>(readRecentSongs);
   const [defaultRoute, setDefaultRouteState] = useState<DefaultRouteMode>(readDefaultRoute);
@@ -73,9 +77,10 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       selectedTags,
       status: statusFilter,
       sort: sortBy,
+      viewMode,
       orderedSongIds,
     });
-  }, [activeFolderId, selectedTags, statusFilter, sortBy, orderedSongIds]);
+  }, [activeFolderId, selectedTags, statusFilter, sortBy, viewMode, orderedSongIds]);
 
   // If the currently active folder gets deleted, fall back cleanly to "All Songs"
   useEffect(() => {
@@ -154,6 +159,8 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       setStatusFilter,
       sortBy,
       setSortBy,
+      viewMode,
+      setViewMode,
       clearFilters,
       hasActiveFilters,
       activeFilterCount,
@@ -175,6 +182,7 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       isTagSelected,
       statusFilter,
       sortBy,
+      viewMode,
       clearFilters,
       hasActiveFilters,
       activeFilterCount,

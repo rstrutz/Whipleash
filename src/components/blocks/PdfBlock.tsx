@@ -8,6 +8,8 @@ const PdfViewerCore = lazy(() => import('./PdfViewerCore'));
 interface PdfBlockProps {
   block: PdfBlockType;
   mode?: 'inline' | 'popout';
+  readOnly?: boolean;
+  customHeightActive?: boolean;
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
@@ -16,6 +18,8 @@ interface PdfBlockProps {
 export function PdfBlock({
   block,
   mode = 'inline',
+  readOnly = false,
+  customHeightActive = false,
   headerSlotEl,
   initialReaderState,
   onReaderStateChange,
@@ -43,6 +47,8 @@ export function PdfBlock({
           mediaId={block.mediaId}
           title={title}
           mode={mode}
+          stageExpanded={mode === 'inline' && readOnly}
+          customHeightActive={mode === 'inline' && customHeightActive}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}

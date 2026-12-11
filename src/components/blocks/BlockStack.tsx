@@ -5,6 +5,7 @@ import { GripVertical, Layers, Plus, Undo2, X } from 'lucide-react';
 import type { Song, SongBlock } from '../../db/schema';
 import { deleteSongBlock, insertSongBlockAt, reorderSongBlocks } from '../../db/mutations';
 import { useSongAudioPool } from '../../context/SongAudioPoolContext';
+import { useCardHeights } from '../../hooks/useCardHeights';
 import { useOptimisticSortable } from '../../hooks/useOptimisticSortable';
 import type { BlockReaderState } from '../../types/readerState';
 import { formatUserError } from '../../utils/errors';
@@ -19,6 +20,7 @@ interface PendingUndoSnapshot {
   block: SongBlock;
   index: number;
   label: string;
+  previousHeight?: number;
 }
 
 interface BlockStackProps {
@@ -30,6 +32,7 @@ interface BlockStackProps {
   poppedOutBlockIds: Set<string>;
   getPopOutPaneLabel: (blockId: string) => string | null;
   onPopOut: (blockId: string) => void;
+  onOpenFullscreen: (blockId: string) => void;
   onFocusPoppedOut: (blockId: string) => void;
   onDockBlock: (blockId: string) => void;
   onInteractBlock: (blockId: string) => void;
@@ -52,6 +55,7 @@ export function BlockStack({
   poppedOutBlockIds,
   getPopOutPaneLabel,
   onPopOut,
+  onOpenFullscreen,
   onFocusPoppedOut,
   onDockBlock,
   onInteractBlock,
@@ -65,6 +69,7 @@ export function BlockStack({
   onRequestAddElement,
 }: BlockStackProps) {
   const { disposeChannel } = useSongAudioPool();
+  const { getHeight, previewHeight, commitHeight, resetHeight } = useCardHeights();
   const [localError, setLocalError] = useState<string | null>(null);
   const [pendingUndo, setPendingUndo] = useState<PendingUndoSnapshot | null>(null);
   const undoTimerRef = useRef<number | null>(null);
@@ -118,15 +123,20 @@ export function BlockStack({
     clearUndoTimer();
 
     try {
+      const previousHeight = getHeight(blockId);
       // Collapse/update Pop-Out state cleanly before removal
       onBlockDeleted(target);
       await deleteSongBlock(song.id, blockId);
+      if (previousHeight !== undefined) {
+        resetHeight(blockId);
+      }
 
       const snapshot: PendingUndoSnapshot = {
         songId: song.id,
         block: target,
         index,
         label: getElementDisplayTitle(target),
+        previousHeight,
       };
       setPendingUndo(snapshot);
       undoTimerRef.current = window.setTimeout(() => {
@@ -149,6 +159,9 @@ export function BlockStack({
     setLocalError(null);
     try {
       await insertSongBlockAt(snap.songId, snap.block, snap.index);
+      if (snap.previousHeight !== undefined) {
+        commitHeight(snap.block.id, snap.previousHeight);
+      }
     } catch (err) {
       setLocalError(formatUserError(err, 'Failed to restore element.'));
     }
@@ -249,19 +262,25 @@ export function BlockStack({
                     popOutPaneLabel={getPopOutPaneLabel(block.id)}
                     isDesktop={isDesktop}
                     readOnly={readOnly}
+                    customHeight={getHeight(block.id)}
+                    onPreviewHeight={previewHeight}
+                    onCommitHeight={commitHeight}
+                    onResetHeight={resetHeight}
                     onToggleCollapse={toggleCollapsed}
                     onDelete={(id) => void handleDeleteBlock(id)}
                     onPopOut={onPopOut}
+                    onOpenFullscreen={onOpenFullscreen}
                     onFocusPoppedOut={onFocusPoppedOut}
                     onDockBlock={onDockBlock}
                     onInteract={onInteractBlock}
-                    renderBody={(headerSlotEl) => (
+                    renderBody={(headerSlotEl, customHeightActive) => (
                       <ElementRenderer
                         song={song}
                         block={block}
                         mode="inline"
                         defaultEdit={!readOnly && isNew}
                         readOnly={readOnly}
+                        customHeightActive={customHeightActive}
                         headerSlotEl={headerSlotEl}
                         initialReaderState={getReaderState(block.id)}
                         onReaderStateChange={(patch) => updateReaderState(block.id, patch)}

@@ -1,15 +1,34 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
   ChevronDown,
   ChevronRight,
   GripVertical,
+  Maximize2,
+  MoreHorizontal,
+  RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { isMediaBlock, isUnknownSongBlock, type SongBlock } from '../../db/schema';
+import { isFileBlock, isMediaBlock, isUnknownSongBlock, type SongBlock } from '../../db/schema';
 import { updateSongBlock } from '../../db/mutations';
 import { getElementMeta } from '../../config/elementMeta';
+import {
+  CARD_HEIGHT_KEY_LARGE_STEP_PX,
+  CARD_HEIGHT_KEY_STEP_PX,
+  clampCardHeight,
+  isCardHeightResizable,
+  MAX_CARD_HEIGHT_PX,
+  MIN_CARD_HEIGHT_PX,
+} from '../../utils/cardHeights';
+import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 
 interface SortableBlockCardProps {
   songId: string;
@@ -19,13 +38,18 @@ interface SortableBlockCardProps {
   popOutPaneLabel?: string | null;
   isDesktop: boolean;
   readOnly?: boolean;
+  customHeight?: number;
+  onPreviewHeight: (blockId: string, heightPx: number) => void;
+  onCommitHeight: (blockId: string, heightPx: number) => void;
+  onResetHeight: (blockId: string) => void;
   onToggleCollapse: (blockId: string) => void;
   onDelete: (blockId: string) => void;
   onPopOut: (blockId: string) => void;
+  onOpenFullscreen: (blockId: string) => void;
   onFocusPoppedOut: (blockId: string) => void;
   onDockBlock: (blockId: string) => void;
   onInteract: (blockId: string) => void;
-  renderBody: (headerSlotEl: HTMLElement | null) => ReactNode;
+  renderBody: (headerSlotEl: HTMLElement | null, customHeightActive: boolean) => ReactNode;
 }
 
 export function SortableBlockCard({
@@ -36,9 +60,14 @@ export function SortableBlockCard({
   popOutPaneLabel = null,
   isDesktop,
   readOnly = false,
+  customHeight,
+  onPreviewHeight,
+  onCommitHeight,
+  onResetHeight,
   onToggleCollapse,
   onDelete,
   onPopOut,
+  onOpenFullscreen,
   onFocusPoppedOut,
   onDockBlock,
   onInteract,
@@ -59,7 +88,14 @@ export function SortableBlockCard({
 
   const [titleDraft, setTitleDraft] = useState(block.title);
   const [headerSlotEl, setHeaderSlotEl] = useState<HTMLDivElement | null>(null);
+  const [resizingHeight, setResizingHeight] = useState(false);
   const titleDirtyRef = useRef(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const resizeDragRef = useRef<{
+    startY: number;
+    startHeight: number;
+    latestHeight: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!titleDirtyRef.current) {
@@ -87,6 +123,111 @@ export function SortableBlockCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readOnly]);
 
+  // Ensure resize drag cursor/selection resets cleanly on unmount or Stage Mode entry
+  useEffect(() => {
+    if (readOnly && resizeDragRef.current) {
+      resizeDragRef.current = null;
+      setResizingHeight(false);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    }
+  }, [readOnly]);
+
+  useEffect(() => {
+    return () => {
+      if (resizeDragRef.current) {
+        resizeDragRef.current = null;
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+      }
+    };
+  }, []);
+
+  const resizable = isCardHeightResizable(block);
+  const showResizeHandle = isDesktop && !readOnly && !collapsed && !isPoppedOut && resizable;
+  const applyCustomHeight = showResizeHandle && customHeight !== undefined;
+  const isFullBleedResizable =
+    !isUnknown &&
+    (block.type === 'pdf' ||
+      block.type === 'score' ||
+      (isFileBlock(block) && block.mimeType.toLowerCase().startsWith('image/')));
+
+  const measureBaseHeight = (): number => {
+    if (customHeight !== undefined) return customHeight;
+    const measured = bodyRef.current?.getBoundingClientRect().height;
+    return clampCardHeight(measured ?? 320);
+  };
+
+  const handleResizePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (!showResizeHandle) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const startHeight = measureBaseHeight();
+    resizeDragRef.current = {
+      startY: e.clientY,
+      startHeight,
+      latestHeight: startHeight,
+    };
+    setResizingHeight(true);
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+  };
+
+  const handleResizePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const drag = resizeDragRef.current;
+    if (!drag) return;
+    const nextHeight = clampCardHeight(drag.startHeight + (e.clientY - drag.startY));
+    drag.latestHeight = nextHeight;
+    onPreviewHeight(block.id, nextHeight);
+  };
+
+  const endResizeDrag = () => {
+    const drag = resizeDragRef.current;
+    if (!drag) return;
+    resizeDragRef.current = null;
+    setResizingHeight(false);
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    onCommitHeight(block.id, drag.latestHeight);
+  };
+
+  const handleResizeKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!showResizeHandle) return;
+    const step = e.shiftKey ? CARD_HEIGHT_KEY_LARGE_STEP_PX : CARD_HEIGHT_KEY_STEP_PX;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      onCommitHeight(block.id, clampCardHeight(measureBaseHeight() + step));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      onCommitHeight(block.id, clampCardHeight(measureBaseHeight() - step));
+    } else if (e.key === 'Home' || e.key === '0' || e.key === 'Backspace' || e.key === 'Delete') {
+      e.preventDefault();
+      onResetHeight(block.id);
+    }
+  };
+
+  const showResetHeightItem = isDesktop && !isPoppedOut && resizable && customHeight !== undefined;
+  const cardMoreItems: DropdownMenuItem[] = [];
+  if (showResetHeightItem) {
+    cardMoreItems.push({
+      id: 'reset-height',
+      label: 'Reset height',
+      icon: <RotateCcw className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => onResetHeight(block.id),
+      testId: `block-reset-height-${block.id}`,
+    });
+  }
+  cardMoreItems.push({
+    id: 'delete-block',
+    label: 'Delete element',
+    icon: <Trash2 className="h-3.5 w-3.5" />,
+    danger: true,
+    separatorBefore: showResetHeightItem,
+    onSelect: () => onDelete(block.id),
+    testId: `block-delete-btn-${block.id}`,
+  });
+
   const cardStyle = {
     transform: CSS.Translate.toString(transform),
     transition,
@@ -98,6 +239,7 @@ export function SortableBlockCard({
       style={cardStyle}
       data-block-id={block.id}
       data-block-type={block.type}
+      data-custom-height={applyCustomHeight ? String(customHeight) : undefined}
       onPointerDownCapture={() => onInteract(block.id)}
       onFocusCapture={() => onInteract(block.id)}
       className={`min-w-0 rounded-xl border bg-surface-1 transition-all print:rounded-none print:border-0 print:border-b print:border-black print:bg-white print:shadow-none ${
@@ -162,7 +304,7 @@ export function SortableBlockCard({
           />
         )}
 
-        {/* Merged Right Controls: Portaled Element Controls + Pop-Out + Collapse + Immediate Delete */}
+        {/* Merged Right Controls: Portaled Element Controls + Pop-Out + Desktop Fullscreen + Collapse + ... */}
         <div className="no-print ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
           {!collapsed && !isPoppedOut && (
             <div ref={setHeaderSlotEl} className="flex min-w-0 max-w-full flex-wrap items-center gap-1" />
@@ -178,6 +320,19 @@ export function SortableBlockCard({
               className="inline-flex min-h-[44px] items-center rounded-md px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px]"
             >
               <span>{isDesktop ? 'Pop Out' : 'Full Screen'}</span>
+            </button>
+          )}
+
+          {isDesktop && !isPoppedOut && (
+            <button
+              type="button"
+              data-testid={`block-fullscreen-btn-${block.id}`}
+              onClick={() => onOpenFullscreen(block.id)}
+              title="Full screen"
+              aria-label={`Open ${block.title || defaultLabel} full screen`}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
             </button>
           )}
 
@@ -197,16 +352,26 @@ export function SortableBlockCard({
           </button>
 
           {!readOnly && (
-            <button
-              type="button"
-              data-testid={`block-delete-btn-${block.id}`}
-              onClick={() => onDelete(block.id)}
-              aria-label={`Delete ${block.title || defaultLabel}`}
-              title="Delete element (5s Undo)"
-              className="flex h-11 w-11 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-danger-soft hover:text-danger md:h-7 md:w-7"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            <DropdownMenu
+              align="right"
+              menuLabel={`Actions for ${block.title || defaultLabel}`}
+              menuWidthClass="w-44"
+              menuTestId={`block-more-menu-${block.id}`}
+              items={cardMoreItems}
+              trigger={({ toggle, ariaProps }) => (
+                <button
+                  type="button"
+                  data-testid={`block-more-btn-${block.id}`}
+                  onClick={toggle}
+                  aria-label={`More actions for ${block.title || defaultLabel}`}
+                  title="Element options"
+                  {...ariaProps}
+                  className="flex h-11 w-11 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              )}
+            />
           )}
         </div>
       </div>
@@ -246,7 +411,55 @@ export function SortableBlockCard({
         </div>
       ) : (
         !collapsed && (
-          <div className="min-w-0 p-3 sm:p-4">{renderBody(headerSlotEl)}</div>
+          <>
+            <div
+              ref={bodyRef}
+              style={applyCustomHeight ? { height: `${customHeight}px` } : undefined}
+              className={
+                applyCustomHeight
+                  ? isFullBleedResizable
+                    ? 'flex min-w-0 flex-col overflow-hidden p-3 sm:p-4 print:block print:h-auto print:max-h-none print:overflow-visible'
+                    : 'min-w-0 overflow-y-auto p-3 sm:p-4 print:h-auto print:max-h-none print:overflow-visible'
+                  : 'min-w-0 p-3 sm:p-4'
+              }
+            >
+              {renderBody(headerSlotEl, applyCustomHeight)}
+            </div>
+
+            {showResizeHandle && (
+              <div
+                role="separator"
+                tabIndex={0}
+                aria-label="Resize element height"
+                aria-orientation="horizontal"
+                aria-valuemin={MIN_CARD_HEIGHT_PX}
+                aria-valuemax={MAX_CARD_HEIGHT_PX}
+                aria-valuenow={customHeight ?? Math.round(bodyRef.current?.getBoundingClientRect().height ?? 320)}
+                data-testid={`block-resize-handle-${block.id}`}
+                title="Drag to resize height · Double-click to reset"
+                onPointerDown={handleResizePointerDown}
+                onPointerMove={handleResizePointerMove}
+                onPointerUp={endResizeDrag}
+                onPointerCancel={endResizeDrag}
+                onDoubleClick={() => onResetHeight(block.id)}
+                onKeyDown={handleResizeKeyDown}
+                className={`no-print group flex h-3 w-full cursor-row-resize touch-none select-none items-center justify-center rounded-b-xl border-t border-border-subtle/70 transition-colors focus:outline-none ${
+                  resizingHeight
+                    ? 'bg-accent-soft'
+                    : 'bg-surface-1 hover:bg-surface-2/70 focus-visible:bg-surface-2'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1 w-10 rounded-full transition-colors ${
+                    resizingHeight
+                      ? 'bg-accent'
+                      : 'bg-border-subtle group-hover:bg-border-strong group-focus-visible:bg-accent'
+                  }`}
+                />
+              </div>
+            )}
+          </>
         )
       )}
     </article>

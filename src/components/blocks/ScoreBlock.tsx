@@ -10,6 +10,7 @@ interface ScoreBlockProps {
   block: ScoreBlockType;
   mode?: 'inline' | 'popout';
   readOnly?: boolean;
+  customHeightActive?: boolean;
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
@@ -24,6 +25,7 @@ export function ScoreBlock({
   block,
   mode = 'inline',
   readOnly = false,
+  customHeightActive = false,
   headerSlotEl,
   initialReaderState,
   onReaderStateChange,
@@ -50,6 +52,7 @@ export function ScoreBlock({
           block={block}
           mode={mode}
           readOnly={readOnly}
+          customHeightActive={mode === 'inline' && customHeightActive}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}

@@ -1,4 +1,5 @@
 import {
+  ALLOWED_FOLDER_COLORS,
   ALLOWED_FOLDER_ICONS,
   CANONICAL_PITCHES,
   isUnknownSongBlock,
@@ -13,6 +14,7 @@ import {
   type EpochMs,
   type FileBlock,
   type Folder,
+  type FolderColorId,
   type KnownSongBlockType,
   type LyricsBlock,
   type NotesBlock,
@@ -30,13 +32,19 @@ import {
 } from '../db/schema';
 import { SyncSchemaTooNewError, SyncValidationError } from './errors';
 
-export { ALLOWED_FOLDER_ICONS, type AllowedFolderIcon };
+export {
+  ALLOWED_FOLDER_COLORS,
+  ALLOWED_FOLDER_ICONS,
+  type AllowedFolderIcon,
+  type FolderColorId,
+};
 
 export const MAX_AUDIO_LOOP_LABEL_CHARS = 40;
 export const MIN_AUDIO_LOOP_DURATION_SEC = 0.25;
 export const MAX_SETLIST_NOTE_CHARS = 80;
 
 const ALLOWED_FOLDER_ICON_SET = new Set<string>(ALLOWED_FOLDER_ICONS);
+const ALLOWED_FOLDER_COLOR_SET = new Set<string>(ALLOWED_FOLDER_COLORS);
 const KNOWN_BLOCK_TYPE_SET = new Set<string>(KNOWN_SONG_BLOCK_TYPES);
 const CANONICAL_PITCH_SET = new Set<string>(CANONICAL_PITCHES);
 
@@ -94,6 +102,13 @@ export function normalizeFolderIcon(raw: unknown): AllowedFolderIcon {
     return raw as AllowedFolderIcon;
   }
   return 'folder';
+}
+
+export function normalizeFolderColor(raw: unknown): FolderColorId | undefined {
+  if (typeof raw === 'string' && ALLOWED_FOLDER_COLOR_SET.has(raw)) {
+    return raw as FolderColorId;
+  }
+  return undefined;
 }
 
 function assertSupportedSchemaVersion(
@@ -479,11 +494,14 @@ export function validateFolderDTO(raw: unknown, filePath?: string): RemoteFolder
     throw new SyncValidationError('Folder entry missing finite sortOrder.', filePath);
   }
 
+  const color = isPurged ? undefined : normalizeFolderColor(raw.color);
+
   const dto: RemoteFolderDTO = {
     id: raw.id,
     name,
     sortOrder,
     icon: normalizeFolderIcon(raw.icon),
+    ...(color ? { color } : {}),
     updatedAt: raw.updatedAt,
     deletedAt: raw.deletedAt,
   };
@@ -746,11 +764,13 @@ function serializeSongBlock(block: SongBlock): SongBlock {
 }
 
 export function toRemoteFolderDTO(folder: Folder | RemoteFolderDTO): RemoteFolderDTO {
+  const color = folder.purgedAt == null ? normalizeFolderColor(folder.color) : undefined;
   const dto: RemoteFolderDTO = {
     id: folder.id,
     name: folder.name,
     sortOrder: folder.sortOrder,
     icon: normalizeFolderIcon(folder.icon),
+    ...(color ? { color } : {}),
     updatedAt: folder.updatedAt,
     deletedAt: folder.deletedAt,
   };

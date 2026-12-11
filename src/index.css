@@ -46,6 +46,35 @@
   --scrollbar-thumb-hover: #4A4A5A;
   --selection-bg: rgba(245, 158, 11, 0.30);
   --selection-text: #FEF3C7;
+  /* Studio-calibrated folder colors (Dark Studio) */
+  --folder-amber-text: #F59E0B;
+  --folder-amber-swatch: #F59E0B;
+  --folder-amber-soft: rgba(245, 158, 11, 0.15);
+  --folder-amber-border: rgba(245, 158, 11, 0.40);
+  --folder-crimson-text: #F87171;
+  --folder-crimson-swatch: #F87171;
+  --folder-crimson-soft: rgba(248, 113, 113, 0.15);
+  --folder-crimson-border: rgba(248, 113, 113, 0.40);
+  --folder-rose-text: #F472B6;
+  --folder-rose-swatch: #F472B6;
+  --folder-rose-soft: rgba(244, 114, 182, 0.15);
+  --folder-rose-border: rgba(244, 114, 182, 0.40);
+  --folder-violet-text: #A78BFA;
+  --folder-violet-swatch: #A78BFA;
+  --folder-violet-soft: rgba(167, 139, 250, 0.15);
+  --folder-violet-border: rgba(167, 139, 250, 0.40);
+  --folder-cobalt-text: #60A5FA;
+  --folder-cobalt-swatch: #60A5FA;
+  --folder-cobalt-soft: rgba(96, 165, 250, 0.15);
+  --folder-cobalt-border: rgba(96, 165, 250, 0.40);
+  --folder-teal-text: #2DD4BF;
+  --folder-teal-swatch: #2DD4BF;
+  --folder-teal-soft: rgba(45, 212, 191, 0.15);
+  --folder-teal-border: rgba(45, 212, 191, 0.40);
+  --folder-emerald-text: #34D399;
+  --folder-emerald-swatch: #34D399;
+  --folder-emerald-soft: rgba(52, 211, 153, 0.15);
+  --folder-emerald-border: rgba(52, 211, 153, 0.40);
   color-scheme: dark;
 }
 
@@ -84,6 +113,35 @@
   --scrollbar-thumb-hover: #9E9EA9;
   --selection-bg: rgba(180, 83, 9, 0.22);
   --selection-text: #09090B;
+  /* Studio-calibrated folder colors (Outdoor High-Contrast Light, >= 6.0:1 over tinted fills) */
+  --folder-amber-text: #92400E;
+  --folder-amber-swatch: #B45309;
+  --folder-amber-soft: rgba(180, 83, 9, 0.11);
+  --folder-amber-border: rgba(180, 83, 9, 0.38);
+  --folder-crimson-text: #991B1B;
+  --folder-crimson-swatch: #B91C1C;
+  --folder-crimson-soft: rgba(185, 28, 28, 0.10);
+  --folder-crimson-border: rgba(185, 28, 28, 0.36);
+  --folder-rose-text: #9D174D;
+  --folder-rose-swatch: #BE185D;
+  --folder-rose-soft: rgba(190, 24, 93, 0.10);
+  --folder-rose-border: rgba(190, 24, 93, 0.36);
+  --folder-violet-text: #5B21B6;
+  --folder-violet-swatch: #6D28D9;
+  --folder-violet-soft: rgba(109, 40, 217, 0.10);
+  --folder-violet-border: rgba(109, 40, 217, 0.36);
+  --folder-cobalt-text: #1E40AF;
+  --folder-cobalt-swatch: #1D4ED8;
+  --folder-cobalt-soft: rgba(29, 78, 216, 0.10);
+  --folder-cobalt-border: rgba(29, 78, 216, 0.36);
+  --folder-teal-text: #115E59;
+  --folder-teal-swatch: #0F766E;
+  --folder-teal-soft: rgba(15, 118, 110, 0.10);
+  --folder-teal-border: rgba(15, 118, 110, 0.36);
+  --folder-emerald-text: #065F46;
+  --folder-emerald-swatch: #047857;
+  --folder-emerald-soft: rgba(4, 120, 87, 0.10);
+  --folder-emerald-border: rgba(4, 120, 87, 0.36);
   color-scheme: light;
 }
 
@@ -230,6 +288,64 @@ html.theme-switching *::after {
   }
 }
 
+/* Studio folder color bindings via semantic CSS custom properties */
+[data-folder-color="amber"] {
+  --fc-text: var(--folder-amber-text);
+  --fc-swatch: var(--folder-amber-swatch);
+  --fc-soft: var(--folder-amber-soft);
+  --fc-border: var(--folder-amber-border);
+}
+[data-folder-color="crimson"] {
+  --fc-text: var(--folder-crimson-text);
+  --fc-swatch: var(--folder-crimson-swatch);
+  --fc-soft: var(--folder-crimson-soft);
+  --fc-border: var(--folder-crimson-border);
+}
+[data-folder-color="rose"] {
+  --fc-text: var(--folder-rose-text);
+  --fc-swatch: var(--folder-rose-swatch);
+  --fc-soft: var(--folder-rose-soft);
+  --fc-border: var(--folder-rose-border);
+}
+[data-folder-color="violet"] {
+  --fc-text: var(--folder-violet-text);
+  --fc-swatch: var(--folder-violet-swatch);
+  --fc-soft: var(--folder-violet-soft);
+  --fc-border: var(--folder-violet-border);
+}
+[data-folder-color="cobalt"] {
+  --fc-text: var(--folder-cobalt-text);
+  --fc-swatch: var(--folder-cobalt-swatch);
+  --fc-soft: var(--folder-cobalt-soft);
+  --fc-border: var(--folder-cobalt-border);
+}
+[data-folder-color="teal"] {
+  --fc-text: var(--folder-teal-text);
+  --fc-swatch: var(--folder-teal-swatch);
+  --fc-soft: var(--folder-teal-soft);
+  --fc-border: var(--folder-teal-border);
+}
+[data-folder-color="emerald"] {
+  --fc-text: var(--folder-emerald-text);
+  --fc-swatch: var(--folder-emerald-swatch);
+  --fc-soft: var(--folder-emerald-soft);
+  --fc-border: var(--folder-emerald-border);
+}
+
+.folder-icon-tint[data-folder-color] {
+  color: var(--fc-text);
+}
+
+.folder-pill-active[data-folder-color] {
+  background-color: var(--fc-soft);
+  color: var(--fc-text);
+  box-shadow: inset 0 0 0 1px var(--fc-border);
+}
+
+.folder-swatch-dot[data-folder-color] {
+  background-color: var(--fc-swatch);
+}
+
 /* Theme-aware studio mixer fader track & thumb (strong contrast in Outdoor Light & Dark Studio) */
 .studio-mix-slider {
   --slider-fill: 0%;
@@ -356,6 +472,13 @@ html.theme-switching *::after {
     --accent-fg: #ffffff !important;
     --accent-soft-bg: #f4f4f5 !important;
     --accent-soft-border: #000000 !important;
+    --folder-amber-text: #000000 !important;
+    --folder-crimson-text: #000000 !important;
+    --folder-rose-text: #000000 !important;
+    --folder-violet-text: #000000 !important;
+    --folder-cobalt-text: #000000 !important;
+    --folder-teal-text: #000000 !important;
+    --folder-emerald-text: #000000 !important;
     color-scheme: light !important;
   }
 

@@ -100,6 +100,7 @@ interface ScoreViewerCoreProps {
   block: ScoreBlockType;
   mode: 'inline' | 'popout';
   readOnly?: boolean;
+  customHeightActive?: boolean;
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
@@ -157,6 +158,7 @@ export function ScoreViewerCore({
   block,
   mode,
   readOnly = false,
+  customHeightActive = false,
   headerSlotEl,
   initialReaderState,
   onReaderStateChange,
@@ -1475,13 +1477,17 @@ export function ScoreViewerCore({
     return <LargeMediaDownloadCard mediaMeta={mediaMeta} />;
   }
 
+  const stageExpanded = mode === 'inline' && readOnly;
+
   return (
     <div
       data-testid={`score-viewer-${block.id}`}
       data-playing={String(isPlaying)}
       className={
         mode === 'inline'
-          ? 'flex min-w-0 flex-col rounded-lg border border-border-subtle bg-canvas print:block print:h-auto print:overflow-visible print:border-0 print:bg-white'
+          ? customHeightActive
+            ? 'flex h-full min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-border-subtle bg-canvas print:block print:h-auto print:overflow-visible print:border-0 print:bg-white'
+            : 'flex min-w-0 flex-col rounded-lg border border-border-subtle bg-canvas print:block print:h-auto print:overflow-visible print:border-0 print:bg-white'
           : 'flex h-full min-h-0 min-w-0 flex-col bg-canvas print:block print:h-auto print:overflow-visible print:border-0 print:bg-white'
       }
     >
@@ -1910,14 +1916,18 @@ export function ScoreViewerCore({
       {/* Engraved Score Surface */}
       <div
         ref={scrollContainerRef}
-        data-stage-scroll-surface="true"
+        data-stage-scroll-surface={stageExpanded ? undefined : 'true'}
         onScroll={(e) => {
           onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop });
         }}
-        className={`alphatab-surface relative min-w-0 overflow-auto print:block print:h-auto print:max-h-none print:overflow-visible print:bg-white print:p-0 ${
+        className={`alphatab-surface relative min-w-0 print:block print:h-auto print:max-h-none print:overflow-visible print:bg-white print:p-0 ${
           mode === 'inline'
-            ? 'max-h-[70dvh] min-h-[240px] w-full rounded-b-lg bg-canvas p-2'
-            : 'min-h-0 flex-1 bg-canvas p-2'
+            ? stageExpanded
+              ? 'w-full overflow-x-auto overflow-y-visible rounded-b-lg bg-canvas p-2'
+              : customHeightActive
+                ? 'min-h-0 w-full flex-1 overflow-auto rounded-b-lg bg-canvas p-2'
+                : 'max-h-[70dvh] min-h-[240px] w-full overflow-auto rounded-b-lg bg-canvas p-2'
+            : 'min-h-0 flex-1 overflow-auto bg-canvas p-2'
         }`}
       >
         {loadingBlob ? (

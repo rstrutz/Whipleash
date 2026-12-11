@@ -759,7 +759,11 @@ export function SongMetadataStrip({
     key: 'folder',
     node: currentFolder ? (
       <span className="inline-flex items-center gap-1 font-medium text-ink-primary">
-        <FolderIconGlyph icon={currentFolder.icon} className="h-3.5 w-3.5 text-ink-secondary" />
+        <FolderIconGlyph
+          icon={currentFolder.icon}
+          color={currentFolder.color}
+          className={`h-3.5 w-3.5 ${currentFolder.color ? '' : 'text-ink-secondary'}`}
+        />
         <span>{currentFolder.name}</span>
       </span>
     ) : (

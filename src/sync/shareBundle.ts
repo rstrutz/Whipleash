@@ -798,6 +798,7 @@ export async function importShareBundle(
       name: rawFolder.name,
       sortOrder: nextSortOrder,
       icon: rawFolder.icon ?? 'folder',
+      ...(rawFolder.color ? { color: rawFolder.color } : {}),
       localDirty: 1,
       updatedAt: now,
       deletedAt: null,

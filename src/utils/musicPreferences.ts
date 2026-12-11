@@ -12,6 +12,7 @@ export const TEXT_SCALES: readonly TextScale[] = ['sm', 'md', 'lg', 'xl'] as con
 export const SCORE_SCALE_MIN = 0.65;
 export const SCORE_SCALE_MAX = 1.4;
 export const SCORE_SCALE_STEPS = [0.65, 0.75, 0.85, 1.0, 1.15, 1.25, 1.4] as const;
+export const PDF_ZOOM_STEPS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 export const TEXT_SCALE_CLASSES: Record<
   TextScale,

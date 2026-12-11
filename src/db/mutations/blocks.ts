@@ -20,6 +20,7 @@ import {
   type YoutubeBlock,
 } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
+import { pruneCardHeights } from '../../utils/cardHeights';
 import {
   blockWalKey,
   clearPendingFlush,
@@ -265,6 +266,8 @@ export async function deleteSongBlock(
       value: serializeSyncKVValue<'hasUserEdited'>(true),
     });
   });
+
+  pruneCardHeights([blockId]);
 }
 
 export async function reorderSongBlocks(

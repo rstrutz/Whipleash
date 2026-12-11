@@ -64,7 +64,23 @@ import { useShortcuts } from '../hooks/useShortcuts';
 import { useSidebarState } from '../hooks/useSidebarState';
 import { useStagePedalEngine } from '../hooks/useStagePedalEngine';
 import type { BlockReaderState } from '../types/readerState';
-import { AUTO_SCROLL_DEFAULT_MULTIPLIER } from '../utils/autoScroll';
+import {
+  getTextScaleAutoScrollFactor,
+  readAutoScrollSpeed,
+  writeAutoScrollSpeed,
+} from '../utils/autoScroll';
+import {
+  closeDualPaneB,
+  dockPopOutBlock,
+  enterPopOutFullscreen,
+  exitPopOutFullscreen,
+  INITIAL_POPOUT_STATE,
+  openPopOutFullscreenDirect,
+  openPopOutSide,
+  reconcilePopOutBlocks,
+  selectDualSecondary,
+  type PopOutState,
+} from '../utils/popOutState';
 import {
   audioCoordinator,
   resolveSpacePlaybackAction,
@@ -105,7 +121,7 @@ import {
 import { SongMetronomeSlot } from '../components/song/SongMetronomeSlot';
 import { StageHud } from '../components/song/StageHud';
 import { BakeTransposeUndoToast, SongTransposeTrigger } from '../components/song/SongTransposeBar';
-import { UniversalPopOut, type PopOutState } from '../components/song/UniversalPopOut';
+import { UniversalPopOut } from '../components/song/UniversalPopOut';
 import {
   classifyWorkspaceFile,
   classifyWorkspacePastedText,
@@ -113,14 +129,6 @@ import {
 } from '../utils/workspaceRouting';
 
 const MULTI_PANE_MIN_WIDTH = 1440;
-
-const INITIAL_POPOUT_STATE: PopOutState = {
-  mode: 'closed',
-  isFullscreen: false,
-  primaryId: null,
-  secondaryId: null,
-  swapped: false,
-};
 
 interface SongLocationState {
   fromLibrary?: boolean;
@@ -208,6 +216,7 @@ export function SongPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
+  const { textScale } = useMusicPrefs();
   const { userSidebarOpen, toggleSidebar, sidebarWidth, setSidebarWidth } = useSidebarState();
   const {
     stageModeActive,
@@ -226,14 +235,22 @@ export function SongPage() {
   const songs = useSongs();
   const allTags = useAllTags(songs);
 
-  // Stage Mode UI state (in-place zero-remount)
+  // Stage Mode & song-scoped Auto-Scroll speed (persisted per song in localStorage)
   const [stageHudHidden, setStageHudHidden] = useState(false);
   const [pedalMode, setPedalMode] = useState<StagePedalMode>(readStagePedalMode);
-  const [stageAutoScrollMultiplier, setStageAutoScrollMultiplier] = useState<number>(
-    AUTO_SCROLL_DEFAULT_MULTIPLIER,
+  const [stageAutoScrollMultiplier, setStageAutoScrollMultiplier] = useState<number>(() =>
+    readAutoScrollSpeed(id),
   );
   const [mobileStageScrollBarOpen, setMobileStageScrollBarOpen] = useState(false);
   const [pedalYieldToken, setPedalYieldToken] = useState(0);
+
+  const handleAutoScrollMultiplierChange = useCallback(
+    (next: number) => {
+      const saved = writeAutoScrollSpeed(id, next);
+      setStageAutoScrollMultiplier(saved);
+    },
+    [id],
+  );
 
   const {
     activeFolderId,
@@ -327,7 +344,7 @@ export function SongPage() {
     setMobileMoreSheetOpen(false);
     setSetTempoModalOpen(false);
     setMetronomeOptionsOpen(false);
-    setStageAutoScrollMultiplier(AUTO_SCROLL_DEFAULT_MULTIPLIER);
+    setStageAutoScrollMultiplier(readAutoScrollSpeed(id));
     setMobileStageScrollBarOpen(false);
     lastInteractedBlockIdRef.current = null;
     lastMediaTargetIdRef.current = null;
@@ -479,74 +496,39 @@ export function SongPage() {
   useEffect(() => {
     if (!song || popOut.mode === 'closed') return;
     const blockIds = new Set(song.blocks.map((b) => b.id));
-    const hasPrimary = Boolean(popOut.primaryId && blockIds.has(popOut.primaryId));
-    const hasSecondary = Boolean(popOut.secondaryId && blockIds.has(popOut.secondaryId));
-
-    if (popOut.mode === 'dual') {
-      if (!hasPrimary && !hasSecondary) {
-        setPopOut(INITIAL_POPOUT_STATE);
+    setPopOut((prev) => {
+      const next = reconcilePopOutBlocks(prev, blockIds, isDesktop);
+      if (next.mode === 'closed' && prev.mode !== 'closed') {
         setAutoCollapsedByPopOut(false);
-      } else if (!hasPrimary && hasSecondary) {
-        setPopOut((prev) => ({
-          mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
-          isFullscreen: isDesktop ? prev.isFullscreen : true,
-          primaryId: prev.secondaryId,
-          secondaryId: null,
-          swapped: false,
-        }));
-      } else if (hasPrimary && !hasSecondary) {
-        setPopOut((prev) => ({
-          mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
-          isFullscreen: isDesktop ? prev.isFullscreen : true,
-          primaryId: prev.primaryId,
-          secondaryId: null,
-          swapped: false,
-        }));
       }
-    } else if (!hasPrimary) {
-      setPopOut(INITIAL_POPOUT_STATE);
-      setAutoCollapsedByPopOut(false);
-    }
-  }, [song, popOut, isDesktop]);
+      return next;
+    });
+  }, [song, popOut.mode, isDesktop]);
 
   // Pop-Out state transitions
   const handlePopOutBlock = useCallback(
     (blockId: string) => {
       lastInteractedBlockIdRef.current = blockId;
       lastInteractedSurfaceRef.current = 'popout-primary';
-      if (isDesktop) {
-        setPopOut((prev) => {
-          if (prev.mode === 'dual') {
-            if (prev.primaryId === blockId || prev.secondaryId === blockId) return prev;
-            return { ...prev, primaryId: blockId };
-          }
-          return {
-            mode: 'side',
-            isFullscreen: false,
-            primaryId: blockId,
-            secondaryId: null,
-            swapped: false,
-          };
-        });
-        if (
-          typeof window !== 'undefined' &&
-          window.innerWidth >= 768 &&
-          window.innerWidth < MULTI_PANE_MIN_WIDTH
-        ) {
-          setAutoCollapsedByPopOut(true);
-        }
-      } else {
-        setPopOut({
-          mode: 'fullscreen',
-          isFullscreen: true,
-          primaryId: blockId,
-          secondaryId: null,
-          swapped: false,
-        });
+      setPopOut((prev) => openPopOutSide(prev, blockId, isDesktop));
+      if (
+        isDesktop &&
+        typeof window !== 'undefined' &&
+        window.innerWidth >= 768 &&
+        window.innerWidth < MULTI_PANE_MIN_WIDTH
+      ) {
+        setAutoCollapsedByPopOut(true);
       }
     },
     [isDesktop],
   );
+
+  const handleOpenFullscreenBlock = useCallback((blockId: string) => {
+    lastInteractedBlockIdRef.current = blockId;
+    lastInteractedSurfaceRef.current = 'popout-primary';
+    setAutoCollapsedByPopOut(false);
+    setPopOut(openPopOutFullscreenDirect(blockId));
+  }, []);
 
   const handleDockAll = useCallback(() => {
     setPopOut(INITIAL_POPOUT_STATE);
@@ -557,31 +539,11 @@ export function SongPage() {
   const handleDockBlock = useCallback(
     (blockId: string) => {
       setPopOut((prev) => {
-        if (prev.mode === 'dual') {
-          if (prev.primaryId === blockId && prev.secondaryId) {
-            return {
-              mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
-              isFullscreen: isDesktop ? prev.isFullscreen : true,
-              primaryId: prev.secondaryId,
-              secondaryId: null,
-              swapped: false,
-            };
-          }
-          if (prev.secondaryId === blockId && prev.primaryId) {
-            return {
-              mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
-              isFullscreen: isDesktop ? prev.isFullscreen : true,
-              primaryId: prev.primaryId,
-              secondaryId: null,
-              swapped: false,
-            };
-          }
-        }
-        if (prev.primaryId === blockId) {
+        const next = dockPopOutBlock(prev, blockId, isDesktop);
+        if (next.mode === 'closed') {
           setAutoCollapsedByPopOut(false);
-          return INITIAL_POPOUT_STATE;
         }
-        return prev;
+        return next;
       });
     },
     [isDesktop],
@@ -593,30 +555,16 @@ export function SongPage() {
   }, []);
 
   const handleEnterFullscreen = useCallback(() => {
-    setPopOut((prev) => {
-      if (prev.mode === 'closed' || !prev.primaryId) return prev;
-      return {
-        ...prev,
-        mode: prev.mode === 'dual' ? 'dual' : 'fullscreen',
-        isFullscreen: true,
-      };
-    });
+    setPopOut((prev) => enterPopOutFullscreen(prev));
   }, []);
 
   const handleExitFullscreen = useCallback(() => {
     setPopOut((prev) => {
-      if (!isDesktop) {
+      const next = exitPopOutFullscreen(prev, isDesktop);
+      if (next.mode === 'closed') {
         setAutoCollapsedByPopOut(false);
-        return INITIAL_POPOUT_STATE;
       }
-      if (prev.mode === 'dual') {
-        return { ...prev, isFullscreen: false };
-      }
-      if (prev.primaryId) {
-        return { ...prev, mode: 'side', isFullscreen: false };
-      }
-      setAutoCollapsedByPopOut(false);
-      return INITIAL_POPOUT_STATE;
+      return next;
     });
   }, [isDesktop]);
 
@@ -627,30 +575,13 @@ export function SongPage() {
 
   const handleSelectSecondary = useCallback(
     (blockId: string) => {
-      setPopOut((prev) => {
-        if (!prev.primaryId || prev.primaryId === blockId) return prev;
-        return {
-          ...prev,
-          mode: 'dual',
-          isFullscreen: isDesktop ? prev.isFullscreen : true,
-          secondaryId: blockId,
-        };
-      });
+      setPopOut((prev) => selectDualSecondary(prev, blockId, isDesktop));
     },
     [isDesktop],
   );
 
   const handleClosePaneB = useCallback(() => {
-    setPopOut((prev) => {
-      if (prev.mode !== 'dual' || !prev.primaryId) return prev;
-      return {
-        mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
-        isFullscreen: isDesktop ? prev.isFullscreen : true,
-        primaryId: prev.primaryId,
-        secondaryId: null,
-        swapped: false,
-      };
-    });
+    setPopOut((prev) => closeDualPaneB(prev, isDesktop));
   }, [isDesktop]);
 
   const handleSwapPanes = useCallback(() => {
@@ -806,7 +737,8 @@ export function SongPage() {
     duration: song?.metadata.duration,
     getScrollElement: getMainScrollElement,
     multiplier: stageAutoScrollMultiplier,
-    onMultiplierChange: setStageAutoScrollMultiplier,
+    onMultiplierChange: handleAutoScrollMultiplierChange,
+    contentScale: getTextScaleAutoScrollFactor(textScale),
     stageModeActive,
     resetKey: `${id ?? ''}:${activeItemId ?? ''}`,
   });
@@ -816,7 +748,6 @@ export function SongPage() {
     audioCoordinator.stopAll();
     wakeLockController.release();
     stageAutoScroll.pause();
-    setStageAutoScrollMultiplier(AUTO_SCROLL_DEFAULT_MULTIPLIER);
     setMobileStageScrollBarOpen(false);
     setStageHudHidden(false);
     setStageModeActive(false);
@@ -831,7 +762,6 @@ export function SongPage() {
       flushTitle();
       audioCoordinator.pauseChannel('media');
       stageAutoScroll.pause();
-      setStageAutoScrollMultiplier(AUTO_SCROLL_DEFAULT_MULTIPLIER);
       setMobileStageScrollBarOpen(false);
       setPopOut(INITIAL_POPOUT_STATE);
       setAutoCollapsedByPopOut(false);
@@ -1873,6 +1803,7 @@ export function SongPage() {
                     poppedOutBlockIds={poppedOutBlockIds}
                     getPopOutPaneLabel={getPopOutPaneLabel}
                     onPopOut={handlePopOutBlock}
+                    onOpenFullscreen={handleOpenFullscreenBlock}
                     onFocusPoppedOut={handleFocusPoppedOut}
                     onDockBlock={handleDockBlock}
                     onInteractBlock={handleInteractBlock}
@@ -1904,6 +1835,8 @@ export function SongPage() {
                 isDesktop={isDesktop}
                 readOnly={stageModeActive}
                 stageModeActive={stageModeActive}
+                autoScrollMultiplier={stageAutoScrollMultiplier}
+                onAutoScrollMultiplierChange={handleAutoScrollMultiplierChange}
                 pedalYieldToken={pedalYieldToken}
                 stageTopOffsetPx={stageTopOffsetPx}
                 rootRef={popOutRootRef}

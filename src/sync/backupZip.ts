@@ -585,6 +585,7 @@ function foldersEqualIgnoringTimestamps(a: Folder, b: RemoteFolderDTO): boolean 
     a.name === b.name &&
     a.sortOrder === b.sortOrder &&
     (a.icon ?? 'folder') === (b.icon ?? 'folder') &&
+    (a.color ?? undefined) === (b.color ?? undefined) &&
     a.deletedAt === b.deletedAt
   );
 }

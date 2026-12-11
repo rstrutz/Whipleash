@@ -15,6 +15,7 @@ export const DEFAULT_TAB_FONT_SIZE = 13;
 
 export type LibraryFolderFilter = 'all' | 'unfiled' | string;
 export type LibraryStatusFilter = 'all' | SongStatus;
+export type LibraryViewMode = 'list' | 'grid';
 export type LibrarySortBy =
   | 'recentOpened'
   | 'recentEdited'
@@ -40,6 +41,7 @@ export interface PersistedLibraryContext {
   selectedTags: string[];
   status: LibraryStatusFilter;
   sort: LibrarySortBy;
+  viewMode: LibraryViewMode;
   orderedSongIds: string[];
 }
 
@@ -49,6 +51,7 @@ export function defaultLibraryContext(): PersistedLibraryContext {
     selectedTags: [],
     status: 'all',
     sort: 'titleAsc',
+    viewMode: 'list',
     orderedSongIds: [],
   };
 }
@@ -67,6 +70,7 @@ export function readLibraryContext(): PersistedLibraryContext {
       typeof parsed.status === 'string' && VALID_STATUSES.has(parsed.status)
         ? (parsed.status as LibraryStatusFilter)
         : 'all';
+    const viewMode: LibraryViewMode = parsed.viewMode === 'grid' ? 'grid' : 'list';
 
     return {
       activeFolderId:
@@ -78,6 +82,7 @@ export function readLibraryContext(): PersistedLibraryContext {
         : [],
       status,
       sort,
+      viewMode,
       orderedSongIds: Array.isArray(parsed.orderedSongIds)
         ? parsed.orderedSongIds.filter((id): id is string => typeof id === 'string')
         : [],

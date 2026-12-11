@@ -559,4 +559,57 @@ describe('V2 runtime validators & forward-compat shield (validators.ts)', () => 
       validateSongBlock({ id: 'b3', type: 'chords', title: 'Bad chords', sections: 'not-array' }),
     ).toThrow(SyncValidationError);
   });
+
+  it('validates Folder.color against the 7-color allowlist and silently drops unrecognized or purged colors', () => {
+    const validated = validateFoldersEnvelope({
+      schemaVersion: 2,
+      updatedAt: 5_000,
+      folders: [
+        {
+          id: 'f-cobalt',
+          name: 'Band',
+          sortOrder: 0,
+          icon: 'guitar',
+          color: 'cobalt',
+          updatedAt: 5_000,
+          deletedAt: null,
+        },
+        {
+          id: 'f-unknown-color',
+          name: 'Legacy',
+          sortOrder: 1,
+          icon: 'folder',
+          color: 'hot-pink',
+          updatedAt: 5_000,
+          deletedAt: null,
+        },
+        {
+          id: 'f-purged',
+          name: '',
+          sortOrder: 0,
+          icon: 'folder',
+          color: 'emerald',
+          updatedAt: 5_000,
+          deletedAt: 4_000,
+          purgedAt: 5_000,
+        },
+      ],
+    });
+
+    expect(validated.folders[0].color).toBe('cobalt');
+    expect('color' in validated.folders[1]).toBe(false);
+    expect('color' in validated.folders[2]).toBe(false);
+
+    const serialized = toRemoteFolderDTO({
+      id: 'f-cobalt',
+      name: 'Band',
+      sortOrder: 0,
+      icon: 'guitar',
+      color: 'cobalt',
+      localDirty: 1,
+      updatedAt: 5_000,
+      deletedAt: null,
+    });
+    expect(serialized.color).toBe('cobalt');
+  });
 });

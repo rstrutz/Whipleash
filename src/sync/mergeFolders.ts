@@ -1,5 +1,6 @@
 import type { EpochMs, Folder } from '../db/schema';
 import {
+  normalizeFolderColor,
   normalizeFolderIcon,
   toRemoteFolderDTO,
   type RemoteFolderDTO,
@@ -121,11 +122,13 @@ export function mergeFolders(
         ) {
           const conflictId = createId();
           const conflictTitle = `${local.name} (Conflict Copy)`;
+          const localColor = normalizeFolderColor(local.color);
           const conflictCopy: Folder = {
             id: conflictId,
             name: conflictTitle,
             sortOrder: local.sortOrder,
             icon: normalizeFolderIcon(local.icon),
+            ...(localColor ? { color: localColor } : {}),
             updatedAt: now,
             deletedAt: null,
             localDirty: 0,
@@ -159,11 +162,13 @@ export function mergeFolders(
         ) {
           const conflictId = createId();
           const conflictTitle = `${remote.name} (Conflict Copy)`;
+          const remoteColor = normalizeFolderColor(remote.color);
           const conflictCopy: Folder = {
             id: conflictId,
             name: conflictTitle,
             sortOrder: remote.sortOrder,
             icon: normalizeFolderIcon(remote.icon),
+            ...(remoteColor ? { color: remoteColor } : {}),
             updatedAt: now,
             deletedAt: null,
             localDirty: 0,

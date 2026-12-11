@@ -3,6 +3,8 @@ import { cleanupUnusedLocalMedia, type OrphanCleanupResult } from '../media';
 import type { EpochMs, Folder, Song } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
 import { pruneCollapsedBlockIds } from '../../hooks/useCollapsedBlocks';
+import { pruneAutoScrollSpeeds } from '../../utils/autoScroll';
+import { pruneCardHeights } from '../../utils/cardHeights';
 import { removeSongPendingFlushes } from './wal';
 
 export const BIN_MAX_ITEMS = 30;
@@ -119,6 +121,10 @@ export async function enforceBinCap(
 
   if (blockIdsToPrune.length > 0) {
     pruneCollapsedBlockIds(blockIdsToPrune);
+    pruneCardHeights(blockIdsToPrune);
+  }
+  if (purgedSongIds.length > 0) {
+    pruneAutoScrollSpeeds(purgedSongIds);
   }
 
   return { purgedSongIds, purgedFolderIds };
@@ -240,7 +246,9 @@ export async function purgeSongForever(
 
   if (blockIds.length > 0) {
     pruneCollapsedBlockIds(blockIds);
+    pruneCardHeights(blockIds);
   }
+  pruneAutoScrollSpeeds([songId]);
 
   return cleanupUnusedLocalMedia(database);
 }
@@ -268,6 +276,7 @@ export async function emptyBin(
   now: EpochMs = Date.now(),
 ): Promise<{ purgedSongs: number; purgedFolders: number; cleanup: OrphanCleanupResult }> {
   const blockIds: string[] = [];
+  const purgedSongIds: string[] = [];
   let purgedSongs = 0;
   let purgedFolders = 0;
 
@@ -283,6 +292,7 @@ export async function emptyBin(
     if (binnedSongs.length > 0) {
       for (const song of binnedSongs) {
         removeSongPendingFlushes(song.id);
+        purgedSongIds.push(song.id);
         for (const blk of song.blocks) {
           blockIds.push(blk.id);
         }
@@ -306,6 +316,10 @@ export async function emptyBin(
 
   if (blockIds.length > 0) {
     pruneCollapsedBlockIds(blockIds);
+    pruneCardHeights(blockIds);
+  }
+  if (purgedSongIds.length > 0) {
+    pruneAutoScrollSpeeds(purgedSongIds);
   }
 
   const cleanup = await cleanupUnusedLocalMedia(database);

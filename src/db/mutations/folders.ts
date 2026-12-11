@@ -1,12 +1,14 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
-import type { Folder } from '../schema';
+import type { Folder, FolderColorId } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
+import { normalizeFolderColor } from '../../sync/validators';
 import { enforceBinCap } from './bin';
 
 export async function createFolder(
   input: {
     name: string;
     icon?: string;
+    color?: FolderColorId | null;
   },
   database: WhipleashDB = defaultDb,
 ): Promise<Folder> {
@@ -21,12 +23,14 @@ export async function createFolder(
     (max, f) => (f.deletedAt === null ? Math.max(max, f.sortOrder) : max),
     -1,
   );
+  const color = normalizeFolderColor(input.color);
 
   const folder: Folder = {
     id: crypto.randomUUID(),
     name,
     sortOrder: maxOrder + 1,
     ...(input.icon?.trim() ? { icon: input.icon.trim() } : {}),
+    ...(color ? { color } : {}),
     localDirty: 1,
     updatedAt: now,
     deletedAt: null,
@@ -45,7 +49,9 @@ export async function createFolder(
 
 export async function updateFolder(
   id: string,
-  patch: Partial<Pick<Folder, 'name' | 'icon' | 'sortOrder'>>,
+  patch: Partial<Pick<Folder, 'name' | 'icon' | 'sortOrder'>> & {
+    color?: FolderColorId | null;
+  },
   database: WhipleashDB = defaultDb,
 ): Promise<void> {
   const updates: Partial<Folder> = {
@@ -61,12 +67,71 @@ export async function updateFolder(
   if (patch.icon !== undefined) {
     updates.icon = patch.icon.trim() || undefined;
   }
+  if (patch.color !== undefined) {
+    updates.color = normalizeFolderColor(patch.color);
+  }
   if (patch.sortOrder !== undefined) {
     updates.sortOrder = patch.sortOrder;
   }
 
   await database.transaction('rw', database.folders, database.syncKV, async () => {
     await database.folders.update(id, updates);
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+}
+
+/**
+ * Atomically persists a dense `0..N-1` sortOrder across active folders in a single
+ * Dexie transaction so cloud sync picks up the new ordering via `meta/folders.json`.
+ */
+export async function reorderFolders(
+  orderedFolderIds: string[],
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  const now = Date.now();
+
+  await database.transaction('rw', database.folders, database.syncKV, async () => {
+    const all = await database.folders.toArray();
+    const active = all
+      .filter((f) => f.deletedAt === null && f.purgedAt == null)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+
+    const byId = new Map(active.map((f) => [f.id, f]));
+    const nextOrder: Folder[] = [];
+    const seen = new Set<string>();
+
+    for (const folderId of orderedFolderIds) {
+      const folder = byId.get(folderId);
+      if (folder && !seen.has(folderId)) {
+        nextOrder.push(folder);
+        seen.add(folderId);
+      }
+    }
+    for (const folder of active) {
+      if (!seen.has(folder.id)) {
+        nextOrder.push(folder);
+      }
+    }
+
+    const updated: Folder[] = [];
+    for (let idx = 0; idx < nextOrder.length; idx += 1) {
+      const folder = nextOrder[idx];
+      if (folder.sortOrder !== idx) {
+        updated.push({
+          ...folder,
+          sortOrder: idx,
+          updatedAt: now,
+          localDirty: 1,
+        });
+      }
+    }
+
+    if (updated.length === 0) return;
+
+    await database.folders.bulkPut(updated);
     await database.syncKV.put({
       key: 'hasUserEdited',
       value: serializeSyncKVValue<'hasUserEdited'>(true),

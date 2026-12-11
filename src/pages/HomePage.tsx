@@ -238,56 +238,61 @@ export function HomePage() {
                 </button>
               </div>
 
-              <div className="mt-3 max-w-3xl space-y-3 text-pretty text-sm leading-relaxed text-ink-secondary">
-                <p>
-                  I came up with the idea for Whipleash after my long-term organizational
-                  frustration with my musical workflow. I had no fluid interface where I could
-                  categorize and save songs I was working on, personally or with my bands, save
-                  the sources and notes needed for them, and share them with the people I wanted
-                  to work on them with. I shared my early prototypes with other musically talented
-                  people around me, and now I can confidently say that the app is in a state where
-                  I&apos;m proud to share it with others in the hopes that it can help with
-                  similar issues too.
-                </p>
+              <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-12 md:gap-0">
+                <div className="space-y-3 text-pretty text-sm leading-relaxed text-ink-secondary md:col-span-8 md:pr-6">
+                  <p>
+                    I came up with the idea for Whipleash after my long-term organizational
+                    frustration with my musical workflow. I had no fluid interface where I could
+                    categorize and save songs I was working on, personally or with my bands, save
+                    the sources and notes needed for them, and share them with the people I wanted
+                    to work on them with. I shared my early prototypes with other musically talented
+                    people around me, and now I can confidently say that the app is in a state where
+                    I&apos;m proud to share it with others in the hopes that it can help with
+                    similar issues too.
+                  </p>
 
-                <p className="text-ink-primary">
-                  To illustrate how you might want to use the app, here is my workflow:
-                </p>
+                  <p className="text-ink-primary">
+                    To illustrate how you might want to use the app, here is my workflow:
+                  </p>
 
-                <ol className="list-decimal space-y-1.5 pl-5 text-ink-secondary marker:text-ink-muted">
-                  <li>I create a song in a folder for the specific project or band.</li>
-                  <li>
-                    Drop in a song&apos;s audio, tab, chords, or PDF when I want to work on it
-                    further or learn it.
-                  </li>
-                  <li>
-                    I can look into specific parts of the song with loops, chord notation,
-                    transpositions, and other built-in features without having to leave the song
-                    page once.
-                  </li>
-                  <li>
-                    If I want to share a song page with a bandmate, I can either share it as plain
-                    text or as a file they can import into their Whipleash.
-                  </li>
-                </ol>
+                  <ol className="list-decimal space-y-1.5 pl-5 text-ink-secondary marker:text-ink-muted">
+                    <li>I create a song in a folder for the specific project or band.</li>
+                    <li>
+                      Drop in a song&apos;s audio, tab, chords, or PDF when I want to work on it
+                      further or learn it.
+                    </li>
+                    <li>
+                      I can look into specific parts of the song with loops, chord notation,
+                      transpositions, and other built-in features without having to leave the song
+                      page once.
+                    </li>
+                    <li>
+                      If I want to share a song page with a bandmate, I can either share it as plain
+                      text or as a file they can import into their Whipleash.
+                    </li>
+                  </ol>
 
-                <p>
-                  With this workflow, I build up a library of songs I can browse through and
-                  filter with tags in no time. Everything is free, stays on your device, and can
-                  be synced to your other devices through your own Dropbox or Google Drive
-                  accounts.
-                </p>
+                  <p>
+                    With this workflow, I build up a library of songs I can browse through and
+                    filter with tags in no time. Everything is free, stays on your device, and can
+                    be synced to your other devices through your own Dropbox or Google Drive
+                    accounts.
+                  </p>
 
-                <p>
-                  I would really appreciate it if you sent me feedback. I plan to keep working on
-                  Whipleash over time, and I would be really glad to know that somebody else
-                  appreciates the idea.
-                </p>
+                  <p>
+                    I would really appreciate it if you sent me feedback. I plan to keep working on
+                    Whipleash over time, and I would be really glad to know that somebody else
+                    appreciates the idea.
+                  </p>
+                </div>
 
-                <div className="border-t border-border-subtle pt-3 text-xs text-ink-secondary">
+                <div
+                  data-testid="home-intro-contact"
+                  className="border-t border-border-subtle pt-3.5 text-xs text-ink-secondary md:col-span-4 md:border-l md:border-t-0 md:pl-6 md:pt-0"
+                >
                   <p className="font-medium text-ink-primary">Contact me through:</p>
-                  <div className="mt-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-x-1.5">
+                  <div className="mt-2.5 space-y-3">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-relaxed">
                       <span>My email:</span>
                       <a
                         href="mailto:support@whipleash.app"
@@ -297,7 +302,7 @@ export function HomePage() {
                       </a>
                       <span className="text-ink-muted">(routed to my main inbox)</span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-1.5">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-relaxed">
                       <span>Or create an issue on the GitHub page of Whipleash:</span>
                       <a
                         href={GITHUB_REPO_URL}
@@ -400,20 +405,6 @@ export function HomePage() {
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => openFolderInLibrary('unfiled')}
-                  className="flex min-h-[46px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2/70"
-                >
-                  <span className="flex min-w-0 items-center gap-2.5 text-xs font-medium text-ink-secondary">
-                    <FolderOpen className="h-4 w-4 shrink-0 text-ink-muted" />
-                    <span className="truncate">Unfiled</span>
-                  </span>
-                  <span className="shrink-0 text-xs text-ink-secondary tabular-nums">
-                    {unfiledCount}
-                  </span>
-                </button>
-
                 {folders.map((folder) => {
                   const count = countByFolder.get(folder.id) ?? 0;
                   return (
@@ -429,7 +420,8 @@ export function HomePage() {
                         <span className="flex min-w-0 items-center gap-2.5 text-xs font-medium text-ink-primary">
                           <FolderIconGlyph
                             icon={folder.icon}
-                            className="h-4 w-4 shrink-0 text-ink-secondary"
+                            color={folder.color}
+                            className={`h-4 w-4 shrink-0 ${folder.color ? '' : 'text-ink-secondary'}`}
                           />
                           <span className="truncate">{folder.name}</span>
                         </span>
@@ -450,6 +442,20 @@ export function HomePage() {
                     </div>
                   );
                 })}
+
+                <button
+                  type="button"
+                  onClick={() => openFolderInLibrary('unfiled')}
+                  className="flex min-h-[46px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2/70"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5 text-xs font-medium text-ink-secondary">
+                    <FolderOpen className="h-4 w-4 shrink-0 text-ink-muted" />
+                    <span className="truncate">Unfiled</span>
+                  </span>
+                  <span className="shrink-0 text-xs text-ink-secondary tabular-nums">
+                    {unfiledCount}
+                  </span>
+                </button>
 
                 {/* Mobile Folders Footer Bin link */}
                 {!isDesktop && (

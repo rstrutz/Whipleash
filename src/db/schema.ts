@@ -21,6 +21,7 @@ export interface Folder {
   name: string;
   sortOrder: number;
   icon?: string;
+  color?: FolderColorId;
   isSample?: boolean;
   localDirty: 0 | 1;
   updatedAt: EpochMs;
@@ -241,6 +242,18 @@ export const ALLOWED_FOLDER_ICONS = [
 ] as const;
 
 export type AllowedFolderIcon = (typeof ALLOWED_FOLDER_ICONS)[number];
+
+export const ALLOWED_FOLDER_COLORS = [
+  'amber',
+  'crimson',
+  'rose',
+  'violet',
+  'cobalt',
+  'teal',
+  'emerald',
+] as const;
+
+export type FolderColorId = (typeof ALLOWED_FOLDER_COLORS)[number];
 
 export const SONG_STATUS_OPTIONS: Array<{ value: SongStatus; label: string }> = [
   { value: 'idea', label: 'Idea' },

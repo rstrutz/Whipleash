@@ -299,4 +299,48 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
     const importedSongs = await testDb.songs.toArray();
     expect(importedSongs.every((s) => s.folderId === imported.importedFolderIds[0])).toBe(true);
   });
+
+  it('round-trips curated Folder.color across .whipleash.zip folder share export and import', async () => {
+    await testDb.folders.add({
+      id: 'folder-colored',
+      name: 'Acoustic Trio',
+      sortOrder: 0,
+      icon: 'guitar',
+      color: 'teal',
+      localDirty: 0,
+      updatedAt: 2_000,
+      deletedAt: null,
+    });
+    await testDb.songs.add({
+      id: 'song-in-colored',
+      folderId: 'folder-colored',
+      title: 'Campfire Song',
+      metadata: { key: 'G', tuning: 'E Std' },
+      blocks: [{ id: 'b1', type: 'lyrics', title: 'Lyrics', content: '[G]Hello' }],
+      tags: [],
+      localDirty: 0,
+      updatedAt: 2_000,
+      deletedAt: null,
+    });
+
+    const built = await buildShareBundleZip(
+      { kind: 'folder', folderId: 'folder-colored' },
+      { skipAudio: false, database: testDb },
+    );
+    const file = new File(
+      [await built.zip.generateAsync({ type: 'arraybuffer' })],
+      built.fileName,
+      { type: 'application/zip' },
+    );
+
+    const inspected = await inspectShareBundle(file);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+    expect(inspected.bundle.folders[0].color).toBe('teal');
+
+    const imported = await importShareBundle(inspected.bundle, { database: testDb });
+    const importedFolder = await testDb.folders.get(imported.importedFolderIds[0]);
+    expect(importedFolder?.color).toBe('teal');
+    expect(importedFolder?.icon).toBe('guitar');
+  });
 });
