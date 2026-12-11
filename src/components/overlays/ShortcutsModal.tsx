@@ -20,6 +20,7 @@ import {
   restoreDemoContent,
 } from '../../db/seed';
 import { formatUserError } from '../../utils/errors';
+import { BrowserClipperCard } from '../intake/BrowserClipperCard';
 import { Modal } from '../ui/Modal';
 
 type GuideTab = 'quick-start' | 'shortcuts' | 'storage';
@@ -219,6 +220,9 @@ export function ShortcutsModal() {
                 </p>
               </div>
             </div>
+
+            {/* Quiet Desktop-Only Browser Clipper (>= 768px) */}
+            <BrowserClipperCard compact />
 
             {/* Sample Songs Management */}
             <div

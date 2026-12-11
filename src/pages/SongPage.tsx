@@ -46,6 +46,7 @@ import {
   patchSongMetadata,
   setSongCover,
   updateFolder,
+  updateSongBlock,
   updateSongTitle,
 } from '../db/mutations';
 import { extractBlueprintFromSong } from '../utils/folderBlueprint';
@@ -65,6 +66,7 @@ import { useAutoScroll } from '../hooks/useAutoScroll';
 import { useCollapsedBlocks } from '../hooks/useCollapsedBlocks';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../hooks/useMediaObjectUrl';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { useSidebarState } from '../hooks/useSidebarState';
 import { useStagePedalEngine } from '../hooks/useStagePedalEngine';
@@ -115,6 +117,10 @@ import { BlockStack } from '../components/blocks/BlockStack';
 import { AddSongToSetlistModal } from '../components/setlists/AddSongToSetlistModal';
 import { AutoScrollControls } from '../components/song/AutoScrollControls';
 import { MobileMetronomeOptionsSheet } from '../components/song/MetronomeOptionsPanel';
+import {
+  OnlineAutoFillModal,
+  type OnlineAutoFillTab,
+} from '../components/song/OnlineAutoFillModal';
 import { ResizableSongSidebar } from '../components/song/ResizableSongSidebar';
 import { SetSongTempoModal } from '../components/song/SetSongTempoModal';
 import { formatCompactSongSummary } from '../config/elementMeta';
@@ -134,6 +140,7 @@ import {
 import { UniversalPopOut } from '../components/song/UniversalPopOut';
 import { inferMetadataFromSongBlocks } from '../music/intakeInference';
 import { filterBlankMetadataPatch } from '../utils/intake/headerMetadata';
+import { fetchYouTubeMetadata } from '../utils/intake/onlineAutoFill';
 import { sanitizeAndClassifyWorkspacePaste } from '../utils/intake/pasteSanitizer';
 import {
   classifyWorkspaceFile,
@@ -228,6 +235,7 @@ export function SongPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
+  const isOnline = useOnlineStatus();
   const { textScale, chordNotation, defaultInstrument } = useMusicPrefs();
   const { userSidebarOpen, toggleSidebar, sidebarWidth, setSidebarWidth } = useSidebarState();
   const {
@@ -290,7 +298,9 @@ export function SongPage() {
   const [mobileMoreSheetOpen, setMobileMoreSheetOpen] = useState(false);
   const [setTempoModalOpen, setSetTempoModalOpen] = useState(false);
   const [metronomeOptionsOpen, setMetronomeOptionsOpen] = useState(false);
+  const [autoFillTab, setAutoFillTab] = useState<OnlineAutoFillTab | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const ytPasteAbortRef = useRef<AbortController | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const [pageError, setPageError] = useState<string | null>(null);
 
@@ -366,6 +376,8 @@ export function SongPage() {
     setMobileMoreSheetOpen(false);
     setSetTempoModalOpen(false);
     setMetronomeOptionsOpen(false);
+    setAutoFillTab(null);
+    ytPasteAbortRef.current?.abort();
     setStageAutoScrollMultiplier(readAutoScrollSpeed(id));
     setMobileStageScrollBarOpen(false);
     lastInteractedBlockIdRef.current = null;
@@ -424,6 +436,7 @@ export function SongPage() {
   // Stop both media and click channels + release Wake Lock & exit Stage Mode when leaving SongPage
   useEffect(() => {
     return () => {
+      ytPasteAbortRef.current?.abort();
       audioCoordinator.stopAll();
       wakeLockController.release();
       setStageModeActive(false);
@@ -1218,6 +1231,27 @@ export function SongPage() {
               patch: routed.peeledMetadata,
             });
           }
+          if (routed.kind === 'youtube' && isOnline) {
+            ytPasteAbortRef.current?.abort();
+            const controller = new AbortController();
+            ytPasteAbortRef.current = controller;
+            const targetSongId = song.id;
+            const songHasArtist = Boolean(song.metadata.artist);
+            void fetchYouTubeMetadata(routed.url, { signal: controller.signal })
+              .then(async (meta) => {
+                if (!meta || controller.signal.aborted) return;
+                await updateSongBlock(targetSongId, created.id, { title: meta.title });
+                if (!songHasArtist && meta.authorName && !controller.signal.aborted) {
+                  pendingCoverFileRef.current = null;
+                  setExplicitMetaSuggestion({
+                    id: crypto.randomUUID(),
+                    sourceLabel: 'From YouTube',
+                    patch: { artist: meta.authorName },
+                  });
+                }
+              })
+              .catch(() => {});
+          }
         })
         .catch((err) => {
           setPageError(formatUserError(err, 'Failed to paste element.'));
@@ -1231,6 +1265,7 @@ export function SongPage() {
     stageModeActive,
     hasOpenLayer1,
     chordNotation,
+    isOnline,
     routeWorkspaceFiles,
     focusTopAfterInsert,
     showGlobalNotice,
@@ -2023,6 +2058,7 @@ export function SongPage() {
                           folders={folders}
                           allTagSuggestions={allTagSuggestions}
                           onOpenMetronomeOptions={() => setMetronomeOptionsOpen(true)}
+                          onOpenAutoFill={(tab) => setAutoFillTab(tab)}
                         />
                       ) : (
                         <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-1/50 px-3 py-1.5">
@@ -2153,6 +2189,10 @@ export function SongPage() {
                   onOpenMetronomeOptions={() => {
                     setMobileInfoSheetOpen(false);
                     setMetronomeOptionsOpen(true);
+                  }}
+                  onOpenAutoFill={(tab) => {
+                    setMobileInfoSheetOpen(false);
+                    setAutoFillTab(tab);
                   }}
                 />
               </Modal>
@@ -2365,6 +2405,22 @@ export function SongPage() {
                   </div>
                 </div>
               </Modal>
+            )}
+
+            {/* Conditionally Mounted Online Auto-Fill Modal (hidden offline, zero closed-modal queries) */}
+            {autoFillTab !== null && (
+              <OnlineAutoFillModal
+                open
+                song={song}
+                initialTab={autoFillTab}
+                onClose={() => setAutoFillTab(null)}
+                onApplied={(msg, addedBlockId) => {
+                  if (addedBlockId) {
+                    focusTopAfterInsert(addedBlockId);
+                  }
+                  showGlobalNotice('success', msg);
+                }}
+              />
             )}
 
             {/* Conditionally Mounted Add-to-Setlist Picker Modal (zero closed-modal live queries) */}

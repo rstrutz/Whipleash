@@ -20,7 +20,11 @@ import {
   detectTabTuningAndInstrument,
   parseChordProDirectives,
 } from '../../music/intakeInference';
-import { processSongCoverImage, type CoverImagePipelineDeps } from '../coverImage';
+import {
+  processSongCoverImage,
+  type CoverImagePipelineDeps,
+  type ProcessedCoverImage,
+} from '../coverImage';
 import type { DefaultInstrument } from '../musicPreferences';
 import type { ClassifiedIntakeFile } from './filenameGrouping';
 import { sanitizeAndClassifyWorkspacePaste } from './pasteSanitizer';
@@ -34,6 +38,10 @@ export interface EditableIntakeGroupInput {
   files: ClassifiedIntakeFile[];
   /** Optional fileId of an image file in `files` chosen as Cover Art instead of FileBlock. */
   coverImageFileId?: string | null;
+  /** Optional extra blank-only metadata (e.g. from explicit bulk online Auto-Fill). */
+  extraMetadata?: Partial<SongMetadata>;
+  /** Optional pre-downscaled <= 30 KB cover art (e.g. from explicit bulk online Auto-Fill). */
+  preparedCover?: ProcessedCoverImage | null;
 }
 
 export interface SingleIntakeUndoSnapshot {
@@ -368,6 +376,23 @@ export async function commitFolderIntake(
           mimeType,
         });
       }
+    }
+
+    // Apply optional extra blank-only metadata & prepared cover (never overwrites harvested/manual values)
+    if (group.extraMetadata) {
+      harvestedMetadata = mergeBlankMetadata(harvestedMetadata, group.extraMetadata);
+    }
+    if (!preparedCoverMediaId && group.preparedCover) {
+      const coverId = crypto.randomUUID();
+      preparedMediaMetas.push({
+        mediaId: coverId,
+        name: group.preparedCover.fileName,
+        mimeType: group.preparedCover.mimeType,
+        size: group.preparedCover.size,
+        syncStatus: 'local-only',
+      });
+      preparedMediaBlobs.push({ mediaId: coverId, data: group.preparedCover.data });
+      preparedCoverMediaId = coverId;
     }
 
     preparedGroups.push({

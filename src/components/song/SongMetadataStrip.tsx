@@ -19,6 +19,7 @@ import { removeSongCover, setSongCover, updateSong, updateSongMetadata } from '.
 import { useMusicPrefs } from '../../context/MusicPrefsContext';
 import { useSongTranspose } from '../../context/SongTransposeContext';
 import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { useTapTempo } from '../../hooks/useTapTempo';
 import {
   formatKeyForDisplay,
@@ -38,6 +39,7 @@ interface SongMetadataStripProps {
   folders: Folder[];
   allTagSuggestions: string[];
   onOpenMetronomeOptions?: () => void;
+  onOpenAutoFill?: (tab: 'details' | 'lyrics') => void;
 }
 
 interface MetadataDraft {
@@ -108,6 +110,7 @@ interface SongMetadataEditorBodyProps {
   folders: Folder[];
   allTagSuggestions: string[];
   onOpenMetronomeOptions?: () => void;
+  onOpenAutoFill?: (tab: 'details' | 'lyrics') => void;
 }
 
 /**
@@ -119,8 +122,10 @@ export function SongMetadataEditorBody({
   folders,
   allTagSuggestions,
   onOpenMetronomeOptions,
+  onOpenAutoFill,
 }: SongMetadataEditorBodyProps) {
   const { chordNotation } = useMusicPrefs();
+  const isOnline = useOnlineStatus();
   const notationRef = useRef(chordNotation);
   notationRef.current = chordNotation;
   const [draft, setDraft] = useState<MetadataDraft>(() =>
@@ -257,6 +262,33 @@ export function SongMetadataEditorBody({
           className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
         >
           {saveError}
+        </div>
+      )}
+
+      {/* Quiet explicit opt-in online lookup controls (strictly hidden offline) */}
+      {isOnline && onOpenAutoFill && song.title.trim().length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-1 px-3 py-2">
+          <span className="text-xs text-ink-secondary">
+            Look up duration, cover, or lyrics online
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="metadata-autofill-details-btn"
+              onClick={() => onOpenAutoFill('details')}
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[30px]"
+            >
+              Auto-fill details
+            </button>
+            <button
+              type="button"
+              data-testid="metadata-find-lyrics-btn"
+              onClick={() => onOpenAutoFill('lyrics')}
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[30px]"
+            >
+              Find lyrics
+            </button>
+          </div>
         </div>
       )}
 
@@ -715,8 +747,10 @@ export function SongMetadataStrip({
   folders,
   allTagSuggestions,
   onOpenMetronomeOptions,
+  onOpenAutoFill,
 }: SongMetadataStripProps) {
   const [expanded, setExpanded] = useState(false);
+  const isOnline = useOnlineStatus();
   const { url: coverUrl } = useMediaObjectUrl(song.coverMediaId);
   const {
     semitones,
@@ -736,6 +770,7 @@ export function SongMetadataStrip({
     : null;
 
   const meta = song.metadata;
+  const isSparseSong = !meta.artist || !meta.duration || !song.coverMediaId;
   const statusInfo = meta.status ? STATUS_STYLE[meta.status] : null;
   const hasAnyPopulatedInfo = Boolean(
     currentFolder ||
@@ -943,6 +978,17 @@ export function SongMetadataStrip({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {isOnline && onOpenAutoFill && isSparseSong && song.title.trim().length > 0 && !expanded && (
+            <button
+              type="button"
+              data-testid="strip-sparse-autofill-btn"
+              onClick={() => onOpenAutoFill('details')}
+              className="inline-flex shrink-0 items-center rounded-md border border-border-subtle bg-canvas px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+            >
+              Auto-fill
+            </button>
+          )}
+
           <SongTransposeTrigger />
 
           <button
@@ -968,6 +1014,7 @@ export function SongMetadataStrip({
             folders={folders}
             allTagSuggestions={allTagSuggestions}
             onOpenMetronomeOptions={onOpenMetronomeOptions}
+            onOpenAutoFill={onOpenAutoFill}
           />
         </div>
       )}

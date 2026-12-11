@@ -6,6 +6,7 @@ import {
   Home,
   Library,
   ListMusic,
+  ListPlus,
   Moon,
   Music2,
   Plus,
@@ -39,7 +40,7 @@ export function AppShell({ children }: AppShellProps) {
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
   const { theme, toggleTheme } = useTheme();
-  const { defaultRoute, openNewSongModal } = useLibraryFilter();
+  const { defaultRoute, activeFolderId, openNewSongModal } = useLibraryFilter();
   const {
     stageModeActive,
     openQuickSearch,
@@ -49,6 +50,7 @@ export function AppShell({ children }: AppShellProps) {
     openToolsSheet,
     closeToolsSheet,
     openNewFolder,
+    openBulkImport,
     openImportFile,
     registerImportPicker,
     triggerImportPicker,
@@ -132,11 +134,22 @@ export function AppShell({ children }: AppShellProps) {
       testId: 'global-plus-new-folder',
     },
     {
+      id: 'bulk-import',
+      label: 'Add multiple / Import files',
+      icon: <ListPlus className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () =>
+        openBulkImport(
+          'list',
+          activeFolderId === 'all' || activeFolderId === 'unfiled' ? null : activeFolderId,
+        ),
+      separatorBefore: true,
+      testId: 'global-plus-bulk-import',
+    },
+    {
       id: 'import-bundle',
       label: 'Import .whipleash',
       icon: <Upload className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => triggerImportPicker(null),
-      separatorBefore: true,
       testId: 'global-plus-import',
     },
   ];

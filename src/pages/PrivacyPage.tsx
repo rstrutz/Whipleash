@@ -112,8 +112,12 @@ export function PrivacyPage() {
 
           <section className="space-y-2">
             <h2 className="text-base font-semibold text-ink-primary">
-              3. Embedded YouTube Videos
+              3. Optional Online Lookups &amp; Embedded YouTube Videos
             </h2>
+            <p data-testid="privacy-autofill-disclosure">
+              Optional online Auto-Fill runs only when you tap it and sends only the song title and
+              artist you choose to look up.
+            </p>
             <p>
               If you add a YouTube reference element to a song and are online, Whipleash embeds the
               video using YouTube&apos;s privacy-enhanced domain (

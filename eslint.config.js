@@ -36,6 +36,13 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/sw.ts'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: globals.serviceworker,
+    },
+  },
+  {
     files: ['scripts/**/*.mjs', '*.config.{js,mjs,ts}'],
     extends: [js.configs.recommended],
     languageOptions: {

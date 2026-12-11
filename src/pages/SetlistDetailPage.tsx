@@ -5,6 +5,7 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import {
   ArrowLeft,
   ArrowLeftRight,
+  ClipboardPaste,
   Clock,
   Copy,
   GripVertical,
@@ -42,6 +43,7 @@ import {
 import { wakeLockController } from '../utils/wakeLock';
 import { ShareModal } from '../components/ShareModal';
 import { AddSongsToSetlistModal } from '../components/setlists/AddSongsToSetlistModal';
+import { PasteSetlistModal } from '../components/setlists/PasteSetlistModal';
 import { DeleteSetlistModal, SetlistModal } from '../components/setlists/SetlistModal';
 import {
   SetlistPrintSheet,
@@ -71,6 +73,7 @@ export function SetlistDetailPage() {
   const referencedSongsMap = useSongsByIds(referencedSongIds);
 
   const [addSongsOpen, setAddSongsOpen] = useState(false);
+  const [pasteSetlistOpen, setPasteSetlistOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -290,6 +293,13 @@ export function SetlistDetailPage() {
       onSelect: () => void handleAddDivider(),
       testId: 'setlist-mobile-add-divider',
     },
+    {
+      id: 'mobile-paste-setlist',
+      label: 'Paste setlist',
+      icon: <ClipboardPaste className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => setPasteSetlistOpen(true),
+      testId: 'setlist-mobile-paste-setlist',
+    },
   ];
 
   return (
@@ -469,6 +479,15 @@ export function SetlistDetailPage() {
                 >
                   <span>Add Divider</span>
                 </button>
+
+                <button
+                  type="button"
+                  data-testid="setlist-paste-btn"
+                  onClick={() => setPasteSetlistOpen(true)}
+                  className="inline-flex h-8 items-center rounded-md bg-canvas px-3 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                >
+                  <span>Paste setlist</span>
+                </button>
               </div>
 
               {/* Desktop Setlist Intelligence Summary */}
@@ -589,6 +608,14 @@ export function SetlistDetailPage() {
                 >
                   <span>Add Divider</span>
                 </button>
+                <button
+                  type="button"
+                  data-testid="setlist-empty-paste-btn"
+                  onClick={() => setPasteSetlistOpen(true)}
+                  className="inline-flex min-h-[44px] items-center rounded-md bg-canvas px-3.5 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary md:min-h-[36px]"
+                >
+                  <span>Paste setlist</span>
+                </button>
               </div>
             </div>
           ) : (
@@ -668,6 +695,15 @@ export function SetlistDetailPage() {
           open
           setlist={setlist}
           onClose={() => setAddSongsOpen(false)}
+        />
+      )}
+
+      {pasteSetlistOpen && (
+        <PasteSetlistModal
+          open
+          setlist={setlist}
+          onClose={() => setPasteSetlistOpen(false)}
+          onCommitted={(summary) => showGlobalNotice('success', summary)}
         />
       )}
 

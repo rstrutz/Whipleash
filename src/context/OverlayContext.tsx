@@ -31,6 +31,12 @@ export interface ImportRequest {
 export interface FolderIntakeRequest {
   files: File[];
   defaultFolderId?: string | null;
+  scannedFingerprints?: string[];
+}
+
+export interface BulkImportRequest {
+  initialTab?: 'list' | 'playlist' | 'files';
+  defaultFolderId?: string | null;
 }
 
 interface OverlayContextValue {
@@ -63,8 +69,18 @@ interface OverlayContextValue {
   openImportFile: (file: File, defaultFolderId?: string | null) => void;
   closeImportFile: () => void;
   folderIntakeRequest: FolderIntakeRequest | null;
-  openFolderIntake: (files: File[], defaultFolderId?: string | null) => void;
+  openFolderIntake: (
+    files: File[],
+    defaultFolderId?: string | null,
+    scannedFingerprints?: string[],
+  ) => void;
   closeFolderIntake: () => void;
+  bulkImportRequest: BulkImportRequest | null;
+  openBulkImport: (
+    initialTab?: 'list' | 'playlist' | 'files',
+    defaultFolderId?: string | null,
+  ) => void;
+  closeBulkImport: () => void;
   singleIntakeUndo: SingleIntakeUndoSnapshot | null;
   showSingleIntakeUndo: (snapshot: SingleIntakeUndoSnapshot, onCommit?: () => void) => void;
   dismissSingleIntakeUndo: (triggerCommit?: boolean) => void;
@@ -115,6 +131,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [importRequest, setImportRequest] = useState<ImportRequest | null>(null);
   const [folderIntakeRequest, setFolderIntakeRequest] = useState<FolderIntakeRequest | null>(null);
+  const [bulkImportRequest, setBulkImportRequest] = useState<BulkImportRequest | null>(null);
   const [singleIntakeUndo, setSingleIntakeUndo] = useState<SingleIntakeUndoSnapshot | null>(null);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [globalNotice, setGlobalNotice] = useState<{
@@ -241,11 +258,26 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   }, []);
   const closeImportFile = useCallback(() => setImportRequest(null), []);
 
-  const openFolderIntake = useCallback((files: File[], defaultFolderId?: string | null) => {
-    if (files.length === 0) return;
-    setFolderIntakeRequest({ files, defaultFolderId: defaultFolderId ?? null });
-  }, []);
+  const openFolderIntake = useCallback(
+    (files: File[], defaultFolderId?: string | null, scannedFingerprints?: string[]) => {
+      if (files.length === 0) return;
+      setFolderIntakeRequest({
+        files,
+        defaultFolderId: defaultFolderId ?? null,
+        scannedFingerprints,
+      });
+    },
+    [],
+  );
   const closeFolderIntake = useCallback(() => setFolderIntakeRequest(null), []);
+
+  const openBulkImport = useCallback(
+    (initialTab: 'list' | 'playlist' | 'files' = 'list', defaultFolderId?: string | null) => {
+      setBulkImportRequest({ initialTab, defaultFolderId: defaultFolderId ?? null });
+    },
+    [],
+  );
+  const closeBulkImport = useCallback(() => setBulkImportRequest(null), []);
 
   const dismissSingleIntakeUndo = useCallback((triggerCommit = false) => {
     if (intakeUndoTimerRef.current !== null) {
@@ -424,6 +456,9 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       folderIntakeRequest,
       openFolderIntake,
       closeFolderIntake,
+      bulkImportRequest,
+      openBulkImport,
+      closeBulkImport,
       singleIntakeUndo,
       showSingleIntakeUndo,
       dismissSingleIntakeUndo,
@@ -473,6 +508,9 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       folderIntakeRequest,
       openFolderIntake,
       closeFolderIntake,
+      bulkImportRequest,
+      openBulkImport,
+      closeBulkImport,
       singleIntakeUndo,
       showSingleIntakeUndo,
       dismissSingleIntakeUndo,

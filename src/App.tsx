@@ -17,6 +17,7 @@ import { useShortcuts } from './hooks/useShortcuts';
 import { formatUserError } from './utils/errors';
 import { buildIntakePlan } from './utils/intake/filenameGrouping';
 import { commitFolderIntake } from './utils/intake/batchCommit';
+import { markLocalFolderFingerprintsSeen } from './utils/intake/localFolderWatch';
 import { initPwaInstallListener } from './utils/pwaInstall';
 import { BinModal } from './components/BinModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -24,6 +25,7 @@ import { ImportPreviewModal } from './components/ImportPreviewModal';
 import { AppShell } from './components/layout/AppShell';
 import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { RestoreBackupModal } from './components/RestoreBackupModal';
+import { BulkImportModal } from './components/library/BulkImportModal';
 import { FolderIntakeReviewModal } from './components/library/FolderIntakeReviewModal';
 import { FolderModal } from './components/library/FolderModal';
 import { NewSongModal } from './components/library/NewSongModal';
@@ -38,6 +40,8 @@ const SongPage = lazy(() => import('./pages/SongPage'));
 const SetlistsPage = lazy(() => import('./pages/SetlistsPage'));
 const SetlistDetailPage = lazy(() => import('./pages/SetlistDetailPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const ClipPage = lazy(() => import('./pages/ClipPage'));
+const ShareTargetPage = lazy(() => import('./pages/ShareTargetPage'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 const TermsPage = lazy(() => import('./pages/TermsPage'));
 
@@ -131,6 +135,9 @@ function FolderIntakeCoordinator({
       },
     )
       .then((res) => {
+        if (request.scannedFingerprints && request.scannedFingerprints.length > 0) {
+          void markLocalFolderFingerprintsSeen(request.scannedFingerprints);
+        }
         onClose();
         if (res.singleCreateUndo) {
           showSingleIntakeUndo(res.singleCreateUndo, () => {
@@ -169,6 +176,9 @@ function FolderIntakeCoordinator({
       initialFolderId={targetFolderId}
       onClose={onClose}
       onCommitted={(res) => {
+        if (request.scannedFingerprints && request.scannedFingerprints.length > 0) {
+          void markLocalFolderFingerprintsSeen(request.scannedFingerprints);
+        }
         const created = res.createdSongIds.length;
         const updated = res.updatedSongIds.length;
         if (created > 0 && updated > 0) {
@@ -210,6 +220,8 @@ function GlobalModals() {
     openImportFile,
     folderIntakeRequest,
     closeFolderIntake,
+    bulkImportRequest,
+    closeBulkImport,
     restoreFile,
     closeRestoreFile,
     openRestoreFile,
@@ -226,6 +238,18 @@ function GlobalModals() {
       {newFolderOpen && <FolderModal open folder={null} onClose={closeNewFolder} />}
       {folderIntakeRequest && (
         <FolderIntakeCoordinator request={folderIntakeRequest} onClose={closeFolderIntake} />
+      )}
+      {bulkImportRequest && (
+        <BulkImportModal
+          open
+          initialTab={bulkImportRequest.initialTab}
+          initialFolderId={bulkImportRequest.defaultFolderId}
+          onClose={closeBulkImport}
+          onHandoffBundle={(bundleFile, folderId) => {
+            openImportFile(bundleFile, folderId);
+          }}
+          onCommitted={(summary) => showGlobalNotice('success', summary)}
+        />
       )}
       {importRequest && (
         <ImportPreviewModal
@@ -441,6 +465,8 @@ function AuthenticatedAppWorkspace() {
                 <Route path="/setlists" element={<SetlistsPage />} />
                 <Route path="/setlists/:setlistId" element={<SetlistDetailPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/clip" element={<ClipPage />} />
+                <Route path="/share-target" element={<ShareTargetPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>

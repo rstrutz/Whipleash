@@ -6,6 +6,13 @@ const ROOT_DIR = process.cwd();
 const DIST_DIR = path.resolve(ROOT_DIR, 'dist');
 const PUBLIC_DIR = path.resolve(ROOT_DIR, 'public');
 const SW_PATH = path.join(DIST_DIR, 'sw.js');
+const MANIFEST_PATH = path.join(DIST_DIR, 'manifest.webmanifest');
+
+const REQUIRED_RUNTIME_CACHES = [
+  'whipleash-pdf-worker-v1',
+  'whipleash-alphatab-engine-v1',
+  'whipleash-soundfont-v1',
+];
 
 const MAX_DEMO_ASSETS_BYTES = 250 * 1024; // 250 KB
 const MAX_DEMO_COVER_BYTES = 30 * 1024; // 30 KB Safari-safe cover budget
@@ -19,7 +26,44 @@ const FORBIDDEN_PATTERNS = [
 ];
 
 /**
- * Extracts every array slice passed as the first argument to precacheAndRoute([...]).
+ * Extracts balanced `[...]` array literal starting at `openBracketIdx`.
+ */
+function sliceBalancedArray(source, openBracketIdx) {
+  let depth = 0;
+  let inString = null;
+  let escaped = false;
+
+  for (let i = openBracketIdx; i < source.length; i += 1) {
+    const ch = source[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === inString) {
+        inString = null;
+      }
+      continue;
+    }
+
+    if (ch === '"' || ch === "'" || ch === '`') {
+      inString = ch;
+    } else if (ch === '[') {
+      depth += 1;
+    } else if (ch === ']') {
+      depth -= 1;
+      if (depth === 0) {
+        return { slice: source.slice(openBracketIdx, i + 1), endIdx: i + 1 };
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Extracts precache manifest array literals from both `generateSW` (`precacheAndRoute([...])`)
+ * and minified `injectManifest` bundles (`[{"revision":...,"url":...},...]`).
  */
 function extractPrecacheArrays(source) {
   const arrays = [];
@@ -38,39 +82,27 @@ function extractPrecacheArrays(source) {
       continue;
     }
 
-    const start = i;
-    let depth = 0;
-    let inString = null;
-    let escaped = false;
+    const res = sliceBalancedArray(source, i);
+    if (!res) break;
+    arrays.push(res.slice);
+    searchIdx = res.endIdx;
+  }
 
-    for (; i < source.length; i += 1) {
-      const ch = source[i];
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (ch === '\\') {
-          escaped = true;
-        } else if (ch === inString) {
-          inString = null;
-        }
-        continue;
-      }
+  if (arrays.length > 0) {
+    return arrays;
+  }
 
-      if (ch === '"' || ch === "'" || ch === '`') {
-        inString = ch;
-      } else if (ch === '[') {
-        depth += 1;
-      } else if (ch === ']') {
-        depth -= 1;
-        if (depth === 0) {
-          arrays.push(source.slice(start, i + 1));
-          i += 1;
-          break;
-        }
-      }
+  // Fallback for minified `injectManifest` bundles where `precacheAndRoute` is renamed:
+  // Workbox injects `[{"revision":...,"url":...}]` (or `{url:...,revision:...}`) as an array literal.
+  const injectedStartRegex =
+    /\[\s*\{\s*(?:["']?revision["']?\s*:\s*(?:null|["'][^"']*["'])\s*,\s*["']?url["']?\s*:|["']?url["']?\s*:\s*["'][^"']+["']\s*,\s*["']?revision["']?\s*:)/g;
+  let match;
+  while ((match = injectedStartRegex.exec(source)) !== null) {
+    const res = sliceBalancedArray(source, match.index);
+    if (res) {
+      arrays.push(res.slice);
+      injectedStartRegex.lastIndex = res.endIdx;
     }
-
-    searchIdx = i;
   }
 
   return arrays;
@@ -296,6 +328,33 @@ function main() {
   }
 
   verifyPublicAssetsAndEdgeConfig(errors);
+
+  // Verify injectManifest runtime caches & share_target contract
+  for (const cacheName of REQUIRED_RUNTIME_CACHES) {
+    if (!swSource.includes(cacheName)) {
+      errors.push(`Built dist/sw.js is missing required runtime cache "${cacheName}".`);
+    }
+  }
+  if (!swSource.includes('/share-target')) {
+    errors.push('Built dist/sw.js is missing POST /share-target interception handler.');
+  }
+
+  if (!fs.existsSync(MANIFEST_PATH)) {
+    errors.push(`Built web manifest not found at ${MANIFEST_PATH}`);
+  } else {
+    try {
+      const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
+      if (
+        !manifest.share_target ||
+        manifest.share_target.action !== '/share-target' ||
+        manifest.share_target.method !== 'POST'
+      ) {
+        errors.push('dist/manifest.webmanifest must register POST /share-target.');
+      }
+    } catch {
+      errors.push('dist/manifest.webmanifest is not valid JSON.');
+    }
+  }
 
   if (errors.length > 0) {
     console.error('[check:precache] FAIL:');

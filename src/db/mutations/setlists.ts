@@ -1,7 +1,8 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
-import type { Setlist, SetlistItem } from '../schema';
+import type { Setlist, SetlistItem, Song, SongMetadata } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
 import { MAX_SETLIST_NOTE_CHARS } from '../../sync/validators';
+import { sanitizeMetadata } from './songs';
 
 export async function createSetlist(
   input: { name: string },
@@ -337,4 +338,133 @@ export async function reorderSetlistItems(
       value: serializeSyncKVValue<'hasUserEdited'>(true),
     });
   });
+}
+
+export type PastedSetlistCommitRow =
+  | { kind: 'divider'; label: string }
+  | { kind: 'link'; songId: string; titleSnapshot?: string }
+  | {
+      kind: 'create';
+      title: string;
+      artist?: string;
+      metadata?: Partial<SongMetadata>;
+    };
+
+export interface CommitPastedSetlistResult {
+  createdSongIds: string[];
+  addedItemCount: number;
+  linkedCount: number;
+  dividerCount: number;
+}
+
+/**
+ * Commits a pasted setlist (creating any missing songs into `targetFolderId` and
+ * appending dividers + song items in pasted order) in ONE single Dexie `rw` transaction.
+ */
+export async function commitPastedSetlist(
+  setlistId: string,
+  rows: PastedSetlistCommitRow[],
+  targetFolderId: string | null,
+  database: WhipleashDB = defaultDb,
+): Promise<CommitPastedSetlistResult> {
+  if (rows.length === 0) {
+    return { createdSongIds: [], addedItemCount: 0, linkedCount: 0, dividerCount: 0 };
+  }
+
+  const now = Date.now();
+  const createdSongIds: string[] = [];
+  let linkedCount = 0;
+  let dividerCount = 0;
+  let addedItemCount = 0;
+
+  await database.transaction(
+    'rw',
+    [database.songs, database.setlists, database.syncKV],
+    async () => {
+      const setlist = await database.setlists.get(setlistId);
+      if (!setlist || setlist.deletedAt !== null) {
+        throw new Error('Setlist not found.');
+      }
+
+      const songsToAdd: Song[] = [];
+      const newItems: SetlistItem[] = [];
+
+      for (const row of rows) {
+        if (row.kind === 'divider') {
+          const label = row.label.trim() || 'Set';
+          newItems.push({
+            type: 'divider',
+            id: crypto.randomUUID(),
+            label,
+          });
+          dividerCount += 1;
+          continue;
+        }
+
+        if (row.kind === 'link') {
+          const snapshot = row.titleSnapshot?.trim();
+          newItems.push({
+            type: 'song',
+            id: crypto.randomUUID(),
+            songId: row.songId,
+            ...(snapshot ? { titleSnapshot: snapshot } : {}),
+          });
+          linkedCount += 1;
+          continue;
+        }
+
+        const trimmedTitle = row.title.trim();
+        if (!trimmedTitle) continue;
+
+        const songId = crypto.randomUUID();
+        const metadata = sanitizeMetadata({
+          ...row.metadata,
+          ...(row.artist?.trim() ? { artist: row.artist.trim() } : {}),
+        });
+
+        songsToAdd.push({
+          id: songId,
+          folderId: targetFolderId,
+          title: trimmedTitle,
+          metadata,
+          blocks: [],
+          tags: [],
+          localDirty: 1,
+          updatedAt: now,
+          deletedAt: null,
+        });
+        createdSongIds.push(songId);
+        newItems.push({
+          type: 'song',
+          id: crypto.randomUUID(),
+          songId,
+          titleSnapshot: trimmedTitle,
+        });
+      }
+
+      addedItemCount = newItems.length;
+      if (songsToAdd.length > 0) {
+        await database.songs.bulkAdd(songsToAdd);
+      }
+      if (newItems.length > 0) {
+        await database.setlists.update(setlistId, {
+          items: [...setlist.items, ...newItems],
+          updatedAt: now,
+          localDirty: 1,
+        });
+      }
+
+      await database.syncKV.put({
+        key: 'hasUserEdited',
+        value: serializeSyncKVValue<'hasUserEdited'>(true),
+      });
+    },
+  );
+
+  return {
+    createdSongIds,
+    addedItemCount,
+    linkedCount,
+    dividerCount,
+  };
 }

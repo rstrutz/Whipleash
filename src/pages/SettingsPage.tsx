@@ -48,6 +48,14 @@ import {
   type BackupPreflightResult,
 } from '../sync/backupZip';
 import { formatUserError } from '../utils/errors';
+import {
+  getLinkedLocalFolderSummary,
+  isLocalFolderWatchSupported,
+  pickAndScanLocalFolder,
+  rescanLinkedLocalFolder,
+  unlinkLocalFolder,
+  type LocalFolderWatchSummary,
+} from '../utils/intake/localFolderWatch';
 import { usePwaInstallPrompt } from '../utils/pwaInstall';
 import {
   checkSoundfontCached,
@@ -55,6 +63,7 @@ import {
   downloadSoundfontToCache,
   type SoundfontCacheStatus,
 } from '../utils/soundfontCache';
+import { BrowserClipperCard } from '../components/intake/BrowserClipperCard';
 import { Modal } from '../components/ui/Modal';
 
 const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.0.1';
@@ -97,7 +106,7 @@ export function SettingsPage() {
   const { chordNotation, setChordNotation, defaultInstrument, setDefaultInstrument } =
     useMusicPrefs();
   const { defaultRoute, setDefaultRoute } = useLibraryFilter();
-  const { openBin, openRestoreFile, openImportFile } = useOverlay();
+  const { openBin, openRestoreFile, openImportFile, openFolderIntake } = useOverlay();
   const {
     isOnline,
     activeConnection,
@@ -171,6 +180,89 @@ export function SettingsPage() {
 
   const [installingPwa, setInstallingPwa] = useState(false);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
+
+  // Desktop Chromium local folder watch (strictly device-local, feature-detected)
+  const localFolderSupported = isLocalFolderWatchSupported(isDesktop);
+  const [linkedLocalFolder, setLinkedLocalFolder] = useState<LocalFolderWatchSummary | null>(null);
+  const [localFolderBusy, setLocalFolderBusy] = useState(false);
+  const [localFolderNotice, setLocalFolderNotice] = useState<ActionNotice | null>(null);
+
+  useEffect(() => {
+    if (!localFolderSupported) return;
+    let active = true;
+    void getLinkedLocalFolderSummary().then((summary) => {
+      if (active) setLinkedLocalFolder(summary);
+    });
+    return () => {
+      active = false;
+    };
+  }, [localFolderSupported]);
+
+  const handleSettingsPickLocalFolder = async () => {
+    if (localFolderBusy) return;
+    setLocalFolderBusy(true);
+    setLocalFolderNotice(null);
+    try {
+      const res = await pickAndScanLocalFolder();
+      if (!res) return;
+      setLinkedLocalFolder(await getLinkedLocalFolderSummary());
+      if (res.unseenFiles.length > 0) {
+        openFolderIntake(res.unseenFiles, null, res.unseenFingerprints);
+      } else {
+        setLocalFolderNotice({
+          kind: 'success',
+          message:
+            res.totalSupportedFiles === 0
+              ? `Linked “${res.folderName}”. No supported song files found yet.`
+              : `Linked “${res.folderName}”. All ${res.totalSupportedFiles} supported files are already imported.`,
+        });
+      }
+    } catch (err) {
+      setLocalFolderNotice({
+        kind: 'error',
+        message: formatUserError(err, 'Could not link local folder.'),
+      });
+    } finally {
+      setLocalFolderBusy(false);
+    }
+  };
+
+  const handleSettingsRescanLocalFolder = async () => {
+    if (localFolderBusy) return;
+    setLocalFolderBusy(true);
+    setLocalFolderNotice(null);
+    try {
+      const res = await rescanLinkedLocalFolder();
+      setLinkedLocalFolder(await getLinkedLocalFolderSummary());
+      if (res.unseenFiles.length > 0) {
+        openFolderIntake(res.unseenFiles, null, res.unseenFingerprints);
+      } else {
+        setLocalFolderNotice({
+          kind: 'success',
+          message: `No new files found in “${res.folderName}”.`,
+        });
+      }
+    } catch (err) {
+      setLocalFolderNotice({
+        kind: 'error',
+        message: formatUserError(err, 'Could not scan linked local folder.'),
+      });
+    } finally {
+      setLocalFolderBusy(false);
+    }
+  };
+
+  const handleSettingsUnlinkLocalFolder = async () => {
+    if (localFolderBusy) return;
+    setLocalFolderBusy(true);
+    try {
+      await unlinkLocalFolder();
+      setLinkedLocalFolder(null);
+      setLocalFolderNotice({ kind: 'success', message: 'Unlinked local folder.' });
+    } finally {
+      setLocalFolderBusy(false);
+    }
+  };
 
   const closeSwitchModal = useCallback(() => {
     if (switchingAccount) return;
@@ -1712,6 +1804,106 @@ export function SettingsPage() {
               )}
             </div>
           </section>
+
+          {/* 3b. Desktop Quick Capture Rack (>= 768px only: Browser Clipper + Chromium Local Folder Scan) */}
+          {isDesktop && (
+            <section
+              aria-labelledby="settings-capture-heading"
+              data-testid="settings-desktop-capture-rack"
+              className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
+            >
+              <div className="border-b border-border-subtle px-4 py-3.5 sm:px-5">
+                <h2
+                  id="settings-capture-heading"
+                  className="text-balance text-sm font-semibold text-ink-primary"
+                >
+                  Quick Capture
+                </h2>
+                <p className="mt-0.5 text-pretty text-xs text-ink-secondary">
+                  Save charts from web pages or pull new files from a folder on this computer.
+                </p>
+              </div>
+
+              <div className="divide-y divide-border-subtle">
+                <BrowserClipperCard />
+
+                {localFolderSupported && (
+                  <div
+                    data-testid="settings-local-folder-row"
+                    className="px-4 py-3 sm:px-5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-medium text-ink-primary">
+                          Linked local folder
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-ink-secondary">
+                          {linkedLocalFolder
+                            ? `${linkedLocalFolder.folderName} · stays on this device only`
+                            : 'Link a folder once to scan for new charts, scores, and audio.'}
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        {linkedLocalFolder ? (
+                          <>
+                            <button
+                              type="button"
+                              data-testid="settings-rescan-folder-btn"
+                              disabled={localFolderBusy}
+                              onClick={() => void handleSettingsRescanLocalFolder()}
+                              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md bg-surface-2 px-3 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50"
+                            >
+                              {localFolderBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                              <span>Scan for new files</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={localFolderBusy}
+                              onClick={() => void handleSettingsPickLocalFolder()}
+                              className="inline-flex min-h-[32px] items-center rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary"
+                            >
+                              Change
+                            </button>
+                            <button
+                              type="button"
+                              disabled={localFolderBusy}
+                              onClick={() => void handleSettingsUnlinkLocalFolder()}
+                              className="inline-flex min-h-[32px] items-center rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-danger"
+                            >
+                              Unlink
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            data-testid="settings-link-folder-btn"
+                            disabled={localFolderBusy}
+                            onClick={() => void handleSettingsPickLocalFolder()}
+                            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md bg-surface-2 px-3 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50"
+                          >
+                            {localFolderBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                            <span>Scan a local folder</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {localFolderNotice && (
+                      <p
+                        role={localFolderNotice.kind === 'error' ? 'alert' : 'status'}
+                        className={`mt-2 text-xs ${
+                          localFolderNotice.kind === 'error' ? 'text-danger' : 'text-success'
+                        }`}
+                      >
+                        {localFolderNotice.message}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* 4. Quiet Left-Aligned 1-Line Legal Footer */}
           <footer
