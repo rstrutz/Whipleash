@@ -10,8 +10,12 @@ import {
 import {
   DEFAULT_METRONOME_PREFS,
   METRONOME_PREFS_KEY,
+  STANDALONE_METRONOME_BPM_KEY,
+  STANDALONE_METRONOME_DEFAULT_BPM,
   readMetronomePrefs,
+  readStandaloneMetronomeBpm,
   writeMetronomePrefs,
+  writeStandaloneMetronomeBpm,
 } from './metronomePrefs';
 
 describe('Phase 6 device-local prefs (whipleash:metronomePrefs & whipleash:audioSpeed)', () => {
@@ -66,5 +70,20 @@ describe('Phase 6 device-local prefs (whipleash:metronomePrefs & whipleash:audio
     expect(formatCompactAudioTime(8.5)).toBe('0:08.5');
     expect(formatCompactAudioTime(64.0)).toBe('1:04');
     expect(formatCompactAudioTime(59.98)).toBe('1:00');
+  });
+
+  it('persists and clamps whipleash:standaloneMetronomeBpm (default 100, range 30-300)', () => {
+    expect(readStandaloneMetronomeBpm()).toBe(STANDALONE_METRONOME_DEFAULT_BPM);
+    expect(STANDALONE_METRONOME_DEFAULT_BPM).toBe(100);
+
+    expect(writeStandaloneMetronomeBpm(128)).toBe(128);
+    expect(window.localStorage.getItem(STANDALONE_METRONOME_BPM_KEY)).toBe('128');
+    expect(readStandaloneMetronomeBpm()).toBe(128);
+
+    expect(writeStandaloneMetronomeBpm(10)).toBe(30);
+    expect(writeStandaloneMetronomeBpm(500)).toBe(300);
+
+    window.localStorage.setItem(STANDALONE_METRONOME_BPM_KEY, 'not-a-number');
+    expect(readStandaloneMetronomeBpm()).toBe(100);
   });
 });

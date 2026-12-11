@@ -26,6 +26,138 @@ const SUBDIVISION_OPTIONS: Array<{ value: MetronomeSubdivision; label: string }>
   { value: 3, label: '3×' },
 ];
 
+/**
+ * Shared device-local Metronome voice, subdivision, accent, and volume controls
+ * used in both Song Metronome Options and Standalone Metronome.
+ */
+export function MetronomeVoiceControls({ idPrefix = 'metronome' }: { idPrefix?: string }) {
+  const snap = useSyncExternalStore(
+    metronomeEngine.subscribe,
+    metronomeEngine.getSnapshot,
+    metronomeEngine.getSnapshot,
+  );
+
+  const volumeId = `${idPrefix}-volume-slider`;
+
+  return (
+    <>
+      {/* Sound Voice */}
+      <div className="border-t border-border-subtle pt-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
+            Sound
+          </span>
+          <div
+            role="radiogroup"
+            aria-label="Metronome sound"
+            className="inline-flex rounded-lg border border-border-subtle bg-canvas p-0.5"
+          >
+            {SOUND_OPTIONS.map((opt) => {
+              const active = snap.prefs.sound === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-testid={`${idPrefix}-sound-${opt.id}`}
+                  onClick={() => metronomeEngine.updatePrefs({ sound: opt.id })}
+                  className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-0 md:px-2 md:text-[11px] ${
+                    active
+                      ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                      : 'text-ink-secondary hover:text-ink-primary'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Subdivision (1x / 2x / 3x) + Accent Downbeat */}
+      <div className="border-t border-border-subtle pt-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
+              Subdiv
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="Metronome subdivision"
+              className="inline-flex rounded-lg border border-border-subtle bg-canvas p-0.5"
+            >
+              {SUBDIVISION_OPTIONS.map((opt) => {
+                const active = snap.prefs.subdivision === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-testid={`${idPrefix}-subdiv-${opt.value}`}
+                    onClick={() => metronomeEngine.updatePrefs({ subdivision: opt.value })}
+                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-[32px] md:text-[11px] ${
+                      active
+                        ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                        : 'text-ink-secondary hover:text-ink-primary'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-testid={`${idPrefix}-accent-toggle`}
+            aria-pressed={snap.prefs.accentDownbeat}
+            onClick={() =>
+              metronomeEngine.updatePrefs({ accentDownbeat: !snap.prefs.accentDownbeat })
+            }
+            className={`inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] md:text-[11px] ${
+              snap.prefs.accentDownbeat
+                ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
+            }`}
+          >
+            <span>Accent 1</span>
+            <span className="font-semibold">{snap.prefs.accentDownbeat ? 'ON' : 'OFF'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Volume Slider */}
+      <div className="border-t border-border-subtle pt-2.5">
+        <div className="flex items-center gap-2.5">
+          <Volume2 className="h-4 w-4 shrink-0 text-ink-secondary" />
+          <label htmlFor={volumeId} className="sr-only">
+            Metronome volume
+          </label>
+          <input
+            id={volumeId}
+            data-testid={`${idPrefix}-volume-slider`}
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={snap.prefs.volume}
+            onChange={(e) => metronomeEngine.updatePrefs({ volume: Number(e.target.value) })}
+            style={{ accentColor: 'var(--color-accent-bg)' }}
+            className="h-11 flex-1 cursor-pointer max-md:text-base md:h-6"
+          />
+          <span className="w-9 shrink-0 text-right font-mono text-[11px] font-medium text-ink-secondary tabular-nums">
+            {Math.round(snap.prefs.volume * 100)}%
+          </span>
+        </div>
+      </div>
+    </>
+  );
+}
+
 interface MetronomeOptionsBodyProps {
   song: Song;
   readOnly?: boolean;
@@ -243,119 +375,7 @@ export function MetronomeOptionsBody({
         </div>
       </div>
 
-      {/* Row 2: Sound Voice */}
-      <div className="border-t border-border-subtle pt-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
-            Sound
-          </span>
-          <div
-            role="radiogroup"
-            aria-label="Metronome sound"
-            className="inline-flex rounded-lg border border-border-subtle bg-canvas p-0.5"
-          >
-            {SOUND_OPTIONS.map((opt) => {
-              const active = snap.prefs.sound === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  data-testid={`metronome-sound-${opt.id}`}
-                  onClick={() => metronomeEngine.updatePrefs({ sound: opt.id })}
-                  className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-0 md:px-2 md:text-[11px] ${
-                    active
-                      ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
-                      : 'text-ink-secondary hover:text-ink-primary'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Row 3: Subdivision (1x / 2x / 3x) + Accent Downbeat */}
-      <div className="border-t border-border-subtle pt-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
-              Subdiv
-            </span>
-            <div
-              role="radiogroup"
-              aria-label="Metronome subdivision"
-              className="inline-flex rounded-lg border border-border-subtle bg-canvas p-0.5"
-            >
-              {SUBDIVISION_OPTIONS.map((opt) => {
-                const active = snap.prefs.subdivision === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    data-testid={`metronome-subdiv-${opt.value}`}
-                    onClick={() => metronomeEngine.updatePrefs({ subdivision: opt.value })}
-                    className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-[32px] md:text-[11px] ${
-                      active
-                        ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
-                        : 'text-ink-secondary hover:text-ink-primary'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            data-testid="metronome-accent-toggle"
-            aria-pressed={snap.prefs.accentDownbeat}
-            onClick={() =>
-              metronomeEngine.updatePrefs({ accentDownbeat: !snap.prefs.accentDownbeat })
-            }
-            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] md:text-[11px] ${
-              snap.prefs.accentDownbeat
-                ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
-                : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
-            }`}
-          >
-            <span>Accent 1</span>
-            <span className="font-semibold">{snap.prefs.accentDownbeat ? 'ON' : 'OFF'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Row 4: Volume Slider */}
-      <div className="border-t border-border-subtle pt-2.5">
-        <div className="flex items-center gap-2.5">
-          <Volume2 className="h-4 w-4 shrink-0 text-ink-secondary" />
-          <label htmlFor="metronome-volume-slider" className="sr-only">
-            Metronome volume
-          </label>
-          <input
-            id="metronome-volume-slider"
-            data-testid="metronome-volume-slider"
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={snap.prefs.volume}
-            onChange={(e) => metronomeEngine.updatePrefs({ volume: Number(e.target.value) })}
-            style={{ accentColor: 'var(--color-accent-bg)' }}
-            className="h-11 flex-1 cursor-pointer max-md:text-base md:h-6"
-          />
-          <span className="w-9 shrink-0 text-right font-mono text-[11px] font-medium text-ink-secondary tabular-nums">
-            {Math.round(snap.prefs.volume * 100)}%
-          </span>
-        </div>
-      </div>
+      <MetronomeVoiceControls idPrefix="metronome" />
     </div>
   );
 }

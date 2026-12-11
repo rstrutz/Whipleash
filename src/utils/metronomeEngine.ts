@@ -8,7 +8,7 @@ import {
   type BeatAccentTier,
   type ParsedTimeSignature,
 } from '../music/metronomeMeter';
-import { audioCoordinator, ensurePlaybackAudioSession } from './audioCoordinator';
+import { audioCoordinator } from './audioCoordinator';
 import {
   readMetronomePrefs,
   sanitizeMetronomePrefs,
@@ -264,7 +264,7 @@ class MetronomeEngine {
     const Ctor = getAudioContextConstructor();
     if (!Ctor) return null;
 
-    ensurePlaybackAudioSession();
+    audioCoordinator.syncAudioSessionForPlayback();
     const ctx = new Ctor();
     ctx.onstatechange = () => {
       const state = ctx.state as AudioContextState | 'interrupted';
@@ -376,7 +376,7 @@ class MetronomeEngine {
     this.meter = parseTimeSignature(timeSignature ?? this.meter.label);
     this.interrupted = false;
 
-    ensurePlaybackAudioSession();
+    audioCoordinator.syncAudioSessionForPlayback();
     const ctx = this.ensureAudioContext();
     if (!ctx) {
       this.stop(false);

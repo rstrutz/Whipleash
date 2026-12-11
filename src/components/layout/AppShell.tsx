@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore, type ChangeEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  ChevronDown,
   FolderPlus,
+  Gauge,
   HelpCircle,
   Home,
   Library,
@@ -10,6 +12,7 @@ import {
   Moon,
   Music2,
   Plus,
+  Radio,
   Search,
   Settings,
   Sun,
@@ -26,6 +29,8 @@ import { useBinCount } from '../../db/hooks';
 import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { formatUserError } from '../../utils/errors';
 import { undoSingleIntakeDrop } from '../../utils/intake/batchCommit';
+import { metronomeEngine } from '../../utils/metronomeEngine';
+import { readStandaloneMetronomeBpm } from '../../utils/metronomePrefs';
 import { SyncBanners } from '../sync/SyncBanners';
 import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 import { Modal } from '../ui/Modal';
@@ -49,6 +54,8 @@ export function AppShell({ children }: AppShellProps) {
     toolsSheetOpen,
     openToolsSheet,
     closeToolsSheet,
+    openTuner,
+    openMetronomeTool,
     openNewFolder,
     openBulkImport,
     openImportFile,
@@ -117,6 +124,42 @@ export function AppShell({ children }: AppShellProps) {
     !stageModeActive &&
     (showDesktopBinPill || (!isDesktop && !hideMobileShellBars) || toolsSheetOpen);
   const binCount = useBinCount(needsBinCount);
+  const metronomeSnap = useSyncExternalStore(
+    metronomeEngine.subscribe,
+    metronomeEngine.getSnapshot,
+    metronomeEngine.getSnapshot,
+  );
+  const standaloneMetronomePlaying = metronomeSnap.isPlaying && !isSongRoute;
+  const displayMetronomeBpm = metronomeSnap.isPlaying
+    ? metronomeSnap.bpm
+    : readStandaloneMetronomeBpm();
+
+  const toolsDropdownItems: DropdownMenuItem[] = [
+    {
+      id: 'tools-tuner',
+      label: 'Chromatic Tuner',
+      description: 'Tune guitar, bass, or vocals · T',
+      icon: <Radio className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: openTuner,
+      testId: 'desktop-tools-tuner-btn',
+    },
+    {
+      id: 'tools-metronome',
+      label: 'Metronome',
+      description: metronomeSnap.isPlaying
+        ? `${metronomeSnap.bpm} BPM · Playing`
+        : isSongRoute
+          ? 'Song tempo & options'
+          : `${displayMetronomeBpm} BPM`,
+      icon: (
+        <Gauge
+          className={`h-3.5 w-3.5 ${metronomeSnap.isPlaying ? 'text-accent' : 'text-ink-secondary'}`}
+        />
+      ),
+      onSelect: openMetronomeTool,
+      testId: 'desktop-tools-metronome-btn',
+    },
+  ];
 
   const plusDropdownItems: DropdownMenuItem[] = [
     {
@@ -178,24 +221,24 @@ export function AppShell({ children }: AppShellProps) {
             paddingRight: 'env(safe-area-inset-right)',
           }}
         >
-          <div className="flex h-14 items-center justify-between gap-3 px-4">
+          <div className="flex h-14 items-center justify-between gap-2 px-3 lg:gap-3 lg:px-4">
             {/* Left: Brand Logo+LED + Wordmark + Primary Nav */}
-            <div className="flex min-w-0 items-center gap-4">
+            <div className="flex min-w-0 items-center gap-2 lg:gap-4">
               <div className="flex shrink-0 items-center gap-1">
                 <WhipleashLogo showStatusLed />
                 <Link
                   to={homeHref}
-                  className="rounded-md px-1.5 py-1 text-sm font-semibold tracking-tight text-ink-primary transition-colors hover:text-accent"
+                  className="whitespace-nowrap rounded-md px-1.5 py-1 text-sm font-semibold tracking-tight text-ink-primary transition-colors hover:text-accent"
                 >
                   Whipleash
                 </Link>
               </div>
 
-              <nav aria-label="Main navigation" className="flex items-center gap-1">
+              <nav aria-label="Main navigation" className="flex items-center gap-0.5 lg:gap-1">
                 <Link
                   to={homeHref}
                   aria-current={isHomeRoute ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors ${
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-medium transition-colors lg:px-2.5 ${
                     isHomeRoute
                       ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong/70'
                       : 'text-ink-secondary hover:bg-surface-2/70 hover:text-ink-primary'
@@ -208,7 +251,7 @@ export function AppShell({ children }: AppShellProps) {
                 <Link
                   to="/library"
                   aria-current={isLibraryActive ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors ${
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-medium transition-colors lg:px-2.5 ${
                     isLibraryActive
                       ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong/70'
                       : 'text-ink-secondary hover:bg-surface-2/70 hover:text-ink-primary'
@@ -223,7 +266,7 @@ export function AppShell({ children }: AppShellProps) {
                 <Link
                   to="/setlists"
                   aria-current={isSetlistsActive ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors ${
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-medium transition-colors lg:px-2.5 ${
                     isSetlistsActive
                       ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong/70'
                       : 'text-ink-secondary hover:bg-surface-2/70 hover:text-ink-primary'
@@ -237,18 +280,18 @@ export function AppShell({ children }: AppShellProps) {
               </nav>
             </div>
 
-            {/* Right: Search (OS-aware) + Unified Plus Dropdown + Theme Toggle + ? + Settings Gear */}
-            <div className="flex shrink-0 items-center gap-1.5">
+            {/* Right: Search (OS-aware) + Tools Dropdown + Unified Plus Dropdown + Theme Toggle + ? + Settings Gear */}
+            <div className="flex shrink-0 items-center gap-1 lg:gap-1.5">
               <button
                 type="button"
                 data-testid="desktop-search-btn"
                 onClick={openQuickSearch}
                 title={`Quick Search (${quickSearchLabel})`}
                 aria-label="Open Quick Search"
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-subtle bg-canvas px-2.5 text-xs text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
+                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-subtle bg-canvas px-2 text-xs text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary lg:gap-2 lg:px-2.5"
               >
-                <Search className="h-3.5 w-3.5" />
-                <span className="hidden lg:inline">Search</span>
+                <Search className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden xl:inline">Search</span>
                 <kbd
                   data-testid="quick-search-kbd"
                   className="rounded-md border border-border-subtle bg-surface-1 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary"
@@ -256,6 +299,41 @@ export function AppShell({ children }: AppShellProps) {
                   {quickSearchLabel}
                 </kbd>
               </button>
+
+              <DropdownMenu
+                align="right"
+                menuLabel="Practice tools"
+                menuWidthClass="w-60"
+                menuTestId="desktop-tools-menu"
+                items={toolsDropdownItems}
+                trigger={({ open, toggle, ariaProps }) => (
+                  <button
+                    type="button"
+                    data-testid="desktop-tools-btn"
+                    onClick={toggle}
+                    aria-label="Practice tools"
+                    title="Practice Tools (Tuner & Metronome)"
+                    {...ariaProps}
+                    className={`inline-flex h-9 select-none items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 text-xs font-medium transition-colors lg:px-2.5 ${
+                      standaloneMetronomePlaying || open
+                        ? 'border-accent-border bg-accent-soft text-accent'
+                        : 'border-border-subtle bg-surface-2 text-ink-primary hover:border-border-strong hover:bg-surface-hover'
+                    }`}
+                  >
+                    <Wrench className="h-3.5 w-3.5 shrink-0" />
+                    <span>Tools</span>
+                    {standaloneMetronomePlaying && (
+                      <span
+                        data-testid="desktop-tools-active-bpm"
+                        className="hidden font-mono text-[11px] font-semibold tabular-nums lg:inline"
+                      >
+                        {metronomeSnap.bpm}
+                      </span>
+                    )}
+                    <ChevronDown className="h-3 w-3 shrink-0 opacity-75" />
+                  </button>
+                )}
+              />
 
               <DropdownMenu
                 align="right"
@@ -558,7 +636,7 @@ export function AppShell({ children }: AppShellProps) {
             >
               <span className="relative">
                 <Wrench className="h-5 w-5" />
-                {binCount > 0 && (
+                {(binCount > 0 || standaloneMetronomePlaying) && (
                   <span
                     aria-hidden="true"
                     className="absolute -right-1.5 -top-0.5 h-2 w-2 rounded-full bg-accent-bg"
@@ -582,82 +660,136 @@ export function AppShell({ children }: AppShellProps) {
           modalId="mobile-tools-sheet"
           testId="mobile-tools-sheet"
         >
-          <div className="space-y-2">
-            <button
-              type="button"
-              data-testid="mobile-theme-toggle-btn"
-              onClick={() => {
-                toggleTheme();
-              }}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
-            >
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-2 text-accent">
-                  {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-ink-primary">
-                    {theme === 'dark' ? 'Switch to Outdoor Light' : 'Switch to Dark Studio'}
-                  </p>
-                  <p className="text-[11px] text-ink-secondary">
-                    Current: {theme === 'dark' ? 'Dark Studio' : 'Outdoor High-Contrast Light'}
-                  </p>
-                </div>
-              </div>
-              <span className="rounded-md bg-accent-soft px-2 py-1 text-[11px] font-semibold text-accent ring-1 ring-accent-border">
-                Flip
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="mobile-shortcuts-btn"
-              onClick={() => {
-                closeToolsSheet();
-                openShortcuts();
-              }}
-              className="flex min-h-[48px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
-            >
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-2 text-ink-secondary">
-                <HelpCircle className="h-4 w-4" />
-              </span>
-              <div>
-                <p className="text-xs font-semibold text-ink-primary">Guide &amp; Shortcuts</p>
-                <p className="text-[11px] text-ink-secondary">
-                  Keyboard shortcuts and pedal controls
-                </p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              data-testid="mobile-tools-bin-btn"
-              onClick={() => {
-                closeToolsSheet();
-                openBin();
-              }}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
-            >
-              <div className="flex items-center gap-3">
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-2 text-ink-secondary">
-                  <Trash2 className="h-4 w-4" />
-                </span>
-                <div>
-                  <p className="text-xs font-semibold text-ink-primary">Bin</p>
-                  <p className="text-[11px] text-ink-secondary">
-                    Recover deleted songs and folders (30-item cap)
-                  </p>
-                </div>
-              </div>
-              {binCount > 0 && (
-                <span
-                  data-testid="mobile-tools-bin-badge"
-                  className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums ring-1 ring-accent-border"
+          <div className="space-y-4">
+            {/* Practice Tools Section */}
+            <div data-testid="mobile-practice-tools-section" className="space-y-1.5">
+              <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Practice Tools
+              </p>
+              <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-canvas">
+                <button
+                  type="button"
+                  data-testid="mobile-tools-tuner-btn"
+                  onClick={openTuner}
+                  className="flex min-h-[48px] w-full select-none items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
                 >
-                  {binCount}
-                </span>
-              )}
-            </button>
+                  <Radio className="h-4 w-4 shrink-0 text-ink-secondary" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-ink-primary">Chromatic Tuner</p>
+                    <p className="text-[11px] text-ink-secondary">Tune guitar, bass, or vocals</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="mobile-tools-metronome-btn"
+                  onClick={openMetronomeTool}
+                  className="flex min-h-[48px] w-full select-none items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Gauge
+                      className={`h-4 w-4 shrink-0 ${
+                        metronomeSnap.isPlaying ? 'text-accent' : 'text-ink-secondary'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-ink-primary">Metronome</p>
+                      <p className="text-[11px] text-ink-secondary tabular-nums">
+                        {metronomeSnap.isPlaying
+                          ? `${metronomeSnap.bpm} BPM · Playing`
+                          : `${displayMetronomeBpm} BPM`}
+                      </p>
+                    </div>
+                  </div>
+                  {metronomeSnap.isPlaying && (
+                    <span className="shrink-0 rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent ring-1 ring-accent-border">
+                      Active
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Workspace Utilities (Theme, Guide & Bin) */}
+            <div className="space-y-1.5">
+              <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Workspace
+              </p>
+              <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-canvas">
+                <button
+                  type="button"
+                  data-testid="mobile-theme-toggle-btn"
+                  onClick={() => {
+                    toggleTheme();
+                  }}
+                  className="flex min-h-[48px] w-full select-none items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    {theme === 'dark' ? (
+                      <Sun className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+                    ) : (
+                      <Moon className="h-4 w-4 shrink-0 text-ink-secondary" aria-hidden="true" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-ink-primary">
+                        {theme === 'dark' ? 'Switch to Outdoor Light' : 'Switch to Dark Studio'}
+                      </p>
+                      <p className="text-[11px] text-ink-secondary">
+                        Current: {theme === 'dark' ? 'Dark Studio' : 'Outdoor High-Contrast Light'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-xs font-medium text-ink-secondary">Flip</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="mobile-shortcuts-btn"
+                  onClick={() => {
+                    closeToolsSheet();
+                    openShortcuts();
+                  }}
+                  className="flex min-h-[48px] w-full select-none items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+                >
+                  <HelpCircle className="h-4 w-4 shrink-0 text-ink-secondary" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-ink-primary">Guide &amp; Shortcuts</p>
+                    <p className="text-[11px] text-ink-secondary">
+                      Keyboard shortcuts and pedal controls
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="mobile-tools-bin-btn"
+                  onClick={() => {
+                    closeToolsSheet();
+                    openBin();
+                  }}
+                  className="flex min-h-[48px] w-full select-none items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Trash2 className="h-4 w-4 shrink-0 text-ink-secondary" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-ink-primary">Bin</p>
+                      <p className="text-[11px] text-ink-secondary">
+                        Recover deleted songs and folders (30-item cap)
+                      </p>
+                    </div>
+                  </div>
+                  {binCount > 0 && (
+                    <span
+                      data-testid="mobile-tools-bin-badge"
+                      className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent tabular-nums ring-1 ring-accent-border"
+                    >
+                      {binCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
         </Modal>
       )}

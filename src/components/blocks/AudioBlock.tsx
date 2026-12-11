@@ -25,6 +25,7 @@ import { formatUserError } from '../../utils/errors';
 import { isDemoMediaId } from '../../db/demoPack';
 import { AudioLoopTray } from './AudioLoopTray';
 import { AudioSavedLoopsBar, RemoteAudioLoopsPreview } from './AudioSavedLoopsBar';
+import { AudioWaveformScrubber } from './AudioWaveformScrubber';
 import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
@@ -250,25 +251,6 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
   } = snapshot;
 
   const safeDuration = duration > 0 && Number.isFinite(duration) ? duration : 0;
-  const progressPct =
-    safeDuration > 0 ? Math.min(100, Math.max(0, (currentTime / safeDuration) * 100)) : 0;
-
-  const loopRangeStyle =
-    safeDuration > 0 && loopA !== null && loopB !== null
-      ? {
-          left: `${Math.min(100, Math.max(0, (loopA / safeDuration) * 100))}%`,
-          width: `${Math.min(100, Math.max(0.5, ((loopB - loopA) / safeDuration) * 100))}%`,
-        }
-      : null;
-
-  const markerAPct =
-    safeDuration > 0 && loopA !== null
-      ? Math.min(100, Math.max(0, (loopA / safeDuration) * 100))
-      : null;
-  const markerBPct =
-    safeDuration > 0 && loopB !== null
-      ? Math.min(100, Math.max(0, (loopB / safeDuration) * 100))
-      : null;
 
   const handleSaveLoop = async (label: string, start: number, end: number) => {
     setLoopError(null);
@@ -377,57 +359,21 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
         </span>
       </div>
 
-      {/* Amber [A ━━━ B] Scrubbable Timeline */}
-      <div
-        data-testid={`audio-scrubber-${block.id}`}
-        className="relative flex h-11 items-center md:h-8"
-      >
-        <div className="pointer-events-none relative h-2 w-full overflow-hidden rounded-full bg-surface-2">
-          <div
-            data-testid={`audio-progress-fill-${block.id}`}
-            className="absolute inset-y-0 left-0 bg-ink-secondary/70"
-            style={{ width: `${progressPct}%` }}
-          />
-          {loopRangeStyle && (
-            <div
-              data-testid="audio-ab-range-overlay"
-              className={`absolute inset-y-0 border-x-2 border-accent ${
-                loopEnabled ? 'bg-accent/45' : 'bg-accent/20'
-              }`}
-              style={loopRangeStyle}
-            />
-          )}
-          {markerAPct !== null && (
-            <div
-              className="absolute inset-y-0 w-0.5 bg-accent"
-              style={{ left: `${markerAPct}%` }}
-            />
-          )}
-          {markerBPct !== null && (
-            <div
-              className="absolute inset-y-0 w-0.5 bg-accent"
-              style={{ left: `${markerBPct}%` }}
-            />
-          )}
-        </div>
-
-        <input
-          type="range"
-          min={0}
-          max={safeDuration > 0 ? safeDuration : 1}
-          step={0.05}
-          value={safeDuration > 0 ? Math.min(currentTime, safeDuration) : 0}
-          disabled={!metadataLoaded}
-          onChange={(e) => controls.scrub(Number(e.target.value))}
-          aria-label="Audio timeline scrubber"
-          className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed max-md:text-base"
-        />
-
-        <div
-          className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-canvas bg-ink-primary shadow peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-canvas"
-          style={{ left: `${progressPct}%` }}
-        />
-      </div>
+      {/* OOM-Guarded Canvas Waveform & Amber [A ━━━ B] Scrubbable Timeline */}
+      <AudioWaveformScrubber
+        blockId={block.id}
+        mediaId={block.mediaId}
+        fileSize={fileSize}
+        blobExists={blobExists}
+        codecError={snapshot.codecError}
+        metadataLoaded={metadataLoaded}
+        currentTime={currentTime}
+        duration={safeDuration}
+        loopA={loopA}
+        loopB={loopB}
+        loopEnabled={loopEnabled}
+        onScrub={controls.scrub}
+      />
 
       {/* Compact 375px Single-Row 5-Button Transport: [↺5s] [▶] [5s↻] [1×▾] [A–B] */}
       <div

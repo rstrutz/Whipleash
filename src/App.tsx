@@ -32,6 +32,8 @@ import { NewSongModal } from './components/library/NewSongModal';
 import { QuickSearchModal } from './components/overlays/QuickSearchModal';
 import { ShortcutsModal } from './components/overlays/ShortcutsModal';
 import { WelcomeModal } from './components/overlays/WelcomeModal';
+import { ChromaticTunerModal } from './components/tools/ChromaticTunerModal';
+import { StandaloneMetronomeModal } from './components/tools/StandaloneMetronomeModal';
 
 // Route-level code splitting so heavy views and dependencies never block initial paint
 const HomePage = lazy(() => import('./pages/HomePage'));
@@ -62,11 +64,12 @@ function DefaultStartRoute() {
 }
 
 function GlobalShortcutsBridge() {
-  const { openQuickSearch, openShortcuts, dismissTopLayer } = useOverlay();
+  const { openQuickSearch, openShortcuts, openTuner, dismissTopLayer } = useOverlay();
 
   useShortcuts({
     QUICK_SEARCH: openQuickSearch,
     OPEN_SHORTCUTS: openShortcuts,
+    OPEN_TUNER: openTuner,
     DISMISS_OVERLAY: dismissTopLayer,
   });
 
@@ -211,6 +214,8 @@ function GlobalModals() {
     quickSearchOpen,
     shortcutsOpen,
     welcomeOpen,
+    tunerOpen,
+    standaloneMetronomeOpen,
     binOpen,
     closeBin,
     newFolderOpen,
@@ -234,6 +239,8 @@ function GlobalModals() {
       {quickSearchOpen && <QuickSearchModal />}
       {shortcutsOpen && <ShortcutsModal />}
       {welcomeOpen && <WelcomeModal />}
+      {tunerOpen && <ChromaticTunerModal />}
+      {standaloneMetronomeOpen && <StandaloneMetronomeModal />}
       {binOpen && <BinModal open onClose={closeBin} />}
       {newFolderOpen && <FolderModal open folder={null} onClose={closeNewFolder} />}
       {folderIntakeRequest && (

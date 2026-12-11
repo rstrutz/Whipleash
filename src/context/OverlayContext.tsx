@@ -14,8 +14,16 @@ import {
   hasSeenWelcomeGuide,
   markWelcomeGuideSeen,
 } from '../utils/onboarding';
+import { tunerSession } from '../utils/tunerSession';
 
 export type DismissibleLayerKind = 'modal' | 'dropdown';
+
+export interface ActiveSongContext {
+  songId: string;
+  title: string;
+  tuning?: string;
+  instrument?: string;
+}
 
 interface Layer1Entry {
   id: string;
@@ -62,6 +70,16 @@ interface OverlayContextValue {
   toolsSheetOpen: boolean;
   openToolsSheet: () => void;
   closeToolsSheet: () => void;
+  tunerOpen: boolean;
+  openTuner: () => void;
+  closeTuner: () => void;
+  standaloneMetronomeOpen: boolean;
+  openStandaloneMetronome: () => void;
+  closeStandaloneMetronome: () => void;
+  openMetronomeTool: () => void;
+  activeSongContext: ActiveSongContext | null;
+  setActiveSongContext: (ctx: ActiveSongContext | null) => void;
+  registerSongMetronomeTrigger: (trigger: () => void) => () => void;
   newFolderOpen: boolean;
   openNewFolder: () => void;
   closeNewFolder: () => void;
@@ -128,6 +146,9 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const [welcomeOpen, setWelcomeOpen] = useState<boolean>(() => !hasSeenWelcomeGuide());
   const [binOpen, setBinOpen] = useState(false);
   const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
+  const [tunerOpen, setTunerOpen] = useState(false);
+  const [standaloneMetronomeOpen, setStandaloneMetronomeOpen] = useState(false);
+  const [activeSongContext, setActiveSongContext] = useState<ActiveSongContext | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [importRequest, setImportRequest] = useState<ImportRequest | null>(null);
   const [folderIntakeRequest, setFolderIntakeRequest] = useState<FolderIntakeRequest | null>(null);
@@ -141,6 +162,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
 
   const layer1StackRef = useRef<Layer1Entry[]>([]);
   const importPickerRef = useRef<((defaultFolderId?: string | null) => void) | null>(null);
+  const songMetronomeTriggerRef = useRef<(() => void) | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const intakeUndoTimerRef = useRef<number | null>(null);
   const intakeUndoCommitRef = useRef<(() => void) | null>(null);
@@ -249,6 +271,45 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
 
   const openToolsSheet = useCallback(() => setToolsSheetOpen(true), []);
   const closeToolsSheet = useCallback(() => setToolsSheetOpen(false), []);
+
+  const openTuner = useCallback(() => {
+    setToolsSheetOpen(false);
+    // Invoke mic claim synchronously inside the user gesture for iOS Safari compatibility
+    tunerSession.start();
+    setTunerOpen(true);
+  }, []);
+
+  const closeTuner = useCallback(() => {
+    tunerSession.stop('idle');
+    setTunerOpen(false);
+  }, []);
+
+  const openStandaloneMetronome = useCallback(() => {
+    setToolsSheetOpen(false);
+    setStandaloneMetronomeOpen(true);
+  }, []);
+
+  const closeStandaloneMetronome = useCallback(() => {
+    setStandaloneMetronomeOpen(false);
+  }, []);
+
+  const registerSongMetronomeTrigger = useCallback((trigger: () => void) => {
+    songMetronomeTriggerRef.current = trigger;
+    return () => {
+      if (songMetronomeTriggerRef.current === trigger) {
+        songMetronomeTriggerRef.current = null;
+      }
+    };
+  }, []);
+
+  const openMetronomeTool = useCallback(() => {
+    setToolsSheetOpen(false);
+    if (songMetronomeTriggerRef.current) {
+      songMetronomeTriggerRef.current();
+      return;
+    }
+    setStandaloneMetronomeOpen(true);
+  }, []);
 
   const openNewFolder = useCallback(() => setNewFolderOpen(true), []);
   const closeNewFolder = useCallback(() => setNewFolderOpen(false), []);
@@ -447,6 +508,16 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       toolsSheetOpen,
       openToolsSheet,
       closeToolsSheet,
+      tunerOpen,
+      openTuner,
+      closeTuner,
+      standaloneMetronomeOpen,
+      openStandaloneMetronome,
+      closeStandaloneMetronome,
+      openMetronomeTool,
+      activeSongContext,
+      setActiveSongContext,
+      registerSongMetronomeTrigger,
       newFolderOpen,
       openNewFolder,
       closeNewFolder,
@@ -499,6 +570,15 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       toolsSheetOpen,
       openToolsSheet,
       closeToolsSheet,
+      tunerOpen,
+      openTuner,
+      closeTuner,
+      standaloneMetronomeOpen,
+      openStandaloneMetronome,
+      closeStandaloneMetronome,
+      openMetronomeTool,
+      activeSongContext,
+      registerSongMetronomeTrigger,
       newFolderOpen,
       openNewFolder,
       closeNewFolder,

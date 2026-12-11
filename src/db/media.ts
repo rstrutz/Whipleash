@@ -1,12 +1,14 @@
 import { db as defaultDb, type WhipleashDB } from './index';
 import { isMediaBlock, type MediaBlobRecord, type MediaMeta } from './schema';
 import { isQuotaExceededError } from '../utils/errors';
+import { pruneWaveformPeaks } from '../utils/waveformPeaks';
 
 const EXT_TO_MIME: Record<string, string> = {
   m4a: 'audio/mp4',
   mp3: 'audio/mpeg',
   wav: 'audio/wav',
   ogg: 'audio/ogg',
+  webm: 'audio/webm',
   flac: 'audio/flac',
   aac: 'audio/aac',
   pdf: 'application/pdf',
@@ -254,6 +256,8 @@ export async function cleanupUnusedLocalMedia(
       await database.mediaMeta.bulkDelete(orphanMetaIds);
     }
   });
+
+  pruneWaveformPeaks([...orphanBlobIds, ...orphanMetaIds]);
 
   return {
     removedCount: orphanBlobIds.length,

@@ -20,17 +20,19 @@ export type ShortcutHandlers = Partial<Record<ShortcutActionId, ShortcutHandler>
  * browser behavior by NOT calling `e.preventDefault()`.
  */
 export function useShortcuts(handlers: ShortcutHandlers): void {
-  const { hasBlockingModal, hasOpenLayer1, quickSearchOpen } = useOverlay();
+  const { hasBlockingModal, hasOpenLayer1, quickSearchOpen, stageModeActive } = useOverlay();
 
   const handlersRef = useRef<ShortcutHandlers>(handlers);
   const modalRef = useRef(hasBlockingModal);
   const layer1Ref = useRef(hasOpenLayer1);
   const searchOpenRef = useRef(quickSearchOpen);
+  const stageModeRef = useRef(stageModeActive);
 
   handlersRef.current = handlers;
   modalRef.current = hasBlockingModal;
   layer1Ref.current = hasOpenLayer1;
   searchOpenRef.current = quickSearchOpen;
+  stageModeRef.current = stageModeActive;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -46,6 +48,7 @@ export function useShortcuts(handlers: ShortcutHandlers): void {
         hasBlockingModal: modalRef.current,
         hasOpenLayer1: layer1Ref.current,
         isQuickSearchOpen: searchOpenRef.current,
+        stageModeActive: stageModeRef.current,
       });
 
       if (!action) return;

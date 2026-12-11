@@ -1,10 +1,11 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
 import { cleanupUnusedLocalMedia, type OrphanCleanupResult } from '../media';
-import type { EpochMs, Folder, Song } from '../schema';
+import { isAudioBlock, type EpochMs, type Folder, type Song } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
 import { pruneCollapsedBlockIds } from '../../hooks/useCollapsedBlocks';
 import { pruneAutoScrollSpeeds } from '../../utils/autoScroll';
 import { pruneCardHeights } from '../../utils/cardHeights';
+import { pruneWaveformPeaks } from '../../utils/waveformPeaks';
 import { removeSongPendingFlushes } from './wal';
 
 export const BIN_MAX_ITEMS = 30;
@@ -64,6 +65,7 @@ export async function enforceBinCap(
   const purgedSongIds: string[] = [];
   const purgedFolderIds: string[] = [];
   const blockIdsToPrune: string[] = [];
+  const audioMediaIdsToPrune: string[] = [];
 
   await database.transaction('rw', database.songs, database.folders, async () => {
     const [allSongs, allFolders] = await Promise.all([
@@ -102,6 +104,9 @@ export async function enforceBinCap(
       if (entry.kind === 'song') {
         for (const blk of entry.song.blocks) {
           blockIdsToPrune.push(blk.id);
+          if (isAudioBlock(blk)) {
+            audioMediaIdsToPrune.push(blk.mediaId);
+          }
         }
         songsToPut.push(toPurgedSongRecord(entry.song, now));
         purgedSongIds.push(entry.id);
@@ -125,6 +130,9 @@ export async function enforceBinCap(
   }
   if (purgedSongIds.length > 0) {
     pruneAutoScrollSpeeds(purgedSongIds);
+  }
+  if (audioMediaIdsToPrune.length > 0) {
+    pruneWaveformPeaks(audioMediaIdsToPrune);
   }
 
   return { purgedSongIds, purgedFolderIds };
@@ -230,12 +238,16 @@ export async function purgeSongForever(
 ): Promise<OrphanCleanupResult> {
   removeSongPendingFlushes(songId);
   const blockIds: string[] = [];
+  const audioMediaIds: string[] = [];
 
   await database.transaction('rw', database.songs, database.syncKV, async () => {
     const song = await database.songs.get(songId);
     if (!song || song.purgedAt != null) return;
     for (const blk of song.blocks) {
       blockIds.push(blk.id);
+      if (isAudioBlock(blk)) {
+        audioMediaIds.push(blk.mediaId);
+      }
     }
     await database.songs.put(toPurgedSongRecord(song, now));
     await database.syncKV.put({
@@ -247,6 +259,9 @@ export async function purgeSongForever(
   if (blockIds.length > 0) {
     pruneCollapsedBlockIds(blockIds);
     pruneCardHeights(blockIds);
+  }
+  if (audioMediaIds.length > 0) {
+    pruneWaveformPeaks(audioMediaIds);
   }
   pruneAutoScrollSpeeds([songId]);
 
@@ -276,6 +291,7 @@ export async function emptyBin(
   now: EpochMs = Date.now(),
 ): Promise<{ purgedSongs: number; purgedFolders: number; cleanup: OrphanCleanupResult }> {
   const blockIds: string[] = [];
+  const audioMediaIds: string[] = [];
   const purgedSongIds: string[] = [];
   let purgedSongs = 0;
   let purgedFolders = 0;
@@ -295,6 +311,9 @@ export async function emptyBin(
         purgedSongIds.push(song.id);
         for (const blk of song.blocks) {
           blockIds.push(blk.id);
+          if (isAudioBlock(blk)) {
+            audioMediaIds.push(blk.mediaId);
+          }
         }
       }
       await database.songs.bulkPut(binnedSongs.map((s) => toPurgedSongRecord(s, now)));
@@ -320,6 +339,9 @@ export async function emptyBin(
   }
   if (purgedSongIds.length > 0) {
     pruneAutoScrollSpeeds(purgedSongIds);
+  }
+  if (audioMediaIds.length > 0) {
+    pruneWaveformPeaks(audioMediaIds);
   }
 
   const cleanup = await cleanupUnusedLocalMedia(database);

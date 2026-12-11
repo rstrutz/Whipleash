@@ -23,6 +23,7 @@ import {
   FileText,
   Layers,
   ListMusic,
+  Mic,
   MoreHorizontal,
   Music,
   PanelLeftClose,
@@ -30,6 +31,7 @@ import {
   Paperclip,
   Plus,
   Printer,
+  Radio,
   Share2,
   StickyNote,
   Trash2,
@@ -138,6 +140,7 @@ import {
   type PendingScoreLyricsSuggestion,
 } from '../components/song/SongSuggestionStrip';
 import { UniversalPopOut } from '../components/song/UniversalPopOut';
+import { VoiceMemoModal } from '../components/song/VoiceMemoModal';
 import { inferMetadataFromSongBlocks } from '../music/intakeInference';
 import { filterBlankMetadataPatch } from '../utils/intake/headerMetadata';
 import { fetchYouTubeMetadata } from '../utils/intake/onlineAutoFill';
@@ -243,6 +246,9 @@ export function SongPage() {
     setStageModeActive,
     showGlobalNotice,
     openImportFile,
+    openTuner,
+    setActiveSongContext,
+    registerSongMetronomeTrigger,
     hasOpenLayer1,
   } = useOverlay();
 
@@ -298,6 +304,7 @@ export function SongPage() {
   const [mobileMoreSheetOpen, setMobileMoreSheetOpen] = useState(false);
   const [setTempoModalOpen, setSetTempoModalOpen] = useState(false);
   const [metronomeOptionsOpen, setMetronomeOptionsOpen] = useState(false);
+  const [voiceMemoOpen, setVoiceMemoOpen] = useState(false);
   const [autoFillTab, setAutoFillTab] = useState<OnlineAutoFillTab | null>(null);
   const [deleting, setDeleting] = useState(false);
   const ytPasteAbortRef = useRef<AbortController | null>(null);
@@ -376,6 +383,7 @@ export function SongPage() {
     setMobileMoreSheetOpen(false);
     setSetTempoModalOpen(false);
     setMetronomeOptionsOpen(false);
+    setVoiceMemoOpen(false);
     setAutoFillTab(null);
     ytPasteAbortRef.current?.abort();
     setStageAutoScrollMultiplier(readAutoScrollSpeed(id));
@@ -423,6 +431,35 @@ export function SongPage() {
     };
     metronomeEngine.syncSongTempo(song.metadata.bpm, song.metadata.timeSignature);
   }, [song]);
+
+  // Publish active song tuning/instrument context for Chromatic Tuner (zero extra DB queries)
+  useEffect(() => {
+    if (!song) {
+      setActiveSongContext(null);
+      return;
+    }
+    setActiveSongContext({
+      songId: song.id,
+      title: song.title,
+      tuning: song.metadata.tuning,
+      instrument: song.metadata.instrument,
+    });
+    return () => {
+      setActiveSongContext(null);
+    };
+  }, [song, setActiveSongContext]);
+
+  // Route Desktop Tools -> Metronome to song-bound Metronome Options / Set Tempo while on SongPage
+  useEffect(() => {
+    if (!song) return;
+    return registerSongMetronomeTrigger(() => {
+      if (song.metadata.bpm !== undefined) {
+        setMetronomeOptionsOpen(true);
+      } else {
+        setSetTempoModalOpen(true);
+      }
+    });
+  }, [song, registerSongMetronomeTrigger]);
 
   // Keep lastMediaTargetId synchronized whenever an AudioBlock or ScoreBlock plays on 'media'
   useEffect(() => {
@@ -1460,6 +1497,14 @@ export function SongPage() {
       testId: 'add-element-audio',
     },
     {
+      id: 'add-record-audio',
+      label: 'Record audio',
+      description: 'Record a voice memo or rehearsal take',
+      icon: <Mic className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => setVoiceMemoOpen(true),
+      testId: 'add-element-record-audio',
+    },
+    {
       id: 'add-notes',
       sectionLabel: 'Secondary',
       separatorBefore: true,
@@ -2279,6 +2324,18 @@ export function SongPage() {
                         <FileAudio className="h-4 w-4 text-ink-secondary" />
                         <span>Audio</span>
                       </button>
+                      <button
+                        type="button"
+                        data-testid="mobile-add-record-audio"
+                        onClick={() => {
+                          setMobileAddSheetOpen(false);
+                          setVoiceMemoOpen(true);
+                        }}
+                        className="col-span-2 flex min-h-[48px] items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                      >
+                        <Mic className="h-4 w-4 text-ink-secondary" />
+                        <span>Record audio</span>
+                      </button>
                     </div>
                   </div>
 
@@ -2335,6 +2392,18 @@ export function SongPage() {
                 modalId="mobile-song-more-sheet"
               >
                 <div className="space-y-2">
+                  <button
+                    type="button"
+                    data-testid="mobile-song-tuner-btn"
+                    onClick={() => {
+                      setMobileMoreSheetOpen(false);
+                      openTuner();
+                    }}
+                    className="flex min-h-[46px] w-full items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                  >
+                    <Radio className="h-4 w-4 text-ink-secondary" aria-hidden="true" />
+                    <span>Chromatic Tuner</span>
+                  </button>
                   <button
                     type="button"
                     disabled={song.blocks.length === 0}
@@ -2510,6 +2579,18 @@ export function SongPage() {
                 song={song}
                 readOnly={stageModeActive}
                 onClose={() => setMetronomeOptionsOpen(false)}
+              />
+            )}
+
+            {voiceMemoOpen && (
+              <VoiceMemoModal
+                song={song}
+                onClose={() => setVoiceMemoOpen(false)}
+                onSaved={(blockId) => {
+                  setVoiceMemoOpen(false);
+                  focusTopAfterInsert(blockId);
+                  showGlobalNotice('success', 'Saved recording to song.');
+                }}
               />
             )}
 

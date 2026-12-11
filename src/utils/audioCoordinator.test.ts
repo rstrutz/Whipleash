@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  INSTRUMENT_MIC_CONSTRAINTS,
+  MicCaptureError,
   audioCoordinator,
   ensurePlaybackAudioSession,
   resolveSpacePlaybackAction,
@@ -297,5 +299,131 @@ describe('iOS Silent-Mode bypass: ensurePlaybackAudioSession & unlockWebAudioCon
     } finally {
       unregister();
     }
+  });
+});
+
+describe('Phase 2.1-4: AudioCoordinator exclusive mic capture & iOS audioSession handoff', () => {
+  const originalAudioSessionDesc = Object.getOwnPropertyDescriptor(navigator, 'audioSession');
+  const originalMediaDevicesDesc = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+
+  afterEach(() => {
+    audioCoordinator.stopAll();
+    if (originalAudioSessionDesc) {
+      Object.defineProperty(navigator, 'audioSession', originalAudioSessionDesc);
+    } else {
+      delete (navigator as Navigator & { audioSession?: unknown }).audioSession;
+    }
+    if (originalMediaDevicesDesc) {
+      Object.defineProperty(navigator, 'mediaDevices', originalMediaDevicesDesc);
+    } else {
+      delete (navigator as unknown as { mediaDevices?: unknown }).mediaDevices;
+    }
+  });
+
+  function mockStream(): { stream: MediaStream; stopTrack: ReturnType<typeof vi.fn> } {
+    const stopTrack = vi.fn();
+    const stream = {
+      getTracks: () => [{ stop: stopTrack }],
+    } as unknown as MediaStream;
+    return { stream, stopTrack };
+  }
+
+  it('pauses media (not click), switches iOS audioSession to play-and-record, uses raw constraints, and restores playback on release', async () => {
+    const mockSession = { type: 'playback' };
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      writable: true,
+      value: mockSession,
+    });
+
+    const { stream, stopTrack } = mockStream();
+    const getUserMedia = vi.fn(async () => {
+      // Must already be switched to play-and-record before getUserMedia resolves
+      expect(mockSession.type).toBe('play-and-record');
+      return stream;
+    });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      writable: true,
+      value: { getUserMedia },
+    });
+
+    const pauseMedia = vi.fn();
+    const pauseClick = vi.fn();
+    const unregMedia = audioCoordinator.register('audio-1', pauseMedia, 'media');
+    const unregClick = audioCoordinator.register('metronome', pauseClick, 'click');
+
+    try {
+      audioCoordinator.notifyPlay('audio-1');
+      audioCoordinator.notifyPlay('metronome');
+
+      const handle = await audioCoordinator.claimMicCapture('voice-memo', vi.fn());
+      expect(pauseMedia).toHaveBeenCalledTimes(1);
+      expect(pauseClick).not.toHaveBeenCalled();
+      expect(getUserMedia).toHaveBeenCalledWith(INSTRUMENT_MIC_CONSTRAINTS);
+      expect(audioCoordinator.isMicCaptureActive()).toBe(true);
+      expect(mockSession.type).toBe('play-and-record');
+
+      // Starting/playing click channel while mic is active must preserve play-and-record
+      audioCoordinator.notifyPlay('metronome');
+      expect(mockSession.type).toBe('play-and-record');
+
+      // Releasing mic stops tracks and restores playback
+      handle.release();
+      expect(stopTrack).toHaveBeenCalledTimes(1);
+      expect(audioCoordinator.isMicCaptureActive()).toBe(false);
+      expect(mockSession.type).toBe('playback');
+    } finally {
+      unregMedia();
+      unregClick();
+    }
+  });
+
+  it('enforces mutual exclusion between Tuner and Voice Memo and restores playback on denied permission', async () => {
+    const mockSession = { type: 'playback' };
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      writable: true,
+      value: mockSession,
+    });
+
+    const first = mockStream();
+    const second = mockStream();
+    const getUserMedia = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockResolvedValueOnce(second.stream)
+      .mockRejectedValueOnce(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      writable: true,
+      value: { getUserMedia },
+    });
+
+    const forceStopTuner = vi.fn();
+    await audioCoordinator.claimMicCapture('chromatic-tuner', forceStopTuner);
+    expect(audioCoordinator.getActiveMicOwnerId()).toBe('chromatic-tuner');
+
+    // Voice Memo supersedes Tuner -> Tuner tracks stopped & force-stop callback invoked
+    const memoHandle = await audioCoordinator.claimMicCapture('voice-memo', vi.fn());
+    expect(first.stopTrack).toHaveBeenCalledTimes(1);
+    expect(forceStopTuner).toHaveBeenCalledTimes(1);
+    expect(audioCoordinator.getActiveMicOwnerId()).toBe('voice-memo');
+
+    // stopAll tears down active mic and restores playback
+    audioCoordinator.stopAll();
+    expect(second.stopTrack).toHaveBeenCalledTimes(1);
+    expect(audioCoordinator.isMicCaptureActive()).toBe(false);
+    expect(mockSession.type).toBe('playback');
+    memoHandle.release(); // idempotent
+
+    // Denied permission maps to MicCaptureError('denied') and restores playback
+    await expect(audioCoordinator.claimMicCapture('chromatic-tuner', vi.fn())).rejects.toMatchObject({
+      name: 'MicCaptureError',
+      code: 'denied',
+    } satisfies Partial<MicCaptureError>);
+    expect(audioCoordinator.isMicCaptureActive()).toBe(false);
+    expect(mockSession.type).toBe('playback');
   });
 });
