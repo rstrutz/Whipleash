@@ -170,10 +170,11 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   if (target instanceof HTMLElement && target.isContentEditable) {
     return true;
   }
-  if (target.getAttribute('contenteditable') === 'true') {
+  const ceAttr = target.getAttribute('contenteditable');
+  if (ceAttr !== null && ceAttr.toLowerCase() !== 'false') {
     return true;
   }
-  if (target.closest('[contenteditable="true"]')) {
+  if (target.closest('[contenteditable]:not([contenteditable="false"])')) {
     return true;
   }
 

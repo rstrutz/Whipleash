@@ -24,6 +24,10 @@ import {
 import type { MediaCacheMode } from '../db/syncKV';
 import { useLibraryFilter } from '../context/LibraryFilterContext';
 import { useMusicPrefs } from '../context/MusicPrefsContext';
+import {
+  DEFAULT_INSTRUMENT_OPTIONS,
+  type DefaultInstrument,
+} from '../utils/musicPreferences';
 import { useOverlay } from '../context/OverlayContext';
 import { useSync } from '../context/SyncContext';
 import { useTheme } from '../context/ThemeContext';
@@ -90,7 +94,8 @@ function formatTimestamp(ms: number | null): string {
 
 export function SettingsPage() {
   const { theme, followSystem, setTheme, setFollowSystem } = useTheme();
-  const { chordNotation, setChordNotation } = useMusicPrefs();
+  const { chordNotation, setChordNotation, defaultInstrument, setDefaultInstrument } =
+    useMusicPrefs();
   const { defaultRoute, setDefaultRoute } = useLibraryFilter();
   const { openBin, openRestoreFile, openImportFile } = useOverlay();
   const {
@@ -810,6 +815,34 @@ export function SettingsPage() {
                     <span>European (H / B)</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Default Instrument Select (whipleash:defaultInstrument) */}
+              <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <div>
+                  <label
+                    htmlFor="settings-default-instrument"
+                    className="block text-xs font-medium text-ink-primary"
+                  >
+                    Default Instrument
+                  </label>
+                  <p className="mt-0.5 text-[11px] text-ink-secondary">
+                    Picks your matching track automatically when opening multi-track scores.
+                  </p>
+                </div>
+                <select
+                  id="settings-default-instrument"
+                  data-testid="settings-default-instrument"
+                  value={defaultInstrument}
+                  onChange={(e) => setDefaultInstrument(e.target.value as DefaultInstrument)}
+                  className="min-h-[44px] w-full shrink-0 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base sm:w-40 md:min-h-[32px]"
+                >
+                  {DEFAULT_INSTRUMENT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
           </section>

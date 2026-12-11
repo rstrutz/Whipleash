@@ -2,6 +2,7 @@ import type { EpochMs, Folder } from '../db/schema';
 import {
   normalizeFolderColor,
   normalizeFolderIcon,
+  normalizeFolderSongBlueprint,
   toRemoteFolderDTO,
   type RemoteFolderDTO,
 } from './validators';
@@ -123,12 +124,14 @@ export function mergeFolders(
           const conflictId = createId();
           const conflictTitle = `${local.name} (Conflict Copy)`;
           const localColor = normalizeFolderColor(local.color);
+          const localBlueprint = normalizeFolderSongBlueprint(local.defaultBlueprint);
           const conflictCopy: Folder = {
             id: conflictId,
             name: conflictTitle,
             sortOrder: local.sortOrder,
             icon: normalizeFolderIcon(local.icon),
             ...(localColor ? { color: localColor } : {}),
+            ...(localBlueprint ? { defaultBlueprint: localBlueprint } : {}),
             updatedAt: now,
             deletedAt: null,
             localDirty: 0,
@@ -163,12 +166,14 @@ export function mergeFolders(
           const conflictId = createId();
           const conflictTitle = `${remote.name} (Conflict Copy)`;
           const remoteColor = normalizeFolderColor(remote.color);
+          const remoteBlueprint = normalizeFolderSongBlueprint(remote.defaultBlueprint);
           const conflictCopy: Folder = {
             id: conflictId,
             name: conflictTitle,
             sortOrder: remote.sortOrder,
             icon: normalizeFolderIcon(remote.icon),
             ...(remoteColor ? { color: remoteColor } : {}),
+            ...(remoteBlueprint ? { defaultBlueprint: remoteBlueprint } : {}),
             updatedAt: now,
             deletedAt: null,
             localDirty: 0,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   ChevronDown,
+  Download,
   FileWarning,
   Loader2,
   Pause,
@@ -179,6 +180,7 @@ export function ScoreViewerCore({
   const [engineLoading, setEngineLoading] = useState(true);
   const [engineOfflineError, setEngineOfflineError] = useState(false);
   const [renderError, setRenderError] = useState<string | null>(null);
+  const [ptbError, setPtbError] = useState<string | null>(null);
 
   // Score metadata & practice state (restored across Inline <-> Pop-Out via BlockReaderState)
   const [tracks, setTracks] = useState<TrackSummary[]>([]);
@@ -498,6 +500,7 @@ export function ScoreViewerCore({
     setEngineLoading(true);
     setEngineOfflineError(false);
     setRenderError(null);
+    setPtbError(null);
     setSoundfontOfflineNotice(null);
     setAudioError(null);
     setIsPlaying(false);
@@ -520,7 +523,27 @@ export function ScoreViewerCore({
 
         const arrayBuf = await response.arrayBuffer();
         if (cancelled) return;
-        const scoreBytes = new Uint8Array(arrayBuf);
+        const rawBytes = new Uint8Array(arrayBuf);
+        const isPtb =
+          block.fileName.trim().toLowerCase().endsWith('.ptb') ||
+          (rawBytes.byteLength >= 4 &&
+            rawBytes[0] === 0x70 &&
+            rawBytes[1] === 0x74 &&
+            rawBytes[2] === 0x61 &&
+            rawBytes[3] === 0x62);
+
+        let scoreBytes: Uint8Array = rawBytes;
+        if (isPtb) {
+          const { convertPowerTabToMusicXml } = await import('../../music/powertab');
+          if (cancelled) return;
+          const converted = convertPowerTabToMusicXml(rawBytes);
+          if (!converted.ok) {
+            setPtbError(converted.message);
+            setEngineLoading(false);
+            return;
+          }
+          scoreBytes = converted.musicXmlBytes;
+        }
         alphaTabModRef.current = alphaTab;
 
         const settings = new alphaTab.Settings();
@@ -716,7 +739,11 @@ export function ScoreViewerCore({
             : [0];
         const loadedOk = api.load(scoreBytes, preferredTrack);
         if (!loadedOk && !cancelled) {
-          setRenderError('Unsupported or corrupted Guitar Pro / MusicXML score.');
+          if (isPtb) {
+            setPtbError('This file appears damaged or incomplete.');
+          } else {
+            setRenderError('Unsupported or corrupted score file.');
+          }
           setEngineLoading(false);
         }
       } catch (err) {
@@ -754,7 +781,7 @@ export function ScoreViewerCore({
         }
       }
     };
-  }, [url, block.id, flushPendingSpeedToApi, applyScoreMixToApi]);
+  }, [url, block.id, block.fileName, flushPendingSpeedToApi, applyScoreMixToApi]);
 
   // Re-apply theme engraving ink live on Dark Studio <-> Outdoor Light switch
   useEffect(() => {
@@ -1947,6 +1974,37 @@ export function ScoreViewerCore({
               Open a score once while online so Whipleash can cache the engraving engine and
               Bravura music font locally.
             </p>
+          </div>
+        ) : ptbError && url ? (
+          <div
+            role="alert"
+            data-testid="score-ptb-error-card"
+            className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-1 p-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex min-w-0 items-start gap-3">
+              <FileWarning className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-ink-primary">
+                  Could not open PowerTab file
+                </p>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  {ptbError}
+                </p>
+                <p className="mt-1 truncate text-[11px] text-ink-muted">
+                  {mediaMeta?.name ?? block.fileName}
+                </p>
+              </div>
+            </div>
+
+            <a
+              href={url}
+              download={mediaMeta?.name ?? block.fileName}
+              data-testid="score-ptb-download-btn"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
+            >
+              <Download className="h-3.5 w-3.5 text-accent" />
+              <span>Download Raw File</span>
+            </a>
           </div>
         ) : blobError || renderError || !url ? (
           <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">

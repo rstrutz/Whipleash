@@ -1,7 +1,7 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
-import type { Folder, FolderColorId } from '../schema';
+import type { Folder, FolderColorId, FolderSongBlueprint } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
-import { normalizeFolderColor } from '../../sync/validators';
+import { normalizeFolderColor, normalizeFolderSongBlueprint } from '../../sync/validators';
 import { enforceBinCap } from './bin';
 
 export async function createFolder(
@@ -51,6 +51,7 @@ export async function updateFolder(
   id: string,
   patch: Partial<Pick<Folder, 'name' | 'icon' | 'sortOrder'>> & {
     color?: FolderColorId | null;
+    defaultBlueprint?: FolderSongBlueprint | null;
   },
   database: WhipleashDB = defaultDb,
 ): Promise<void> {
@@ -69,6 +70,12 @@ export async function updateFolder(
   }
   if (patch.color !== undefined) {
     updates.color = normalizeFolderColor(patch.color);
+  }
+  if (patch.defaultBlueprint !== undefined) {
+    updates.defaultBlueprint =
+      patch.defaultBlueprint === null
+        ? undefined
+        : normalizeFolderSongBlueprint(patch.defaultBlueprint);
   }
   if (patch.sortOrder !== undefined) {
     updates.sortOrder = patch.sortOrder;

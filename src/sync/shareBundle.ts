@@ -799,6 +799,7 @@ export async function importShareBundle(
       sortOrder: nextSortOrder,
       icon: rawFolder.icon ?? 'folder',
       ...(rawFolder.color ? { color: rawFolder.color } : {}),
+      ...(rawFolder.defaultBlueprint ? { defaultBlueprint: rawFolder.defaultBlueprint } : {}),
       localDirty: 1,
       updatedAt: now,
       deletedAt: null,

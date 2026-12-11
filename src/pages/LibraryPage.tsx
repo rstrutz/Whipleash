@@ -3,6 +3,7 @@ import {
   ArrowUpDown,
   ChevronDown,
   ChevronUp,
+  Layers,
   LayoutGrid,
   LayoutList,
   MoreHorizontal,
@@ -23,6 +24,7 @@ import {
   findActiveSetlistsReferencingSong,
   removeSongCover,
   setSongCover,
+  updateFolder,
   updateSong,
 } from '../db/mutations';
 import { SONG_STATUS_OPTIONS, type Folder, type Setlist, type Song } from '../db/schema';
@@ -31,12 +33,14 @@ import { useOverlay } from '../context/OverlayContext';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import type { ShareBundleTarget } from '../sync/shareBundle';
 import { formatUserError } from '../utils/errors';
+import { extractBlueprintFromSong } from '../utils/folderBlueprint';
 import {
   filterAndSortLibrarySongs,
   LIBRARY_SORT_OPTIONS,
 } from '../utils/libraryState';
 import { DeleteSongInSetlistModal } from '../components/DeleteSongInSetlistModal';
 import { DropBundleOverlay } from '../components/DropBundleOverlay';
+import { routeDroppedFilesToIntake } from '../utils/intake/dropRouting';
 import { ShareModal } from '../components/ShareModal';
 import { FolderBar } from '../components/library/FolderBar';
 import { DeleteFolderModal, FolderModal } from '../components/library/FolderModal';
@@ -75,7 +79,8 @@ export function LibraryPage() {
     recentSongs,
     openNewSongModal,
   } = useLibraryFilter();
-  const { openBin, triggerImportPicker, showGlobalNotice } = useOverlay();
+  const { openBin, triggerImportPicker, openImportFile, openFolderIntake, showGlobalNotice } =
+    useOverlay();
 
   const coverFileInputRef = useRef<HTMLInputElement>(null);
   const coverTargetSongRef = useRef<Song | null>(null);
@@ -211,6 +216,36 @@ export function LibraryPage() {
     }
   };
 
+  const handleUseAsFolderDefault = async (song: Song) => {
+    if (!song.folderId) return;
+    const blueprint = extractBlueprintFromSong(song);
+    if (!blueprint) return;
+    try {
+      await updateFolder(song.folderId, { defaultBlueprint: blueprint });
+      const folderName = folderMap.get(song.folderId)?.name ?? 'folder';
+      showGlobalNotice('success', `Saved layout as default for “${folderName}”.`);
+    } catch (err) {
+      showGlobalNotice('error', formatUserError(err, 'Failed to save folder default.'));
+    }
+  };
+
+  const handleClearFolderDefault = async (folder: Folder) => {
+    try {
+      await updateFolder(folder.id, { defaultBlueprint: null });
+      showGlobalNotice('success', `Cleared default layout for “${folder.name}”.`);
+    } catch (err) {
+      showGlobalNotice('error', formatUserError(err, 'Failed to clear folder default.'));
+    }
+  };
+
+  const handleDropFilesToFolder = (files: File[], targetFolderId: string | null) => {
+    routeDroppedFilesToIntake(files, targetFolderId, {
+      openImportFile,
+      openFolderIntake,
+      showGlobalNotice,
+    });
+  };
+
   const songListPlusItems: DropdownMenuItem[] = [
     {
       id: 'new-song',
@@ -253,6 +288,17 @@ export function LibraryPage() {
               },
             ]
           : []),
+        ...(activeFolderObj.defaultBlueprint
+          ? [
+              {
+                id: 'clear-folder-default',
+                label: 'Clear folder default',
+                icon: <Layers className="h-3.5 w-3.5 text-ink-secondary" />,
+                onSelect: () => void handleClearFolderDefault(activeFolderObj),
+                testId: 'active-folder-clear-default-btn',
+              },
+            ]
+          : []),
         {
           id: 'delete-folder',
           label: 'Delete Folder',
@@ -268,6 +314,7 @@ export function LibraryPage() {
   return (
     <DropBundleOverlay
       defaultFolderId={activeImportFolderId}
+      targetFolderName={activeFolderObj?.name ?? null}
       className="relative flex h-full w-full flex-col overflow-hidden bg-canvas"
     >
       {/* Hidden Cover Image File Picker for Row Actions */}
@@ -302,6 +349,7 @@ export function LibraryPage() {
             }}
             onReorderFolders={() => setReorderFoldersOpen(true)}
             onImportBundle={() => triggerImportPicker(activeImportFolderId)}
+            onDropFilesToFolder={handleDropFilesToFolder}
           />
 
           {/* 2. Quiet Active Folder Sub-Header (when a specific folder is selected) */}
@@ -688,6 +736,7 @@ export function LibraryPage() {
                       onRemoveCover={(s) => void handleRemoveCover(s)}
                       onMoveFolder={(s) => setMovingSong(s)}
                       onAddToSetlist={(s) => setAddToSetlistSong(s)}
+                      onUseAsFolderDefault={(s) => void handleUseAsFolderDefault(s)}
                       onDeleteSong={(s) => void handleRequestDeleteSong(s)}
                     />
                   ))}
@@ -711,6 +760,7 @@ export function LibraryPage() {
                     onRemoveCover={(s) => void handleRemoveCover(s)}
                     onMoveFolder={(s) => setMovingSong(s)}
                     onAddToSetlist={(s) => setAddToSetlistSong(s)}
+                    onUseAsFolderDefault={(s) => void handleUseAsFolderDefault(s)}
                     onDeleteSong={(s) => void handleRequestDeleteSong(s)}
                   />
                 ))

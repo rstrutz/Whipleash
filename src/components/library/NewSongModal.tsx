@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronUp, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { useAllTags, useFolders, useSongs } from '../../db/hooks';
@@ -9,6 +9,7 @@ import { useMusicPrefs } from '../../context/MusicPrefsContext';
 import { normalizeKeyToCanonical } from '../../music/pitch';
 import { normalizeStartingNoteToCanonical } from '../../music/startingNote';
 import { formatUserError } from '../../utils/errors';
+import { createEmptyBlueprintBlocks, formatBlueprintSummary } from '../../utils/folderBlueprint';
 import { Modal } from '../ui/Modal';
 import { TagInput } from './TagInput';
 
@@ -28,6 +29,22 @@ function NewSongModalContent() {
   const [folderId, setFolderId] = useState<string | null>(() =>
     activeFolderId === 'all' || activeFolderId === 'unfiled' ? null : activeFolderId,
   );
+  const [useBlankSong, setUseBlankSong] = useState(false);
+
+  const selectedFolder = useMemo(
+    () => (folderId ? folders.find((f) => f.id === folderId) ?? null : null),
+    [folderId, folders],
+  );
+  const activeBlueprint = selectedFolder?.defaultBlueprint ?? null;
+  const blueprintSummary = useMemo(
+    () => (activeBlueprint ? formatBlueprintSummary(activeBlueprint) : ''),
+    [activeBlueprint],
+  );
+
+  // Reset one-off Blank toggle whenever the user picks a different folder
+  useEffect(() => {
+    setUseBlankSong(false);
+  }, [folderId]);
 
   // Collapsible "+ More Details" drawer (fast <10s Title + Folder default)
   const [moreDetailsOpen, setMoreDetailsOpen] = useState(false);
@@ -83,16 +100,20 @@ function NewSongModalContent() {
       const finalTags = [...tags, ...pendingParts];
 
       const bpmNum = bpm.trim() === '' ? undefined : Number(bpm);
+      const applyBlueprint = activeBlueprint !== null && !useBlankSong;
 
       const song = await createSong({
         title: trimmedTitle,
         folderId,
         tags: finalTags,
+        blocks: applyBlueprint ? createEmptyBlueprintBlocks(activeBlueprint) : undefined,
         metadata: {
           artist: artist.trim() || undefined,
           key: normalizeKeyToCanonical(keySignature, chordNotation),
           bpm: bpmNum !== undefined && Number.isFinite(bpmNum) ? bpmNum : undefined,
-          tuning: tuning.trim() || undefined,
+          tuning: tuning.trim() || (applyBlueprint ? activeBlueprint.tuning : undefined),
+          instrument: applyBlueprint ? activeBlueprint.instrument : undefined,
+          timeSignature: applyBlueprint ? activeBlueprint.timeSignature : undefined,
           startingNote: normalizeStartingNoteToCanonical(startingNote, chordNotation),
           endingNote: normalizeStartingNoteToCanonical(endingNote, chordNotation),
         },
@@ -194,6 +215,25 @@ function NewSongModalContent() {
               </option>
             ))}
           </select>
+
+          {activeBlueprint && blueprintSummary && (
+            <div
+              data-testid="new-song-blueprint-summary"
+              className="mt-1.5 flex items-center justify-between gap-2 text-xs text-ink-secondary"
+            >
+              <span className="min-w-0 truncate">
+                {useBlankSong ? 'Creating a blank song' : `Folder default: ${blueprintSummary}`}
+              </span>
+              <button
+                type="button"
+                data-testid="new-song-blueprint-blank-toggle"
+                onClick={() => setUseBlankSong((v) => !v)}
+                className="min-h-[44px] shrink-0 select-none rounded-md px-2 text-xs font-medium text-accent transition-colors hover:bg-surface-2 md:min-h-[24px] md:px-1.5"
+              >
+                {useBlankSong ? 'Use default' : 'Blank'}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* 1-Click Collapsible "+ More Details" Drawer */}

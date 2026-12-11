@@ -69,13 +69,20 @@ export function SongRow({
   onRemoveCover,
   onMoveFolder,
   onAddToSetlist,
+  onUseAsFolderDefault,
   onDeleteSong,
   compact = false,
 }: SongRowProps) {
   const isDesktop = useIsDesktop();
   const statusInfo = song.metadata.status ? STATUS_STYLE[song.metadata.status] : null;
   const hasActions = Boolean(
-    onShareSong || onSetCover || onRemoveCover || onMoveFolder || onAddToSetlist || onDeleteSong,
+    onShareSong ||
+      onSetCover ||
+      onRemoveCover ||
+      onMoveFolder ||
+      onAddToSetlist ||
+      onUseAsFolderDefault ||
+      onDeleteSong,
   );
 
   return (
@@ -242,6 +249,7 @@ export function SongRow({
             onRemoveCover={onRemoveCover}
             onMoveFolder={onMoveFolder}
             onAddToSetlist={onAddToSetlist}
+            onUseAsFolderDefault={onUseAsFolderDefault}
             onDeleteSong={onDeleteSong}
           />
         </div>
@@ -259,6 +267,7 @@ export function SongRow({
           onRemoveCover={onRemoveCover}
           onMoveFolder={onMoveFolder}
           onAddToSetlist={onAddToSetlist}
+          onUseAsFolderDefault={onUseAsFolderDefault}
           onDeleteSong={onDeleteSong}
         />
       )}

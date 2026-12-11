@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { getBlurrableActiveElement } from '../config/shortcuts';
+import type { SingleIntakeUndoSnapshot } from '../utils/intake/batchCommit';
 import {
   hasSeenWelcomeGuide,
   markWelcomeGuideSeen,
@@ -24,6 +25,11 @@ interface Layer1Entry {
 
 export interface ImportRequest {
   file: File;
+  defaultFolderId?: string | null;
+}
+
+export interface FolderIntakeRequest {
+  files: File[];
   defaultFolderId?: string | null;
 }
 
@@ -56,6 +62,12 @@ interface OverlayContextValue {
   importRequest: ImportRequest | null;
   openImportFile: (file: File, defaultFolderId?: string | null) => void;
   closeImportFile: () => void;
+  folderIntakeRequest: FolderIntakeRequest | null;
+  openFolderIntake: (files: File[], defaultFolderId?: string | null) => void;
+  closeFolderIntake: () => void;
+  singleIntakeUndo: SingleIntakeUndoSnapshot | null;
+  showSingleIntakeUndo: (snapshot: SingleIntakeUndoSnapshot, onCommit?: () => void) => void;
+  dismissSingleIntakeUndo: (triggerCommit?: boolean) => void;
   registerImportPicker: (trigger: (defaultFolderId?: string | null) => void) => () => void;
   triggerImportPicker: (defaultFolderId?: string | null) => void;
   restoreFile: File | null;
@@ -102,6 +114,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [importRequest, setImportRequest] = useState<ImportRequest | null>(null);
+  const [folderIntakeRequest, setFolderIntakeRequest] = useState<FolderIntakeRequest | null>(null);
+  const [singleIntakeUndo, setSingleIntakeUndo] = useState<SingleIntakeUndoSnapshot | null>(null);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [globalNotice, setGlobalNotice] = useState<{
     kind: 'success' | 'error';
@@ -111,6 +125,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const layer1StackRef = useRef<Layer1Entry[]>([]);
   const importPickerRef = useRef<((defaultFolderId?: string | null) => void) | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const intakeUndoTimerRef = useRef<number | null>(null);
+  const intakeUndoCommitRef = useRef<(() => void) | null>(null);
   const quickSearchOpenRef = useRef(false);
   const popOutFullscreenRef = useRef<(() => void) | null>(null);
   const dualSplitPaneBRef = useRef<(() => void) | null>(null);
@@ -225,6 +241,47 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   }, []);
   const closeImportFile = useCallback(() => setImportRequest(null), []);
 
+  const openFolderIntake = useCallback((files: File[], defaultFolderId?: string | null) => {
+    if (files.length === 0) return;
+    setFolderIntakeRequest({ files, defaultFolderId: defaultFolderId ?? null });
+  }, []);
+  const closeFolderIntake = useCallback(() => setFolderIntakeRequest(null), []);
+
+  const dismissSingleIntakeUndo = useCallback((triggerCommit = false) => {
+    if (intakeUndoTimerRef.current !== null) {
+      window.clearTimeout(intakeUndoTimerRef.current);
+      intakeUndoTimerRef.current = null;
+    }
+    const commitCb = intakeUndoCommitRef.current;
+    intakeUndoCommitRef.current = null;
+    setSingleIntakeUndo(null);
+    if (triggerCommit && commitCb) {
+      commitCb();
+    }
+  }, []);
+
+  const showSingleIntakeUndo = useCallback(
+    (snapshot: SingleIntakeUndoSnapshot, onCommit?: () => void) => {
+      if (intakeUndoTimerRef.current !== null) {
+        window.clearTimeout(intakeUndoTimerRef.current);
+        // Commit any previous pending single-file intake before replacing the toast
+        const prevCommit = intakeUndoCommitRef.current;
+        intakeUndoCommitRef.current = null;
+        prevCommit?.();
+      }
+      setSingleIntakeUndo(snapshot);
+      intakeUndoCommitRef.current = onCommit ?? null;
+      intakeUndoTimerRef.current = window.setTimeout(() => {
+        intakeUndoTimerRef.current = null;
+        const cb = intakeUndoCommitRef.current;
+        intakeUndoCommitRef.current = null;
+        setSingleIntakeUndo(null);
+        cb?.();
+      }, 5000);
+    },
+    [],
+  );
+
   const registerImportPicker = useCallback(
     (trigger: (defaultFolderId?: string | null) => void) => {
       importPickerRef.current = trigger;
@@ -267,6 +324,9 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     return () => {
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
+      }
+      if (intakeUndoTimerRef.current !== null) {
+        window.clearTimeout(intakeUndoTimerRef.current);
       }
     };
   }, []);
@@ -361,6 +421,12 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       importRequest,
       openImportFile,
       closeImportFile,
+      folderIntakeRequest,
+      openFolderIntake,
+      closeFolderIntake,
+      singleIntakeUndo,
+      showSingleIntakeUndo,
+      dismissSingleIntakeUndo,
       registerImportPicker,
       triggerImportPicker,
       restoreFile,
@@ -404,6 +470,12 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
       importRequest,
       openImportFile,
       closeImportFile,
+      folderIntakeRequest,
+      openFolderIntake,
+      closeFolderIntake,
+      singleIntakeUndo,
+      showSingleIntakeUndo,
+      dismissSingleIntakeUndo,
       registerImportPicker,
       triggerImportPicker,
       restoreFile,

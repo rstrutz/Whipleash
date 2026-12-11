@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState, type DragEvent } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -24,6 +24,7 @@ import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { useOptimisticSortable } from '../../hooks/useOptimisticSortable';
 import type { LibraryFolderFilter } from '../../utils/libraryState';
 import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
+import { isFileDragEvent } from '../../utils/intake/dropRouting';
 
 interface FolderBarProps {
   folders: Folder[];
@@ -33,6 +34,7 @@ interface FolderBarProps {
   onCreateFolder: () => void;
   onReorderFolders?: () => void;
   onImportBundle: () => void;
+  onDropFilesToFolder?: (files: File[], folderId: string | null) => void;
 }
 
 interface SortableFolderPillProps {
@@ -40,7 +42,11 @@ interface SortableFolderPillProps {
   count: number;
   isActive: boolean;
   draggable: boolean;
+  isDropHover: boolean;
   onSelect: (folderId: string) => void;
+  onFileDragOver: (e: DragEvent) => void;
+  onFileDragLeave: () => void;
+  onFileDrop: (e: DragEvent) => void;
 }
 
 function FolderPillContent({
@@ -67,10 +73,18 @@ function FolderPillContent({
   );
 }
 
-function folderPillClassName(folder: Folder, isActive: boolean, dragging = false): string {
+function folderPillClassName(
+  folder: Folder,
+  isActive: boolean,
+  dragging = false,
+  dropHover = false,
+): string {
   const base =
     'inline-flex min-h-[44px] shrink-0 select-none items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px]';
   const dragClass = dragging ? 'opacity-35' : '';
+  if (dropHover) {
+    return `${base} bg-accent-soft text-accent ring-2 ring-accent ${dragClass}`;
+  }
   if (isActive) {
     if (folder.color) {
       return `${base} folder-pill-active ${dragClass}`;
@@ -85,7 +99,11 @@ function SortableDesktopFolderPill({
   count,
   isActive,
   draggable,
+  isDropHover,
   onSelect,
+  onFileDragOver,
+  onFileDragLeave,
+  onFileDrop,
 }: SortableFolderPillProps) {
   const {
     attributes,
@@ -113,7 +131,10 @@ function SortableDesktopFolderPill({
       role="tab"
       aria-selected={isActive}
       onClick={() => onSelect(folder.id)}
-      className={`${folderPillClassName(folder, isActive, isDragging)} ${
+      onDragOver={onFileDragOver}
+      onDragLeave={onFileDragLeave}
+      onDrop={onFileDrop}
+      className={`${folderPillClassName(folder, isActive, isDragging, isDropHover)} ${
         draggable ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
     >
@@ -136,9 +157,38 @@ export function FolderBar({
   onCreateFolder,
   onReorderFolders,
   onImportBundle,
+  onDropFilesToFolder,
 }: FolderBarProps) {
   const isDesktop = useIsDesktop();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [dropHoverTarget, setDropHoverTarget] = useState<string | null>(null);
+
+  const handleFolderFileDragOver = useCallback(
+    (targetKey: string) => (e: DragEvent) => {
+      if (!onDropFilesToFolder || !isFileDragEvent(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      setDropHoverTarget(targetKey);
+    },
+    [onDropFilesToFolder],
+  );
+
+  const handleFolderFileDragLeave = useCallback((targetKey: string) => {
+    setDropHoverTarget((prev) => (prev === targetKey ? null : prev));
+  }, []);
+
+  const handleFolderFileDrop = useCallback(
+    (folderId: string | null) => (e: DragEvent) => {
+      if (!onDropFilesToFolder || !isFileDragEvent(e)) return;
+      e.preventDefault();
+      setDropHoverTarget(null);
+      const files = Array.from(e.dataTransfer.files);
+      if (files.length > 0) {
+        onDropFilesToFolder(files, folderId);
+      }
+    },
+    [onDropFilesToFolder],
+  );
 
   const commitOrder = useCallback((nextIds: string[]) => reorderFolders(nextIds), []);
 
@@ -247,7 +297,11 @@ export function FolderBar({
                   count={countByFolder.get(folder.id) ?? 0}
                   isActive={activeFolderId === folder.id}
                   draggable={desktopDragEnabled}
+                  isDropHover={dropHoverTarget === folder.id}
                   onSelect={onSelectFolder}
+                  onFileDragOver={handleFolderFileDragOver(folder.id)}
+                  onFileDragLeave={() => handleFolderFileDragLeave(folder.id)}
+                  onFileDrop={handleFolderFileDrop(folder.id)}
                 />
               ))}
             </SortableContext>
@@ -302,10 +356,15 @@ export function FolderBar({
           aria-selected={activeFolderId === 'unfiled'}
           data-testid="folder-pill-unfiled"
           onClick={() => onSelectFolder('unfiled')}
+          onDragOver={handleFolderFileDragOver('unfiled')}
+          onDragLeave={() => handleFolderFileDragLeave('unfiled')}
+          onDrop={handleFolderFileDrop(null)}
           className={`inline-flex min-h-[44px] shrink-0 select-none items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] ${
-            activeFolderId === 'unfiled'
-              ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
-              : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
+            dropHoverTarget === 'unfiled'
+              ? 'bg-accent-soft text-accent ring-2 ring-accent'
+              : activeFolderId === 'unfiled'
+                ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
           }`}
         >
           <span>Unfiled</span>

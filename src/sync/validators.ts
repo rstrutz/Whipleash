@@ -1,12 +1,14 @@
 import {
   ALLOWED_FOLDER_COLORS,
   ALLOWED_FOLDER_ICONS,
+  BLUEPRINT_BLOCK_TYPES,
   CANONICAL_PITCHES,
   isUnknownSongBlock,
   KNOWN_SONG_BLOCK_TYPES,
   SUPPORTED_SCHEMA_VERSION,
   type AllowedFolderIcon,
   type AudioBlock,
+  type BlueprintBlockType,
   type CanonicalPitch,
   type ChordItem,
   type ChordSection,
@@ -15,6 +17,7 @@ import {
   type FileBlock,
   type Folder,
   type FolderColorId,
+  type FolderSongBlueprint,
   type KnownSongBlockType,
   type LyricsBlock,
   type NotesBlock,
@@ -45,8 +48,10 @@ export const MAX_SETLIST_NOTE_CHARS = 80;
 
 const ALLOWED_FOLDER_ICON_SET = new Set<string>(ALLOWED_FOLDER_ICONS);
 const ALLOWED_FOLDER_COLOR_SET = new Set<string>(ALLOWED_FOLDER_COLORS);
+const BLUEPRINT_BLOCK_TYPE_SET = new Set<string>(BLUEPRINT_BLOCK_TYPES);
 const KNOWN_BLOCK_TYPE_SET = new Set<string>(KNOWN_SONG_BLOCK_TYPES);
 const CANONICAL_PITCH_SET = new Set<string>(CANONICAL_PITCHES);
+const MAX_BLUEPRINT_META_CHARS = 64;
 
 // ---------------------------------------------------------------------------
 // Cloud DTO & Envelope Contracts (V2-native, schemaVersion: 2)
@@ -109,6 +114,49 @@ export function normalizeFolderColor(raw: unknown): FolderColorId | undefined {
     return raw as FolderColorId;
   }
   return undefined;
+}
+
+/**
+ * Validates and sanitizes an optional FolderSongBlueprint, preserving only
+ * unique authoring block types (`lyrics` | `chords` | `tab` | `notes`) in order
+ * plus bounded optional `tuning`, `instrument`, and `timeSignature`.
+ * Never retains song content, media IDs, or unrecognized keys.
+ */
+export function normalizeFolderSongBlueprint(raw: unknown): FolderSongBlueprint | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+
+  const blockTypes: BlueprintBlockType[] = [];
+  const seen = new Set<string>();
+  if (Array.isArray(raw.blockTypes)) {
+    for (const item of raw.blockTypes) {
+      if (typeof item === 'string' && BLUEPRINT_BLOCK_TYPE_SET.has(item) && !seen.has(item)) {
+        seen.add(item);
+        blockTypes.push(item as BlueprintBlockType);
+      }
+    }
+  }
+
+  const tuning =
+    typeof raw.tuning === 'string' ? raw.tuning.trim().slice(0, MAX_BLUEPRINT_META_CHARS) : '';
+  const instrument =
+    typeof raw.instrument === 'string'
+      ? raw.instrument.trim().slice(0, MAX_BLUEPRINT_META_CHARS)
+      : '';
+  const timeSignature =
+    typeof raw.timeSignature === 'string'
+      ? raw.timeSignature.trim().slice(0, 16)
+      : '';
+
+  if (blockTypes.length === 0 && !tuning && !instrument && !timeSignature) {
+    return undefined;
+  }
+
+  return {
+    blockTypes,
+    ...(tuning ? { tuning } : {}),
+    ...(instrument ? { instrument } : {}),
+    ...(timeSignature ? { timeSignature } : {}),
+  };
 }
 
 function assertSupportedSchemaVersion(
@@ -495,6 +543,7 @@ export function validateFolderDTO(raw: unknown, filePath?: string): RemoteFolder
   }
 
   const color = isPurged ? undefined : normalizeFolderColor(raw.color);
+  const defaultBlueprint = isPurged ? undefined : normalizeFolderSongBlueprint(raw.defaultBlueprint);
 
   const dto: RemoteFolderDTO = {
     id: raw.id,
@@ -502,6 +551,7 @@ export function validateFolderDTO(raw: unknown, filePath?: string): RemoteFolder
     sortOrder,
     icon: normalizeFolderIcon(raw.icon),
     ...(color ? { color } : {}),
+    ...(defaultBlueprint ? { defaultBlueprint } : {}),
     updatedAt: raw.updatedAt,
     deletedAt: raw.deletedAt,
   };
@@ -765,12 +815,15 @@ function serializeSongBlock(block: SongBlock): SongBlock {
 
 export function toRemoteFolderDTO(folder: Folder | RemoteFolderDTO): RemoteFolderDTO {
   const color = folder.purgedAt == null ? normalizeFolderColor(folder.color) : undefined;
+  const defaultBlueprint =
+    folder.purgedAt == null ? normalizeFolderSongBlueprint(folder.defaultBlueprint) : undefined;
   const dto: RemoteFolderDTO = {
     id: folder.id,
     name: folder.name,
     sortOrder: folder.sortOrder,
     icon: normalizeFolderIcon(folder.icon),
     ...(color ? { color } : {}),
+    ...(defaultBlueprint ? { defaultBlueprint } : {}),
     updatedAt: folder.updatedAt,
     deletedAt: folder.deletedAt,
   };

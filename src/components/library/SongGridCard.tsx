@@ -44,6 +44,7 @@ export function SongGridCard({
   onRemoveCover,
   onMoveFolder,
   onAddToSetlist,
+  onUseAsFolderDefault,
   onDeleteSong,
 }: SongGridCardProps) {
   const isDesktop = useIsDesktop();
@@ -183,6 +184,7 @@ export function SongGridCard({
           onRemoveCover={onRemoveCover}
           onMoveFolder={onMoveFolder}
           onAddToSetlist={onAddToSetlist}
+          onUseAsFolderDefault={onUseAsFolderDefault}
           onDeleteSong={onDeleteSong}
         />
       </div>

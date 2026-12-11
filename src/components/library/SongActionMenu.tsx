@@ -2,12 +2,14 @@ import { useState } from 'react';
 import {
   FolderInput,
   ImagePlus,
+  Layers,
   ListMusic,
   MoreHorizontal,
   Share2,
   Trash2,
 } from 'lucide-react';
 import type { Song } from '../../db/schema';
+import { extractBlueprintFromSong } from '../../utils/folderBlueprint';
 import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 import { Modal } from '../ui/Modal';
 
@@ -17,6 +19,7 @@ export interface SongActionCallbacks {
   onRemoveCover?: (song: Song) => void;
   onMoveFolder?: (song: Song) => void;
   onAddToSetlist?: (song: Song) => void;
+  onUseAsFolderDefault?: (song: Song) => void;
   onDeleteSong?: (song: Song) => void;
 }
 
@@ -48,12 +51,23 @@ export function SongActionMenu({
   onRemoveCover,
   onMoveFolder,
   onAddToSetlist,
+  onUseAsFolderDefault,
   onDeleteSong,
 }: SongActionMenuProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const canUseAsFolderDefault = Boolean(
+    onUseAsFolderDefault && song.folderId !== null && extractBlueprintFromSong(song),
+  );
+
   const hasActions = Boolean(
-    onShareSong || onSetCover || onRemoveCover || onMoveFolder || onAddToSetlist || onDeleteSong,
+    onShareSong ||
+      onSetCover ||
+      onRemoveCover ||
+      onMoveFolder ||
+      onAddToSetlist ||
+      canUseAsFolderDefault ||
+      onDeleteSong,
   );
   if (!hasActions) return null;
 
@@ -96,6 +110,15 @@ export function SongActionMenu({
       label: 'Move Folder',
       icon: <FolderInput className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => onMoveFolder(song),
+    });
+  }
+  if (canUseAsFolderDefault && onUseAsFolderDefault) {
+    desktopItems.push({
+      id: 'use-as-folder-default',
+      label: 'Use layout as folder default',
+      icon: <Layers className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => onUseAsFolderDefault(song),
+      testId: `song-use-folder-default-${song.id}`,
     });
   }
   if (onDeleteSong) {
@@ -225,6 +248,21 @@ export function SongActionMenu({
               >
                 <ListMusic className="h-4 w-4 shrink-0 text-ink-secondary" />
                 <span>Add to Setlist</span>
+              </button>
+            )}
+
+            {canUseAsFolderDefault && onUseAsFolderDefault && (
+              <button
+                type="button"
+                data-testid={`mobile-song-use-folder-default-${song.id}`}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onUseAsFolderDefault(song);
+                }}
+                className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2"
+              >
+                <Layers className="h-4 w-4 shrink-0 text-ink-secondary" />
+                <span>Use layout as folder default</span>
               </button>
             )}
 

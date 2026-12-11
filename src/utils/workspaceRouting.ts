@@ -9,6 +9,7 @@ export const SCORE_EXTENSIONS = new Set([
   'gp4',
   'gp5',
   'gpx',
+  'ptb',
   'mxl',
   'musicxml',
   'xml',

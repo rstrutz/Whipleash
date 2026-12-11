@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type ChangeEvent, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   FolderPlus,
   HelpCircle,
@@ -23,6 +23,8 @@ import { useOverlay } from '../../context/OverlayContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useBinCount } from '../../db/hooks';
 import { useIsDesktop } from '../../hooks/useMediaQuery';
+import { formatUserError } from '../../utils/errors';
+import { undoSingleIntakeDrop } from '../../utils/intake/batchCommit';
 import { SyncBanners } from '../sync/SyncBanners';
 import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 import { Modal } from '../ui/Modal';
@@ -34,6 +36,7 @@ interface AppShellProps {
 
 export function AppShell({ children }: AppShellProps) {
   const location = useLocation();
+  const navigate = useNavigate();
   const isDesktop = useIsDesktop();
   const { theme, toggleTheme } = useTheme();
   const { defaultRoute, openNewSongModal } = useLibraryFilter();
@@ -50,8 +53,23 @@ export function AppShell({ children }: AppShellProps) {
     registerImportPicker,
     triggerImportPicker,
     globalNotice,
+    showGlobalNotice,
     clearGlobalNotice,
+    singleIntakeUndo,
+    dismissSingleIntakeUndo,
   } = useOverlay();
+
+  const handleUndoSingleIntake = async () => {
+    if (!singleIntakeUndo) return;
+    const snapshot = singleIntakeUndo;
+    dismissSingleIntakeUndo(false);
+    try {
+      await undoSingleIntakeDrop(snapshot);
+      showGlobalNotice('success', `Removed “${snapshot.title}”.`);
+    } catch (err) {
+      showGlobalNotice('error', formatUserError(err, 'Could not undo song import.'));
+    }
+  };
 
   const importInputRef = useRef<HTMLInputElement>(null);
   const pendingImportFolderRef = useRef<string | null | undefined>(undefined);
@@ -395,8 +413,54 @@ export function AppShell({ children }: AppShellProps) {
           </button>
         )}
 
+        {/* Single-File Fast Intake 5s Undo Toast (z-40, below z-50 modals) */}
+        {singleIntakeUndo && (
+          <div
+            role="status"
+            data-testid="single-intake-undo-toast"
+            className="fixed left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-border-strong bg-surface-1 px-3 py-2 text-xs text-ink-primary shadow-xl"
+            style={{
+              bottom: !isDesktop && !hideMobileShellBars
+                ? 'calc(4.25rem + env(safe-area-inset-bottom))'
+                : 'calc(1rem + env(safe-area-inset-bottom))',
+            }}
+          >
+            <span className="truncate font-medium">
+              Added &ldquo;{singleIntakeUndo.title}&rdquo;
+            </span>
+            <button
+              type="button"
+              data-testid="single-intake-open-btn"
+              onClick={() => {
+                const targetId = singleIntakeUndo.songId;
+                dismissSingleIntakeUndo(true);
+                navigate(`/songs/${targetId}`);
+              }}
+              className="min-h-[36px] shrink-0 select-none rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
+            >
+              Open
+            </button>
+            <button
+              type="button"
+              data-testid="single-intake-undo-btn"
+              onClick={() => void handleUndoSingleIntake()}
+              className="min-h-[36px] shrink-0 select-none rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:bg-accent-soft/80 md:min-h-[28px]"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              onClick={() => dismissSingleIntakeUndo(true)}
+              aria-label="Dismiss notification"
+              className="shrink-0 rounded-md p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Global Action Notice Toast */}
-        {globalNotice && (
+        {globalNotice && !singleIntakeUndo && (
           <div
             role={globalNotice.kind === 'error' ? 'alert' : 'status'}
             data-testid="global-notice-toast"

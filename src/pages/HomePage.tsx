@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState } from 'react';
+import { Fragment, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -26,6 +26,7 @@ import {
 import { filterAndSortLibrarySongs } from '../utils/libraryState';
 import { isHomeIntroDismissed, setHomeIntroDismissed } from '../utils/onboarding';
 import { DropBundleOverlay } from '../components/DropBundleOverlay';
+import { isFileDragEvent, routeDroppedFilesToIntake } from '../utils/intake/dropRouting';
 import { ShareModal } from '../components/ShareModal';
 
 const MAX_HOME_CHANGELOG_RELEASES = 3;
@@ -144,12 +145,35 @@ export function HomePage() {
   const setlists = useSetlists();
   const binCount = useBinCount();
   const { recentSongs, setActiveFolderId, openNewSongModal } = useLibraryFilter();
-  const { openBin } = useOverlay();
+  const { openBin, openImportFile, openFolderIntake, showGlobalNotice } = useOverlay();
 
   const [shareTarget, setShareTarget] = useState<ShareBundleTarget | null>(null);
   const [introDismissed, setIntroDismissed] = useState<boolean>(isHomeIntroDismissed);
   const [updateLogOpen, setUpdateLogOpen] = useState(false);
+  const [dropHoverFolderKey, setDropHoverFolderKey] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  const handleFolderRowDragOver = (key: string) => (e: DragEvent) => {
+    if (!isFileDragEvent(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    setDropHoverFolderKey(key);
+  };
+
+  const handleFolderRowDragLeave = (key: string) => () => {
+    setDropHoverFolderKey((prev) => (prev === key ? null : prev));
+  };
+
+  const handleFolderRowDrop = (folderId: string | null) => (e: DragEvent) => {
+    if (!isFileDragEvent(e)) return;
+    e.preventDefault();
+    setDropHoverFolderKey(null);
+    routeDroppedFilesToIntake(Array.from(e.dataTransfer.files), folderId, {
+      openImportFile,
+      openFolderIntake,
+      showGlobalNotice,
+    });
+  };
 
   const changelogReleases = useMemo(() => getAppChangelogReleases(), []);
   const visibleReleases = useMemo(
@@ -407,10 +431,19 @@ export function HomePage() {
 
                 {folders.map((folder) => {
                   const count = countByFolder.get(folder.id) ?? 0;
+                  const isDropHover = dropHoverFolderKey === folder.id;
                   return (
                     <div
                       key={folder.id}
-                      className="group flex min-h-[46px] items-center justify-between gap-1 pr-1.5 transition-colors hover:bg-surface-2/70"
+                      data-testid={`home-folder-row-${folder.id}`}
+                      onDragOver={handleFolderRowDragOver(folder.id)}
+                      onDragLeave={handleFolderRowDragLeave(folder.id)}
+                      onDrop={handleFolderRowDrop(folder.id)}
+                      className={`group flex min-h-[46px] items-center justify-between gap-1 pr-1.5 transition-colors ${
+                        isDropHover
+                          ? 'bg-accent-soft ring-2 ring-inset ring-accent'
+                          : 'hover:bg-surface-2/70'
+                      }`}
                     >
                       <button
                         type="button"
@@ -445,8 +478,16 @@ export function HomePage() {
 
                 <button
                   type="button"
+                  data-testid="home-folder-row-unfiled"
                   onClick={() => openFolderInLibrary('unfiled')}
-                  className="flex min-h-[46px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2/70"
+                  onDragOver={handleFolderRowDragOver('unfiled')}
+                  onDragLeave={handleFolderRowDragLeave('unfiled')}
+                  onDrop={handleFolderRowDrop(null)}
+                  className={`flex min-h-[46px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors ${
+                    dropHoverFolderKey === 'unfiled'
+                      ? 'bg-accent-soft ring-2 ring-inset ring-accent'
+                      : 'hover:bg-surface-2/70'
+                  }`}
                 >
                   <span className="flex min-w-0 items-center gap-2.5 text-xs font-medium text-ink-secondary">
                     <FolderOpen className="h-4 w-4 shrink-0 text-ink-muted" />

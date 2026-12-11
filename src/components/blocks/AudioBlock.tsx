@@ -3,13 +3,17 @@ import {
   AlertCircle,
   ChevronDown,
   Download,
+  Gauge,
+  Loader2,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
+  X,
 } from 'lucide-react';
+import { db } from '../../db';
 import type { AudioBlock as AudioBlockType, SavedAudioLoop, Song } from '../../db/schema';
-import { mutateSongBlockLoops } from '../../db/mutations';
+import { mutateSongBlockLoops, patchSongMetadata } from '../../db/mutations';
 import { extractLowerExtension, formatFileSize } from '../../db/media';
 import { useOverlay, useRegisterDismissibleDropdown } from '../../context/OverlayContext';
 import {
@@ -75,6 +79,15 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
   const [abTrayOpen, setAbTrayOpen] = useState(false);
   const [loopError, setLoopError] = useState<string | null>(null);
 
+  // Quiet 1-tap Detect BPM state (<= 25 MB iOS OOM guard, only when song BPM is empty)
+  const [bpmState, setBpmState] = useState<
+    | { status: 'idle' }
+    | { status: 'detecting' }
+    | { status: 'ready'; bpm: number }
+    | { status: 'empty' }
+    | { status: 'dismissed' }
+  >({ status: 'idle' });
+
   const speedContainerRef = useRef<HTMLDivElement>(null);
   const reactId = useId();
   const speedPopoverId = `audio-speed-popover-${reactId}`;
@@ -92,11 +105,65 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, [speedMenuOpen]);
 
+  // Reset Detect BPM chip if block changes or song BPM gets populated externally
+  useEffect(() => {
+    setBpmState({ status: 'idle' });
+  }, [block.id]);
+
+  useEffect(() => {
+    if (song.metadata.bpm !== undefined && bpmState.status !== 'idle') {
+      setBpmState({ status: 'idle' });
+    }
+  }, [song.metadata.bpm, bpmState.status]);
+
   const { mediaMeta, blobExists } = snapshot;
   const fileName = mediaMeta?.name ?? block.fileName ?? 'Audio Track';
   const fileSize = mediaMeta?.size;
   const ext = extractLowerExtension(fileName) || 'audio';
   const savedLoops = block.loops ?? [];
+
+  const BPM_MAX_BYTES = 25 * 1024 * 1024;
+  const canDetectBpm =
+    !readOnly &&
+    song.metadata.bpm === undefined &&
+    fileSize !== undefined &&
+    fileSize > 0 &&
+    fileSize <= BPM_MAX_BYTES &&
+    blobExists !== false &&
+    !snapshot.codecError &&
+    bpmState.status !== 'dismissed';
+
+  const handleDetectBpm = async () => {
+    if (bpmState.status === 'detecting') return;
+    setBpmState({ status: 'detecting' });
+    try {
+      const [record, { detectBpmFromArrayBuffer }] = await Promise.all([
+        db.mediaBlobs.get(block.mediaId),
+        import('../../utils/intake/bpmDetector'),
+      ]);
+      if (!record || record.data.byteLength > BPM_MAX_BYTES) {
+        setBpmState({ status: 'empty' });
+        return;
+      }
+      const detected = await detectBpmFromArrayBuffer(record.data);
+      if (detected) {
+        setBpmState({ status: 'ready', bpm: detected.bpm });
+      } else {
+        setBpmState({ status: 'empty' });
+      }
+    } catch {
+      setBpmState({ status: 'empty' });
+    }
+  };
+
+  const handleApplyDetectedBpm = async (bpm: number) => {
+    try {
+      await patchSongMetadata(song.id, { bpm });
+      setBpmState({ status: 'dismissed' });
+    } catch (err) {
+      setLoopError(formatUserError(err, 'Failed to save tempo.'));
+    }
+  };
 
   if (blobExists === false && isDemoMediaId(block.mediaId)) {
     return (
@@ -509,6 +576,109 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
         onRenameLoop={handleRenameLoop}
         onDeleteLoop={handleDeleteLoop}
       />
+
+      {/* Quiet 1-Tap Detect BPM Chip (only when song BPM is empty & audio <= 25 MB) */}
+      {canDetectBpm && (
+        <div
+          data-testid={`audio-bpm-chip-row-${block.id}`}
+          className="flex flex-wrap items-center gap-1.5 border-t border-border-subtle pt-2"
+        >
+          {bpmState.status === 'idle' && (
+            <button
+              type="button"
+              data-testid={`audio-detect-bpm-btn-${block.id}`}
+              onClick={() => void handleDetectBpm()}
+              className="inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-md border border-border-subtle bg-surface-1 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px] md:text-[11px]"
+            >
+              <Gauge className="h-3.5 w-3.5 text-ink-muted" />
+              <span>Detect BPM</span>
+            </button>
+          )}
+
+          {bpmState.status === 'detecting' && (
+            <span
+              data-testid={`audio-detect-bpm-loading-${block.id}`}
+              className="inline-flex min-h-[28px] items-center gap-1.5 text-xs text-ink-secondary"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+              <span>Detecting tempo…</span>
+            </span>
+          )}
+
+          {bpmState.status === 'ready' && (
+            <div
+              data-testid={`audio-detected-bpm-chip-${block.id}`}
+              className="inline-flex flex-wrap items-center gap-1 rounded-md border border-border-subtle bg-surface-1 px-2 py-1 text-xs"
+            >
+              <span className="px-1 font-medium text-ink-primary tabular-nums">
+                ~{bpmState.bpm} BPM
+              </span>
+              <button
+                type="button"
+                data-testid={`audio-bpm-half-btn-${block.id}`}
+                disabled={Math.round(bpmState.bpm / 2) < 30}
+                onClick={() =>
+                  setBpmState((prev) =>
+                    prev.status === 'ready' && Math.round(prev.bpm / 2) >= 30
+                      ? { status: 'ready', bpm: Math.round(prev.bpm / 2) }
+                      : prev,
+                  )
+                }
+                aria-label="Halve detected tempo"
+                className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[28px] md:min-w-[28px] md:px-1.5 md:text-[11px]"
+              >
+                ÷2
+              </button>
+              <button
+                type="button"
+                data-testid={`audio-bpm-double-btn-${block.id}`}
+                disabled={Math.round(bpmState.bpm * 2) > 300}
+                onClick={() =>
+                  setBpmState((prev) =>
+                    prev.status === 'ready' && Math.round(prev.bpm * 2) <= 300
+                      ? { status: 'ready', bpm: Math.round(prev.bpm * 2) }
+                      : prev,
+                  )
+                }
+                aria-label="Double detected tempo"
+                className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[28px] md:min-w-[28px] md:px-1.5 md:text-[11px]"
+              >
+                ×2
+              </button>
+              <button
+                type="button"
+                data-testid={`audio-bpm-apply-btn-${block.id}`}
+                onClick={() => void handleApplyDetectedBpm(bpmState.bpm)}
+                className="inline-flex min-h-[44px] select-none items-center rounded-md bg-accent-soft px-2.5 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px] md:px-2 md:text-[11px]"
+              >
+                Apply
+              </button>
+              <button
+                type="button"
+                onClick={() => setBpmState({ status: 'dismissed' })}
+                aria-label="Dismiss tempo suggestion"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px] md:min-w-[28px]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {bpmState.status === 'empty' && (
+            <div className="inline-flex items-center gap-1.5 text-xs text-ink-secondary">
+              <span>Couldn&apos;t find a steady beat.</span>
+              <button
+                type="button"
+                onClick={() => setBpmState({ status: 'dismissed' })}
+                aria-label="Dismiss tempo notice"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px] md:min-w-[28px]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Collapsible Inline A-B Nudge & Save Tray */}
       {!readOnly && abTrayOpen && (
