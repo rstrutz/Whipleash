@@ -154,7 +154,7 @@ describe('Folder.defaultBlueprint validation, sync merge, share bundle, and back
       { skipAudio: false, database: sourceDb },
     );
     const shareFile = new File(
-      [await builtShare.zip.generateAsync({ type: 'arraybuffer' })],
+      [await builtShare.blob.arrayBuffer()],
       builtShare.fileName,
       { type: 'application/zip' },
     );
@@ -170,7 +170,7 @@ describe('Folder.defaultBlueprint validation, sync merge, share bundle, and back
     // 2. Full backup ZIP round-trip
     const builtBackup = await buildLocalBackupZip({ database: sourceDb });
     const backupFile = new File(
-      [await builtBackup.zip.generateAsync({ type: 'arraybuffer' })],
+      [await builtBackup.blob.arrayBuffer()],
       'backup.zip',
       { type: 'application/zip' },
     );

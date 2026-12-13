@@ -16,6 +16,13 @@ import {
 } from '../db/schema';
 import { serializeSyncKVValue } from '../db/syncKV';
 import { SyncSchemaTooNewError, SyncValidationError } from './errors';
+import {
+  isPickerAbortError,
+  streamZipEntriesToBlob,
+  streamZipEntriesToFileHandle,
+  type SaveFileHandleLike,
+  type ZipStreamEntry,
+} from './streamingZip';
 import { extractMediaIdFromRemoteName, remoteMediaFileName } from './syncMedia';
 import {
   serializeFoldersEnvelope,
@@ -85,7 +92,6 @@ export interface SharePreflightResult {
 }
 
 export interface BuiltShareBundle {
-  zip: JSZip;
   blob: Blob;
   fileName: string;
   totalBytes: number;
@@ -126,6 +132,10 @@ function slugifyFileName(raw: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 60);
   return cleaned || 'whipleash-share';
+}
+
+export function buildShareBundleFileName(title: string): string {
+  return `${slugifyFileName(title)}.whipleash.zip`;
 }
 
 function stripExportedSong(song: Song, skipAudio: boolean): RemoteSongDTO {
@@ -279,6 +289,7 @@ export async function preflightShareBundle(
   opts: {
     skipAudio: boolean;
     isMobile: boolean;
+    canStreamToDisk?: boolean;
     database?: WhipleashDB;
   },
 ): Promise<SharePreflightResult> {
@@ -320,8 +331,13 @@ export async function preflightShareBundle(
   const estimatedJsonBytes =
     2048 + resolved.songs.length * 4096 + resolved.folders.length * 512 + resolved.setlists.length * 1024;
   const estimatedBytes = mediaBytes + estimatedJsonBytes;
-  const capBytes = opts.isMobile ? SHARE_CAP_MOBILE_BYTES : SHARE_CAP_DESKTOP_BYTES;
-  const exceedsCap = estimatedBytes > capBytes;
+  const streamingDesktop = Boolean(!opts.isMobile && opts.canStreamToDisk);
+  const capBytes = opts.isMobile
+    ? SHARE_CAP_MOBILE_BYTES
+    : streamingDesktop
+      ? Number.POSITIVE_INFINITY
+      : SHARE_CAP_DESKTOP_BYTES;
+  const exceedsCap = streamingDesktop ? false : estimatedBytes > capBytes;
 
   return {
     kind: resolved.kind,
@@ -341,30 +357,29 @@ export async function preflightShareBundle(
   };
 }
 
-/**
- * Builds a V2 `.whipleash.zip` share bundle lazily using dynamic `import('jszip')`,
- * reading each cached blob sequentially by primary key and using
- * `compression: 'STORE'` for binary media and `'DEFLATE'` for JSON envelopes.
- */
-export async function buildShareBundleZip(
+interface PreparedShareStream {
+  entries: AsyncIterable<ZipStreamEntry>;
+  fileName: string;
+  getManifest: () => ShareBundleManifest;
+}
+
+async function prepareShareBundleStream(
   target: ShareBundleTarget,
   opts: {
     skipAudio: boolean;
     database?: WhipleashDB;
   },
-): Promise<BuiltShareBundle> {
+): Promise<PreparedShareStream> {
   const database = opts.database ?? defaultDb;
-  const [{ default: JSZipCtor }, resolved, allMetas] = await Promise.all([
-    import('jszip'),
+  const [resolved, allMetas] = await Promise.all([
     resolveShareEntities(target, database),
     database.mediaMeta.toArray(),
   ]);
 
   const metaById = new Map(allMetas.map((m) => [m.mediaId, m]));
   const { includedMediaIds } = collectMediaRefs(resolved.songs, opts.skipAudio);
-
-  const zip = new JSZipCtor();
   const exportedAt = Date.now();
+  const lastModified = new Date(exportedAt);
 
   const exportedFolders = resolved.folders.map(stripExportedFolder);
   const exportedSetlists = resolved.setlists.map((sl) => {
@@ -374,65 +389,7 @@ export async function buildShareBundleZip(
   });
   const exportedSongs = resolved.songs.map((s) => stripExportedSong(s, opts.skipAudio));
 
-  if (exportedFolders.length > 0) {
-    zip.file(
-      'meta/folders.json',
-      JSON.stringify(serializeFoldersEnvelope(exportedFolders, exportedAt), null, 2),
-      { compression: 'DEFLATE' },
-    );
-  }
-
-  if (exportedSetlists.length > 0) {
-    zip.file(
-      'meta/setlists.json',
-      JSON.stringify(serializeSetlistsEnvelope(exportedSetlists, exportedAt), null, 2),
-      { compression: 'DEFLATE' },
-    );
-  }
-
-  for (const songDto of exportedSongs) {
-    zip.file(
-      `songs/${songDto.id}.json`,
-      JSON.stringify(serializeSongEnvelope(songDto), null, 2),
-      { compression: 'DEFLATE' },
-    );
-  }
-
-  // Sequentially read each included media blob by primary key (ZERO mediaBlobs.toArray())
-  const bundledMediaMetas: ShareMediaMetaDTO[] = [];
-  for (const mediaId of includedMediaIds) {
-    const blobRecord = await database.mediaBlobs.get(mediaId);
-    if (!blobRecord) continue;
-
-    const meta = metaById.get(mediaId);
-    const name = meta?.name || mediaId;
-    const ext = extractLowerExtension(name);
-    const { mimeType } = normalizeMimeByExtension(name, meta?.mimeType);
-    const fileName = remoteMediaFileName(mediaId, ext);
-
-    zip.file(`media/${fileName}`, blobRecord.data, { compression: 'STORE' });
-    bundledMediaMetas.push({
-      mediaId,
-      name,
-      mimeType,
-      size: blobRecord.data.byteLength,
-    });
-  }
-
-  zip.file(
-    'meta/mediaMeta.json',
-    JSON.stringify(
-      {
-        schemaVersion: SUPPORTED_SCHEMA_VERSION,
-        mediaMeta: bundledMediaMetas,
-      },
-      null,
-      2,
-    ),
-    { compression: 'DEFLATE' },
-  );
-
-  const manifest: ShareBundleManifest = {
+  let manifest: ShareBundleManifest = {
     format: 'whipleash-share',
     schemaVersion: SUPPORTED_SCHEMA_VERSION,
     kind: resolved.kind,
@@ -445,25 +402,163 @@ export async function buildShareBundleZip(
       folders: exportedFolders.length,
       songs: exportedSongs.length,
       setlists: exportedSetlists.length,
-      mediaFiles: bundledMediaMetas.length,
+      mediaFiles: 0,
     },
   };
 
-  zip.file('manifest.json', JSON.stringify(manifest, null, 2), { compression: 'DEFLATE' });
+  async function* generateEntries(): AsyncGenerator<ZipStreamEntry> {
+    if (exportedFolders.length > 0) {
+      yield {
+        name: 'meta/folders.json',
+        input: JSON.stringify(serializeFoldersEnvelope(exportedFolders, exportedAt), null, 2),
+        lastModified,
+      };
+    }
 
-  const blob = await zip.generateAsync({
-    type: 'blob',
-    mimeType: 'application/zip',
-  });
+    if (exportedSetlists.length > 0) {
+      yield {
+        name: 'meta/setlists.json',
+        input: JSON.stringify(serializeSetlistsEnvelope(exportedSetlists, exportedAt), null, 2),
+        lastModified,
+      };
+    }
 
-  const fileName = `${slugifyFileName(resolved.title)}.whipleash.zip`;
+    for (const songDto of exportedSongs) {
+      yield {
+        name: `songs/${songDto.id}.json`,
+        input: JSON.stringify(serializeSongEnvelope(songDto), null, 2),
+        lastModified,
+      };
+    }
+
+    // Sequentially read each included media blob by primary key (ZERO mediaBlobs.toArray())
+    const bundledMediaMetas: ShareMediaMetaDTO[] = [];
+    for (const mediaId of includedMediaIds) {
+      const blobRecord = await database.mediaBlobs.get(mediaId);
+      if (!blobRecord) continue;
+
+      const meta = metaById.get(mediaId);
+      const name = meta?.name || mediaId;
+      const ext = extractLowerExtension(name);
+      const { mimeType } = normalizeMimeByExtension(name, meta?.mimeType);
+      const fileName = remoteMediaFileName(mediaId, ext);
+
+      yield {
+        name: `media/${fileName}`,
+        input: blobRecord.data,
+        lastModified,
+      };
+
+      bundledMediaMetas.push({
+        mediaId,
+        name,
+        mimeType,
+        size: blobRecord.data.byteLength,
+      });
+    }
+
+    yield {
+      name: 'meta/mediaMeta.json',
+      input: JSON.stringify(
+        {
+          schemaVersion: SUPPORTED_SCHEMA_VERSION,
+          mediaMeta: bundledMediaMetas,
+        },
+        null,
+        2,
+      ),
+      lastModified,
+    };
+
+    manifest = {
+      format: 'whipleash-share',
+      schemaVersion: SUPPORTED_SCHEMA_VERSION,
+      kind: resolved.kind,
+      exportedAt,
+      appVersion: '2.0.0',
+      title: resolved.title,
+      skippedAudio: opts.skipAudio,
+      omittedBinnedSongs: resolved.omittedBinnedSongs,
+      counts: {
+        folders: exportedFolders.length,
+        songs: exportedSongs.length,
+        setlists: exportedSetlists.length,
+        mediaFiles: bundledMediaMetas.length,
+      },
+    };
+
+    yield {
+      name: 'manifest.json',
+      input: JSON.stringify(manifest, null, 2),
+      lastModified,
+    };
+  }
 
   return {
-    zip,
+    entries: generateEntries(),
+    fileName: buildShareBundleFileName(resolved.title),
+    getManifest: () => manifest,
+  };
+}
+
+/**
+ * Builds a V2 `.whipleash.zip` share bundle lazily using `client-zip` STORE-mode streaming,
+ * reading each cached blob sequentially by primary key (Safari / Firefox / Mobile fallback).
+ */
+export async function buildShareBundleZip(
+  target: ShareBundleTarget,
+  opts: {
+    skipAudio: boolean;
+    database?: WhipleashDB;
+  },
+): Promise<BuiltShareBundle> {
+  const prepared = await prepareShareBundleStream(target, opts);
+  const blob = await streamZipEntriesToBlob(prepared.entries);
+  const manifest = prepared.getManifest();
+
+  return {
     blob,
-    fileName,
+    fileName: prepared.fileName,
     totalBytes: blob.size,
     manifest,
+  };
+}
+
+/**
+ * Desktop Chromium direct-to-disk `.whipleash.zip` streaming export.
+ * Requires `fileHandlePromise` acquired synchronously on click via `requestStreamingSaveFileHandle()`.
+ */
+export async function exportShareBundleToFileHandle(
+  target: ShareBundleTarget,
+  opts: {
+    skipAudio: boolean;
+    fileHandlePromise: Promise<SaveFileHandleLike>;
+    database?: WhipleashDB;
+  },
+): Promise<
+  | { cancelled: true }
+  | { cancelled: false; fileName: string; totalBytes: number; manifest: ShareBundleManifest }
+> {
+  let fileHandle: SaveFileHandleLike;
+  try {
+    fileHandle = await opts.fileHandlePromise;
+  } catch (err) {
+    if (isPickerAbortError(err)) {
+      return { cancelled: true };
+    }
+    throw err;
+  }
+
+  const prepared = await prepareShareBundleStream(target, {
+    skipAudio: opts.skipAudio,
+    database: opts.database,
+  });
+  const { sizeBytes } = await streamZipEntriesToFileHandle(prepared.entries, fileHandle);
+  return {
+    cancelled: false,
+    fileName: fileHandle.name || prepared.fileName,
+    totalBytes: sizeBytes,
+    manifest: prepared.getManifest(),
   };
 }
 

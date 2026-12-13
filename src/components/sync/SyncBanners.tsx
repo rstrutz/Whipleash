@@ -29,7 +29,9 @@ export function SyncBanners() {
 
   const showTransferBar =
     isSyncing &&
-    (progress?.phase === 'caching-media' || progress?.phase === 'uploading-media');
+    (progress?.phase === 'caching-media' ||
+      progress?.phase === 'uploading-media' ||
+      progress?.phase === 'ingesting-inbox');
 
   if (
     schemaTooNewVersion === null &&

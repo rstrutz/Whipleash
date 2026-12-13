@@ -42,7 +42,8 @@ Whipleash is licensed under the **GNU Affero General Public License v3.0 (AGPL-3
 | `dexie` / `dexie-react-hooks` | Apache-2.0 | Local-first IndexedDB persistence & live queries |
 | `react-pdf` | MIT | React wrapper for PDF.js |
 | `react-markdown` / `remark-gfm` | MIT | Safe Markdown rendering for notes and lyrics |
-| `jszip` | MIT / GPL-3.0-or-later | `.zip` local backups, `.whipleash.zip` share bundles, and `.mxl` generation |
+| `jszip` | MIT / GPL-3.0-or-later | `.zip` backup restore, `.whipleash.zip` bundle import, and `.mxl` parsing |
+| `client-zip` | MIT | Lazy-loaded streaming STORE-mode `.zip` and `.whipleash.zip` export |
 | `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities` | MIT | Accessible drag-and-drop reordering for song elements and setlists |
 | `lucide-react` | ISC | Monochrome studio UI icons |
 | `tailwindcss` / `@tailwindcss/vite` | MIT | Semantic design-token utility styling |

@@ -36,6 +36,8 @@ export interface EditableIntakeGroupInput {
   artist: string;
   action: { mode: 'new' } | { mode: 'attach'; songId: string };
   files: ClassifiedIntakeFile[];
+  /** Optional per-group folder destination override (defaults to options.targetFolderId). */
+  targetFolderId?: string | null;
   /** Optional fileId of an image file in `files` chosen as Cover Art instead of FileBlock. */
   coverImageFileId?: string | null;
   /** Optional extra blank-only metadata (e.g. from explicit bulk online Auto-Fill). */
@@ -446,9 +448,13 @@ export async function commitFolderIntake(
         const songId = crypto.randomUUID();
         const finalTitle =
           prep.group.title.trim() || prep.harvestedTitle?.trim() || 'Untitled Song';
+        const resolvedFolderId =
+          prep.group.targetFolderId !== undefined
+            ? prep.group.targetFolderId
+            : options.targetFolderId;
         const newSong: Song = {
           id: songId,
-          folderId: options.targetFolderId,
+          folderId: resolvedFolderId,
           title: finalTitle,
           metadata: sanitizeMetadata(prep.harvestedMetadata),
           blocks: prep.blocks,

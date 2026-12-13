@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
   Check,
-  ChevronDown,
-  ChevronRight,
   FolderSync,
   Loader2,
   Moon,
@@ -33,20 +31,25 @@ import { useSync } from '../context/SyncContext';
 import { useTheme } from '../context/ThemeContext';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import {
-  clearOAuthOverrides,
+  getActiveProviderRootPath,
   getEnvOAuthDefaults,
   getProviderLabel,
   getProviderRootPath,
+  getSyncProvider,
   loadOAuthOverrides,
   preloadGoogleGsiIfOnline,
-  saveOAuthOverrides,
   type SyncProviderId,
 } from '../sync/providers';
 import {
+  buildBackupZipFileName,
   exportLocalBackupZip,
   preflightBackupZip,
   type BackupPreflightResult,
 } from '../sync/backupZip';
+import {
+  isStreamingSaveSupported,
+  requestStreamingSaveFileHandle,
+} from '../sync/streamingZip';
 import { formatUserError } from '../utils/errors';
 import {
   getLinkedLocalFolderSummary,
@@ -64,6 +67,10 @@ import {
   type SoundfontCacheStatus,
 } from '../utils/soundfontCache';
 import { BrowserClipperCard } from '../components/intake/BrowserClipperCard';
+import {
+  SelfHostedStoragePanel,
+  type SelfHostedTab,
+} from '../components/sync/SelfHostedStoragePanel';
 import { Modal } from '../components/ui/Modal';
 
 const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.0.1';
@@ -107,6 +114,7 @@ export function SettingsPage() {
     useMusicPrefs();
   const { defaultRoute, setDefaultRoute } = useLibraryFilter();
   const { openBin, openRestoreFile, openImportFile, openFolderIntake } = useOverlay();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     isOnline,
     activeConnection,
@@ -119,9 +127,13 @@ export function SettingsPage() {
     oauthError,
     mediaCacheMode,
     setMediaCacheMode,
+    inboxAutoIngest,
+    setInboxAutoIngest,
     persistentStorage,
     requestPersistentStorage,
     connectProvider,
+    connectWebDav,
+    connectS3,
     reconnectActiveProvider,
     disconnectAndKeepLocal,
     disconnectAndClearLocal,
@@ -130,6 +142,7 @@ export function SettingsPage() {
 
   const envDefaults = getEnvOAuthDefaults();
   const isDesktop = useIsDesktop();
+  const canStreamToDisk = isStreamingSaveSupported(isDesktop);
   const binCount = useBinCount();
   const demoSummary = useDemoContentSummary();
   const { canInstall, isStandalone, promptInstall } = usePwaInstallPrompt();
@@ -137,12 +150,11 @@ export function SettingsPage() {
   const restoreInputRef = useRef<HTMLInputElement>(null);
   const importShareInputRef = useRef<HTMLInputElement>(null);
 
-  // Collapsed by default — explicit Save Override / Clear Override ONLY (ZERO onBlur writes)
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [dropboxAppKeyInput, setDropboxAppKeyInput] = useState('');
-  const [googleClientIdInput, setGoogleClientIdInput] = useState('');
-  const [overrideNotice, setOverrideNotice] = useState<ActionNotice | null>(null);
-  const [savingOverrides, setSavingOverrides] = useState(false);
+  // Collapsed Self-hosted / Advanced storage disclosure (WebDAV, S3/R2, Custom App Keys)
+  const [selfHostedOpen, setSelfHostedOpen] = useState(false);
+  const [selfHostedTab, setSelfHostedTab] = useState<SelfHostedTab>('webdav');
+  const [onedriveOverrideId, setOnedriveOverrideId] = useState('');
+  const [resolvedRootPath, setResolvedRootPath] = useState<string | null>(null);
 
   const [connectingProvider, setConnectingProvider] = useState<SyncProviderId | null>(null);
   const [connectMessage, setConnectMessage] = useState<string | null>(null);
@@ -276,10 +288,36 @@ export function SettingsPage() {
 
   useEffect(() => {
     void loadOAuthOverrides(db).then((overrides) => {
-      setDropboxAppKeyInput(overrides.dropboxAppKey ?? '');
-      setGoogleClientIdInput(overrides.googleClientId ?? '');
+      setOnedriveOverrideId(overrides.onedriveClientId ?? '');
     });
   }, []);
+
+  // Honor ?reconnect=webdav|s3 when navigated from SyncBanners or Sync LED popover
+  useEffect(() => {
+    const reconnectTarget = searchParams.get('reconnect');
+    if (reconnectTarget === 'webdav' || reconnectTarget === 's3') {
+      setSelfHostedOpen(true);
+      setSelfHostedTab(reconnectTarget);
+      const next = new URLSearchParams(searchParams);
+      next.delete('reconnect');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  // Resolve active provider root path (including custom WebDAV baseFolder or S3 bucket/prefix)
+  useEffect(() => {
+    if (!activeConnection) {
+      setResolvedRootPath(null);
+      return;
+    }
+    let active = true;
+    void getActiveProviderRootPath(activeConnection.provider, db).then((p) => {
+      if (active) setResolvedRootPath(p);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeConnection]);
 
   const refreshQuota = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.storage?.estimate) {
@@ -483,62 +521,10 @@ export function SettingsPage() {
 
   useEffect(() => {
     void refreshQuota();
-    void preflightBackupZip(!isDesktop, db)
+    void preflightBackupZip(!isDesktop, db, { canStreamToDisk })
       .then(setBackupPreflight)
       .catch(() => setBackupPreflight(null));
-  }, [mediaStats?.cachedCount, mediaStats?.activeSongCount, isDesktop, refreshQuota]);
-
-  const handleSaveOverrides = async () => {
-    if (savingOverrides) return;
-    setSavingOverrides(true);
-    setOverrideNotice(null);
-    try {
-      const saved = await saveOAuthOverrides(
-        {
-          dropboxAppKey: dropboxAppKeyInput,
-          googleClientId: googleClientIdInput,
-        },
-        db,
-      );
-      setDropboxAppKeyInput(saved.dropboxAppKey ?? '');
-      setGoogleClientIdInput(saved.googleClientId ?? '');
-      setConnectMessage(null);
-      setOverrideNotice({
-        kind: 'success',
-        message: 'Custom sync keys saved.',
-      });
-    } catch (err) {
-      setOverrideNotice({
-        kind: 'error',
-        message: formatUserError(err, 'Failed to save custom sync keys.'),
-      });
-    } finally {
-      setSavingOverrides(false);
-    }
-  };
-
-  const handleClearOverrides = async () => {
-    if (savingOverrides) return;
-    setSavingOverrides(true);
-    setOverrideNotice(null);
-    try {
-      await clearOAuthOverrides(db);
-      setDropboxAppKeyInput('');
-      setGoogleClientIdInput('');
-      setConnectMessage(null);
-      setOverrideNotice({
-        kind: 'success',
-        message: 'Custom sync keys cleared. Using app defaults.',
-      });
-    } catch (err) {
-      setOverrideNotice({
-        kind: 'error',
-        message: formatUserError(err, 'Failed to clear custom sync keys.'),
-      });
-    } finally {
-      setSavingOverrides(false);
-    }
-  };
+  }, [mediaStats?.cachedCount, mediaStats?.activeSongCount, isDesktop, canStreamToDisk, refreshQuota]);
 
   const handleConnectProvider = async (
     providerId: SyncProviderId,
@@ -558,7 +544,8 @@ export function SettingsPage() {
       ) {
         setConnectMessage(result.message);
         if (result.status === 'missing-client-id') {
-          setAdvancedOpen(true);
+          setSelfHostedOpen(true);
+          setSelfHostedTab('keys');
         }
       }
     } finally {
@@ -568,6 +555,11 @@ export function SettingsPage() {
 
   const handleReconnectActive = async () => {
     if (!activeConnection || connectingProvider) return;
+    if (activeConnection.provider === 'webdav' || activeConnection.provider === 's3') {
+      setSelfHostedOpen(true);
+      setSelfHostedTab(activeConnection.provider);
+      return;
+    }
     setConnectingProvider(activeConnection.provider);
     setConnectMessage(null);
     try {
@@ -659,24 +651,36 @@ export function SettingsPage() {
     }
   };
 
-  const handleExportZip = async (skipLargeAudio = false) => {
+  const handleExportZip = (skipLargeAudio = false) => {
     if (exportingZip) return;
+    const fileName = buildBackupZipFileName(skipLargeAudio);
+    // CRITICAL: Request save handle synchronously on click gesture BEFORE any await
+    const fileHandlePromise = requestStreamingSaveFileHandle(fileName, isDesktop);
+
     setExportingZip(true);
     setZipNotice(null);
-    try {
-      const res = await exportLocalBackupZip({ database: db, skipLargeAudio });
-      setZipNotice({
-        kind: 'success',
-        message: `Exported ${res.fileName} (${formatFileSize(res.sizeBytes)} · ${res.songCount} ${res.songCount === 1 ? 'song' : 'songs'}, ${res.mediaCount} cached media ${res.mediaCount === 1 ? 'file' : 'files'}).`,
+    void exportLocalBackupZip({
+      database: db,
+      skipLargeAudio,
+      fileName,
+      fileHandlePromise,
+    })
+      .then((res) => {
+        if (res.cancelled) return;
+        setZipNotice({
+          kind: 'success',
+          message: `Exported ${res.fileName} (${formatFileSize(res.sizeBytes)} · ${res.songCount} ${res.songCount === 1 ? 'song' : 'songs'}, ${res.mediaCount} cached media ${res.mediaCount === 1 ? 'file' : 'files'}).`,
+        });
+      })
+      .catch((err) => {
+        setZipNotice({
+          kind: 'error',
+          message: `Export failed: ${formatUserError(err, 'Unable to build local backup archive.')}`,
+        });
+      })
+      .finally(() => {
+        setExportingZip(false);
       });
-    } catch (err) {
-      setZipNotice({
-        kind: 'error',
-        message: `Export failed: ${formatUserError(err, 'Unable to build local backup archive.')}`,
-      });
-    } finally {
-      setExportingZip(false);
-    }
   };
 
   const handleRestoreFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -703,12 +707,16 @@ export function SettingsPage() {
   const showDriveFileCallout =
     !activeConnection || activeConnection.provider === 'google-drive';
 
+  const showOneDriveCard = Boolean(envDefaults.onedriveClientId || onedriveOverrideId);
+
   const activeProviderLabel = activeConnection
     ? getProviderLabel(activeConnection.provider)
     : null;
   const activeRootPath = activeConnection
-    ? getProviderRootPath(activeConnection.provider)
+    ? resolvedRootPath || getProviderRootPath(activeConnection.provider)
     : null;
+  const showInboxToggle =
+    !activeConnection || getSyncProvider(activeConnection.provider).supportsManualDrops;
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-canvas">
@@ -953,7 +961,7 @@ export function SettingsPage() {
                   Cloud Sync
                 </h2>
                 <p className="mt-0.5 text-pretty text-xs text-ink-secondary">
-                  Sync your library with your own Dropbox or Google Drive.
+                  Sync your library with your own cloud storage.
                 </p>
               </div>
 
@@ -1003,7 +1011,11 @@ export function SettingsPage() {
               )}
 
               {!activeConnection ? (
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div
+                  className={`grid grid-cols-1 gap-3 ${
+                    showOneDriveCard ? 'md:grid-cols-3' : 'md:grid-cols-2'
+                  }`}
+                >
                   {/* Dropbox */}
                   <div
                     data-testid="provider-card-dropbox"
@@ -1012,7 +1024,7 @@ export function SettingsPage() {
                     <div>
                       <h3 className="text-sm font-semibold text-ink-primary">Dropbox</h3>
                       <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                        Stays signed in · Supports dropping files into your sync folder
+                        Stays signed in · Auto-imports files from /Inbox/
                       </p>
                       <p className="mt-2 text-[11px] text-ink-muted">
                         Folder: <code className="text-ink-primary">/Apps/Whipleash/</code>
@@ -1044,7 +1056,7 @@ export function SettingsPage() {
                     <div>
                       <h3 className="text-sm font-semibold text-ink-primary">Google Drive</h3>
                       <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                        Uses Google account · Periodic reconnect required
+                        Uses your Google account · Periodic reconnect required
                       </p>
                       <p className="mt-2 text-[11px] text-ink-muted">
                         Folder: <code className="text-ink-primary">/Whipleash/</code>
@@ -1067,6 +1079,40 @@ export function SettingsPage() {
                       )}
                     </button>
                   </div>
+
+                  {/* OneDrive (gracefully hidden in dev when VITE_ONEDRIVE_CLIENT_ID & override are unset) */}
+                  {showOneDriveCard && (
+                    <div
+                      data-testid="provider-card-onedrive"
+                      className="flex flex-col justify-between rounded-lg border border-border-subtle bg-canvas p-4"
+                    >
+                      <div>
+                        <h3 className="text-sm font-semibold text-ink-primary">OneDrive</h3>
+                        <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                          Stays signed in · Auto-imports files from /Inbox/
+                        </p>
+                        <p className="mt-2 text-[11px] text-ink-muted">
+                          Folder: <code className="text-ink-primary">/Apps/Whipleash/</code>
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleConnectProvider('onedrive', false)}
+                        disabled={!isOnline || connectingProvider !== null}
+                        className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                      >
+                        {connectingProvider === 'onedrive' ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>Connecting OneDrive…</span>
+                          </>
+                        ) : (
+                          <span>Connect OneDrive</span>
+                        )}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div
@@ -1172,113 +1218,47 @@ export function SettingsPage() {
                 </div>
               )}
 
-              {/* Collapsed Advanced / Self-Hosting Accordion */}
-              <div className="rounded-lg border border-border-subtle bg-canvas">
-                <button
-                  type="button"
-                  data-testid="advanced-oauth-toggle"
-                  aria-expanded={advancedOpen}
-                  onClick={() => setAdvancedOpen((prev) => !prev)}
-                  className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary md:min-h-[36px]"
+              {/* Quiet /Inbox/ Auto-Ingest Toggle (Dropbox, OneDrive, WebDAV) */}
+              {showInboxToggle && (
+                <label
+                  data-testid="settings-inbox-auto-ingest-row"
+                  className="flex min-h-[44px] cursor-pointer select-none items-center justify-between gap-3 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5"
                 >
-                  <span>Advanced / Self-Hosting</span>
-                  {advancedOpen ? (
-                    <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" />
-                  ) : (
-                    <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" />
-                  )}
-                </button>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-medium text-ink-primary">
+                      Auto-import from /Inbox/
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-relaxed text-ink-secondary">
+                      {activeRootPath
+                        ? `Automatically adds new charts, scores, and audio from ${activeRootPath}Inbox/ when syncing, then moves originals to /Inbox/Processed/.`
+                        : 'When using Dropbox, OneDrive, or WebDAV, automatically imports files dropped into /Inbox/ and moves originals to /Inbox/Processed/.'}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    data-testid="settings-inbox-auto-ingest-toggle"
+                    checked={inboxAutoIngest}
+                    onChange={(e) => setInboxAutoIngest(e.target.checked)}
+                    className="h-4 w-4 shrink-0 accent-[var(--accent-bg)]"
+                  />
+                </label>
+              )}
 
-                {advancedOpen && (
-                  <div className="space-y-3 border-t border-border-subtle px-3.5 py-3.5">
-                    <p className="text-[11px] leading-relaxed text-ink-secondary">
-                      Optional overrides for self-hosted builds. Keys are saved locally only when you
-                      click <strong className="text-ink-primary">Save Override</strong>.
-                    </p>
-
-                    <div className="space-y-1">
-                      <label
-                        htmlFor="override-dropbox-app-key"
-                        className="block text-xs font-medium text-ink-primary"
-                      >
-                        Dropbox App Key
-                        {envDefaults.dropboxAppKey && (
-                          <span className="ml-1.5 text-[11px] font-normal text-ink-secondary">
-                            (env default pre-configured)
-                          </span>
-                        )}
-                      </label>
-                      <input
-                        id="override-dropbox-app-key"
-                        type="text"
-                        value={dropboxAppKeyInput}
-                        onChange={(e) => setDropboxAppKeyInput(e.target.value)}
-                        placeholder="e.g. a1b2c3d4e5f6g7h"
-                        autoComplete="off"
-                        spellCheck={false}
-                        className="w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-1.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label
-                        htmlFor="override-google-client-id"
-                        className="block text-xs font-medium text-ink-primary"
-                      >
-                        Google Web Client ID
-                        {envDefaults.googleClientId && (
-                          <span className="ml-1.5 text-[11px] font-normal text-ink-secondary">
-                            (env default pre-configured)
-                          </span>
-                        )}
-                      </label>
-                      <input
-                        id="override-google-client-id"
-                        type="text"
-                        value={googleClientIdInput}
-                        onChange={(e) => setGoogleClientIdInput(e.target.value)}
-                        placeholder="1234567890-xxxx.apps.googleusercontent.com"
-                        autoComplete="off"
-                        spellCheck={false}
-                        className="w-full rounded-md border border-border-subtle bg-surface-1 px-3 py-1.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        data-testid="save-oauth-override-btn"
-                        onClick={() => void handleSaveOverrides()}
-                        disabled={savingOverrides}
-                        className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[32px]"
-                      >
-                        <span>Save Override</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-testid="clear-oauth-override-btn"
-                        onClick={() => void handleClearOverrides()}
-                        disabled={savingOverrides}
-                        className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-ink-primary disabled:opacity-50 md:min-h-[32px]"
-                      >
-                        <span>Clear Override</span>
-                      </button>
-                    </div>
-
-                    {overrideNotice && (
-                      <p
-                        role={overrideNotice.kind === 'error' ? 'alert' : 'status'}
-                        className={`text-xs ${
-                          overrideNotice.kind === 'error' ? 'text-danger' : 'text-success'
-                        }`}
-                      >
-                        {overrideNotice.message}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
+              {/* Collapsed Self-hosted / Advanced storage Disclosure (WebDAV, S3/R2, Custom App Keys) */}
+              <SelfHostedStoragePanel
+                open={selfHostedOpen}
+                onToggleOpen={() => setSelfHostedOpen((prev) => !prev)}
+                activeTab={selfHostedTab}
+                onSelectTab={setSelfHostedTab}
+                isOnline={isOnline}
+                activeConnection={activeConnection}
+                onConnectWebDav={connectWebDav}
+                onConnectS3={connectS3}
+                onOverridesChanged={(saved) => {
+                  setOnedriveOverrideId(saved.onedriveClientId ?? '');
+                  setConnectMessage(null);
+                }}
+              />
             </div>
 
             {showDriveFileCallout && (
@@ -1288,8 +1268,8 @@ export function SettingsPage() {
               >
                 <strong className="font-medium text-ink-primary">Google Drive note:</strong>{' '}
                 Whipleash only sees files created inside the app. Add PDFs, audio, and attachments
-                in Whipleash, or choose Dropbox if you want to drop files directly into your cloud
-                folder.
+                in Whipleash, or use Dropbox, OneDrive, or WebDAV to auto-import files from{' '}
+                <code className="text-ink-primary">/Inbox/</code>.
               </p>
             )}
           </section>
@@ -1740,14 +1720,14 @@ export function SettingsPage() {
                 <button
                   type="button"
                   data-testid="export-full-backup-btn"
-                  onClick={() => void handleExportZip(false)}
+                  onClick={() => handleExportZip(false)}
                   disabled={exportingZip}
                   className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
                 >
                   {exportingZip ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Building ZIP…</span>
+                      <span>Exporting ZIP…</span>
                     </>
                   ) : (
                     <span>Export Full Backup (.zip)</span>
@@ -1758,7 +1738,7 @@ export function SettingsPage() {
                   <button
                     type="button"
                     data-testid="export-no-audio-backup-btn"
-                    onClick={() => void handleExportZip(true)}
+                    onClick={() => handleExportZip(true)}
                     disabled={exportingZip}
                     className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
                   >
@@ -1789,6 +1769,7 @@ export function SettingsPage() {
 
               <p className="text-[11px] text-ink-secondary">
                 Includes all songs, folders, setlists, and cached media on this device.
+                {canStreamToDisk && ' Streams straight to disk with no size limit.'}
               </p>
 
               {zipNotice && (
@@ -2019,7 +2000,7 @@ export function SettingsPage() {
                 <span>Want a safety copy first?</span>
                 <button
                   type="button"
-                  onClick={() => void handleExportZip(false)}
+                  onClick={() => handleExportZip(false)}
                   disabled={exportingZip || switchingAccount !== null}
                   className="inline-flex shrink-0 items-center font-semibold text-accent hover:opacity-85 disabled:opacity-50"
                 >

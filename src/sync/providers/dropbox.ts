@@ -14,14 +14,21 @@ import {
   SyncProviderError,
 } from '../errors';
 import {
-  DROPBOX_PKCE_STORAGE_KEY,
   formatOAuthCallbackError,
+  PKCE_STORAGE_KEY,
   stashOAuthReturnPath,
   type CapturedDropboxCallback,
+  type StoredPkceState,
 } from '../oauthCallback';
+import {
+  computePkceChallenge,
+  generateRandomBase64Url,
+  PKCE_STATE_TTL_MS,
+} from '../pkce';
 import type {
   ConnectLaunchResult,
   RemoteFileMeta,
+  RemoteInboxEntry,
   SyncAccountInfo,
   SyncProvider,
 } from './types';
@@ -34,16 +41,8 @@ const DROPBOX_TOKEN_URL = `${DROPBOX_API_BASE}/oauth2/token`;
 export const DROPBOX_SIMPLE_UPLOAD_LIMIT_BYTES = 20 * 1024 * 1024; // 20 MB
 export const DROPBOX_CHUNK_SIZE_BYTES = 8 * 1024 * 1024; // 8 MB
 const TOKEN_REFRESH_BUFFER_MS = 60_000;
-const PKCE_STATE_TTL_MS = 10 * 60_000; // 10 minutes
 
 const IGNORED_OS_FILENAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
-
-interface StoredPkceState {
-  verifier: string;
-  state: string;
-  startedAt: number;
-  redirectUri: string;
-}
 
 interface DropboxListEntry {
   '.tag': 'file' | 'folder' | 'deleted' | string;
@@ -80,26 +79,6 @@ function readEnvDropboxAppKey(): string {
 
 export function getEnvDropboxAppKey(): string {
   return readEnvDropboxAppKey();
-}
-
-function toBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-function generateRandomBase64Url(byteLength: number): string {
-  const bytes = new Uint8Array(byteLength);
-  crypto.getRandomValues(bytes);
-  return toBase64Url(bytes);
-}
-
-async function computePkceChallenge(verifier: string): Promise<string> {
-  const encoded = new TextEncoder().encode(verifier);
-  const digest = await crypto.subtle.digest('SHA-256', encoded);
-  return toBase64Url(new Uint8Array(digest));
 }
 
 /**
@@ -415,12 +394,13 @@ export class DropboxSyncProvider implements SyncProvider {
       const redirectUri = `${window.location.origin}/`;
 
       const pkcePayload: StoredPkceState = {
+        provider: 'dropbox',
         verifier,
         state,
         startedAt: Date.now(),
         redirectUri,
       };
-      window.localStorage.setItem(DROPBOX_PKCE_STORAGE_KEY, JSON.stringify(pkcePayload));
+      window.localStorage.setItem(PKCE_STORAGE_KEY, JSON.stringify(pkcePayload));
       stashOAuthReturnPath();
 
       const params = new URLSearchParams({
@@ -452,8 +432,8 @@ export class DropboxSyncProvider implements SyncProvider {
   async completeAuthCallback(callback: CapturedDropboxCallback): Promise<ConnectLaunchResult> {
     let storedRaw: string | null = null;
     try {
-      storedRaw = window.localStorage.getItem(DROPBOX_PKCE_STORAGE_KEY);
-      window.localStorage.removeItem(DROPBOX_PKCE_STORAGE_KEY);
+      storedRaw = window.localStorage.getItem(PKCE_STORAGE_KEY);
+      window.localStorage.removeItem(PKCE_STORAGE_KEY);
     } catch {
       storedRaw = null;
     }
@@ -486,6 +466,7 @@ export class DropboxSyncProvider implements SyncProvider {
     }
 
     if (
+      (pkce.provider && pkce.provider !== 'dropbox') ||
       !pkce.verifier ||
       !pkce.state ||
       pkce.state !== callback.state ||
@@ -903,6 +884,133 @@ export class DropboxSyncProvider implements SyncProvider {
       }
       throw new SyncProviderError(res.status, body, 'dropbox');
     }
+    if (!res.ok) {
+      throw new SyncProviderError(res.status, await res.text(), 'dropbox');
+    }
+  }
+
+  private async listDropboxFolderRaw(
+    dbxPath: string,
+    signal?: AbortSignal,
+  ): Promise<DropboxListEntry[]> {
+    const entries: DropboxListEntry[] = [];
+    const firstRes = await this.authorizedFetch(
+      `${DROPBOX_API_BASE}/2/files/list_folder`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: dbxPath,
+          recursive: false,
+          include_deleted: false,
+          include_non_downloadable_files: false,
+        }),
+      },
+      JSON_FETCH_TIMEOUT_MS,
+      signal,
+    );
+
+    if (firstRes.status === 409) {
+      const body = await firstRes.text();
+      if (isDropboxNotFoundBody(body)) {
+        return [];
+      }
+      throw new SyncProviderError(firstRes.status, body, 'dropbox');
+    }
+    if (!firstRes.ok) {
+      throw new SyncProviderError(firstRes.status, await firstRes.text(), 'dropbox');
+    }
+
+    const firstJson = (await firstRes.json()) as {
+      entries?: DropboxListEntry[];
+      cursor?: string;
+      has_more?: boolean;
+    };
+    if (Array.isArray(firstJson.entries)) entries.push(...firstJson.entries);
+    let cursor = firstJson.cursor ?? null;
+    let hasMore = Boolean(firstJson.has_more && cursor);
+
+    while (hasMore && cursor) {
+      const nextRes = await this.authorizedFetch(
+        `${DROPBOX_API_BASE}/2/files/list_folder/continue`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cursor }),
+        },
+        JSON_FETCH_TIMEOUT_MS,
+        signal,
+      );
+      if (!nextRes.ok) {
+        throw new SyncProviderError(nextRes.status, await nextRes.text(), 'dropbox');
+      }
+      const nextJson = (await nextRes.json()) as {
+        entries?: DropboxListEntry[];
+        cursor?: string;
+        has_more?: boolean;
+      };
+      if (Array.isArray(nextJson.entries)) entries.push(...nextJson.entries);
+      cursor = nextJson.cursor ?? null;
+      hasMore = Boolean(nextJson.has_more && cursor);
+    }
+
+    return entries;
+  }
+
+  async listInboxFiles(signal?: AbortSignal): Promise<RemoteInboxEntry[]> {
+    const rootEntries = await this.listDropboxFolderRaw('/Inbox', signal);
+    const results: RemoteInboxEntry[] = [];
+    const subfolders: string[] = [];
+
+    for (const entry of rootEntries) {
+      if (entry['.tag'] === 'file') {
+        results.push({
+          path: `Inbox/${entry.name}`,
+          name: entry.name,
+          subfolder: null,
+          size: typeof entry.size === 'number' && Number.isFinite(entry.size) ? entry.size : 0,
+          modifiedTime: entry.server_modified || entry.client_modified || new Date(0).toISOString(),
+        });
+      } else if (entry['.tag'] === 'folder') {
+        const name = entry.name.trim();
+        if (!name || name.startsWith('.') || name.toLowerCase() === 'processed') continue;
+        subfolders.push(entry.name);
+      }
+    }
+
+    for (const subfolder of subfolders) {
+      const childEntries = await this.listDropboxFolderRaw(`/Inbox/${subfolder}`, signal);
+      for (const child of childEntries) {
+        if (child['.tag'] !== 'file') continue;
+        results.push({
+          path: `Inbox/${subfolder}/${child.name}`,
+          name: child.name,
+          subfolder,
+          size: typeof child.size === 'number' && Number.isFinite(child.size) ? child.size : 0,
+          modifiedTime: child.server_modified || child.client_modified || new Date(0).toISOString(),
+        });
+      }
+    }
+
+    return results;
+  }
+
+  async moveFile(fromPath: string, toPath: string, signal?: AbortSignal): Promise<void> {
+    const res = await this.authorizedFetch(
+      `${DROPBOX_API_BASE}/2/files/move_v2`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from_path: toDropboxPath(fromPath),
+          to_path: toDropboxPath(toPath),
+          autorename: true,
+        }),
+      },
+      JSON_FETCH_TIMEOUT_MS,
+      signal,
+    );
+
     if (!res.ok) {
       throw new SyncProviderError(res.status, await res.text(), 'dropbox');
     }

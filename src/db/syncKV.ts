@@ -1,8 +1,9 @@
+import type { SyncProviderId } from '../sync/providers/types';
 import { db as defaultDb, type WhipleashDB } from './index';
 import type { EpochMs } from './schema';
 
 export interface ActiveConnectionState {
-  provider: 'dropbox' | 'google-drive';
+  provider: SyncProviderId;
   accountId?: string;
   accountEmail?: string;
   displayName?: string;
@@ -32,14 +33,50 @@ export interface GDriveAdapterState {
   pathMap?: Record<string, string>;
 }
 
+export interface OneDriveAdapterState {
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt: EpochMs;
+  account?: {
+    provider: 'onedrive';
+    accountId: string;
+    email?: string;
+    displayName?: string;
+  };
+}
+
+export interface WebDavAdapterState {
+  serverUrl: string;
+  username: string;
+  password: string;
+  baseFolder: string;
+  accountId: string;
+  displayName?: string;
+}
+
+export interface S3AdapterState {
+  endpointUrl: string;
+  bucket: string;
+  region: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  prefix: string;
+  accountId: string;
+  displayName?: string;
+}
+
 export interface SyncAdapterState {
   dropbox?: DropboxAdapterState;
   gdrive?: GDriveAdapterState;
+  onedrive?: OneDriveAdapterState;
+  webdav?: WebDavAdapterState;
+  s3?: S3AdapterState;
 }
 
 export interface OAuthOverridesState {
   googleClientId?: string;
   dropboxAppKey?: string;
+  onedriveClientId?: string;
 }
 
 export type MediaCacheMode = 'auto' | 'on-demand';

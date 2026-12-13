@@ -81,9 +81,11 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
     expect(builtNoAudio.manifest.skippedAudio).toBe(true);
     expect(builtNoAudio.fileName).toBe('neon-highway.whipleash.zip');
 
-    // Verify STORE compression on every media/ file entry (ignoring JSZip folder stub) and that audio was omitted while score/pdf/file/cover stayed!
-    const mediaEntries = Object.keys(builtNoAudio.zip.files).filter(
-      (p) => p.startsWith('media/') && !builtNoAudio.zip.files[p].dir,
+    // Verify STORE compression on every entry via JSZip unpack & local header bytes and that audio was omitted while score/pdf/file/cover stayed!
+    const rawZipBuf = await builtNoAudio.blob.arrayBuffer();
+    const unpackedZip = await JSZip.loadAsync(rawZipBuf);
+    const mediaEntries = Object.keys(unpackedZip.files).filter(
+      (p) => p.startsWith('media/') && !unpackedZip.files[p].dir,
     );
     expect(mediaEntries.sort()).toEqual([
       'media/media-cover-1.jpg',
@@ -91,16 +93,14 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
       'media/media-pdf-1.pdf',
       'media/media-score-1.gp',
     ]);
-    for (const path of mediaEntries) {
-      const zipObj = builtNoAudio.zip.files[path] as unknown as {
-        options?: { compression?: string };
-      };
-      expect(zipObj.options?.compression).toBe('STORE');
-    }
+    // Local file header signature 0x04034b50 has compression method = 0 (STORE) at offset +8
+    const view = new DataView(rawZipBuf);
+    expect(view.getUint32(0, true)).toBe(0x04034b50);
+    expect(view.getUint16(8, true)).toBe(0);
 
     // 2. Round-trip inspect & import TWICE into a fresh DB -> zero ID or mediaId collisions!
     const bundleFile = new File(
-      [await builtNoAudio.zip.generateAsync({ type: 'arraybuffer' })],
+      [rawZipBuf],
       builtNoAudio.fileName,
       { type: 'application/zip' },
     );
@@ -211,7 +211,7 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
     expect(built.manifest.counts.songs).toBe(1);
 
     const bundleFile = new File(
-      [await built.zip.generateAsync({ type: 'arraybuffer' })],
+      [await built.blob.arrayBuffer()],
       built.fileName,
       { type: 'application/zip' },
     );
@@ -328,7 +328,7 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
       { skipAudio: false, database: testDb },
     );
     const file = new File(
-      [await built.zip.generateAsync({ type: 'arraybuffer' })],
+      [await built.blob.arrayBuffer()],
       built.fileName,
       { type: 'application/zip' },
     );
@@ -375,7 +375,7 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
       { skipAudio: false, database: testDb },
     );
     const file = new File(
-      [await built.zip.generateAsync({ type: 'arraybuffer' })],
+      [await built.blob.arrayBuffer()],
       built.fileName,
       { type: 'application/zip' },
     );

@@ -1,12 +1,31 @@
-import type { SyncProviderId } from './providers/types';
+import { PROVIDER_LABELS, type SyncProviderId } from './providers/types';
 
 export const RETURN_PATH_SESSION_KEY = 'whipleash:oauthReturnPath';
 export const PENDING_CALLBACK_SESSION_KEY = 'whipleash:pendingOAuthCallback';
-export const DROPBOX_PKCE_STORAGE_KEY = 'whipleash:pkceState';
+export const PKCE_STORAGE_KEY = 'whipleash:pkceState';
+export const DROPBOX_PKCE_STORAGE_KEY = PKCE_STORAGE_KEY;
 export const GDRIVE_OAUTH_STATE_STORAGE_KEY = 'whipleash:gdriveOAuthState';
+
+export type PkceProviderId = 'dropbox' | 'onedrive';
+
+export interface StoredPkceState {
+  provider: PkceProviderId;
+  verifier: string;
+  state: string;
+  startedAt: number;
+  redirectUri: string;
+}
 
 export interface CapturedDropboxCallback {
   provider: 'dropbox';
+  code?: string;
+  state?: string;
+  error?: string;
+  errorDescription?: string;
+}
+
+export interface CapturedOneDriveCallback {
+  provider: 'onedrive';
   code?: string;
   state?: string;
   error?: string;
@@ -24,6 +43,7 @@ export interface CapturedGoogleDriveCallback {
 
 export type CapturedOAuthCallback =
   | CapturedDropboxCallback
+  | CapturedOneDriveCallback
   | CapturedGoogleDriveCallback;
 
 let memoryCapturedCallback: CapturedOAuthCallback | null = null;
@@ -52,11 +72,22 @@ function safeSessionRemove(key: string): void {
   }
 }
 
-function hasLocalStorageKey(key: string): boolean {
+/**
+ * Peeks the pending PKCE provider stored in `localStorage['whipleash:pkceState']`
+ * synchronously without touching IndexedDB / Dexie.
+ */
+export function peekPendingPkceProvider(): PkceProviderId | null {
+  if (typeof window === 'undefined') return null;
   try {
-    return window.localStorage.getItem(key) !== null;
+    const raw = window.localStorage.getItem(PKCE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredPkceState> | null;
+    if (parsed && parsed.provider === 'onedrive') {
+      return 'onedrive';
+    }
+    return 'dropbox';
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -108,12 +139,13 @@ export function parseGoogleHashCallback(hash: string): CapturedGoogleDriveCallba
 }
 
 /**
- * Pure parser for Dropbox PKCE query callbacks (`?code=...&state=...` or `?error=...`).
+ * Pure parser for PKCE query callbacks (`?code=...&state=...` or `?error=...`)
+ * routing to either Dropbox or OneDrive based on `pendingProvider`.
  */
-export function parseDropboxQueryCallback(
+export function parsePkceQueryCallback(
   search: string,
-  hasPendingPkceState: boolean,
-): CapturedDropboxCallback | null {
+  pendingProvider: PkceProviderId | null,
+): CapturedDropboxCallback | CapturedOneDriveCallback | null {
   if (!search || !search.startsWith('?')) return null;
   const params = new URLSearchParams(search.slice(1));
 
@@ -122,17 +154,20 @@ export function parseDropboxQueryCallback(
   const error = params.get('error') ?? undefined;
   const errorDescription = params.get('error_description') ?? undefined;
 
-  if (code && (state || hasPendingPkceState)) {
+  const hasPending = pendingProvider !== null;
+  const provider: PkceProviderId = pendingProvider ?? 'dropbox';
+
+  if (code && (state || hasPending)) {
     return {
-      provider: 'dropbox',
+      provider,
       code,
       state,
     };
   }
 
-  if (error && (state || hasPendingPkceState)) {
+  if (error && (state || hasPending)) {
     return {
-      provider: 'dropbox',
+      provider,
       state,
       error,
       errorDescription,
@@ -140,6 +175,17 @@ export function parseDropboxQueryCallback(
   }
 
   return null;
+}
+
+/**
+ * Backwards-compatible alias for Dropbox PKCE query callback parsing.
+ */
+export function parseDropboxQueryCallback(
+  search: string,
+  hasPendingPkceState: boolean,
+): CapturedDropboxCallback | null {
+  const parsed = parsePkceQueryCallback(search, hasPendingPkceState ? 'dropbox' : null);
+  return parsed && parsed.provider === 'dropbox' ? parsed : null;
 }
 
 function restoreCleanUrl(stripQueryOAuthParams: boolean): void {
@@ -162,6 +208,7 @@ function restoreCleanUrl(stripQueryOAuthParams: boolean): void {
     params.delete('state');
     params.delete('error');
     params.delete('error_description');
+    params.delete('session_state');
     const serialized = params.toString();
     nextSearch = serialized ? `?${serialized}` : '';
   }
@@ -182,16 +229,13 @@ function restoreCleanUrl(stripQueryOAuthParams: boolean): void {
 export function captureOAuthCallback(): CapturedOAuthCallback | null {
   if (typeof window === 'undefined') return null;
 
-  // 1. Check Dropbox PKCE query callback (?code=...&state=... or ?error=...)
-  const dropboxParsed = parseDropboxQueryCallback(
-    window.location.search,
-    hasLocalStorageKey(DROPBOX_PKCE_STORAGE_KEY),
-  );
-  if (dropboxParsed) {
-    memoryCapturedCallback = dropboxParsed;
-    safeSessionSet(PENDING_CALLBACK_SESSION_KEY, JSON.stringify(dropboxParsed));
+  // 1. Check Dropbox / OneDrive PKCE query callback (?code=...&state=... or ?error=...)
+  const pkceParsed = parsePkceQueryCallback(window.location.search, peekPendingPkceProvider());
+  if (pkceParsed) {
+    memoryCapturedCallback = pkceParsed;
+    safeSessionSet(PENDING_CALLBACK_SESSION_KEY, JSON.stringify(pkceParsed));
     restoreCleanUrl(true);
-    return dropboxParsed;
+    return pkceParsed;
   }
 
   // 2. Check Google Drive implicit hash callback (#access_token=... or #error=...)
@@ -226,7 +270,12 @@ export function consumePendingOAuthCallback(): CapturedOAuthCallback | null {
   safeSessionRemove(PENDING_CALLBACK_SESSION_KEY);
   try {
     const parsed = JSON.parse(raw) as CapturedOAuthCallback;
-    if (parsed && (parsed.provider === 'dropbox' || parsed.provider === 'google-drive')) {
+    if (
+      parsed &&
+      (parsed.provider === 'dropbox' ||
+        parsed.provider === 'onedrive' ||
+        parsed.provider === 'google-drive')
+    ) {
       return parsed;
     }
     return null;
@@ -240,7 +289,7 @@ export function formatOAuthCallbackError(
   error?: string,
   errorDescription?: string,
 ): string {
-  const label = provider === 'dropbox' ? 'Dropbox' : 'Google Drive';
+  const label = PROVIDER_LABELS[provider] ?? 'Cloud';
   if (error === 'access_denied') {
     return `${label} sign-in was cancelled.`;
   }
