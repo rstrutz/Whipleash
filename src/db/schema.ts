@@ -58,12 +58,13 @@ export interface Song {
 
 export type SetlistItem =
   | { type: 'song'; id: string; songId: string; titleSnapshot?: string; note?: string }
-  | { type: 'divider'; id: string; label: string };
+  | { type: 'divider'; id: string; label: string; breakMinutes?: number };
 
 export interface Setlist {
   id: string;
   name: string;
   items: SetlistItem[];
+  startTime?: string; // HH:MM 24-hour clock (00:00-23:59)
   isSample?: boolean;
   localDirty: 0 | 1;
   updatedAt: EpochMs;

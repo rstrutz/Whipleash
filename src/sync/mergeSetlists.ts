@@ -87,6 +87,7 @@ export function mergeSetlists(
             ...item,
             id: createId(),
           })),
+          ...(local.startTime ? { startTime: local.startTime } : {}),
           updatedAt: now,
           deletedAt: null,
           localDirty: 0,

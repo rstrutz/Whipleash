@@ -12,15 +12,22 @@ import {
 import { STATUS_STYLE } from '../../config/statusStyles';
 import { useMusicPrefs } from '../../context/MusicPrefsContext';
 import type { SetlistItem, Song } from '../../db/schema';
-import { updateSetlistDividerLabel, updateSetlistItemNote } from '../../db/mutations';
-import { formatKeyForDisplay } from '../../music/pitch';
-import { MAX_SETLIST_NOTE_CHARS } from '../../sync/validators';
 import {
+  updateSetlistDividerBreakMinutes,
+  updateSetlistDividerLabel,
+  updateSetlistItemNote,
+} from '../../db/mutations';
+import { formatKeyForDisplay } from '../../music/pitch';
+import { MAX_SETLIST_BREAK_MINUTES, MAX_SETLIST_NOTE_CHARS } from '../../sync/validators';
+import {
+  formatBreakDurationEnglish,
   formatSetDurationEnglish,
   formatSongCountEnglish,
   type SetlistSectionSummary,
   type SetlistSongItemStatus,
 } from '../../utils/setlistIntelligence';
+
+const BREAK_PRESETS = [5, 10, 15, 20, 30] as const;
 
 interface SortableSetlistRowProps {
   setlistId: string;
@@ -28,6 +35,9 @@ interface SortableSetlistRowProps {
   song?: Song;
   songStatus?: SetlistSongItemStatus;
   songNumber?: number;
+  startTimeLabel?: string;
+  isStartTimeEstimated?: boolean;
+  hasTimeline?: boolean;
   sectionSummary?: SetlistSectionSummary;
   onOpenSong: (songId: string, itemId: string) => void;
   onRestoreBinnedSong?: (songId: string) => void;
@@ -47,6 +57,9 @@ export function SortableSetlistRow({
   song,
   songStatus,
   songNumber,
+  startTimeLabel,
+  isStartTimeEstimated,
+  hasTimeline,
   sectionSummary,
   onOpenSong,
   onRestoreBinnedSong,
@@ -68,6 +81,12 @@ export function SortableSetlistRow({
   );
   const dividerDirtyRef = useRef(false);
 
+  const [editingBreak, setEditingBreak] = useState(false);
+  const [breakDraft, setBreakDraft] = useState(
+    item.type === 'divider' && item.breakMinutes ? String(item.breakMinutes) : '',
+  );
+  const [savingBreak, setSavingBreak] = useState(false);
+
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(item.type === 'song' ? item.note ?? '' : '');
   const [savingNote, setSavingNote] = useState(false);
@@ -76,13 +95,21 @@ export function SortableSetlistRow({
     if (item.type === 'divider' && !dividerDirtyRef.current && !editingDivider) {
       setDividerDraft(item.label);
     }
+    if (item.type === 'divider' && !editingBreak) {
+      setBreakDraft(item.breakMinutes ? String(item.breakMinutes) : '');
+    }
     if (item.type === 'song' && !editingNote) {
       setNoteDraft(item.note ?? '');
     }
-  }, [item, editingNote, editingDivider]);
+  }, [item, editingNote, editingDivider, editingBreak]);
 
-  const commitDividerLabel = () => {
+  const commitDividerLabel = (wasEscapeBlur = false) => {
     setEditingDivider(false);
+    if (wasEscapeBlur) {
+      dividerDirtyRef.current = false;
+      if (item.type === 'divider') setDividerDraft(item.label);
+      return;
+    }
     if (item.type !== 'divider' || !dividerDirtyRef.current) return;
     dividerDirtyRef.current = false;
     const trimmed = dividerDraft.trim() || 'Section';
@@ -92,6 +119,32 @@ export function SortableSetlistRow({
         console.error('Failed to update divider label:', err);
       });
     }
+  };
+
+  const commitBreakMinutes = async (minutes: number | null) => {
+    if (item.type !== 'divider' || savingBreak) return;
+    setSavingBreak(true);
+    try {
+      await updateSetlistDividerBreakMinutes(setlistId, item.id, minutes);
+      setEditingBreak(false);
+    } catch (err) {
+      console.error('Failed to update divider break duration:', err);
+    } finally {
+      setSavingBreak(false);
+    }
+  };
+
+  const handleSaveBreakForm = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const trimmed = breakDraft.trim();
+    if (!trimmed) {
+      await commitBreakMinutes(null);
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.max(0, Math.min(MAX_SETLIST_BREAK_MINUTES, Math.round(parsed)));
+    await commitBreakMinutes(clamped);
   };
 
   const handleSaveNote = async (e?: FormEvent) => {
@@ -145,88 +198,224 @@ export function SortableSetlistRow({
       }
     }
 
+    const showBreakControl =
+      Boolean(sectionSummary?.hasPrecedingPlayableSongs) ||
+      (item.breakMinutes !== undefined && item.breakMinutes > 0);
+    const sectionTimeRange =
+      hasTimeline && sectionSummary?.startTimeLabel && sectionSummary?.endTimeLabel
+        ? `${sectionSummary.startTimeLabel}–${sectionSummary.endTimeLabel}`
+        : null;
+    const sectionRangeEstimated = Boolean(
+      sectionSummary?.isStartEstimated || sectionSummary?.isEndEstimated,
+    );
+
     return (
       <div
         ref={setNodeRef}
         style={rowStyle}
         data-setlist-item-id={item.id}
         data-setlist-item-type="divider"
-        className={`flex min-h-[44px] items-center gap-1 bg-surface-2 px-1.5 py-1 text-ink-primary transition-opacity sm:gap-1.5 ${
+        className={`bg-surface-2 text-ink-primary transition-opacity ${
           isDragging ? 'opacity-35' : ''
         }`}
       >
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          aria-label={`Drag divider ${item.label}`}
-          title="Drag to reorder divider"
-          style={{
-            touchAction: 'none',
-            userSelect: 'none',
-            WebkitUserSelect: 'none',
-          }}
-          className="grip-handle flex h-11 w-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink-primary active:cursor-grabbing active:text-accent md:h-8 md:w-8"
-        >
-          <GripVertical className="h-4 w-4" />
-        </button>
+        <div className="flex min-h-[44px] items-center gap-1 px-1.5 py-1 sm:gap-1.5">
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            aria-label={`Drag divider ${item.label}`}
+            title="Drag to reorder divider"
+            style={{
+              touchAction: 'none',
+              userSelect: 'none',
+              WebkitUserSelect: 'none',
+            }}
+            className="grip-handle flex h-11 w-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink-primary active:cursor-grabbing active:text-accent md:h-8 md:w-8"
+          >
+            <GripVertical className="h-4 w-4" />
+          </button>
 
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
-          {editingDivider ? (
-            <input
-              type="text"
-              autoFocus
-              value={dividerDraft}
-              onChange={(e) => {
-                dividerDirtyRef.current = true;
-                setDividerDraft(e.target.value);
-              }}
-              onBlur={commitDividerLabel}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.currentTarget.blur();
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
+            {editingDivider ? (
+              <input
+                type="text"
+                autoFocus
+                value={dividerDraft}
+                onChange={(e) => {
+                  dividerDirtyRef.current = true;
+                  setDividerDraft(e.target.value);
+                }}
+                onBlur={(e) => commitDividerLabel(e.currentTarget.dataset.escapeBlur === 'true')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.currentTarget.blur();
+                  }
+                }}
+                aria-label="Section divider label"
+                placeholder="Section label…"
+                className="min-h-[44px] w-full min-w-0 flex-1 rounded-md bg-canvas px-2 py-1 text-xs font-semibold uppercase tracking-wide text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base sm:tracking-wider md:min-h-[28px] md:py-0.5"
+              />
+            ) : (
+              <button
+                type="button"
+                data-testid={`divider-label-btn-${item.id}`}
+                onClick={() => {
+                  setDividerDraft(item.label);
+                  setEditingDivider(true);
+                }}
+                title={`Rename section "${item.label}"`}
+                aria-label={`Edit section divider label: ${item.label}`}
+                className="flex min-h-[44px] min-w-0 flex-1 items-center rounded-md px-1.5 py-1.5 text-left text-xs font-semibold uppercase leading-snug tracking-wider text-ink-primary break-words transition-colors hover:bg-canvas/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent md:min-h-[28px] md:py-1"
+              >
+                <span className="min-w-0 break-words">{item.label}</span>
+              </button>
+            )}
+
+            {showBreakControl && (
+              <button
+                type="button"
+                data-testid={`divider-break-btn-${item.id}`}
+                aria-expanded={editingBreak}
+                onClick={() => {
+                  setBreakDraft(item.breakMinutes ? String(item.breakMinutes) : '');
+                  setEditingBreak((v) => !v);
+                }}
+                className={`inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2 text-[11px] font-medium tabular-nums transition-colors md:min-h-[28px] ${
+                  item.breakMinutes && item.breakMinutes > 0
+                    ? 'border border-border-subtle bg-canvas text-ink-primary hover:border-border-strong'
+                    : 'text-ink-muted hover:bg-canvas/60 hover:text-ink-primary'
+                }`}
+              >
+                {item.breakMinutes && item.breakMinutes > 0 ? (
+                  <>
+                    <span className="sm:hidden">
+                      {formatBreakDurationEnglish(item.breakMinutes, true)}
+                    </span>
+                    <span className="hidden sm:inline">
+                      {formatBreakDurationEnglish(item.breakMinutes)}
+                    </span>
+                  </>
+                ) : (
+                  <span>+ Break</span>
+                )}
+              </button>
+            )}
+
+            {sectionTimeRange && (
+              <span
+                data-testid={`section-time-range-${item.id}`}
+                title={
+                  sectionRangeEstimated
+                    ? 'Estimated time (missing song duration assumes 3:30)'
+                    : undefined
                 }
-              }}
-              aria-label="Section divider label"
-              placeholder="Section label…"
-              className="min-h-[44px] w-full min-w-0 flex-1 rounded-md bg-canvas px-2 py-1 text-xs font-semibold uppercase tracking-wide text-ink-primary placeholder:text-ink-muted focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base sm:tracking-wider md:min-h-[28px] md:py-0.5"
-            />
-          ) : (
-            <button
-              type="button"
-              data-testid={`divider-label-btn-${item.id}`}
-              onClick={() => {
-                setDividerDraft(item.label);
-                setEditingDivider(true);
-              }}
-              title={`Rename section "${item.label}"`}
-              aria-label={`Edit section divider label: ${item.label}`}
-              className="flex min-h-[44px] min-w-0 flex-1 items-center rounded-md px-1.5 py-1.5 text-left text-xs font-semibold uppercase leading-snug tracking-wider text-ink-primary break-words transition-colors hover:bg-canvas/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent md:min-h-[28px] md:py-1"
-            >
-              <span className="min-w-0 break-words">{item.label}</span>
-            </button>
-          )}
+                className={`inline-flex shrink-0 items-center px-1 font-mono text-[11px] font-medium tabular-nums ${
+                  sectionRangeEstimated ? 'text-ink-muted' : 'text-ink-secondary'
+                }`}
+              >
+                {sectionTimeRange}
+              </span>
+            )}
 
-          {secLabelBits.length > 0 && (
-            <span
-              data-testid={`section-summary-${item.id}`}
-              className="inline-flex shrink-0 items-center px-1.5 text-[11px] font-medium text-ink-secondary tabular-nums"
-            >
-              <span className="sm:hidden">{compactSecBits.join(' · ')}</span>
-              <span className="hidden sm:inline">{secLabelBits.join(' · ')}</span>
-            </span>
-          )}
+            {secLabelBits.length > 0 && (
+              <span
+                data-testid={`section-summary-${item.id}`}
+                className="inline-flex shrink-0 items-center px-1.5 text-[11px] font-medium text-ink-secondary tabular-nums"
+              >
+                <span className="sm:hidden">{compactSecBits.join(' · ')}</span>
+                <span className="hidden sm:inline">{secLabelBits.join(' · ')}</span>
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onRemoveItem(item.id)}
+            aria-label={`Remove divider ${item.label}`}
+            title="Remove divider"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-hover hover:text-danger md:h-8 md:w-8"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onRemoveItem(item.id)}
-          aria-label={`Remove divider ${item.label}`}
-          title="Remove divider"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-hover hover:text-danger md:h-8 md:w-8"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        {editingBreak && (
+          <form
+            onSubmit={(e) => void handleSaveBreakForm(e)}
+            data-testid={`divider-break-form-${item.id}`}
+            className="flex flex-wrap items-center gap-1.5 border-t border-border-subtle/70 bg-canvas/80 px-3 py-2"
+          >
+            <div className="flex flex-wrap items-center gap-1">
+              {BREAK_PRESETS.map((preset) => {
+                const isCurrent = item.breakMinutes === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={savingBreak}
+                    data-testid={`divider-break-preset-${item.id}-${preset}`}
+                    onClick={() => void commitBreakMinutes(preset)}
+                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium tabular-nums transition-colors md:min-h-[28px] md:min-w-[36px] ${
+                      isCurrent
+                        ? 'bg-surface-2 font-semibold text-ink-primary ring-1 ring-border-strong'
+                        : 'border border-border-subtle bg-surface-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary'
+                    }`}
+                  >
+                    {preset}m
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={MAX_SETLIST_BREAK_MINUTES}
+                value={breakDraft}
+                onChange={(e) => setBreakDraft(e.target.value)}
+                onBlur={(e) => {
+                  if (e.currentTarget.dataset.escapeBlur === 'true') {
+                    setEditingBreak(false);
+                  }
+                }}
+                placeholder="min"
+                aria-label={`Break minutes before ${item.label}`}
+                data-testid={`divider-break-input-${item.id}`}
+                className="min-h-[44px] w-20 rounded-md border border-border-subtle bg-surface-1 px-2 py-1 font-mono text-xs text-ink-primary tabular-nums placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[28px] md:py-0.5"
+              />
+              <button
+                type="submit"
+                disabled={savingBreak}
+                data-testid={`divider-break-save-${item.id}`}
+                className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md border border-border-strong bg-surface-2 px-2.5 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[28px] md:min-w-0"
+              >
+                Save
+              </button>
+              {item.breakMinutes !== undefined && item.breakMinutes > 0 && (
+                <button
+                  type="button"
+                  disabled={savingBreak}
+                  data-testid={`divider-break-clear-${item.id}`}
+                  onClick={() => void commitBreakMinutes(null)}
+                  className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px] md:min-w-0"
+                >
+                  Clear
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setEditingBreak(false)}
+                aria-label="Close break editor"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     );
   }
@@ -347,6 +536,21 @@ export function SortableSetlistRow({
                 {songNumber}
               </span>
             )}
+            {startTimeLabel && (
+              <span
+                data-testid={`setlist-song-time-${item.id}`}
+                title={
+                  isStartTimeEstimated
+                    ? 'Estimated time (missing song duration assumes 3:30)'
+                    : undefined
+                }
+                className={`hidden w-12 shrink-0 text-right font-mono text-[11px] tabular-nums sm:inline ${
+                  isStartTimeEstimated ? 'text-ink-muted' : 'text-ink-secondary'
+                }`}
+              >
+                {startTimeLabel}
+              </span>
+            )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="truncate text-sm font-medium text-ink-primary group-hover:text-accent">
@@ -358,8 +562,19 @@ export function SortableSetlistRow({
                   </span>
                 )}
               </div>
-              {(song.metadata.artist || song.metadata.tuning) && (
-                <p className="truncate text-[11px] text-ink-secondary md:hidden">
+              {(startTimeLabel || song.metadata.artist || song.metadata.tuning) && (
+                <p className="truncate text-[11px] text-ink-secondary tabular-nums md:hidden">
+                  {startTimeLabel && (
+                    <span
+                      data-testid={`setlist-song-time-mobile-${item.id}`}
+                      className={`font-mono sm:hidden ${
+                        isStartTimeEstimated ? 'text-ink-muted' : 'text-ink-secondary'
+                      }`}
+                    >
+                      {startTimeLabel}
+                      {song.metadata.artist || song.metadata.tuning ? ' · ' : ''}
+                    </span>
+                  )}
                   {[song.metadata.artist, song.metadata.tuning].filter(Boolean).join(' · ')}
                 </p>
               )}
@@ -430,7 +645,11 @@ export function SortableSetlistRow({
         <p
           data-testid={`setlist-item-cue-${item.id}`}
           className={`pb-2.5 pr-4 pt-0 text-xs font-normal leading-snug text-ink-secondary md:truncate md:pb-2 ${
-            songNumber !== undefined ? 'pl-22 md:pl-19' : 'pl-14 md:pl-11'
+            songNumber !== undefined
+              ? hasTimeline
+                ? 'pl-22 sm:pl-36 md:pl-32'
+                : 'pl-22 md:pl-19'
+              : 'pl-14 md:pl-11'
           }`}
         >
           {item.note}

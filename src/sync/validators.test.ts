@@ -322,6 +322,74 @@ describe('V2 runtime validators & forward-compat shield (validators.ts)', () => 
     ).toThrow(SyncValidationError);
   });
 
+  it('validates additive Setlist.startTime (00:00-23:59) and divider-only SetlistItem.breakMinutes (0-180)', () => {
+    const env = validateSetlistsEnvelope({
+      schemaVersion: 2,
+      updatedAt: 9100,
+      setlists: [
+        {
+          id: 'sl-valid-clock',
+          name: 'Timed Gig',
+          startTime: ' 21:30 ',
+          updatedAt: 9100,
+          deletedAt: null,
+          items: [
+            { type: 'divider', id: 'd0', label: 'Set 1', breakMinutes: 0 },
+            { type: 'song', id: 's1', songId: 'song-1', breakMinutes: 15 },
+            { type: 'divider', id: 'd1', label: 'Set 2', breakMinutes: 15 },
+            { type: 'divider', id: 'd2', label: 'Encore', breakMinutes: 180 },
+            { type: 'divider', id: 'd3', label: 'Out of Range', breakMinutes: 181 },
+            { type: 'divider', id: 'd4', label: 'Negative', breakMinutes: -5 },
+            { type: 'divider', id: 'd5', label: 'Float', breakMinutes: 12.5 },
+          ],
+        },
+        {
+          id: 'sl-invalid-clock',
+          name: 'Bad Time',
+          startTime: '24:00',
+          updatedAt: 9100,
+          deletedAt: null,
+          items: [],
+        },
+        {
+          id: 'sl-short-clock',
+          name: 'Single Digit Hour',
+          startTime: '9:30',
+          updatedAt: 9100,
+          deletedAt: null,
+          items: [],
+        },
+      ],
+    });
+
+    expect(env.setlists[0].startTime).toBe('21:30');
+    expect(env.setlists[0].items[0]).toEqual({ type: 'divider', id: 'd0', label: 'Set 1', breakMinutes: 0 });
+    expect(env.setlists[0].items[1]).toEqual({ type: 'song', id: 's1', songId: 'song-1' });
+    expect(env.setlists[0].items[2]).toEqual({ type: 'divider', id: 'd1', label: 'Set 2', breakMinutes: 15 });
+    expect(env.setlists[0].items[3]).toEqual({ type: 'divider', id: 'd2', label: 'Encore', breakMinutes: 180 });
+    expect(env.setlists[0].items[4]).toEqual({ type: 'divider', id: 'd3', label: 'Out of Range' });
+    expect(env.setlists[0].items[5]).toEqual({ type: 'divider', id: 'd4', label: 'Negative' });
+    expect(env.setlists[0].items[6]).toEqual({ type: 'divider', id: 'd5', label: 'Float' });
+    expect(env.setlists[1].startTime).toBeUndefined();
+    expect(env.setlists[2].startTime).toBeUndefined();
+
+    const outgoing = toRemoteSetlistDTO({
+      id: 'sl-out',
+      name: 'Outbound',
+      startTime: '00:05',
+      items: [
+        { type: 'divider', id: 'd-ok', label: 'Set 2', breakMinutes: 20 },
+        { type: 'divider', id: 'd-bad', label: 'Bad', breakMinutes: 999 },
+      ],
+      localDirty: 1,
+      updatedAt: 9200,
+      deletedAt: null,
+    });
+    expect(outgoing.startTime).toBe('00:05');
+    expect(outgoing.items[0]).toEqual({ type: 'divider', id: 'd-ok', label: 'Set 2', breakMinutes: 20 });
+    expect(outgoing.items[1]).toEqual({ type: 'divider', id: 'd-bad', label: 'Bad' });
+  });
+
   it('clamps/omits out-of-range BPM (30-300), Capo (0-15), ChordSection.repeat (1-16), and ScoreBlock.defaultTrackIndex (>=0)', () => {
     const outOfRange = validateSongEnvelope({
       schemaVersion: 2,

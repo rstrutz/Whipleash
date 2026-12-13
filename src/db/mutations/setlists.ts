@@ -1,7 +1,11 @@
 import { db as defaultDb, type WhipleashDB } from '../index';
 import type { Setlist, SetlistItem, Song, SongMetadata } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
-import { MAX_SETLIST_NOTE_CHARS } from '../../sync/validators';
+import {
+  MAX_SETLIST_NOTE_CHARS,
+  normalizeSetlistBreakMinutes,
+  normalizeSetlistStartTime,
+} from '../../sync/validators';
 import { sanitizeMetadata } from './songs';
 
 export async function createSetlist(
@@ -36,7 +40,7 @@ export async function createSetlist(
 
 export async function updateSetlist(
   id: string,
-  patch: { name?: string },
+  patch: { name?: string; startTime?: string | null },
   database: WhipleashDB = defaultDb,
 ): Promise<void> {
   const updates: Partial<Setlist> = {
@@ -50,8 +54,38 @@ export async function updateSetlist(
     updates.name = trimmed;
   }
 
+  if (patch.startTime !== undefined) {
+    updates.startTime =
+      patch.startTime === null ? undefined : normalizeSetlistStartTime(patch.startTime);
+  }
+
   await database.transaction('rw', database.setlists, database.syncKV, async () => {
     await database.setlists.update(id, updates);
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+}
+
+export async function updateSetlistStartTime(
+  setlistId: string,
+  startTime: string | null,
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  const normalized = startTime === null ? undefined : normalizeSetlistStartTime(startTime);
+  const now = Date.now();
+
+  await database.transaction('rw', database.setlists, database.syncKV, async () => {
+    const setlist = await database.setlists.get(setlistId);
+    if (!setlist || setlist.deletedAt !== null) return;
+    if ((setlist.startTime ?? undefined) === normalized) return;
+
+    await database.setlists.update(setlistId, {
+      startTime: normalized,
+      updatedAt: now,
+      localDirty: 1,
+    });
     await database.syncKV.put({
       key: 'hasUserEdited',
       value: serializeSyncKVValue<'hasUserEdited'>(true),
@@ -81,13 +115,19 @@ export async function duplicateSetlist(
           ...(item.titleSnapshot ? { titleSnapshot: item.titleSnapshot } : {}),
           ...(item.note ? { note: item.note } : {}),
         }
-      : { type: 'divider', id: crypto.randomUUID(), label: item.label },
+      : {
+          type: 'divider',
+          id: crypto.randomUUID(),
+          label: item.label,
+          ...(item.breakMinutes !== undefined ? { breakMinutes: item.breakMinutes } : {}),
+        },
   );
 
   const copy: Setlist = {
     id: crypto.randomUUID(),
     name: `${source.name} (Copy)`,
     items: clonedItems,
+    ...(source.startTime ? { startTime: source.startTime } : {}),
     localDirty: 1,
     updatedAt: now,
     deletedAt: null,
@@ -215,6 +255,53 @@ export async function updateSetlistDividerLabel(
 
     const nextItems = setlist.items.slice();
     nextItems[idx] = { ...existing, label: trimmed };
+
+    await database.setlists.update(setlistId, {
+      items: nextItems,
+      updatedAt: now,
+      localDirty: 1,
+    });
+    await database.syncKV.put({
+      key: 'hasUserEdited',
+      value: serializeSyncKVValue<'hasUserEdited'>(true),
+    });
+  });
+}
+
+export async function updateSetlistDividerBreakMinutes(
+  setlistId: string,
+  itemId: string,
+  breakMinutes: number | null,
+  database: WhipleashDB = defaultDb,
+): Promise<void> {
+  const valid =
+    breakMinutes === null ? undefined : normalizeSetlistBreakMinutes(breakMinutes);
+  // Store strictly positive break durations; 0 or null clears the optional break field
+  const normalized = valid !== undefined && valid > 0 ? valid : undefined;
+  const now = Date.now();
+
+  await database.transaction('rw', database.setlists, database.syncKV, async () => {
+    const setlist = await database.setlists.get(setlistId);
+    if (!setlist || setlist.deletedAt !== null) return;
+
+    const idx = setlist.items.findIndex(
+      (item) => item.id === itemId && item.type === 'divider',
+    );
+    if (idx === -1) return;
+
+    const existing = setlist.items[idx];
+    if (existing.type !== 'divider') return;
+    if ((existing.breakMinutes ?? undefined) === normalized) return;
+
+    const nextDivider: Extract<SetlistItem, { type: 'divider' }> = {
+      type: 'divider',
+      id: existing.id,
+      label: existing.label,
+      ...(normalized !== undefined ? { breakMinutes: normalized } : {}),
+    };
+
+    const nextItems = setlist.items.slice();
+    nextItems[idx] = nextDivider;
 
     await database.setlists.update(setlistId, {
       items: nextItems,

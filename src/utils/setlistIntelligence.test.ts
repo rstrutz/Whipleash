@@ -1,21 +1,35 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import 'fake-indexeddb/auto';
+import { WhipleashDB } from '../db';
+import {
+  reorderSetlistItems,
+  updateSetlistDividerBreakMinutes,
+  updateSetlistStartTime,
+} from '../db/mutations/setlists';
 import type { Setlist, Song } from '../db/schema';
 import {
   analyzeSetlist,
+  formatBreakDurationEnglish,
   formatMissingDurationEnglish,
   formatSetDurationEnglish,
   formatSongCountEnglish,
+  formatWallClockSeconds,
   parseDurationSeconds,
+  parseStartTimeMinutes,
+  planAutoTuningReorder,
 } from './setlistIntelligence';
 import {
   DEFAULT_SETLIST_EXPORT_CONFIG,
+  DEFAULT_SETLIST_EXPORT_FIELD_ORDER,
   MAX_SETLIST_EXPORT_OVERRIDE_SETLISTS,
   SETLIST_EXPORT_CONFIG_KEY,
   SETLIST_EXPORT_OVERRIDES_KEY,
+  getEffectiveSetlistFieldOrder,
   readAllSetlistExportOverrides,
   readSetlistExportConfig,
   readSetlistExportOverrides,
+  sanitizeSetlistFieldOrder,
   writeSetlistExportConfig,
   writeSetlistExportOverrides,
 } from './setlistExportPrefs';
@@ -409,5 +423,254 @@ describe('Phase 7 3-Profile Bluetooth Pedal Classifier & Screen Wake Lock', () =
     controller.release();
     expect(controller.getSnapshot().status).toBe('idle');
     expect(s2.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Phase 2.1-5 — Wall-Clock Stage Timelines, Auto-Tuning Grouping & Export Field Order', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('parses strict 24h HH:MM start times and formats midnight rollover cleanly', () => {
+    expect(parseStartTimeMinutes('00:00')).toBe(0);
+    expect(parseStartTimeMinutes('21:30')).toBe(1290);
+    expect(parseStartTimeMinutes('23:59')).toBe(1439);
+    expect(parseStartTimeMinutes('24:00')).toBeNull();
+    expect(parseStartTimeMinutes('9:00')).toBeNull();
+    expect(parseStartTimeMinutes('12:60')).toBeNull();
+    expect(parseStartTimeMinutes('')).toBeNull();
+
+    // 23:55 + 7 min (420s) -> 00:02
+    expect(formatWallClockSeconds(23 * 3600 + 55 * 60 + 420)).toBe('00:02');
+    expect(formatWallClockSeconds(23 * 3600 + 55 * 60 + 420, true)).toBe('~00:02');
+    expect(formatBreakDurationEnglish(15)).toBe('15 min break');
+    expect(formatBreakDurationEnglish(15, true)).toBe('15m break');
+  });
+
+  it('omits wall-clock timestamps when setlist.startTime is unset', () => {
+    const s1 = makeSong({ id: 's1', title: 'Track 1', metadata: { duration: '4:00' } });
+    const sl: Setlist = {
+      id: 'sl-untimed',
+      name: 'Untimed',
+      items: [
+        { type: 'divider', id: 'd1', label: 'Set 1' },
+        { type: 'song', id: 'i1', songId: 's1' },
+      ],
+      localDirty: 0,
+      updatedAt: 1000,
+      deletedAt: null,
+    };
+
+    const res = analyzeSetlist(sl, new Map([[s1.id, s1]]));
+    expect(res.startTime).toBeNull();
+    expect(res.endTimeLabel).toBeNull();
+    expect(res.isEndTimeEstimated).toBe(false);
+    expect(res.sectionByDividerId.get('d1')?.startTimeLabel).toBeUndefined();
+    expect(res.items[1].startTimeLabel).toBeUndefined();
+  });
+
+  it('computes wall-clock timelines with divider breaks, 3:30 ~ estimate propagation, and midnight rollover', () => {
+    const s1 = makeSong({ id: 's1', title: 'Late Opener', metadata: { duration: '4:00' } });
+    const s2 = makeSong({ id: 's2', title: 'Mystery Jam', metadata: {} }); // missing -> 3:30 fallback
+    const s3 = makeSong({ id: 's3', title: 'After Midnight', metadata: { duration: '5:00' } });
+    const s4 = makeSong({ id: 's4', title: 'Closer', metadata: { duration: '3:00' } });
+    const binned = makeSong({ id: 's-bin', title: 'Cut Track', deletedAt: 5000 });
+
+    const map = new Map<string, Song>([
+      [s1.id, s1],
+      [s2.id, s2],
+      [s3.id, s3],
+      [s4.id, s4],
+      [binned.id, binned],
+    ]);
+
+    const sl: Setlist = {
+      id: 'sl-midnight',
+      name: 'NYE Show',
+      startTime: '23:52',
+      items: [
+        { type: 'divider', id: 'd1', label: 'Set 1', breakMinutes: 10 }, // leading index-0 divider break ignored
+        { type: 'song', id: 'i1', songId: 's1' }, // 23:52 -> 23:56 (exact)
+        { type: 'song', id: 'i-bin', songId: 's-bin', titleSnapshot: 'Cut Track' }, // skipped
+        { type: 'song', id: 'i2', songId: 's2' }, // starts exact 23:56, missing dur +3:30 -> 23:59:30 (~00:00)
+        { type: 'divider', id: 'd2', label: 'Set 2', breakMinutes: 15 }, // +15m -> 00:14:30 (~00:15)
+        { type: 'song', id: 'i3', songId: 's3' }, // starts ~00:15, +5m -> 00:19:30 (~00:20)
+        { type: 'song', id: 'i4', songId: 's4' }, // starts ~00:20, +3m -> 00:22:30 (~00:23)
+      ],
+      localDirty: 0,
+      updatedAt: 1000,
+      deletedAt: null,
+    };
+
+    const res = analyzeSetlist(sl, map);
+    expect(res.startTime).toBe('23:52');
+    expect(res.totalBreakMinutes).toBe(15);
+    expect(res.endTimeLabel).toBe('~00:23');
+    expect(res.isEndTimeEstimated).toBe(true);
+
+    const byId = new Map(res.items.map((e) => [e.item.id, e]));
+    expect(byId.get('i1')?.startTimeLabel).toBe('23:52');
+    expect(byId.get('i1')?.isStartTimeEstimated).toBe(false);
+    expect(byId.get('i-bin')?.startTimeLabel).toBeUndefined();
+    expect(byId.get('i2')?.startTimeLabel).toBe('23:56');
+    expect(byId.get('i2')?.isStartTimeEstimated).toBe(false);
+    expect(byId.get('i3')?.startTimeLabel).toBe('~00:15');
+    expect(byId.get('i3')?.isStartTimeEstimated).toBe(true);
+    expect(byId.get('i4')?.startTimeLabel).toBe('~00:20');
+
+    const sec1 = res.sectionByDividerId.get('d1');
+    expect(sec1?.startTimeLabel).toBe('23:52');
+    expect(sec1?.endTimeLabel).toBe('~00:00');
+    expect(sec1?.hasPrecedingPlayableSongs).toBe(false);
+
+    const sec2 = res.sectionByDividerId.get('d2');
+    expect(sec2?.hasPrecedingPlayableSongs).toBe(true);
+    expect(sec2?.breakMinutes).toBe(15);
+    expect(sec2?.startTimeLabel).toBe('~00:15');
+    expect(sec2?.endTimeLabel).toBe('~00:23');
+  });
+
+  it('clusters matching normalized tunings within set divider boundaries, keeps opener first, pins blank/deleted to end, and restores via undo snapshot', async () => {
+    const sE1 = makeSong({ id: 'e1', title: 'E Opener', metadata: { tuning: 'E Std' } });
+    const sD1 = makeSong({ id: 'd1', title: 'Drop 1', metadata: { tuning: 'Drop D' } });
+    const sE2 = makeSong({ id: 'e2', title: 'E Followup', metadata: { tuning: 'e standard' } });
+    const sD2 = makeSong({ id: 'd2', title: 'Drop 2', metadata: { tuning: '  drop   d ' } });
+    const sEb1 = makeSong({ id: 'eb1', title: 'Eb Track', metadata: { tuning: 'Eb' } });
+    const sBlank = makeSong({ id: 'bl', title: 'Acoustic Interlude', metadata: {} });
+    const sBinned = makeSong({ id: 'bin', title: 'Binned Track', deletedAt: 2000 });
+
+    const map = new Map<string, Song>([
+      [sE1.id, sE1],
+      [sD1.id, sD1],
+      [sE2.id, sE2],
+      [sD2.id, sD2],
+      [sEb1.id, sEb1],
+      [sBlank.id, sBlank],
+      [sBinned.id, sBinned],
+    ]);
+
+    const sl: Setlist = {
+      id: 'sl-tune',
+      name: 'Club Show',
+      items: [
+        { type: 'divider', id: 'div-1', label: 'Set 1' },
+        { type: 'song', id: 'a1', songId: 'e1' },
+        { type: 'song', id: 'a2', songId: 'd1' },
+        { type: 'song', id: 'a-blank', songId: 'bl' },
+        { type: 'song', id: 'a3', songId: 'e2' },
+        { type: 'song', id: 'a-purged', songId: 'missing-id', titleSnapshot: 'Old Cover' },
+        { type: 'song', id: 'a4', songId: 'd2' },
+        { type: 'song', id: 'a-bin', songId: 'bin', titleSnapshot: 'Binned Track' },
+        { type: 'divider', id: 'div-2', label: 'Set 2' },
+        { type: 'song', id: 'b1', songId: 'eb1' },
+        { type: 'song', id: 'b2', songId: 'd1' },
+        { type: 'song', id: 'b3', songId: 'eb1' },
+      ],
+      localDirty: 0,
+      updatedAt: 1000,
+      deletedAt: null,
+    };
+
+    const plan = planAutoTuningReorder(sl, map);
+    // Set 1 before: e1 -> d1 (1), blank resets, e2 -> d2 (2) => 2 switches. After: [e1, e2, d1, d2, blank, purged, bin] => 1 switch.
+    // Set 2 before: eb1 -> d1 -> eb1 => 2 switches. After: [eb1, eb1, d1] => 1 switch.
+    expect(plan.canOptimize).toBe(true);
+    expect(plan.beforeSwitchCount).toBe(4);
+    expect(plan.afterSwitchCount).toBe(2);
+    expect(plan.switchesSaved).toBe(2);
+    expect(plan.proposedItemIds).toEqual([
+      'div-1',
+      'a1',
+      'a3',
+      'a2',
+      'a4',
+      'a-blank',
+      'a-purged',
+      'a-bin',
+      'div-2',
+      'b1',
+      'b3',
+      'b2',
+    ]);
+
+    // Running planner again on already-grouped setlist reports zero-savings no-op
+    const optimalSl: Setlist = { ...sl, items: plan.proposedItems };
+    const noopPlan = planAutoTuningReorder(optimalSl, map);
+    expect(noopPlan.canOptimize).toBe(false);
+    expect(noopPlan.switchesSaved).toBe(0);
+
+    // Commit + Undo snapshot round-trip via Dexie mutation
+    const testDb = new WhipleashDB(`test-tuning-undo-${Date.now()}`);
+    try {
+      await testDb.setlists.add(sl);
+      const priorIds = sl.items.map((i) => i.id);
+      await reorderSetlistItems(sl.id, plan.proposedItemIds, testDb);
+      const updated = await testDb.setlists.get(sl.id);
+      expect(updated?.items.map((i) => i.id)).toEqual(plan.proposedItemIds);
+      expect(updated?.localDirty).toBe(1);
+
+      // Undo restores exact prior order
+      await reorderSetlistItems(sl.id, priorIds, testDb);
+      const restored = await testDb.setlists.get(sl.id);
+      expect(restored?.items.map((i) => i.id)).toEqual(priorIds);
+
+      // Mutation helpers for startTime & divider breakMinutes
+      await updateSetlistStartTime(sl.id, '21:15', testDb);
+      await updateSetlistDividerBreakMinutes(sl.id, 'div-2', 20, testDb);
+      const timed = await testDb.setlists.get(sl.id);
+      expect(timed?.startTime).toBe('21:15');
+      const div2 = timed?.items.find((i) => i.id === 'div-2');
+      expect(div2?.type === 'divider' ? div2.breakMinutes : undefined).toBe(20);
+
+      await updateSetlistStartTime(sl.id, null, testDb);
+      await updateSetlistDividerBreakMinutes(sl.id, 'div-2', 0, testDb);
+      const cleared = await testDb.setlists.get(sl.id);
+      expect(cleared?.startTime).toBeUndefined();
+      const div2Cleared = cleared?.items.find((i) => i.id === 'div-2');
+      expect(div2Cleared?.type === 'divider' ? div2Cleared.breakMinutes : undefined).toBeUndefined();
+    } finally {
+      await testDb.delete();
+    }
+  });
+
+  it('persists custom fieldOrder & wallClockTimes in whipleash:setlistExportConfig and resets both on Reset defaults', () => {
+    expect(sanitizeSetlistFieldOrder(['tuning', 'tuning', 'invalid', 'key'])).toEqual([
+      'tuning',
+      'key',
+      ...DEFAULT_SETLIST_EXPORT_FIELD_ORDER.filter((k) => k !== 'tuning' && k !== 'key'),
+    ]);
+    expect(sanitizeSetlistFieldOrder([...DEFAULT_SETLIST_EXPORT_FIELD_ORDER])).toBeUndefined();
+
+    const customOrder = [
+      'tuning',
+      'key',
+      'artist',
+      'length',
+      'capo',
+      'bpm',
+      'timeSignature',
+      'startingNote',
+      'endingNote',
+      'instrument',
+      'notes',
+    ] as const;
+
+    writeSetlistExportConfig({
+      tuning: true,
+      wallClockTimes: false,
+      fieldOrder: [...customOrder],
+    });
+    const stored = readSetlistExportConfig();
+    expect(stored.tuning).toBe(true);
+    expect(stored.wallClockTimes).toBe(false);
+    expect(stored.fieldOrder).toEqual([...customOrder]);
+    expect(getEffectiveSetlistFieldOrder(stored)).toEqual([...customOrder]);
+
+    // Reset defaults clears both toggles and custom fieldOrder under the single existing key
+    writeSetlistExportConfig({ ...DEFAULT_SETLIST_EXPORT_CONFIG, fieldOrder: undefined });
+    const reset = readSetlistExportConfig();
+    expect(reset).toEqual(DEFAULT_SETLIST_EXPORT_CONFIG);
+    expect(reset.fieldOrder).toBeUndefined();
+    expect(getEffectiveSetlistFieldOrder(reset)).toEqual([...DEFAULT_SETLIST_EXPORT_FIELD_ORDER]);
   });
 });

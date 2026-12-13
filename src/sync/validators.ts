@@ -45,6 +45,9 @@ export {
 export const MAX_AUDIO_LOOP_LABEL_CHARS = 40;
 export const MIN_AUDIO_LOOP_DURATION_SEC = 0.25;
 export const MAX_SETLIST_NOTE_CHARS = 80;
+export const MAX_SETLIST_BREAK_MINUTES = 180;
+
+const SETLIST_START_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 const ALLOWED_FOLDER_ICON_SET = new Set<string>(ALLOWED_FOLDER_ICONS);
 const ALLOWED_FOLDER_COLOR_SET = new Set<string>(ALLOWED_FOLDER_COLORS);
@@ -112,6 +115,31 @@ export function normalizeFolderIcon(raw: unknown): AllowedFolderIcon {
 export function normalizeFolderColor(raw: unknown): FolderColorId | undefined {
   if (typeof raw === 'string' && ALLOWED_FOLDER_COLOR_SET.has(raw)) {
     return raw as FolderColorId;
+  }
+  return undefined;
+}
+
+/**
+ * Validates optional 24-hour HH:MM setlist start time (00:00-23:59); omits invalid values.
+ */
+export function normalizeSetlistStartTime(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return SETLIST_START_TIME_RE.test(trimmed) ? trimmed : undefined;
+}
+
+/**
+ * Validates optional divider break duration (integer 0-180 minutes); omits invalid values.
+ */
+export function normalizeSetlistBreakMinutes(raw: unknown): number | undefined {
+  if (
+    typeof raw === 'number' &&
+    Number.isFinite(raw) &&
+    Number.isInteger(raw) &&
+    raw >= 0 &&
+    raw <= MAX_SETLIST_BREAK_MINUTES
+  ) {
+    return raw;
   }
   return undefined;
 }
@@ -625,10 +653,12 @@ function validateSetlistItem(raw: unknown, filePath?: string): SetlistItem {
     if (typeof raw.label !== 'string') {
       throw new SyncValidationError('Divider setlist item missing string label.', filePath);
     }
+    const breakMinutes = normalizeSetlistBreakMinutes(raw.breakMinutes);
     return {
       type: 'divider',
       id: raw.id,
       label: raw.label.trim(),
+      ...(breakMinutes !== undefined ? { breakMinutes } : {}),
     };
   }
 
@@ -661,10 +691,13 @@ export function validateSetlistDTO(raw: unknown, filePath?: string): RemoteSetli
     throw new SyncValidationError('Setlist entry has invalid deletedAt.', filePath);
   }
 
+  const startTime = normalizeSetlistStartTime(raw.startTime);
+
   const dto: RemoteSetlistDTO = {
     id: raw.id,
     name: raw.name,
     items: raw.items.map((item) => validateSetlistItem(item, filePath)),
+    ...(startTime !== undefined ? { startTime } : {}),
     updatedAt: raw.updatedAt,
     deletedAt: raw.deletedAt,
   };
@@ -853,17 +886,22 @@ export function toRemoteSetlistDTO(setlist: Setlist | RemoteSetlistDTO): RemoteS
       }
       return out;
     }
+    const breakMinutes = normalizeSetlistBreakMinutes(item.breakMinutes);
     return {
       type: 'divider',
       id: item.id,
       label: item.label.trim(),
+      ...(breakMinutes !== undefined ? { breakMinutes } : {}),
     };
   });
+
+  const startTime = normalizeSetlistStartTime(setlist.startTime);
 
   const dto: RemoteSetlistDTO = {
     id: setlist.id,
     name: setlist.name,
     items,
+    ...(startTime !== undefined ? { startTime } : {}),
     updatedAt: setlist.updatedAt,
     deletedAt: setlist.deletedAt,
   };

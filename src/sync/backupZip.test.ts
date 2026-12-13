@@ -355,4 +355,56 @@ describe('Phase 3: Pure V2 Full .zip Backup Export & Dual-Mode Restore', () => {
       expect(inspected.reason).toBe('is-share-bundle');
     }
   });
+
+  it('preserves Setlist.startTime and divider breakMinutes across full backup export and Merge/Replace restore', async () => {
+    await sourceDb.setlists.add(
+      makeSetlist({
+        id: 'sl-timed',
+        name: 'Festival Stage',
+        startTime: '20:30',
+        items: [
+          { type: 'divider', id: 'div-1', label: 'Set 1' },
+          { type: 'divider', id: 'div-2', label: 'Set 2', breakMinutes: 20 },
+        ],
+      }),
+    );
+    // Same ID in target with different startTime -> Merge Restore must treat as differing & create (Restored) copy
+    await targetDb.setlists.add(
+      makeSetlist({
+        id: 'sl-timed',
+        name: 'Festival Stage',
+        startTime: '21:00',
+        items: [
+          { type: 'divider', id: 'div-1', label: 'Set 1' },
+          { type: 'divider', id: 'div-2', label: 'Set 2', breakMinutes: 20 },
+        ],
+        updatedAt: 5000,
+      }),
+    );
+
+    const built = await buildLocalBackupZip({ database: sourceDb });
+    const zipFile = new File(
+      [await built.zip.generateAsync({ type: 'arraybuffer' })],
+      'backup-timed.zip',
+      { type: 'application/zip' },
+    );
+    const inspected = await inspectBackupZip(zipFile);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+
+    const mergeRes = await restoreBackupZip(inspected.backup, {
+      mode: 'merge',
+      database: targetDb,
+    });
+    expect(mergeRes.createdCopies).toBe(1);
+
+    const allSetlists = await targetDb.setlists.toArray();
+    const restoredCopy = allSetlists.find((s) => s.name === 'Festival Stage (Restored)');
+    expect(restoredCopy?.startTime).toBe('20:30');
+    expect(restoredCopy?.items[1]).toMatchObject({
+      type: 'divider',
+      label: 'Set 2',
+      breakMinutes: 20,
+    });
+  });
 });

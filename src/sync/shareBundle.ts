@@ -844,6 +844,7 @@ export async function importShareBundle(
           type: 'divider',
           id: crypto.randomUUID(),
           label: item.label,
+          ...(item.breakMinutes !== undefined ? { breakMinutes: item.breakMinutes } : {}),
         };
       }
       const mappedSongId = songIdMap.get(item.songId) ?? item.songId;
@@ -860,6 +861,7 @@ export async function importShareBundle(
       id: newSetlistId,
       name: rawSetlist.name,
       items: remappedItems,
+      ...(rawSetlist.startTime ? { startTime: rawSetlist.startTime } : {}),
       localDirty: 1,
       updatedAt: now,
       deletedAt: null,

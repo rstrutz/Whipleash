@@ -567,11 +567,25 @@ export function AppShell({ children }: AppShellProps) {
             }}
           >
             <span className="truncate">{globalNotice.text}</span>
+            {globalNotice.action && (
+              <button
+                type="button"
+                data-testid={globalNotice.action.testId}
+                onClick={() => {
+                  const action = globalNotice.action;
+                  clearGlobalNotice();
+                  action?.onAction();
+                }}
+                className="min-h-[44px] shrink-0 select-none rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px]"
+              >
+                {globalNotice.action.label}
+              </button>
+            )}
             <button
               type="button"
               onClick={clearGlobalNotice}
               aria-label="Dismiss notification"
-              className="shrink-0 rounded-md p-0.5 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:h-6 md:w-6"
             >
               <X className="h-3.5 w-3.5" />
             </button>

@@ -610,6 +610,7 @@ function setlistsEqualIgnoringTimestamps(a: Setlist, b: RemoteSetlistDTO): boole
   return (
     aDto.name === b.name &&
     aDto.deletedAt === b.deletedAt &&
+    (aDto.startTime ?? undefined) === (b.startTime ?? undefined) &&
     canonicalStringify(aDto.items) === canonicalStringify(b.items)
   );
 }
@@ -742,7 +743,12 @@ export async function restoreBackupZip(
         items.map((item) => {
           const id = mintItemIds ? crypto.randomUUID() : item.id;
           if (item.type === 'divider') {
-            return { type: 'divider', id, label: item.label };
+            return {
+              type: 'divider',
+              id,
+              label: item.label,
+              ...(item.breakMinutes !== undefined ? { breakMinutes: item.breakMinutes } : {}),
+            };
           }
           const songId = songIdRemap.get(item.songId) ?? item.songId;
           return {

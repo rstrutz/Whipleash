@@ -42,6 +42,23 @@ export interface FolderIntakeRequest {
   scannedFingerprints?: string[];
 }
 
+export interface GlobalNoticeAction {
+  label: string;
+  onAction: () => void;
+  testId?: string;
+}
+
+export interface GlobalNotice {
+  kind: 'success' | 'error';
+  text: string;
+  action?: GlobalNoticeAction;
+}
+
+export interface ShowGlobalNoticeOptions {
+  durationMs?: number;
+  action?: GlobalNoticeAction;
+}
+
 export interface BulkImportRequest {
   initialTab?: 'list' | 'playlist' | 'files';
   defaultFolderId?: string | null;
@@ -107,8 +124,12 @@ interface OverlayContextValue {
   restoreFile: File | null;
   openRestoreFile: (file: File) => void;
   closeRestoreFile: () => void;
-  globalNotice: { kind: 'success' | 'error'; text: string } | null;
-  showGlobalNotice: (kind: 'success' | 'error', text: string) => void;
+  globalNotice: GlobalNotice | null;
+  showGlobalNotice: (
+    kind: 'success' | 'error',
+    text: string,
+    options?: ShowGlobalNoticeOptions,
+  ) => void;
   clearGlobalNotice: () => void;
 
   /** Layer 1 (LIFO): Modals, Bottom Sheets, Dropdowns, Popovers (including TagInput autocomplete). */
@@ -155,10 +176,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
   const [bulkImportRequest, setBulkImportRequest] = useState<BulkImportRequest | null>(null);
   const [singleIntakeUndo, setSingleIntakeUndo] = useState<SingleIntakeUndoSnapshot | null>(null);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
-  const [globalNotice, setGlobalNotice] = useState<{
-    kind: 'success' | 'error';
-    text: string;
-  } | null>(null);
+  const [globalNotice, setGlobalNotice] = useState<GlobalNotice | null>(null);
 
   const layer1StackRef = useRef<Layer1Entry[]>([]);
   const importPickerRef = useRef<((defaultFolderId?: string | null) => void) | null>(null);
@@ -402,16 +420,28 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     setGlobalNotice(null);
   }, []);
 
-  const showGlobalNotice = useCallback((kind: 'success' | 'error', text: string) => {
-    if (noticeTimerRef.current !== null) {
-      window.clearTimeout(noticeTimerRef.current);
-    }
-    setGlobalNotice({ kind, text });
-    noticeTimerRef.current = window.setTimeout(() => {
-      noticeTimerRef.current = null;
-      setGlobalNotice(null);
-    }, 4500);
-  }, []);
+  const showGlobalNotice = useCallback(
+    (
+      kind: 'success' | 'error',
+      text: string,
+      options?: ShowGlobalNoticeOptions,
+    ) => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+      setGlobalNotice({
+        kind,
+        text,
+        ...(options?.action ? { action: options.action } : {}),
+      });
+      const duration = options?.durationMs ?? 4500;
+      noticeTimerRef.current = window.setTimeout(() => {
+        noticeTimerRef.current = null;
+        setGlobalNotice(null);
+      }, duration);
+    },
+    [],
+  );
 
   useEffect(() => {
     return () => {

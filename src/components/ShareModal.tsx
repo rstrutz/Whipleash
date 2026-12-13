@@ -254,10 +254,11 @@ function ShareModalContent({
     target.kind === 'song' ? 'Share Song' : target.kind === 'folder' ? 'Share Folder' : 'Share Setlist';
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      title={preflight ? `${headingKind}: ${preflight.title}` : headingKind}
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        title={preflight ? `${headingKind}: ${preflight.title}` : headingKind}
       size="md"
       mobileSheet
       modalId="share-modal"
@@ -557,6 +558,7 @@ function ShareModalContent({
           </section>
         )}
       </div>
+      </Modal>
 
       {designerOpen && target.kind === 'setlist' && setlistShareData && (
         <SetlistPlainTextDesignerModal
@@ -565,7 +567,7 @@ function ShareModalContent({
           onClose={() => setDesignerOpen(false)}
         />
       )}
-    </Modal>
+    </>
   );
 }
 
