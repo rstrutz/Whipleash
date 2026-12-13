@@ -137,7 +137,7 @@ export function ShortcutsModal() {
           {activeTab === 'shortcuts'
             ? 'Single-key shortcuts pause automatically while typing in inputs, notes, or sliders. Esc never stops the Metronome.'
             : activeTab === 'storage'
-              ? 'Your songbook stays on this device unless you connect Dropbox or Google Drive.'
+              ? 'Your songbook stays on this device unless you connect your own cloud storage.'
               : 'Press ? anytime on desktop, or open Tools → Guide & Shortcuts on mobile.'}
         </p>
       }
@@ -179,44 +179,59 @@ export function ShortcutsModal() {
             <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-canvas">
               <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
-                  1. Build Modular Songs
+                  1. Build Modular Songs &amp; Import Faster
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                  Stack Lyrics (ChordPro), Chords, ASCII Tab, Interactive Scores (.gp / .mxl),
-                  PDFs, Audio tracks with Saved A–B Loops, YouTube references, and Notes. New
-                  elements insert at the top and auto-focus.
+                  Stack ChordPro Lyrics, Chord Charts, ASCII Tab, Interactive Scores (
+                  <code className="text-ink-primary">.gp</code>,{' '}
+                  <code className="text-ink-primary">.ptb</code>,{' '}
+                  <code className="text-ink-primary">.mxl</code>), PDFs, Backing Tracks with
+                  waveform scrubbing and Saved A-B Loops, Voice Memos, YouTube links, and Notes.
+                  Drop files onto any folder or song to group them automatically, or open{' '}
+                  <strong className="text-ink-primary">+ → Add multiple / Import files</strong> to
+                  paste song lists, import <code className="text-ink-primary">.csv</code> /{' '}
+                  <code className="text-ink-primary">.m3u</code> playlists, or scan a desktop
+                  folder.
                 </p>
               </div>
               <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
-                  2. Pop-Out &amp; Dual Split
+                  2. Organize, Resize &amp; Read Hands-Free
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                  Press <kbd className="font-mono text-accent">P</kbd> or tap{' '}
-                  <strong className="text-ink-primary">Pop Out</strong> on any element to pin it to
-                  the resizable Side Reader, compare two charts side-by-side in Dual Split, or swap
-                  panes without interrupting playback.
+                  Switch between List and Cover Grid views in the Library, color-code and drag
+                  folders into your order, and drag the bottom edge of tall song cards to resize
+                  them (double-click to reset). Press{' '}
+                  <kbd className="font-mono text-accent">P</kbd> for the Side Reader, compare two
+                  elements in Dual Split, expand straight to Fullscreen on desktop, and run
+                  calibrated Auto-Scroll.
                 </p>
               </div>
               <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
-                  3. Setlists, Stage Mode, Auto-Scroll &amp; Print
+                  3. Tuner, Metronome, Setlists &amp; Stage Mode
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                  Assemble gig setlists with live tuning-change alerts, tap{' '}
-                  <kbd className="font-mono text-accent">G</kbd> for read-only Stage Mode
-                  with keep-screen-awake, auto-scroll, and foot-pedal paging, or
-                  print B&amp;W Gig Sheets.
+                  Open the <strong className="text-ink-primary">Tools</strong> menu (or press{' '}
+                  <kbd className="font-mono text-accent">T</kbd>) for the Chromatic Tuner and
+                  standalone Metronome. Build setlists with wall-clock stage times and{' '}
+                  <strong className="text-ink-primary">Group by tuning</strong>, tap{' '}
+                  <kbd className="font-mono text-accent">G</kbd> for Stage Mode with
+                  keep-screen-awake and foot-pedal paging, or print Stage Floor and Compact Band
+                  sheets.
                 </p>
               </div>
               <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
-                  4. Share &amp; Back Up Anytime
+                  4. Share, Cloud Sync &amp; Backups
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                  Export individual songs, folders, or setlists as portable{' '}
-                  <code className="text-ink-primary">.whipleash.zip</code> bundles, drag-and-drop to
-                  import, or sync to your own Dropbox or Google Drive.
+                  Share songs, folders, or setlists as portable{' '}
+                  <code className="text-ink-primary">.whipleash.zip</code> bundles or customized
+                  plain text, sync with Dropbox, Google Drive, OneDrive, or self-hosted WebDAV / S3
+                  storage, auto-import new files from{' '}
+                  <code className="text-ink-primary">/Inbox/</code>, or export full{' '}
+                  <code className="text-ink-primary">.zip</code> backups anytime.
                 </p>
               </div>
             </div>
@@ -423,10 +438,17 @@ export function ShortcutsModal() {
                 </p>
                 <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
                   Optional cloud sync connects directly to your personal{' '}
-                  <strong className="text-ink-primary">Dropbox</strong> (folder{' '}
-                  <code className="text-ink-primary">/Apps/Whipleash/</code>) or{' '}
-                  <strong className="text-ink-primary">Google Drive</strong> (its own{' '}
-                  <code className="text-ink-primary">/Whipleash/</code> folder only).
+                  <strong className="text-ink-primary">Dropbox</strong> (
+                  <code className="text-ink-primary">/Apps/Whipleash/</code>),{' '}
+                  <strong className="text-ink-primary">Google Drive</strong> (
+                  <code className="text-ink-primary">/Whipleash/</code>),{' '}
+                  <strong className="text-ink-primary">OneDrive</strong> (
+                  <code className="text-ink-primary">/Apps/Whipleash/</code>), or your own{' '}
+                  <strong className="text-ink-primary">WebDAV</strong> /{' '}
+                  <strong className="text-ink-primary">S3</strong> storage. Dropbox, OneDrive, and
+                  WebDAV can also auto-import files dropped into{' '}
+                  <code className="text-ink-primary">/Inbox/</code>. Optional online Auto-Fill runs
+                  only when you tap it and sends only the song title and artist.
                 </p>
               </div>
 

@@ -236,8 +236,9 @@ export function BlockStack({
           {!readOnly && (
             <>
               <p className="mx-auto mt-1 max-w-sm text-xs text-ink-secondary">
-                Add Lyrics, Chords, ASCII Tabs, PDF sheet music, Practice Audio, Notes, YouTube links,
-                or attachments. New elements insert cleanly at the top of the stack.
+                Add lyrics, chord charts, ASCII tabs, scores (.gp, .ptb, .mxl), PDFs, backing
+                tracks, voice memos, YouTube links, or notes. You can also drop files or paste
+                charts right onto this song.
               </p>
               <button
                 type="button"

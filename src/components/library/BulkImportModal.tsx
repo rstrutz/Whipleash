@@ -562,14 +562,17 @@ function BulkImportModalContent({
       modalId="bulk-import-modal"
       testId="bulk-import-modal"
       footer={
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="min-w-0 flex-1 truncate text-[11px] text-ink-secondary tabular-nums">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <span
+            data-testid="bulk-import-footer-hint"
+            className="text-[11px] leading-snug text-ink-secondary tabular-nums sm:min-w-0 sm:flex-1 sm:truncate"
+          >
             {progressLabel ??
               (selectedCount > 0
                 ? `${selectedCount} ${selectedCount === 1 ? 'song' : 'songs'} ready · existing details are never overwritten`
                 : 'Nothing will be saved until you confirm')}
           </span>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center justify-end gap-2">
             {busyMode === 'lookup' ? (
               <button
                 type="button"

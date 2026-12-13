@@ -91,8 +91,8 @@ export function WelcomeModal() {
         <div data-testid="welcome-storage-disclosure" className="px-3.5 py-3">
           <h3 className="text-xs font-semibold text-ink-primary">Stored on This Device</h3>
           <p className="mt-1 text-pretty text-xs leading-relaxed text-ink-secondary">
-            No account required. Connect Dropbox or Google Drive, or export a{' '}
-            <code className="text-ink-primary">.zip</code> backup anytime in Settings.
+            No account required. Connect Dropbox, Google Drive, OneDrive, or your own storage, or
+            export a <code className="text-ink-primary">.zip</code> backup anytime in Settings.
           </p>
         </div>
       </div>

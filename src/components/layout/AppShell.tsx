@@ -677,8 +677,11 @@ export function AppShell({ children }: AppShellProps) {
           <div className="space-y-4">
             {/* Practice Tools Section */}
             <div data-testid="mobile-practice-tools-section" className="space-y-1.5">
-              <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                Practice Tools
+              <p
+                data-testid="mobile-tools-practice-heading"
+                className="px-1 text-xs font-medium text-ink-secondary"
+              >
+                Practice tools
               </p>
               <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-canvas">
                 <button
@@ -727,7 +730,10 @@ export function AppShell({ children }: AppShellProps) {
 
             {/* Workspace Utilities (Theme, Guide & Bin) */}
             <div className="space-y-1.5">
-              <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <p
+                data-testid="mobile-tools-workspace-heading"
+                className="px-1 text-xs font-medium text-ink-secondary"
+              >
                 Workspace
               </p>
               <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-canvas">
@@ -789,7 +795,7 @@ export function AppShell({ children }: AppShellProps) {
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-ink-primary">Bin</p>
                       <p className="text-[11px] text-ink-secondary">
-                        Recover deleted songs and folders (30-item cap)
+                        Recover deleted songs and folders
                       </p>
                     </div>
                   </div>

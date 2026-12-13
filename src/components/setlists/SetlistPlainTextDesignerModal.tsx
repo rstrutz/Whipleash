@@ -392,9 +392,11 @@ export function SetlistPlainTextDesignerModal({
       <div className="space-y-4">
         {/* Compact Top Live Plain-Text Preview (immediately visible above the fold on 375x812) */}
         <section className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] text-ink-secondary">
-            <span className="font-semibold uppercase tracking-wider">Live Preview</span>
-            <span className="font-mono tabular-nums">
+          <div className="flex items-center justify-between text-xs text-ink-secondary">
+            <span data-testid="designer-preview-heading" className="font-medium text-ink-secondary">
+              Live preview
+            </span>
+            <span className="font-mono text-[11px] tabular-nums">
               {previewText.split('\n').length} lines · {previewText.length} chars
             </span>
           </div>
@@ -410,7 +412,10 @@ export function SetlistPlainTextDesignerModal({
         <section className="space-y-3">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <p
+                data-testid="designer-setlist-heading"
+                className="text-xs font-medium text-ink-secondary"
+              >
                 Setlist
               </p>
               <button
@@ -422,7 +427,10 @@ export function SetlistPlainTextDesignerModal({
                 <span>Reset defaults</span>
               </button>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div
+              data-testid="designer-setlist-toggles-grid"
+              className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
+            >
               {SETLIST_TOGGLES.map((t) => {
                 const active = config[t.key];
                 return (
@@ -432,13 +440,13 @@ export function SetlistPlainTextDesignerModal({
                     data-testid={`designer-toggle-${t.key}`}
                     aria-pressed={active}
                     onClick={() => toggleSetlistOption(t.key)}
-                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-full px-3 py-1 text-xs ring-1 transition-colors md:min-h-[30px] md:min-w-0 md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] w-full select-none items-center justify-center rounded-full px-3 py-1 text-xs ring-1 transition-colors md:min-h-[30px] md:px-2.5 ${
                       active
                         ? 'bg-surface-2 font-semibold text-ink-primary ring-border-strong'
                         : 'bg-canvas font-medium text-ink-secondary ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
                     }`}
                   >
-                    {t.label}
+                    <span className="truncate">{t.label}</span>
                   </button>
                 );
               })}
@@ -448,8 +456,11 @@ export function SetlistPlainTextDesignerModal({
           {/* Single-Column Hairline-Divided Sortable Song Fields Rack */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                Song Fields
+              <p
+                data-testid="designer-song-fields-heading"
+                className="text-xs font-medium text-ink-secondary"
+              >
+                Song fields
               </p>
               <span className="text-[11px] text-ink-muted">Drag handles to reorder</span>
             </div>

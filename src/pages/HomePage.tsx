@@ -378,7 +378,8 @@ export function HomePage() {
                   </span>
                   <p className="text-sm font-medium text-ink-primary">No songs yet</p>
                   <p className="mt-1 max-w-xs text-pretty text-xs text-ink-secondary">
-                    Create your first song or drop a .whipleash bundle right onto this page.
+                    Create your first song, drop charts or audio onto a folder, or import a
+                    .whipleash bundle.
                   </p>
                   <button
                     type="button"

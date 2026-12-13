@@ -501,8 +501,8 @@ export function ShareTargetPage() {
             <div className="p-4">
               {filePlan && filePlan.groups.length > 0 ? (
                 <div className="space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    Shared Files ({incoming.files.length})
+                  <p className="text-xs font-medium text-ink-secondary">
+                    Shared files ({incoming.files.length})
                   </p>
                   <ul className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-canvas text-xs">
                     {filePlan.groups.flatMap((g) =>
@@ -524,7 +524,10 @@ export function ShareTargetPage() {
                 </div>
               ) : sanitizedTextRoute ? (
                 <div className="space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  <p
+                    data-testid="share-preview-heading"
+                    className="text-xs font-medium text-ink-secondary"
+                  >
                     Preview
                   </p>
                   <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg border border-border-subtle bg-canvas p-3 font-mono text-xs text-ink-primary">

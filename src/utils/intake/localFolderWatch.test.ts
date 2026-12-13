@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEVICE_LOCAL_DB_NAME,
   buildFileFingerprint,
   diffUnseenFolderFiles,
   isLocalFolderWatchSupported,
 } from './localFolderWatch';
 
 describe('localFolderWatch', () => {
+  it('uses normalized WhipleashDeviceLocal device-local store name', () => {
+    expect(DEVICE_LOCAL_DB_NAME).toBe('WhipleashDeviceLocal');
+  });
+
   it('hides local folder scanning on mobile or when showDirectoryPicker is absent', () => {
     expect(isLocalFolderWatchSupported(false)).toBe(false);
     expect(isLocalFolderWatchSupported(true)).toBe(false);

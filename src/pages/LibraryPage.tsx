@@ -684,7 +684,8 @@ export function LibraryPage() {
                         : 'No songs in this folder'}
                   </p>
                   <p className="mt-1 text-xs text-ink-secondary">
-                    Add a song with just a title and refine details later.
+                    Add a song with just a title, drop charts or audio here, or use + to import a
+                    song list.
                   </p>
                   <button
                     type="button"

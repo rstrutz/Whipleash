@@ -139,8 +139,8 @@ export function SetlistsPage() {
               </span>
               <p className="text-sm font-medium text-ink-primary">No setlists yet</p>
               <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                Create a setlist to arrange songs with set dividers and step through gigs using
-                Shift+← / Shift+→ shortcuts.
+                Create a setlist to arrange sets, track stage times, group songs by tuning, and step
+                through gigs.
               </p>
               <button
                 type="button"

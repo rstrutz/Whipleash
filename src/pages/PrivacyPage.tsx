@@ -63,8 +63,9 @@ export function PrivacyPage() {
             </h2>
             <p>
               Cloud sync is strictly optional. If you choose to connect a personal cloud storage
-              provider, your browser communicates directly with that provider&apos;s official API
-              over HTTPS using OAuth tokens stored solely in your browser.
+              provider or self-hosted server, your browser communicates directly with that
+              provider&apos;s official API or endpoint over HTTPS using tokens or credentials stored
+              solely on your device.
             </p>
 
             <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-1 p-4 text-xs leading-relaxed text-ink-secondary">
@@ -107,6 +108,32 @@ export function PrivacyPage() {
                   for advertising or AI/ML model training.
                 </p>
               </div>
+
+              <div className="border-t border-border-subtle pt-3">
+                <h3 className="font-semibold text-ink-primary">
+                  Microsoft OneDrive (Personal PKCE App Folder)
+                </h3>
+                <p className="mt-1">
+                  When connecting OneDrive, Whipleash uses OAuth 2.0 with PKCE scoped strictly to
+                  its dedicated App Folder (
+                  <code className="text-ink-primary">/Apps/Whipleash/</code>) on your personal
+                  Microsoft account. Whipleash can only read and write files inside that folder and
+                  cannot access unrelated files in your OneDrive.
+                </p>
+              </div>
+
+              <div className="border-t border-border-subtle pt-3">
+                <h3 className="font-semibold text-ink-primary">
+                  Self-Hosted WebDAV &amp; S3 / Cloudflare R2 Storage
+                </h3>
+                <p className="mt-1">
+                  If you configure a self-hosted WebDAV server (such as Nextcloud, ownCloud, or
+                  Synology) or an S3-compatible bucket (such as Cloudflare R2, AWS S3, or MinIO),
+                  your browser connects directly to the URL you enter. Server URLs, app passwords,
+                  and S3 access keys stay strictly on this device, are never sent to Whipleash, and
+                  are wiped immediately when you disconnect.
+                </p>
+              </div>
             </div>
           </section>
 
@@ -138,15 +165,16 @@ export function PrivacyPage() {
                 <Link to="/settings" className="text-accent underline underline-offset-2">
                   Settings
                 </Link>{' '}
-                and click <em>Disconnect</em> to revoke and clear active browser tokens. You can
-                also revoke Whipleash&apos;s app permission at any time from your Google Account
-                security settings or Dropbox Connected Apps page.
+                and click <em>Disconnect</em> to revoke and clear active browser tokens or saved
+                WebDAV / S3 credentials. You can also revoke Whipleash&apos;s app permission at any
+                time from your Dropbox Connected Apps, Google Account security settings, or
+                Microsoft Account permissions page.
               </li>
               <li>
                 <strong className="font-medium text-ink-primary">Delete cloud files:</strong> Delete
-                the <code className="text-ink-primary">/Whipleash/</code> folder in Google Drive or{' '}
-                <code className="text-ink-primary">/Apps/Whipleash/</code> in Dropbox directly from
-                your cloud provider.
+                the <code className="text-ink-primary">/Apps/Whipleash/</code> folder in Dropbox or
+                OneDrive, the <code className="text-ink-primary">/Whipleash/</code> folder in Google
+                Drive, or your configured folder/prefix on your WebDAV server or S3 bucket directly.
               </li>
               <li>
                 <strong className="font-medium text-ink-primary">Clear local device data:</strong>{' '}

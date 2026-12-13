@@ -8,13 +8,18 @@ import {
 describe('changelogParser (zero-dependency CHANGELOG.md parser)', () => {
   it('parses the real repository CHANGELOG.md accurately', () => {
     const releases = getAppChangelogReleases();
-    expect(releases.length).toBeGreaterThanOrEqual(3);
+    expect(releases.length).toBeGreaterThanOrEqual(4);
 
     const latest = releases[0];
-    expect(latest.version).toBe('2.0.2');
-    expect(latest.date).toBe('2026-12-08');
-    expect(latest.bullets.length).toBeGreaterThanOrEqual(4);
-    expect(latest.bullets[0]).toContain('Smart Auto-Scroll');
+    expect(latest.version).toBe('2.1.0');
+    expect(latest.date).toBe('2026-12-13');
+    expect(latest.bullets.length).toBeGreaterThanOrEqual(6);
+    expect(latest.bullets[0]).toContain('Library Cover Grid');
+
+    const v202 = releases.find((r) => r.version === '2.0.2');
+    expect(v202).toBeDefined();
+    expect(v202?.date).toBe('2026-12-08');
+    expect(v202?.bullets[0]).toContain('Smart Auto-Scroll');
 
     const v201 = releases.find((r) => r.version === '2.0.1');
     expect(v201).toBeDefined();
@@ -62,6 +67,7 @@ describe('changelogParser (zero-dependency CHANGELOG.md parser)', () => {
       /CHANGELOG\.md/i,
       /studio-grade|distraction-free|seamless|effortless|out of the box/i,
       /\bwhiplash\b/i,
+      /\b(?:ID3|oEmbed|bookmarklet|SigV4|CORS|MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker|injectManifest|share_target|PROPFIND|Zip64)\b/i,
       /—/,
     ]) {
       expect(allVisibleText).not.toMatch(banned);

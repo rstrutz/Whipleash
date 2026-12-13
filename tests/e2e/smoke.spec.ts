@@ -8,7 +8,7 @@ async function assertNoHorizontalOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-test.describe('Whipleash V2.0.2 Smoke Suite', () => {
+test.describe('Whipleash V2.1.0 Smoke Suite', () => {
   test('standalone /privacy and /terms routes render zero WelcomeModal and zero WhipleashDB', async ({
     page,
   }) => {
@@ -18,6 +18,9 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     await page.goto('/privacy');
     await expect(page.getByRole('heading', { name: 'Privacy Policy' })).toBeVisible();
     await expect(page.getByTestId('welcome-modal')).toHaveCount(0);
+    await expect(page.getByTestId('privacy-autofill-disclosure')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Microsoft OneDrive/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Self-Hosted WebDAV/i })).toBeVisible();
 
     const dbNamesOnPrivacy = await page.evaluate(async () => {
       if (typeof indexedDB.databases === 'function') {
@@ -126,7 +129,7 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     await expect(page.getByText('5 files')).toBeVisible();
 
     const footer = page.getByTestId('settings-legal-footer');
-    await expect(footer).toContainText('Whipleash v2.0.2');
+    await expect(footer).toContainText('Whipleash v2.1.0');
     await expect(footer).toContainText('AGPL-3.0');
     await expect(footer).toContainText('Source');
     await expect(footer).toContainText('Third-Party Notices');
@@ -250,18 +253,24 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     expect(reopenedFlag).toBeNull();
 
     // Expand update log -> parsed CHANGELOG.md releases render without dev jargon
+    await expect(updateToggle).toContainText('v2.1.0');
     await updateToggle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await updateToggle.click();
     await expect(updateToggle).toHaveAttribute('aria-expanded', 'true');
     const updateBody = page.getByTestId('home-update-log-body');
     await expect(updateBody).toBeVisible();
+    await expect(updateBody).toContainText('v2.1.0');
+    await expect(updateBody).toContainText('Library Cover Grid');
+    await expect(updateBody).toContainText('Chromatic Tuner');
     await expect(updateBody).toContainText('v2.0.2');
     await expect(updateBody).toContainText('Smart Auto-Scroll');
     await expect(updateBody).toContainText('v2.0.1');
     await expect(updateBody).toContainText('Public-Domain Sample Pack');
-    await expect(updateBody).toContainText('v2.0.0');
+    await expect(updateBody.getByRole('link', { name: 'View full changelog on GitHub' })).toBeVisible();
     const updateBodyText = await updateBody.innerText();
-    expect(updateBodyText).not.toMatch(/schemaVersion|Dexie|IndexedDB|sonivox\.sf2|CHANGELOG\.md|AudioCoordinator|PKCE/i);
+    expect(updateBodyText).not.toMatch(
+      /schemaVersion|Dexie|IndexedDB|sonivox\.sf2|CHANGELOG\.md|AudioCoordinator|PKCE|ID3|oEmbed|bookmarklet|SigV4|CORS|MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker|injectManifest|share_target|PROPFIND|Zip64/i,
+    );
     await assertNoHorizontalOverflow(page);
 
     // 2. Create song with Ending Note in NewSongModal -> verify live Transpose + atomic Bake persistence
@@ -342,11 +351,11 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
       await expect(page.getByTestId('stage-hud-mobile')).toBeVisible();
       await page.getByTestId('stage-mobile-autoscroll-btn').click();
       await expect(page.getByTestId('stage-mobile-autoscroll-rail')).toBeVisible();
-      // Step speed faster up to 2.0x for snappy deterministic advance
+      // Step speed faster up to 3.0x (10 steps above 1.0x in V2.1 0.25x–4.0x ladder) for snappy deterministic advance
       for (let i = 0; i < 10; i += 1) {
         await page.getByTestId('stage-mobile-autoscroll-faster').click();
       }
-      await expect(page.getByTestId('stage-mobile-autoscroll-speed')).toContainText('2.0x');
+      await expect(page.getByTestId('stage-mobile-autoscroll-speed')).toContainText('3.0x');
       await expect(page.getByTestId('stage-mobile-autoscroll-rail')).toHaveAttribute(
         'data-autoscroll-running',
         'true',
@@ -370,7 +379,7 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
       for (let i = 0; i < 10; i += 1) {
         await page.getByTestId('stage-autoscroll-faster').click();
       }
-      await expect(page.getByTestId('stage-autoscroll-speed')).toContainText('2.0x');
+      await expect(page.getByTestId('stage-autoscroll-speed')).toContainText('3.0x');
     }
 
     await assertNoHorizontalOverflow(page);
@@ -401,10 +410,13 @@ test.describe('Whipleash V2.0.2 Smoke Suite', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-stage-mode="false"]')).toBeVisible();
 
-    // 2. Pop-Out Auto-Scroll rail & BlockReaderState multiplier continuity across Dock -> Re-Pop-Out
+    // 2. Pop-Out Auto-Scroll rail: inherits persisted per-song 3.0x -> double-click resets to 1.0x -> step to 1.2x & verify continuity across Dock -> Re-Pop-Out
     await page.getByTestId('block-popout-btn-sample-block-ws-lyrics').click();
     await expect(page.getByTestId('popout-single-autoscroll-rail')).toBeVisible();
     await expect(page.getByTestId('popout-single-autoscroll-pace')).toContainText('Fit 3:45');
+    await expect(page.getByTestId('popout-single-autoscroll-speed')).toContainText('3.0x');
+    await page.getByTestId('popout-single-autoscroll-speed').dblclick();
+    await expect(page.getByTestId('popout-single-autoscroll-speed')).toContainText('1.0x');
     await page.getByTestId('popout-single-autoscroll-faster').click();
     await page.getByTestId('popout-single-autoscroll-faster').click();
     await expect(page.getByTestId('popout-single-autoscroll-speed')).toContainText('1.2x');

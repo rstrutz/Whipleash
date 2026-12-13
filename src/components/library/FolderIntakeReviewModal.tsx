@@ -185,14 +185,14 @@ function FolderIntakeReviewModalContent({
       modalId="folder-intake-review-modal"
       testId="folder-intake-review-modal"
       footer={
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-[11px] text-ink-secondary tabular-nums">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-[11px] leading-snug text-ink-secondary tabular-nums sm:min-w-0 sm:flex-1 sm:truncate">
             {progressLabel ??
               (plan.unsupportedFiles.length > 0
                 ? `Skipped ${plan.unsupportedFiles.length} unsupported ${plan.unsupportedFiles.length === 1 ? 'file' : 'files'}`
                 : 'Existing song details are never overwritten')}
           </span>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center justify-end gap-2">
             <button
               type="button"
               disabled={committing}

@@ -1,6 +1,6 @@
 import { classifyIntakeFile } from './filenameGrouping';
 
-const DEVICE_LOCAL_DB_NAME = 'WhipleashDeviceLocal';
+export const DEVICE_LOCAL_DB_NAME = 'WhipleashDeviceLocal';
 const DEVICE_LOCAL_STORE = 'kv';
 const LINKED_FOLDER_KEY = 'localFolderWatch';
 const MAX_WALK_DEPTH = 4;

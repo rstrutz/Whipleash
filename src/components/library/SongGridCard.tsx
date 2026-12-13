@@ -94,7 +94,8 @@ export function SongGridCard({
         ) : (
           <div
             data-testid="song-grid-spec-plate"
-            className="flex h-full w-full flex-col justify-between bg-inset p-3 text-left"
+            data-plate-kind={primarySpec ? 'spec' : 'monogram'}
+            className="flex h-full w-full flex-col justify-between bg-surface-2/45 p-3 text-left dark:bg-inset"
           >
             {/* Top-left subtle tinted folder glyph + optional status dot */}
             <div className="flex items-center justify-between gap-2">
@@ -121,35 +122,33 @@ export function SongGridCard({
               )}
             </div>
 
-            {/* Center musical spec or restrained title monogram */}
-            <div className="my-auto min-w-0 py-1">
-              {primarySpec ? (
-                <>
-                  <p className="truncate text-xl font-semibold tracking-tight text-ink-primary tabular-nums">
-                    {primarySpec}
+            {/* Center musical spec or centered matte monogram plate */}
+            {primarySpec ? (
+              <div className="my-auto min-w-0 py-1">
+                <p className="truncate text-xl font-semibold tracking-tight text-ink-primary tabular-nums">
+                  {primarySpec}
+                </p>
+                {secondarySpecLine && (
+                  <p className="mt-0.5 truncate text-[11px] font-medium text-ink-secondary tabular-nums">
+                    {secondarySpecLine}
                   </p>
-                  {secondarySpecLine && (
-                    <p className="mt-0.5 truncate text-[11px] font-medium text-ink-secondary tabular-nums">
-                      {secondarySpecLine}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <>
-                  <p className="truncate text-xl font-semibold tracking-tight text-ink-secondary">
-                    {buildTitleMonogram(song.title)}
+                )}
+              </div>
+            ) : (
+              <div className="my-auto flex min-w-0 flex-col items-center justify-center py-1 text-center">
+                <p className="max-w-full truncate text-xl font-semibold tracking-tight text-ink-secondary">
+                  {buildTitleMonogram(song.title)}
+                </p>
+                {secondarySpecLine && (
+                  <p className="mt-1 max-w-full truncate text-[11px] font-medium text-ink-muted tabular-nums">
+                    {secondarySpecLine}
                   </p>
-                  {secondarySpecLine && (
-                    <p className="mt-0.5 truncate text-[11px] font-medium text-ink-muted tabular-nums">
-                      {secondarySpecLine}
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             {/* Quiet bottom baseline */}
-            <div className="flex items-center justify-between gap-1 text-[11px] text-ink-muted tabular-nums">
+            <div className="flex min-h-[16px] items-center justify-between gap-1 text-[11px] text-ink-muted tabular-nums">
               <span className="truncate">{meta.duration ?? ''}</span>
             </div>
           </div>

@@ -46,19 +46,40 @@ const STYLE_CONFIG_TS_FILES = new Set([
 const G20_JARGON_CASE_INSENSITIVE_REGEX =
   /\bIndexedDB\b|manifest\.json|mediaMeta\.json|\bpurged stubs\b|\borphan files\b|\bremoval tombstones\b|\bZero-Server\b|\bEnglish-only\b|\bWake Lock\b|\bNo Wake API\b|7-layer Esc|<= 30 KB|≤ 30 KB|\bdrive\.file\b|\bcanonically\b/i;
 const G20_JARGON_ACRONYM_REGEX = /\b(?:BYOC|AGPL|PWA|OAuth)\b/;
+const G20_V21_PLUMBING_REGEX =
+  /\b(?:ID3|oEmbed|bookmarklet|SigV4|CORS|injectManifest|share_target|PROPFIND|Zip64)\b/i;
+const G20_V21_WEBAPI_PLUMBING_REGEX =
+  /\b(?:MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker)\b/i;
 const G20_JARGON_ALLOWLIST = new Set([
   'src/pages/PrivacyPage.tsx',
   'src/pages/TermsPage.tsx',
   'src/sync/providers/dropbox.ts',
   'src/sync/providers/googleDrive.ts',
+  'src/sync/providers/onedrive.ts',
+  'src/sync/providers/webdav.ts',
+  'src/sync/providers/s3.ts',
 ]);
-const G21_COPY_SLOP_REGEX = /(?:—|Copied!)/;
+const G21_COPY_SLOP_REGEX = /(?:—|Copied!|\bwhiplash\b)/i;
 const G21_COPY_SLOP_ALLOWLIST = new Set([
   'src/components/setlists/SetlistPrintSheet.tsx',
 ]);
 const CHANGELOG_JARGON_CASE_INSENSITIVE_REGEX =
-  /schemaVersion|\bDexie\b|\bMediaBlobRecord\b|\bMediaMeta\b|\bSyncKV\b|\bsessionStorage\b|\bUnknownSongBlock\b|@coderline\/alphatab|\balphaTab\b|Bravura\.woff2|sonivox\.sf2|\bAudioCoordinator\b|\bpurgedAt\b|\bWCAG\b|og-banner\.png|demo\.gif|\bBlockReaderState\b|\bWelcomeModal\b|youtube-nocookie\.com|@media print|pointer:\s*coarse|CHANGELOG\.md|studio-grade|distraction-free|seamless|effortless|out of the box|\bwhiplash\b/i;
+  /schemaVersion|\bDexie\b|\bMediaBlobRecord\b|\bMediaMeta\b|\bSyncKV\b|\bsessionStorage\b|\bUnknownSongBlock\b|@coderline\/alphatab|\balphaTab\b|Bravura\.woff2|sonivox\.sf2|\bAudioCoordinator\b|\bpurgedAt\b|\bWCAG\b|og-banner\.png|demo\.gif|\bBlockReaderState\b|\bWelcomeModal\b|youtube-nocookie\.com|@media print|pointer:\s*coarse|CHANGELOG\.md|studio-grade|distraction-free|seamless|effortless|out of the box|\bwhiplash\b|\b(?:ID3|oEmbed|bookmarklet|SigV4|CORS|MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker|injectManifest|share_target|PROPFIND|Zip64)\b/i;
 const CHANGELOG_JARGON_CASE_SENSITIVE_REGEX = /\b(?:WAL|PKCE|rAF)\b/;
+
+/**
+ * Strips legitimate TypeScript Web API code references (e.g. `new MediaRecorder(...)`,
+ * `useRef<MediaRecorder | null>`, `window.showDirectoryPicker`) while preserving JSX text
+ * and quoted string literals so user-visible plumbing leaks are strictly caught.
+ */
+function stripTsWebApiCodeRefs(line) {
+  return line
+    .replace(/\b(?:new|typeof|instanceof)\s+(?:MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker)\b/g, ' ')
+    .replace(/<[^"'<>]*\b(?:MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker)\b[^"'<>]*>/g, ' ')
+    .replace(/:\s*(?:MediaRecorder|OfflineAudioContext)\b/g, ' ')
+    .replace(/\b(?:MediaRecorder|OfflineAudioContext)\s*\.\s*(?:prototype|isTypeSupported)\b/g, ' ')
+    .replace(/(?:window|globalThis|\w+)\s*\.\s*(?:OfflineAudioContext|webkitOfflineAudioContext|showDirectoryPicker|showSaveFilePicker)\b/g, ' ');
+}
 
 function walkSourceFiles(dir) {
   const results = [];
@@ -350,13 +371,25 @@ function main() {
           }
         }
 
-        // G20: Block dev/storage/spec/license jargon in user-visible UI strings
+        // G20: Block dev/storage/spec/license/plumbing jargon in user-visible UI strings
         if (!G20_JARGON_ALLOWLIST.has(relPath) && !/^\s*import\b/.test(line)) {
           const visibleLine = line.replace(/\bdata-testid\s*=\s*["'][^"']*["']/g, '');
           const g20CiMatch = visibleLine.match(G20_JARGON_CASE_INSENSITIVE_REGEX);
           if (g20CiMatch) {
             violations.push(
               `${relPath}:${lineNo}: [G20] Dev/storage/spec jargon "${g20CiMatch[0]}" is forbidden in user-visible UI copy.`,
+            );
+          }
+          const g20V21Match = visibleLine.match(G20_V21_PLUMBING_REGEX);
+          if (g20V21Match) {
+            violations.push(
+              `${relPath}:${lineNo}: [G20] V2.1 plumbing term "${g20V21Match[0]}" is forbidden in user-visible UI copy.`,
+            );
+          }
+          const g20WebApiMatch = stripTsWebApiCodeRefs(visibleLine).match(G20_V21_WEBAPI_PLUMBING_REGEX);
+          if (g20WebApiMatch) {
+            violations.push(
+              `${relPath}:${lineNo}: [G20] V2.1 browser API term "${g20WebApiMatch[0]}" is forbidden in user-visible UI copy.`,
             );
           }
           const g20AcronymMatch = visibleLine.match(G20_JARGON_ACRONYM_REGEX);
