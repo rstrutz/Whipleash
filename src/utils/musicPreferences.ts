@@ -4,14 +4,31 @@ export const CHORD_NOTATION_KEY = 'whipleash:chordNotation';
 export const TEXT_SCALE_KEY = 'whipleash:textScale';
 export const SCORE_SCALE_KEY = 'whipleash:scoreScale';
 export const SCORE_VIEW_MODE_KEY = 'whipleash:scoreViewMode';
+export const DEFAULT_INSTRUMENT_KEY = 'whipleash:defaultInstrument';
 
 export type TextScale = 'sm' | 'md' | 'lg' | 'xl';
 export type ScoreViewMode = 'tab' | 'tab-and-standard' | 'standard';
+export type DefaultInstrument = 'none' | 'guitar' | 'bass' | 'drums' | 'vocals' | 'piano';
+
+export const DEFAULT_INSTRUMENT_OPTIONS: ReadonlyArray<{
+  value: DefaultInstrument;
+  label: string;
+}> = [
+  { value: 'none', label: 'None' },
+  { value: 'guitar', label: 'Guitar' },
+  { value: 'bass', label: 'Bass' },
+  { value: 'drums', label: 'Drums' },
+  { value: 'vocals', label: 'Vocals' },
+  { value: 'piano', label: 'Piano' },
+] as const;
+
+const DEFAULT_INSTRUMENT_SET = new Set<string>(DEFAULT_INSTRUMENT_OPTIONS.map((o) => o.value));
 
 export const TEXT_SCALES: readonly TextScale[] = ['sm', 'md', 'lg', 'xl'] as const;
 export const SCORE_SCALE_MIN = 0.65;
 export const SCORE_SCALE_MAX = 1.4;
 export const SCORE_SCALE_STEPS = [0.65, 0.75, 0.85, 1.0, 1.15, 1.25, 1.4] as const;
+export const PDF_ZOOM_STEPS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 export const TEXT_SCALE_CLASSES: Record<
   TextScale,
@@ -122,4 +139,29 @@ export function writeScoreViewMode(mode: ScoreViewMode): void {
   } catch {
     // Ignore storage errors
   }
+}
+
+export function readDefaultInstrument(): DefaultInstrument {
+  if (typeof window === 'undefined') return 'none';
+  try {
+    const raw = window.localStorage.getItem(DEFAULT_INSTRUMENT_KEY);
+    if (raw && DEFAULT_INSTRUMENT_SET.has(raw)) {
+      return raw as DefaultInstrument;
+    }
+    return 'none';
+  } catch {
+    return 'none';
+  }
+}
+
+export function writeDefaultInstrument(instrument: DefaultInstrument): DefaultInstrument {
+  const safe: DefaultInstrument = DEFAULT_INSTRUMENT_SET.has(instrument) ? instrument : 'none';
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(DEFAULT_INSTRUMENT_KEY, safe);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return safe;
 }

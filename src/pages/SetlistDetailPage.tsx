@@ -1,10 +1,13 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import {
   ArrowLeft,
   ArrowLeftRight,
+  ArrowUpDown,
+  Check,
+  ClipboardPaste,
   Clock,
   Copy,
   GripVertical,
@@ -19,6 +22,7 @@ import {
   Share2,
   Trash2,
   Tv,
+  X,
 } from 'lucide-react';
 import { useSetlist, useSongsByIds } from '../db/hooks';
 import type { SetlistItem, Song } from '../db/schema';
@@ -28,6 +32,7 @@ import {
   removeSetlistItem,
   reorderSetlistItems,
   restoreSongFromBin,
+  updateSetlistStartTime,
 } from '../db/mutations';
 import { useOverlay } from '../context/OverlayContext';
 import { useIsDesktop } from '../hooks/useMediaQuery';
@@ -38,10 +43,13 @@ import {
   formatMissingDurationEnglish,
   formatSetDurationEnglish,
   formatSongCountEnglish,
+  planAutoTuningReorder,
 } from '../utils/setlistIntelligence';
 import { wakeLockController } from '../utils/wakeLock';
 import { ShareModal } from '../components/ShareModal';
 import { AddSongsToSetlistModal } from '../components/setlists/AddSongsToSetlistModal';
+import { GroupByTuningModal } from '../components/setlists/GroupByTuningModal';
+import { PasteSetlistModal } from '../components/setlists/PasteSetlistModal';
 import { DeleteSetlistModal, SetlistModal } from '../components/setlists/SetlistModal';
 import {
   SetlistPrintSheet,
@@ -71,6 +79,11 @@ export function SetlistDetailPage() {
   const referencedSongsMap = useSongsByIds(referencedSongIds);
 
   const [addSongsOpen, setAddSongsOpen] = useState(false);
+  const [pasteSetlistOpen, setPasteSetlistOpen] = useState(false);
+  const [groupByTuningOpen, setGroupByTuningOpen] = useState(false);
+  const [applyingTuningOrder, setApplyingTuningOrder] = useState(false);
+  const [editingStartTime, setEditingStartTime] = useState(false);
+  const [startTimeDraft, setStartTimeDraft] = useState('');
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -110,6 +123,11 @@ export function SetlistDetailPage() {
 
   const analysis = useMemo(
     () => (optimisticSetlist ? analyzeSetlist(optimisticSetlist, songLookup) : null),
+    [optimisticSetlist, songLookup],
+  );
+
+  const tuningPlan = useMemo(
+    () => (optimisticSetlist ? planAutoTuningReorder(optimisticSetlist, songLookup) : null),
     [optimisticSetlist, songLookup],
   );
 
@@ -176,6 +194,68 @@ export function SetlistDetailPage() {
       }
     } catch (err) {
       setPageError(formatUserError(err, 'Failed to restore song from Bin.'));
+    }
+  };
+
+  const handleOpenStartTimeEditor = () => {
+    setStartTimeDraft(setlist.startTime ?? '21:00');
+    setEditingStartTime(true);
+  };
+
+  const handleSaveStartTime = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setPageError(null);
+    try {
+      const trimmed = startTimeDraft.trim();
+      await updateSetlistStartTime(setlist.id, trimmed || null);
+      setEditingStartTime(false);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to update start time.'));
+    }
+  };
+
+  const handleClearStartTime = async () => {
+    setPageError(null);
+    try {
+      await updateSetlistStartTime(setlist.id, null);
+      setEditingStartTime(false);
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to clear start time.'));
+    }
+  };
+
+  const handleConfirmGroupByTuning = async () => {
+    if (!tuningPlan || !tuningPlan.canOptimize || applyingTuningOrder) return;
+    setApplyingTuningOrder(true);
+    setPageError(null);
+    const priorItemIds = setlist.items.map((i) => i.id);
+    const beforeCount = tuningPlan.beforeSwitchCount;
+    const afterCount = tuningPlan.afterSwitchCount;
+    try {
+      await reorderSetlistItems(setlist.id, tuningPlan.proposedItemIds);
+      setGroupByTuningOpen(false);
+      showGlobalNotice(
+        'success',
+        `Grouped by tuning (${beforeCount} → ${afterCount} changes)`,
+        {
+          durationMs: 5000,
+          action: {
+            label: 'Undo',
+            testId: 'tuning-reorder-undo-btn',
+            onAction: () => {
+              void reorderSetlistItems(setlist.id, priorItemIds)
+                .then(() => showGlobalNotice('success', 'Restored previous setlist order.'))
+                .catch((err) =>
+                  setPageError(formatUserError(err, 'Failed to restore previous order.')),
+                );
+            },
+          },
+        },
+      );
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to group songs by tuning.'));
+    } finally {
+      setApplyingTuningOrder(false);
     }
   };
 
@@ -250,10 +330,21 @@ export function SetlistDetailPage() {
         ]
       : []),
     {
+      id: 'group-by-tuning',
+      label: 'Group by tuning',
+      description: tuningPlan?.canOptimize
+        ? `Saves ${tuningPlan.switchesSaved} ${tuningPlan.switchesSaved === 1 ? 'switch' : 'switches'}`
+        : 'Already minimal',
+      icon: <ArrowUpDown className="h-3.5 w-3.5 text-ink-secondary" />,
+      disabled: !tuningPlan?.canOptimize,
+      separatorBefore: !isDesktop,
+      onSelect: () => setGroupByTuningOpen(true),
+      testId: 'setlist-group-by-tuning-btn',
+    },
+    {
       id: 'duplicate-setlist',
       label: 'Duplicate Setlist',
       icon: <Copy className="h-3.5 w-3.5 text-ink-secondary" />,
-      separatorBefore: !isDesktop,
       onSelect: () => void handleDuplicate(),
       testId: 'setlist-duplicate-btn',
     },
@@ -290,7 +381,97 @@ export function SetlistDetailPage() {
       onSelect: () => void handleAddDivider(),
       testId: 'setlist-mobile-add-divider',
     },
+    {
+      id: 'mobile-paste-setlist',
+      label: 'Paste setlist',
+      icon: <ClipboardPaste className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => setPasteSetlistOpen(true),
+      testId: 'setlist-mobile-paste-setlist',
+    },
   ];
+
+  const startTimeWindowLabel = analysis.startTime
+    ? analysis.endTimeLabel
+      ? `${analysis.startTime}–${analysis.endTimeLabel}`
+      : analysis.startTime
+    : null;
+
+  const renderStartTimeControl = () => {
+    if (editingStartTime) {
+      return (
+        <form
+          onSubmit={(e) => void handleSaveStartTime(e)}
+          data-testid="setlist-start-time-form"
+          className="inline-flex flex-wrap items-center gap-1"
+        >
+          <input
+            type="time"
+            step={60}
+            autoFocus
+            value={startTimeDraft}
+            onChange={(e) => setStartTimeDraft(e.target.value)}
+            onBlur={(e) => {
+              if (e.currentTarget.dataset.escapeBlur === 'true') {
+                setEditingStartTime(false);
+              }
+            }}
+            aria-label="Setlist start time"
+            data-testid="setlist-start-time-input"
+            className="min-h-[44px] rounded-md border border-border-subtle bg-canvas px-2 py-1 font-mono text-xs text-ink-primary tabular-nums focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[28px] md:py-0.5"
+          />
+          <button
+            type="submit"
+            data-testid="setlist-start-time-save"
+            aria-label="Save start time"
+            className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1 rounded-md border border-border-strong bg-surface-2 px-2.5 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+          >
+            <Check className="h-3.5 w-3.5" />
+            <span>Save</span>
+          </button>
+          {setlist.startTime && (
+            <button
+              type="button"
+              data-testid="setlist-start-time-clear"
+              onClick={() => void handleClearStartTime()}
+              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px] md:min-w-0"
+            >
+              Clear
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setEditingStartTime(false)}
+            aria-label="Cancel start time edit"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </form>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        data-testid="setlist-start-time-btn"
+        onClick={handleOpenStartTimeEditor}
+        title={
+          analysis.isEndTimeEstimated
+            ? 'Estimated time (missing song duration assumes 3:30)'
+            : startTimeWindowLabel
+              ? 'Edit setlist start time'
+              : 'Set stage start time'
+        }
+        className={`inline-flex min-h-[44px] select-none items-center gap-1 rounded-md border px-2 text-xs tabular-nums transition-colors md:min-h-[28px] ${
+          startTimeWindowLabel
+            ? 'border-border-subtle bg-canvas font-mono font-medium text-ink-primary hover:border-border-strong hover:bg-surface-2'
+            : 'border-border-subtle/80 bg-canvas font-medium text-ink-secondary hover:border-border-strong hover:bg-surface-2 hover:text-ink-primary'
+        }`}
+      >
+        <span>{startTimeWindowLabel ?? 'Start time'}</span>
+      </button>
+    );
+  };
 
   return (
     <div className="print-flow-root flex h-full w-full flex-col overflow-hidden bg-canvas">
@@ -469,6 +650,15 @@ export function SetlistDetailPage() {
                 >
                   <span>Add Divider</span>
                 </button>
+
+                <button
+                  type="button"
+                  data-testid="setlist-paste-btn"
+                  onClick={() => setPasteSetlistOpen(true)}
+                  className="inline-flex h-8 items-center rounded-md bg-canvas px-3 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                >
+                  <span>Paste setlist</span>
+                </button>
               </div>
 
               {/* Desktop Setlist Intelligence Summary */}
@@ -488,6 +678,8 @@ export function SetlistDetailPage() {
                     </span>
                   </>
                 )}
+                <span aria-hidden="true" className="text-ink-muted">·</span>
+                {renderStartTimeControl()}
                 {analysis.totalMissingDurationCount > 0 && (
                   <>
                     <span aria-hidden="true" className="text-ink-muted">·</span>
@@ -516,20 +708,26 @@ export function SetlistDetailPage() {
           )}
 
           {/* Compact Mobile Intelligence Strip */}
-          {!isDesktop && analysis.totalPlayableCount > 0 && (
+          {!isDesktop && (orderedItems.length > 0 || Boolean(setlist.startTime)) && (
             <div
               data-testid="setlist-intelligence-summary"
               className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-ink-secondary tabular-nums"
             >
-              <span className="font-semibold text-ink-primary">
-                {formatSongCountEnglish(analysis.totalPlayableCount)}
-              </span>
+              {analysis.totalPlayableCount > 0 && (
+                <span className="font-semibold text-ink-primary">
+                  {formatSongCountEnglish(analysis.totalPlayableCount)}
+                </span>
+              )}
               {analysis.totalKnownDurationSeconds > 0 && (
                 <>
                   <span aria-hidden="true" className="text-ink-muted">·</span>
                   <span>{formatSetDurationEnglish(analysis.totalKnownDurationSeconds)}</span>
                 </>
               )}
+              {analysis.totalPlayableCount > 0 && (
+                <span aria-hidden="true" className="text-ink-muted">·</span>
+              )}
+              {renderStartTimeControl()}
               {analysis.totalMissingDurationCount > 0 && (
                 <span data-testid="setlist-missing-duration-badge" className="text-ink-muted">
                   ({formatMissingDurationEnglish(analysis.totalMissingDurationCount)})
@@ -589,6 +787,14 @@ export function SetlistDetailPage() {
                 >
                   <span>Add Divider</span>
                 </button>
+                <button
+                  type="button"
+                  data-testid="setlist-empty-paste-btn"
+                  onClick={() => setPasteSetlistOpen(true)}
+                  className="inline-flex min-h-[44px] items-center rounded-md bg-canvas px-3.5 py-1.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary md:min-h-[36px]"
+                >
+                  <span>Paste setlist</span>
+                </button>
               </div>
             </div>
           ) : (
@@ -626,6 +832,9 @@ export function SetlistDetailPage() {
                           song={entry.song}
                           songStatus={entry.status}
                           songNumber={entry.songNumber}
+                          startTimeLabel={entry.startTimeLabel}
+                          isStartTimeEstimated={entry.isStartTimeEstimated}
+                          hasTimeline={analysis.startTime !== null}
                           sectionSummary={
                             item.type === 'divider'
                               ? analysis.sectionByDividerId.get(item.id)
@@ -671,6 +880,15 @@ export function SetlistDetailPage() {
         />
       )}
 
+      {pasteSetlistOpen && (
+        <PasteSetlistModal
+          open
+          setlist={setlist}
+          onClose={() => setPasteSetlistOpen(false)}
+          onCommitted={(summary) => showGlobalNotice('success', summary)}
+        />
+      )}
+
       {editOpen && (
         <SetlistModal open setlist={setlist} onClose={() => setEditOpen(false)} />
       )}
@@ -688,6 +906,17 @@ export function SetlistDetailPage() {
           open
           target={{ kind: 'setlist', setlistId: setlist.id }}
           onClose={() => setShareOpen(false)}
+        />
+      )}
+
+      {groupByTuningOpen && tuningPlan && (
+        <GroupByTuningModal
+          open
+          plan={tuningPlan}
+          songLookup={songLookup}
+          applying={applyingTuningOrder}
+          onConfirm={() => void handleConfirmGroupByTuning()}
+          onClose={() => setGroupByTuningOpen(false)}
         />
       )}
     </div>

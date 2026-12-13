@@ -1,4 +1,31 @@
 export type AudioChannel = 'media' | 'click';
+export type AudioSessionType = 'playback' | 'play-and-record';
+export type MicCaptureErrorCode = 'denied' | 'unavailable' | 'cancelled' | 'failed';
+
+export const INSTRUMENT_MIC_CONSTRAINTS: MediaStreamConstraints = {
+  audio: {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+  },
+  video: false,
+};
+
+export class MicCaptureError extends Error {
+  readonly code: MicCaptureErrorCode;
+
+  constructor(code: MicCaptureErrorCode, message: string) {
+    super(message);
+    this.name = 'MicCaptureError';
+    this.code = code;
+  }
+}
+
+export interface MicCaptureHandle {
+  readonly id: string;
+  readonly stream: MediaStream;
+  release: () => void;
+}
 
 type ExtendedAudioContextCtor = typeof AudioContext;
 
@@ -10,27 +37,72 @@ function getAudioContextCtor(): ExtendedAudioContextCtor | null {
   return window.AudioContext ?? w.webkitAudioContext ?? null;
 }
 
-/**
- * Synchronously switches iOS 17+ WebKit's AudioSession to `'playback'` so Web Audio
- * (alphaTab, Metronome) and media playback remain audible when the hardware
- * Ring/Silent switch is on Silent. Safely no-ops on browsers without `navigator.audioSession`.
- */
-export function ensurePlaybackAudioSession(): boolean {
+export function setAudioSessionType(type: AudioSessionType): boolean {
   if (typeof navigator === 'undefined') return false;
   try {
     const nav = navigator as Navigator & {
       audioSession?: { type?: string };
     };
     if (nav.audioSession && 'type' in nav.audioSession) {
-      if (nav.audioSession.type !== 'playback') {
-        nav.audioSession.type = 'playback';
+      if (nav.audioSession.type !== type) {
+        nav.audioSession.type = type;
       }
-      return nav.audioSession.type === 'playback';
+      return nav.audioSession.type === type;
     }
   } catch {
     // Ignore unsupported or read-only audioSession implementations
   }
   return false;
+}
+
+/**
+ * Synchronously switches iOS 17+ WebKit's AudioSession to `'playback'` so Web Audio
+ * (alphaTab, Metronome) and media playback remain audible when the hardware
+ * Ring/Silent switch is on Silent. Safely no-ops on browsers without `navigator.audioSession`.
+ */
+export function ensurePlaybackAudioSession(): boolean {
+  return setAudioSessionType('playback');
+}
+
+/**
+ * Synchronously switches iOS 17+ WebKit's AudioSession to `'play-and-record'`
+ * before opening a microphone stream (Tuner / Voice Memo Capture).
+ */
+export function ensurePlayAndRecordAudioSession(): boolean {
+  return setAudioSessionType('play-and-record');
+}
+
+function stopMediaStreamTracks(stream: MediaStream | null | undefined): void {
+  if (!stream) return;
+  try {
+    for (const track of stream.getTracks()) {
+      try {
+        track.stop();
+      } catch {
+        // Ignore track teardown errors
+      }
+    }
+  } catch {
+    // Ignore getTracks errors on closed streams
+  }
+}
+
+function classifyMicCaptureError(err: unknown): MicCaptureError {
+  if (err instanceof MicCaptureError) return err;
+  const name =
+    typeof err === 'object' && err !== null && 'name' in err
+      ? String((err as { name?: unknown }).name ?? '')
+      : '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+    return new MicCaptureError(
+      'denied',
+      'Microphone access is blocked. Allow microphone access in your browser settings.',
+    );
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'NotReadableError') {
+    return new MicCaptureError('unavailable', 'No microphone was found on this device.');
+  }
+  return new MicCaptureError('failed', 'Could not start microphone capture.');
 }
 
 /**
@@ -197,13 +269,19 @@ export function resolveSpacePlaybackAction(input: SpaceResolverInput): SpaceReso
   return { action: 'noop', targetId: null, step: 5 };
 }
 
+interface ActiveMicClaim {
+  id: string;
+  token: symbol;
+  onForceStop: () => void;
+  stream: MediaStream | null;
+}
+
 /**
- * Module-level 2-channel audio coordinator ('media' vs 'click'):
+ * Module-level 2-channel + exclusive-mic audio coordinator ('media', 'click', mic):
  * - Enforces single active playback per channel so Practice Audio & alphaTab
  *   never overlap on 'media', while Metronome runs independently on 'click'.
- * - Exposes `toggle(id)` / `toggleActive(channel)` / `pause(id)` so the 5-step `Space`
- *   resolver can control any registered media or click player (including Stage 2 lazy init)
- *   by raw `block.id` without reaching into player internals.
+ * - Coordinates mutually exclusive microphone capture (Chromatic Tuner vs Voice Memo)
+ *   with iOS `navigator.audioSession.type` `'play-and-record'` <-> `'playback'` handoff.
  * - Song-to-song switches call `pauseChannel('media')` / `pauseMedia()`.
  * - Leaving SongPage, account resets, and destructive restores call `stopAll()`.
  */
@@ -214,6 +292,7 @@ class AudioCoordinator {
     media: null,
     click: null,
   };
+  private activeMic: ActiveMicClaim | null = null;
 
   private emit(event: AudioChannelEvent): void {
     for (const listener of this.listeners) {
@@ -289,10 +368,125 @@ class AudioCoordinator {
     return this.toggle(activeId);
   }
 
-  notifyPlay(id: string): void {
+  isMicCaptureActive(): boolean {
+    return this.activeMic !== null;
+  }
+
+  getActiveMicOwnerId(): string | null {
+    return this.activeMic?.id ?? null;
+  }
+
+  /**
+   * Restores `'playback'` audioSession unless an active mic capture requires `'play-and-record'`.
+   */
+  syncAudioSessionForPlayback(): void {
+    if (this.activeMic !== null) {
+      ensurePlayAndRecordAudioSession();
+    } else {
+      ensurePlaybackAudioSession();
+    }
+  }
+
+  /**
+   * Mutually exclusive microphone claim shared by Chromatic Tuner and Voice Memo Capture.
+   * Synchronously pauses `'media'`, tears down any prior mic owner, and switches iOS
+   * `navigator.audioSession.type` to `'play-and-record'` before awaiting `getUserMedia`
+   * so iOS Safari's user-gesture activation stays intact.
+   */
+  async claimMicCapture(
+    id: string,
+    onForceStop: () => void,
+  ): Promise<MicCaptureHandle> {
+    const prevMic = this.activeMic;
+    if (prevMic) {
+      this.activeMic = null;
+      stopMediaStreamTracks(prevMic.stream);
+      try {
+        prevMic.onForceStop();
+      } catch {
+        // Ignore teardown errors from superseded mic owner
+      }
+    }
+
+    this.pauseChannel('media');
+    ensurePlayAndRecordAudioSession();
+
+    const mediaDevices =
+      typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    if (!mediaDevices || typeof mediaDevices.getUserMedia !== 'function') {
+      ensurePlaybackAudioSession();
+      throw new MicCaptureError('unavailable', 'No microphone was found on this device.');
+    }
+
+    const token = Symbol(id);
+    const claim: ActiveMicClaim = {
+      id,
+      token,
+      onForceStop,
+      stream: null,
+    };
+    this.activeMic = claim;
+
+    let stream: MediaStream;
+    try {
+      stream = await mediaDevices.getUserMedia(INSTRUMENT_MIC_CONSTRAINTS);
+    } catch (err) {
+      if (this.activeMic?.token === token) {
+        this.activeMic = null;
+        ensurePlaybackAudioSession();
+      }
+      throw classifyMicCaptureError(err);
+    }
+
+    if (this.activeMic?.token !== token) {
+      stopMediaStreamTracks(stream);
+      if (this.activeMic === null) {
+        ensurePlaybackAudioSession();
+      }
+      throw new MicCaptureError('cancelled', 'Microphone capture was cancelled.');
+    }
+
+    claim.stream = stream;
+    let released = false;
+
+    const release = () => {
+      if (released) return;
+      released = true;
+      stopMediaStreamTracks(stream);
+      if (this.activeMic?.token === token) {
+        this.activeMic = null;
+        ensurePlaybackAudioSession();
+      }
+    };
+
+    return { id, stream, release };
+  }
+
+  releaseMicCapture(id?: string): void {
+    const current = this.activeMic;
+    if (!current) return;
+    if (id !== undefined && current.id !== id) return;
+    this.activeMic = null;
+    stopMediaStreamTracks(current.stream);
+    try {
+      current.onForceStop();
+    } catch {
+      // Ignore owner teardown errors
+    }
     ensurePlaybackAudioSession();
+  }
+
+  notifyPlay(id: string): void {
     const entry = this.players.get(id);
-    if (!entry) return;
+    if (!entry) {
+      this.syncAudioSessionForPlayback();
+      return;
+    }
+
+    if (entry.channel === 'media' && this.activeMic !== null) {
+      this.releaseMicCapture();
+    }
+    this.syncAudioSessionForPlayback();
 
     this.activeByChannel[entry.channel] = id;
     for (const [playerId, player] of this.players.entries()) {
@@ -353,6 +547,7 @@ class AudioCoordinator {
   stopAll(): void {
     this.pauseChannel('media');
     this.pauseChannel('click');
+    this.releaseMicCapture();
   }
 }
 

@@ -6,6 +6,7 @@ import { updateSongBlock } from '../../db/mutations';
 import { audioCoordinator } from '../../utils/audioCoordinator';
 import { formatSecondsClock, parseYouTubeUrl } from '../../utils/youtube';
 import { formatUserError } from '../../utils/errors';
+import { fetchYouTubeMetadata } from '../../utils/intake/onlineAutoFill';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 
 interface YouTubeBlockProps {
@@ -30,6 +31,7 @@ export function YouTubeBlock({
   const inputRef = useRef<HTMLInputElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const pausedMediaOnceRef = useRef(false);
+  const metaAbortRef = useRef<AbortController | null>(null);
   const [isEditing, setIsEditing] = useState<boolean>(!readOnly && (defaultEdit || !parsed));
   const [urlDraft, setUrlDraft] = useState(savedUrl);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -61,6 +63,12 @@ export function YouTubeBlock({
     window.addEventListener('blur', onWindowBlur);
     return () => window.removeEventListener('blur', onWindowBlur);
   }, [isEditing, parsed, isOnline, pauseMediaOnce]);
+
+  useEffect(() => {
+    return () => {
+      metaAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     setUrlDraft(block.url.trim());
@@ -98,6 +106,22 @@ export function YouTubeBlock({
         startSeconds: candidate.startSeconds > 0 ? candidate.startSeconds : undefined,
       });
       setIsEditing(false);
+
+      // Best-effort online video title lookup when block title is blank
+      if (isOnline && !block.title.trim()) {
+        metaAbortRef.current?.abort();
+        const controller = new AbortController();
+        metaAbortRef.current = controller;
+        void fetchYouTubeMetadata(trimmed, { signal: controller.signal })
+          .then((meta) => {
+            if (!meta || controller.signal.aborted) return;
+            const titleLabel = meta.authorName
+              ? `${meta.title} (${meta.authorName})`
+              : meta.title;
+            return updateSongBlock(song.id, block.id, { title: titleLabel });
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       setErrorMsg(formatUserError(err, 'Failed to save YouTube URL.'));
     } finally {

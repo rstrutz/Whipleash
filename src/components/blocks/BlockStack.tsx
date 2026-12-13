@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { GripVertical, Layers, Plus, Undo2, X } from 'lucide-react';
 import type { Song, SongBlock } from '../../db/schema';
 import { deleteSongBlock, insertSongBlockAt, reorderSongBlocks } from '../../db/mutations';
+import { useMusicPrefs } from '../../context/MusicPrefsContext';
 import { useSongAudioPool } from '../../context/SongAudioPoolContext';
+import { useCardHeights } from '../../hooks/useCardHeights';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { useOptimisticSortable } from '../../hooks/useOptimisticSortable';
 import type { BlockReaderState } from '../../types/readerState';
 import { formatUserError } from '../../utils/errors';
+import { buildFindOnlineLinks } from '../../utils/intake/findOnlineLinks';
 import { getElementDisplayTitle, getElementMeta } from '../../config/elementMeta';
 import { ElementRenderer } from '../song/ElementRenderer';
 import { SortableBlockCard } from './SortableBlockCard';
@@ -19,6 +23,7 @@ interface PendingUndoSnapshot {
   block: SongBlock;
   index: number;
   label: string;
+  previousHeight?: number;
 }
 
 interface BlockStackProps {
@@ -30,6 +35,7 @@ interface BlockStackProps {
   poppedOutBlockIds: Set<string>;
   getPopOutPaneLabel: (blockId: string) => string | null;
   onPopOut: (blockId: string) => void;
+  onOpenFullscreen: (blockId: string) => void;
   onFocusPoppedOut: (blockId: string) => void;
   onDockBlock: (blockId: string) => void;
   onInteractBlock: (blockId: string) => void;
@@ -52,6 +58,7 @@ export function BlockStack({
   poppedOutBlockIds,
   getPopOutPaneLabel,
   onPopOut,
+  onOpenFullscreen,
   onFocusPoppedOut,
   onDockBlock,
   onInteractBlock,
@@ -65,6 +72,9 @@ export function BlockStack({
   onRequestAddElement,
 }: BlockStackProps) {
   const { disposeChannel } = useSongAudioPool();
+  const { defaultInstrument } = useMusicPrefs();
+  const isOnline = useOnlineStatus();
+  const { getHeight, previewHeight, commitHeight, resetHeight } = useCardHeights();
   const [localError, setLocalError] = useState<string | null>(null);
   const [pendingUndo, setPendingUndo] = useState<PendingUndoSnapshot | null>(null);
   const undoTimerRef = useRef<number | null>(null);
@@ -118,15 +128,20 @@ export function BlockStack({
     clearUndoTimer();
 
     try {
+      const previousHeight = getHeight(blockId);
       // Collapse/update Pop-Out state cleanly before removal
       onBlockDeleted(target);
       await deleteSongBlock(song.id, blockId);
+      if (previousHeight !== undefined) {
+        resetHeight(blockId);
+      }
 
       const snapshot: PendingUndoSnapshot = {
         songId: song.id,
         block: target,
         index,
         label: getElementDisplayTitle(target),
+        previousHeight,
       };
       setPendingUndo(snapshot);
       undoTimerRef.current = window.setTimeout(() => {
@@ -149,6 +164,9 @@ export function BlockStack({
     setLocalError(null);
     try {
       await insertSongBlockAt(snap.songId, snap.block, snap.index);
+      if (snap.previousHeight !== undefined) {
+        commitHeight(snap.block.id, snap.previousHeight);
+      }
     } catch (err) {
       setLocalError(formatUserError(err, 'Failed to restore element.'));
     }
@@ -164,6 +182,16 @@ export function BlockStack({
   };
 
   const visibleError = localError || actionError;
+  const findOnlineLinks = useMemo(() => {
+    if (readOnly || !isOnline || orderedBlocks.length > 0 || !song.title.trim()) {
+      return [];
+    }
+    return buildFindOnlineLinks({
+      title: song.title,
+      artist: song.metadata.artist,
+      defaultInstrument,
+    });
+  }, [readOnly, isOnline, orderedBlocks.length, song.title, song.metadata.artist, defaultInstrument]);
 
   return (
     <section
@@ -208,8 +236,9 @@ export function BlockStack({
           {!readOnly && (
             <>
               <p className="mx-auto mt-1 max-w-sm text-xs text-ink-secondary">
-                Add Lyrics, Chords, ASCII Tabs, PDF sheet music, Practice Audio, Notes, YouTube links,
-                or attachments. New elements insert cleanly at the top of the stack.
+                Add lyrics, chord charts, ASCII tabs, scores (.gp, .ptb, .mxl), PDFs, backing
+                tracks, voice memos, YouTube links, or notes. You can also drop files or paste
+                charts right onto this song.
               </p>
               <button
                 type="button"
@@ -220,6 +249,33 @@ export function BlockStack({
                 <Plus className="h-4 w-4 stroke-[2.5]" />
                 <span>Add Element</span>
               </button>
+
+              {findOnlineLinks.length > 0 && (
+                <div
+                  data-testid="find-online-launcher"
+                  className="no-print mx-auto mt-5 flex max-w-md flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-border-subtle pt-4 text-xs text-ink-secondary"
+                >
+                  <span className="text-ink-muted">Find online:</span>
+                  {findOnlineLinks.map((link, idx) => (
+                    <span key={link.id} className="inline-flex items-center gap-2">
+                      {idx > 0 && (
+                        <span aria-hidden="true" className="text-ink-muted">
+                          ·
+                        </span>
+                      )}
+                      <a
+                        href={link.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`find-online-${link.id}`}
+                        className="inline-flex min-h-[44px] items-center font-medium text-accent underline-offset-2 transition-colors hover:underline md:min-h-[24px]"
+                      >
+                        {link.label}
+                      </a>
+                    </span>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -249,19 +305,25 @@ export function BlockStack({
                     popOutPaneLabel={getPopOutPaneLabel(block.id)}
                     isDesktop={isDesktop}
                     readOnly={readOnly}
+                    customHeight={getHeight(block.id)}
+                    onPreviewHeight={previewHeight}
+                    onCommitHeight={commitHeight}
+                    onResetHeight={resetHeight}
                     onToggleCollapse={toggleCollapsed}
                     onDelete={(id) => void handleDeleteBlock(id)}
                     onPopOut={onPopOut}
+                    onOpenFullscreen={onOpenFullscreen}
                     onFocusPoppedOut={onFocusPoppedOut}
                     onDockBlock={onDockBlock}
                     onInteract={onInteractBlock}
-                    renderBody={(headerSlotEl) => (
+                    renderBody={(headerSlotEl, customHeightActive) => (
                       <ElementRenderer
                         song={song}
                         block={block}
                         mode="inline"
                         defaultEdit={!readOnly && isNew}
                         readOnly={readOnly}
+                        customHeightActive={customHeightActive}
                         headerSlotEl={headerSlotEl}
                         initialReaderState={getReaderState(block.id)}
                         onReaderStateChange={(patch) => updateReaderState(block.id, patch)}

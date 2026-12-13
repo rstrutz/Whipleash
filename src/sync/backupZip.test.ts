@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WhipleashDB } from '../db';
 import type { Folder, Setlist, Song } from '../db/schema';
@@ -128,18 +129,20 @@ describe('Phase 3: Pure V2 Full .zip Backup Export & Dual-Mode Restore', () => {
     expect(built.setlistCount).toBe(1); // live only (deleted setlist excluded!)
     expect(built.mediaCount).toBe(3); // cover + pdf + audio (orphan excluded!)
 
-    expect(built.zip.file('manifest.json')).not.toBeNull();
-    expect(built.zip.file('meta/mediaMeta.json')).not.toBeNull();
-    expect(built.zip.file('songs/s-purged.json')).toBeNull();
-    expect(built.zip.file('media/m-orphan.wav')).toBeNull();
+    const parsedZip = await JSZip.loadAsync(await built.blob.arrayBuffer());
+    expect(parsedZip.file('manifest.json')).not.toBeNull();
+    expect(parsedZip.file('meta/mediaMeta.json')).not.toBeNull();
+    expect(parsedZip.file('songs/s-purged.json')).toBeNull();
+    expect(parsedZip.file('media/m-orphan.wav')).toBeNull();
 
     // Verify skipLargeAudio omits audio while retaining cover + pdf
     const builtNoAudio = await buildLocalBackupZip({ database: sourceDb, skipLargeAudio: true });
     expect(builtNoAudio.manifest.includesAudio).toBe(false);
     expect(builtNoAudio.mediaCount).toBe(2);
-    expect(builtNoAudio.zip.file('media/m-audio.mp3')).toBeNull();
-    expect(builtNoAudio.zip.file('media/m-pdf.pdf')).not.toBeNull();
-    expect(builtNoAudio.zip.file('media/m-cover.jpg')).not.toBeNull();
+    const parsedNoAudio = await JSZip.loadAsync(await builtNoAudio.blob.arrayBuffer());
+    expect(parsedNoAudio.file('media/m-audio.mp3')).toBeNull();
+    expect(parsedNoAudio.file('media/m-pdf.pdf')).not.toBeNull();
+    expect(parsedNoAudio.file('media/m-cover.jpg')).not.toBeNull();
   });
 
   it('performs non-destructive Merge Restore: skips identical records and creates "(Restored)" copies for differing same-ID Folders, Songs, AND Setlists', async () => {
@@ -181,7 +184,7 @@ describe('Phase 3: Pure V2 Full .zip Backup Export & Dual-Mode Restore', () => {
 
     const built = await buildLocalBackupZip({ database: sourceDb });
     const zipFile = new File(
-      [await built.zip.generateAsync({ type: 'arraybuffer' })],
+      [await built.blob.arrayBuffer()],
       'backup.zip',
       { type: 'application/zip' },
     );
@@ -245,7 +248,7 @@ describe('Phase 3: Pure V2 Full .zip Backup Export & Dual-Mode Restore', () => {
 
       const built = await buildLocalBackupZip({ database: sourceDb });
       const zipFile = new File(
-        [await built.zip.generateAsync({ type: 'arraybuffer' })],
+        [await built.blob.arrayBuffer()],
         'backup.zip',
         { type: 'application/zip' },
       );
@@ -344,7 +347,7 @@ describe('Phase 3: Pure V2 Full .zip Backup Export & Dual-Mode Restore', () => {
       { skipAudio: false, database: sourceDb },
     );
     const shareFile = new File(
-      [await shareBuilt.zip.generateAsync({ type: 'arraybuffer' })],
+      [await shareBuilt.blob.arrayBuffer()],
       shareBuilt.fileName,
       { type: 'application/zip' },
     );
@@ -354,5 +357,57 @@ describe('Phase 3: Pure V2 Full .zip Backup Export & Dual-Mode Restore', () => {
     if (!inspected.ok) {
       expect(inspected.reason).toBe('is-share-bundle');
     }
+  });
+
+  it('preserves Setlist.startTime and divider breakMinutes across full backup export and Merge/Replace restore', async () => {
+    await sourceDb.setlists.add(
+      makeSetlist({
+        id: 'sl-timed',
+        name: 'Festival Stage',
+        startTime: '20:30',
+        items: [
+          { type: 'divider', id: 'div-1', label: 'Set 1' },
+          { type: 'divider', id: 'div-2', label: 'Set 2', breakMinutes: 20 },
+        ],
+      }),
+    );
+    // Same ID in target with different startTime -> Merge Restore must treat as differing & create (Restored) copy
+    await targetDb.setlists.add(
+      makeSetlist({
+        id: 'sl-timed',
+        name: 'Festival Stage',
+        startTime: '21:00',
+        items: [
+          { type: 'divider', id: 'div-1', label: 'Set 1' },
+          { type: 'divider', id: 'div-2', label: 'Set 2', breakMinutes: 20 },
+        ],
+        updatedAt: 5000,
+      }),
+    );
+
+    const built = await buildLocalBackupZip({ database: sourceDb });
+    const zipFile = new File(
+      [await built.blob.arrayBuffer()],
+      'backup-timed.zip',
+      { type: 'application/zip' },
+    );
+    const inspected = await inspectBackupZip(zipFile);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+
+    const mergeRes = await restoreBackupZip(inspected.backup, {
+      mode: 'merge',
+      database: targetDb,
+    });
+    expect(mergeRes.createdCopies).toBe(1);
+
+    const allSetlists = await targetDb.setlists.toArray();
+    const restoredCopy = allSetlists.find((s) => s.name === 'Festival Stage (Restored)');
+    expect(restoredCopy?.startTime).toBe('20:30');
+    expect(restoredCopy?.items[1]).toMatchObject({
+      type: 'divider',
+      label: 'Set 2',
+      breakMinutes: 20,
+    });
   });
 });

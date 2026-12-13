@@ -41,6 +41,7 @@ interface ElementRendererProps {
   mode: 'inline' | 'popout';
   defaultEdit?: boolean;
   readOnly?: boolean;
+  customHeightActive?: boolean;
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
@@ -56,6 +57,7 @@ export function ElementRenderer({
   mode,
   defaultEdit = false,
   readOnly = false,
+  customHeightActive = false,
   headerSlotEl = null,
   initialReaderState,
   onReaderStateChange,
@@ -120,6 +122,7 @@ export function ElementRenderer({
           block={block}
           mode={mode}
           readOnly={readOnly}
+          customHeightActive={customHeightActive}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}
@@ -130,6 +133,8 @@ export function ElementRenderer({
         <PdfBlock
           block={block}
           mode={mode}
+          readOnly={readOnly}
+          customHeightActive={customHeightActive}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}
@@ -148,6 +153,12 @@ export function ElementRenderer({
         />
       );
     case 'file':
-      return <FileBlock block={block} headerSlotEl={headerSlotEl} />;
+      return (
+        <FileBlock
+          block={block}
+          customHeightActive={customHeightActive}
+          headerSlotEl={headerSlotEl}
+        />
+      );
   }
 }

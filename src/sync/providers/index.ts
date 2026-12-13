@@ -8,40 +8,112 @@ import {
   preloadGoogleGsiIfOnline,
   primeGoogleClientIdCache,
 } from './googleDrive';
-import type { SyncProvider, SyncProviderId } from './types';
+import { getEnvOneDriveClientId, OneDriveSyncProvider } from './onedrive';
+import {
+  DEFAULT_S3_PREFIX,
+  DEFAULT_S3_REGION,
+  S3SyncProvider,
+  testS3Connection,
+  type S3ConfigInput,
+} from './s3';
+import {
+  PROVIDER_LABELS,
+  type SyncProvider,
+  type SyncProviderId,
+} from './types';
+import {
+  DEFAULT_WEBDAV_BASE_FOLDER,
+  testWebDavConnection,
+  WebDavSyncProvider,
+  type WebDavConfigInput,
+} from './webdav';
 
 export * from './types';
 export {
+  DEFAULT_S3_PREFIX,
+  DEFAULT_S3_REGION,
+  DEFAULT_WEBDAV_BASE_FOLDER,
   DropboxSyncProvider,
   getEnvDropboxAppKey,
-  GoogleDriveSyncProvider,
   getEnvGoogleClientId,
+  getEnvOneDriveClientId,
+  GoogleDriveSyncProvider,
   loadGoogleGsiScript,
+  OneDriveSyncProvider,
   preloadGoogleGsiIfOnline,
+  S3SyncProvider,
+  testS3Connection,
+  testWebDavConnection,
+  WebDavSyncProvider,
+  type S3ConfigInput,
+  type WebDavConfigInput,
 };
 
 export const dropboxProvider = new DropboxSyncProvider();
 export const googleDriveProvider = new GoogleDriveSyncProvider();
+export const oneDriveProvider = new OneDriveSyncProvider();
+export const webDavProvider = new WebDavSyncProvider();
+export const s3Provider = new S3SyncProvider();
 
 export function getSyncProvider(id: SyncProviderId): SyncProvider {
-  return id === 'dropbox' ? dropboxProvider : googleDriveProvider;
+  switch (id) {
+    case 'dropbox':
+      return dropboxProvider;
+    case 'google-drive':
+      return googleDriveProvider;
+    case 'onedrive':
+      return oneDriveProvider;
+    case 'webdav':
+      return webDavProvider;
+    case 's3':
+      return s3Provider;
+  }
 }
 
 export function getProviderLabel(id: SyncProviderId): string {
-  return id === 'dropbox' ? 'Dropbox' : 'Google Drive';
+  return PROVIDER_LABELS[id];
 }
 
 export function getProviderRootPath(id: SyncProviderId): string {
-  return id === 'dropbox' ? '/Apps/Whipleash/' : '/Whipleash/';
+  switch (id) {
+    case 'dropbox':
+    case 'onedrive':
+      return '/Apps/Whipleash/';
+    case 'google-drive':
+    case 'webdav':
+      return '/Whipleash/';
+    case 's3':
+      return 'whipleash/';
+  }
+}
+
+export async function getActiveProviderRootPath(
+  id: SyncProviderId,
+  database: WhipleashDB = defaultDb,
+): Promise<string> {
+  if (id === 'webdav') {
+    const adapterState = await getSyncKV('adapterState', database);
+    return adapterState?.webdav?.baseFolder || DEFAULT_WEBDAV_BASE_FOLDER;
+  }
+  if (id === 's3') {
+    const adapterState = await getSyncKV('adapterState', database);
+    const s3 = adapterState?.s3;
+    if (s3?.bucket) {
+      return s3.prefix ? `${s3.bucket}/${s3.prefix}` : `${s3.bucket}/`;
+    }
+  }
+  return getProviderRootPath(id);
 }
 
 export function getEnvOAuthDefaults(): {
   dropboxAppKey: string;
   googleClientId: string;
+  onedriveClientId: string;
 } {
   return {
     dropboxAppKey: getEnvDropboxAppKey(),
     googleClientId: getEnvGoogleClientId(),
+    onedriveClientId: getEnvOneDriveClientId(),
   };
 }
 
@@ -70,6 +142,12 @@ export async function saveOAuthOverrides(
     const trimmed = patch.googleClientId.trim();
     if (trimmed) next.googleClientId = trimmed;
     else delete next.googleClientId;
+  }
+
+  if (patch.onedriveClientId !== undefined) {
+    const trimmed = patch.onedriveClientId.trim();
+    if (trimmed) next.onedriveClientId = trimmed;
+    else delete next.onedriveClientId;
   }
 
   await setSyncKV('oauthOverrides', next, database);

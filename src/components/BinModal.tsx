@@ -232,7 +232,11 @@ function BinModalContent({ onClose }: { onClose: () => void }) {
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary">
                       {entry.kind === 'folder' ? (
-                        <FolderIconGlyph icon={entry.folder.icon} className="h-4 w-4 text-accent" />
+                        <FolderIconGlyph
+                          icon={entry.folder.icon}
+                          color={entry.folder.color}
+                          className={`h-4 w-4 ${entry.folder.color ? '' : 'text-accent'}`}
+                        />
                       ) : (
                         <Music2 className="h-4 w-4 text-ink-primary" />
                       )}

@@ -23,10 +23,12 @@ export interface UseAutoScrollOptions {
   getScrollElement: () => HTMLElement | null;
   /** Optional ancestor container observed to detect late-mounted scroll surfaces (PDF/Score). */
   getObserveRoot?: () => HTMLElement | null;
-  /** Current speed multiplier (`0.5`–`2.0`). */
+  /** Current speed multiplier (`0.25`–`4.0`). */
   multiplier: number;
   /** Called whenever the user changes speed multiplier. */
   onMultiplierChange: (next: number) => void;
+  /** Active surface zoom or text-size scale factor (default `1.0`). */
+  contentScale?: number;
   /** True when Stage Mode is active (adds Left/Right foot pedal keys to yield set). */
   stageModeActive?: boolean;
   /** Any identity change here immediately stops and resets auto-scroll (e.g. songId/blockId). */
@@ -73,6 +75,7 @@ export function useAutoScroll({
   getObserveRoot,
   multiplier,
   onMultiplierChange,
+  contentScale = 1.0,
   stageModeActive = false,
   resetKey = '',
 }: UseAutoScrollOptions): AutoScrollController {
@@ -97,6 +100,8 @@ export function useAutoScroll({
   getObserveRootRef.current = getObserveRoot;
   const multiplierRef = useRef(safeMultiplier);
   multiplierRef.current = safeMultiplier;
+  const contentScaleRef = useRef(contentScale);
+  contentScaleRef.current = contentScale;
   const durationSecondsRef = useRef(durationSeconds);
   durationSecondsRef.current = durationSeconds;
   const stageModeActiveRef = useRef(stageModeActive);
@@ -419,6 +424,7 @@ export function useAutoScroll({
         currentScrollTop: currentEl.scrollTop,
         durationSeconds: durationSecondsRef.current,
         multiplier: multiplierRef.current,
+        contentScale: contentScaleRef.current,
       });
 
       accumulatorRef.current = step.nextAccumulatorPx;

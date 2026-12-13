@@ -42,12 +42,15 @@ describe('Phase 4: Unified Library Persistence, Filtering & Capped Storage (libr
     window.localStorage.clear();
   });
 
-  it('persists and restores whipleash:libraryContext across folder, status, tags, and all 5 sorts', () => {
+  it('persists and restores whipleash:libraryContext across folder, status, tags, viewMode, and all 5 sorts', () => {
+    expect(readLibraryContext().viewMode).toBe('list');
+
     writeLibraryContext({
       activeFolderId: 'unfiled',
       selectedTags: ['acoustic', 'gig'],
       status: 'ready',
       sort: 'recentOpened',
+      viewMode: 'grid',
       orderedSongIds: ['s2', 's1'],
     });
 
@@ -57,8 +60,16 @@ describe('Phase 4: Unified Library Persistence, Filtering & Capped Storage (libr
       selectedTags: ['acoustic', 'gig'],
       status: 'ready',
       sort: 'recentOpened',
+      viewMode: 'grid',
       orderedSongIds: ['s2', 's1'],
     });
+
+    // Unrecognized viewMode safely falls back to 'list'
+    window.localStorage.setItem(
+      LIBRARY_CONTEXT_KEY,
+      JSON.stringify({ activeFolderId: 'all', viewMode: 'masonry' }),
+    );
+    expect(readLibraryContext().viewMode).toBe('list');
   });
 
   it('filters by All / Unfiled / Folder, Status, multi-tag AND, and sorts cleanly across all 5 modes', () => {

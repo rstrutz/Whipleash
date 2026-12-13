@@ -1,6 +1,10 @@
 import type { Setlist, SetlistItem, Song } from '../db/schema';
+import { MAX_SETLIST_BREAK_MINUTES } from '../sync/validators';
 
 export type SetlistSongItemStatus = 'playable' | 'binned' | 'purged';
+
+/** Default estimated song length (3:30) used when a song lacks a parseable duration. */
+export const MISSING_DURATION_FALLBACK_SECONDS = 210;
 
 export interface TuningSwitchCallout {
   fromTuning: string;
@@ -14,6 +18,12 @@ export interface SetlistSectionSummary {
   knownDurationSeconds: number;
   missingDurationCount: number;
   hasAllDurations: boolean;
+  breakMinutes?: number;
+  hasPrecedingPlayableSongs: boolean;
+  startTimeLabel?: string;
+  endTimeLabel?: string;
+  isStartEstimated?: boolean;
+  isEndEstimated?: boolean;
 }
 
 export interface AnalyzedSetlistItem {
@@ -23,6 +33,8 @@ export interface AnalyzedSetlistItem {
   songNumber?: number;
   durationSeconds?: number | null;
   tuningSwitchBefore?: TuningSwitchCallout;
+  startTimeLabel?: string;
+  isStartTimeEstimated?: boolean;
 }
 
 export interface SetlistAnalysis {
@@ -37,12 +49,38 @@ export interface SetlistAnalysis {
   purgedCount: number;
   totalKnownDurationSeconds: number;
   totalMissingDurationCount: number;
+  totalBreakMinutes: number;
+  startTime: string | null;
+  endTimeLabel: string | null;
+  isEndTimeEstimated: boolean;
   tuningSwitchCount: number;
   firstPlayable: { songId: string; itemId: string } | null;
 }
 
+export interface TuningReorderSectionPlan {
+  dividerItemId: string | null;
+  label: string;
+  beforeSwitches: number;
+  afterSwitches: number;
+  changed: boolean;
+  beforeItems: SetlistItem[];
+  afterItems: SetlistItem[];
+}
+
+export interface TuningReorderPlan {
+  beforeSwitchCount: number;
+  afterSwitchCount: number;
+  switchesSaved: number;
+  canOptimize: boolean;
+  proposedItems: SetlistItem[];
+  proposedItemIds: string[];
+  sections: TuningReorderSectionPlan[];
+}
+
 const MM_SS_RE = /^(\d+):([0-5]\d)$/;
 const H_MM_SS_RE = /^(\d+):([0-5]\d):([0-5]\d)$/;
+const START_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const STANDARD_TUNING_SUFFIX_RE = /^([a-g][#b]?)\s+standard$/;
 
 /**
  * Defensive duration parser supporting `m:ss` (and optional `h:mm:ss`).
@@ -76,6 +114,36 @@ export function parseDurationSeconds(raw?: string | null): number | null {
 }
 
 /**
+ * Parses a strict 24-hour `HH:MM` clock string (`00:00`–`23:59`) into minutes since midnight.
+ */
+export function parseStartTimeMinutes(raw?: string | null): number | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const match = START_TIME_RE.exec(trimmed);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+/**
+ * Formats seconds-since-midnight as `HH:MM` with clean midnight rollover (`23:55` -> `00:02`)
+ * and optional `~` prefix when estimated.
+ */
+export function formatWallClockSeconds(
+  totalSecondsFromMidnight: number,
+  estimated = false,
+): string {
+  const roundedMinutes = Math.round(totalSecondsFromMidnight / 60);
+  const wrapped = ((roundedMinutes % 1440) + 1440) % 1440;
+  const hh = String(Math.floor(wrapped / 60)).padStart(2, '0');
+  const mm = String(wrapped % 60).padStart(2, '0');
+  return estimated ? `~${hh}:${mm}` : `${hh}:${mm}`;
+}
+
+export function formatBreakDurationEnglish(minutes: number, compact = false): string {
+  return compact ? `${minutes}m break` : `${minutes} min break`;
+}
+
+/**
  * Formats a total duration in seconds as crisp English-only minutes (`50 min`, `1h 15m`, `< 1 min`).
  */
 export function formatSetDurationEnglish(totalSeconds: number): string {
@@ -100,8 +168,19 @@ export function formatMissingDurationEnglish(missingCount: number): string {
 
 export function normalizeTuningForComparison(tuning?: string | null): string | null {
   if (typeof tuning !== 'string') return null;
-  const normalized = tuning.trim().replace(/\s+/g, ' ').toLowerCase();
-  return normalized.length > 0 ? normalized : null;
+  let normalized = tuning
+    .trim()
+    .replace(/♭/g, 'b')
+    .replace(/♯/g, '#')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+  if (!normalized) return null;
+
+  normalized = normalized.replace(STANDARD_TUNING_SUFFIX_RE, '$1 std');
+  if (normalized === 'eb std') {
+    normalized = 'eb';
+  }
+  return normalized;
 }
 
 export function classifySongRecordStatus(song: Song | undefined): SetlistSongItemStatus {
@@ -110,10 +189,25 @@ export function classifySongRecordStatus(song: Song | undefined): SetlistSongIte
   return 'playable';
 }
 
+function resolveValidDividerBreak(raw?: number): number | undefined {
+  if (
+    typeof raw === 'number' &&
+    Number.isFinite(raw) &&
+    Number.isInteger(raw) &&
+    raw > 0 &&
+    raw <= MAX_SETLIST_BREAK_MINUTES
+  ) {
+    return raw;
+  }
+  return undefined;
+}
+
 /**
  * Pure-TS Setlist Intelligence Engine:
  * - Classifies items as playable / binned / purged
  * - Computes per-section and total playable song counts & known/missing durations
+ * - Computes optional wall-clock stage timelines with divider breaks, midnight rollover,
+ *   and 3:30 fallback (`~` downstream estimate markers) when `setlist.startTime` is valid
  * - Detects adjacent tuning switches between consecutive playable songs within the same section
  *   (automatically skipping deleted/binned/purged rows and resetting cleanly across dividers
  *    and playable songs without a specified tuning)
@@ -128,6 +222,12 @@ export function analyzeSetlist(
   const tuningSwitchesByItemId = new Map<string, TuningSwitchCallout>();
   const songNumberByItemId = new Map<string, number>();
 
+  const startMinutes = parseStartTimeMinutes(setlist.startTime);
+  const startTime = startMinutes !== null ? setlist.startTime!.trim() : null;
+  const hasTimeline = startMinutes !== null;
+  let cursorSeconds = hasTimeline ? startMinutes * 60 : 0;
+  let hasEstimate = false;
+
   let currentSection: SetlistSectionSummary | null = null;
   let prevTuningNorm: string | null = null;
   let prevTuningLabel: string | null = null;
@@ -137,6 +237,7 @@ export function analyzeSetlist(
   let purgedCount = 0;
   let totalKnownDurationSeconds = 0;
   let totalMissingDurationCount = 0;
+  let totalBreakMinutes = 0;
   let tuningSwitchCount = 0;
   let firstPlayable: { songId: string; itemId: string } | null = null;
 
@@ -149,6 +250,13 @@ export function analyzeSetlist(
         knownDurationSeconds: 0,
         missingDurationCount: 0,
         hasAllDurations: true,
+        hasPrecedingPlayableSongs: false,
+        ...(hasTimeline
+          ? {
+              startTimeLabel: formatWallClockSeconds(cursorSeconds, hasEstimate),
+              isStartEstimated: hasEstimate,
+            }
+          : {}),
       };
       sections.push(currentSection);
     }
@@ -160,6 +268,22 @@ export function analyzeSetlist(
       // Dividers reset adjacent tuning-switch tracking
       prevTuningNorm = null;
       prevTuningLabel = null;
+
+      const hasPrecedingPlayableSongs = totalPlayableCount > 0;
+      const dividerBreak = resolveValidDividerBreak(item.breakMinutes);
+      // Leading break applies between sets (when songs or an earlier break precede this divider)
+      const appliedBreak =
+        dividerBreak !== undefined && (hasPrecedingPlayableSongs || totalBreakMinutes > 0)
+          ? dividerBreak
+          : undefined;
+
+      if (appliedBreak !== undefined) {
+        totalBreakMinutes += appliedBreak;
+        if (hasTimeline) {
+          cursorSeconds += appliedBreak * 60;
+        }
+      }
+
       const nextSection: SetlistSectionSummary = {
         dividerItemId: item.id,
         label: item.label,
@@ -167,6 +291,14 @@ export function analyzeSetlist(
         knownDurationSeconds: 0,
         missingDurationCount: 0,
         hasAllDurations: true,
+        ...(dividerBreak !== undefined ? { breakMinutes: dividerBreak } : {}),
+        hasPrecedingPlayableSongs,
+        ...(hasTimeline
+          ? {
+              startTimeLabel: formatWallClockSeconds(cursorSeconds, hasEstimate),
+              isStartEstimated: hasEstimate,
+            }
+          : {}),
       };
       sections.push(nextSection);
       sectionByDividerId.set(item.id, nextSection);
@@ -184,7 +316,7 @@ export function analyzeSetlist(
       } else {
         purgedCount += 1;
       }
-      // Deleted/binned/purged items are skipped during playback, so prevTuning stays intact
+      // Deleted/binned/purged items are skipped during playback, so prevTuning and clock stay intact
       items.push({ item, status, song });
       continue;
     }
@@ -198,14 +330,31 @@ export function analyzeSetlist(
     const sec = ensureCurrentSection();
     sec.playableCount += 1;
 
+    const itemStartTimeLabel = hasTimeline
+      ? formatWallClockSeconds(cursorSeconds, hasEstimate)
+      : undefined;
+    const isStartTimeEstimated = hasTimeline ? hasEstimate : undefined;
+
     const durSec = parseDurationSeconds(song.metadata.duration);
     if (durSec !== null) {
       sec.knownDurationSeconds += durSec;
       totalKnownDurationSeconds += durSec;
+      if (hasTimeline) {
+        cursorSeconds += durSec;
+      }
     } else {
       sec.missingDurationCount += 1;
       sec.hasAllDurations = false;
       totalMissingDurationCount += 1;
+      if (hasTimeline) {
+        cursorSeconds += MISSING_DURATION_FALLBACK_SECONDS;
+        hasEstimate = true;
+      }
+    }
+
+    if (hasTimeline) {
+      sec.endTimeLabel = formatWallClockSeconds(cursorSeconds, hasEstimate);
+      sec.isEndEstimated = hasEstimate;
     }
 
     const currTuningLabel = song.metadata.tuning?.trim() || null;
@@ -236,8 +385,15 @@ export function analyzeSetlist(
       songNumber: totalPlayableCount,
       durationSeconds: durSec,
       tuningSwitchBefore,
+      startTimeLabel: itemStartTimeLabel,
+      isStartTimeEstimated,
     });
   }
+
+  const endTimeLabel =
+    hasTimeline && (totalPlayableCount > 0 || totalBreakMinutes > 0)
+      ? formatWallClockSeconds(cursorSeconds, hasEstimate)
+      : null;
 
   return {
     items,
@@ -251,7 +407,151 @@ export function analyzeSetlist(
     purgedCount,
     totalKnownDurationSeconds,
     totalMissingDurationCount,
+    totalBreakMinutes,
+    startTime,
+    endTimeLabel,
+    isEndTimeEstimated: hasTimeline && hasEstimate,
     tuningSwitchCount,
     firstPlayable,
+  };
+}
+
+function countSegmentTuningSwitches(
+  segmentItems: SetlistItem[],
+  songLookup: Map<string, Song>,
+): number {
+  let switches = 0;
+  let prevTuningNorm: string | null = null;
+
+  for (const item of segmentItems) {
+    if (item.type !== 'song') continue;
+    const song = songLookup.get(item.songId);
+    if (classifySongRecordStatus(song) !== 'playable' || !song) {
+      continue;
+    }
+    const currNorm = normalizeTuningForComparison(song.metadata.tuning);
+    if (currNorm) {
+      if (prevTuningNorm && prevTuningNorm !== currNorm) {
+        switches += 1;
+      }
+      prevTuningNorm = currNorm;
+    } else {
+      prevTuningNorm = null;
+    }
+  }
+
+  return switches;
+}
+
+/**
+ * Pure-TS within-set auto-tuning reorder planner:
+ * - Splits strictly at Set Divider boundaries (dividers never move, songs never cross sets)
+ * - Clusters matching normalized tunings in first-appearance order (opener's tuning stays first,
+ *   relative song order preserved within every cluster)
+ * - Pins untuned songs and deleted/binned `titleSnapshot` placeholders to the end of their set
+ *   in original order
+ * - Leaves any set untouched if clustering does not strictly reduce its tuning switches
+ */
+export function planAutoTuningReorder(
+  setlist: Setlist,
+  songLookup: Map<string, Song>,
+): TuningReorderPlan {
+  interface RawSegment {
+    divider: Extract<SetlistItem, { type: 'divider' }> | null;
+    items: SetlistItem[];
+  }
+
+  const segments: RawSegment[] = [];
+  let activeSegment: RawSegment | null = null;
+
+  for (const item of setlist.items) {
+    if (item.type === 'divider') {
+      activeSegment = { divider: item, items: [] };
+      segments.push(activeSegment);
+      continue;
+    }
+    if (!activeSegment) {
+      activeSegment = { divider: null, items: [] };
+      segments.push(activeSegment);
+    }
+    activeSegment.items.push(item);
+  }
+
+  const sections: TuningReorderSectionPlan[] = [];
+  const proposedItems: SetlistItem[] = [];
+  let beforeSwitchCount = 0;
+  let afterSwitchCount = 0;
+
+  for (const seg of segments) {
+    if (seg.divider) {
+      proposedItems.push(seg.divider);
+    }
+
+    const beforeSwitches = countSegmentTuningSwitches(seg.items, songLookup);
+    const clusters = new Map<string, SetlistItem[]>();
+    const tailItems: SetlistItem[] = [];
+
+    for (const item of seg.items) {
+      if (item.type !== 'song') {
+        tailItems.push(item);
+        continue;
+      }
+      const song = songLookup.get(item.songId);
+      const status = classifySongRecordStatus(song);
+      const norm =
+        status === 'playable' && song
+          ? normalizeTuningForComparison(song.metadata.tuning)
+          : null;
+
+      if (norm) {
+        const bucket = clusters.get(norm);
+        if (bucket) {
+          bucket.push(item);
+        } else {
+          clusters.set(norm, [item]);
+        }
+      } else {
+        tailItems.push(item);
+      }
+    }
+
+    const candidate: SetlistItem[] = [];
+    for (const bucket of clusters.values()) {
+      candidate.push(...bucket);
+    }
+    candidate.push(...tailItems);
+
+    const candidateSwitches = countSegmentTuningSwitches(candidate, songLookup);
+    const changed = candidateSwitches < beforeSwitches;
+    const finalItems = changed ? candidate : seg.items;
+    const finalSwitches = changed ? candidateSwitches : beforeSwitches;
+
+    beforeSwitchCount += beforeSwitches;
+    afterSwitchCount += finalSwitches;
+    proposedItems.push(...finalItems);
+
+    if (seg.items.length > 0 || seg.divider) {
+      sections.push({
+        dividerItemId: seg.divider?.id ?? null,
+        label: seg.divider?.label || (segments.length === 1 ? setlist.name : 'Opening'),
+        beforeSwitches,
+        afterSwitches: finalSwitches,
+        changed,
+        beforeItems: seg.items,
+        afterItems: finalItems,
+      });
+    }
+  }
+
+  const switchesSaved = Math.max(0, beforeSwitchCount - afterSwitchCount);
+
+  return {
+    beforeSwitchCount,
+    afterSwitchCount,
+    switchesSaved,
+    canOptimize: switchesSaved > 0,
+    proposedItems,
+    proposedItemIds: proposedItems.map((i) => i.id),
+    sections,
   };
 }

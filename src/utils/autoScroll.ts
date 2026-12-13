@@ -1,16 +1,36 @@
 import type { MinimalKeyEvent } from '../config/shortcuts';
+import type { TextScale } from './musicPreferences';
 import { parseDurationSeconds } from './setlistIntelligence';
 
-export const AUTO_SCROLL_MIN_MULTIPLIER = 0.5;
-export const AUTO_SCROLL_MAX_MULTIPLIER = 2.0;
+export const AUTO_SCROLL_MULTIPLIER_STEPS = [
+  0.25, 0.35, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.75, 2.0,
+  2.25, 2.5, 3.0, 3.5, 4.0,
+] as const;
+
+export const AUTO_SCROLL_MIN_MULTIPLIER = AUTO_SCROLL_MULTIPLIER_STEPS[0];
+export const AUTO_SCROLL_MAX_MULTIPLIER =
+  AUTO_SCROLL_MULTIPLIER_STEPS[AUTO_SCROLL_MULTIPLIER_STEPS.length - 1];
 export const AUTO_SCROLL_DEFAULT_MULTIPLIER = 1.0;
-export const AUTO_SCROLL_MULTIPLIER_STEP = 0.1;
 
 /**
- * Default scroll speed (~1.5 lyric lines/sec) used when a song has
- * no duration or an unparseable duration string.
+ * Reference song length (3:00) used to calibrate scroll pace when a song has
+ * no duration set, bounded by scale-aware floor/ceiling rates.
  */
-export const AUTO_SCROLL_FALLBACK_PX_PER_SEC = 24;
+export const AUTO_SCROLL_FALLBACK_DURATION_SEC = 180;
+export const AUTO_SCROLL_FALLBACK_MIN_PX_PER_SEC = 4;
+export const AUTO_SCROLL_FALLBACK_MAX_PX_PER_SEC = 48;
+export const AUTO_SCROLL_MIN_CONTENT_SCALE = 0.5;
+export const AUTO_SCROLL_MAX_CONTENT_SCALE = 2.5;
+
+export const TEXT_SCALE_AUTO_SCROLL_FACTORS: Record<TextScale, number> = {
+  sm: 0.85,
+  md: 1.0,
+  lg: 1.15,
+  xl: 1.35,
+};
+
+export const AUTO_SCROLL_SPEEDS_STORAGE_KEY = 'whipleash:autoScrollSpeeds';
+export const AUTO_SCROLL_SPEEDS_MAX_ENTRIES = 50;
 
 /**
  * Caps frame delta spikes (tab switch, wake from sleep) so scroll position
@@ -64,6 +84,7 @@ export interface AutoScrollStepInput {
   currentScrollTop: number;
   durationSeconds: number | null;
   multiplier: number;
+  contentScale?: number;
 }
 
 export interface AutoScrollStepResult {
@@ -95,9 +116,18 @@ const AUTO_SCROLL_STAGE_PEDAL_KEYS = new Set([
   'End',
 ]);
 
-function roundOneDecimal(value: number): number {
-  const rounded = Math.round(value * 10) / 10;
+function roundTwoDecimals(value: number): number {
+  const rounded = Math.round(value * 100) / 100;
   return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+export function clampAutoScrollContentScale(scale?: number): number {
+  if (scale === undefined || !Number.isFinite(scale) || scale <= 0) return 1.0;
+  return Math.min(AUTO_SCROLL_MAX_CONTENT_SCALE, Math.max(AUTO_SCROLL_MIN_CONTENT_SCALE, scale));
+}
+
+export function getTextScaleAutoScrollFactor(textScale: TextScale): number {
+  return TEXT_SCALE_AUTO_SCROLL_FACTORS[textScale] ?? 1.0;
 }
 
 export function clampAutoScrollMultiplier(
@@ -109,17 +139,32 @@ export function clampAutoScrollMultiplier(
     AUTO_SCROLL_MAX_MULTIPLIER,
     Math.max(AUTO_SCROLL_MIN_MULTIPLIER, value),
   );
-  return roundOneDecimal(clamped);
+  return roundTwoDecimals(clamped);
 }
 
+/**
+ * Steps along the non-linear speed ladder (0.1x near 1.0x, 0.25x mid, 0.5x high).
+ */
 export function stepAutoScrollMultiplier(current: number, direction: -1 | 1): number {
-  const base = clampAutoScrollMultiplier(current);
-  return clampAutoScrollMultiplier(base + direction * AUTO_SCROLL_MULTIPLIER_STEP);
+  const safe = clampAutoScrollMultiplier(current);
+  const eps = 1e-6;
+  if (direction > 0) {
+    for (const step of AUTO_SCROLL_MULTIPLIER_STEPS) {
+      if (step > safe + eps) return step;
+    }
+    return AUTO_SCROLL_MAX_MULTIPLIER;
+  }
+  for (let i = AUTO_SCROLL_MULTIPLIER_STEPS.length - 1; i >= 0; i -= 1) {
+    const step = AUTO_SCROLL_MULTIPLIER_STEPS[i];
+    if (step < safe - eps) return step;
+  }
+  return AUTO_SCROLL_MIN_MULTIPLIER;
 }
 
 export function formatAutoScrollMultiplier(multiplier: number): string {
   const safe = clampAutoScrollMultiplier(multiplier);
-  return `${safe.toFixed(1)}x`;
+  const hundredths = Math.round(safe * 100) % 10;
+  return `${hundredths === 0 ? safe.toFixed(1) : safe.toFixed(2)}x`;
 }
 
 /**
@@ -149,15 +194,16 @@ export function formatAutoScrollDuration(durationSeconds: number | null): string
 }
 
 /**
- * Computes base scroll speed (`px/sec`) at 1.0x dynamically from current container metrics
- * and song duration, falling back to default speed when duration is missing or invalid.
+ * Computes base scroll speed (`px/sec`) at 1.0x dynamically from live container metrics,
+ * song duration, and active zoom/text scale.
  */
 export function computeAutoScrollBaseRate(params: {
   scrollHeight: number;
   clientHeight: number;
   durationSeconds: number | null;
+  contentScale?: number;
 }): AutoScrollRateEstimate {
-  const { scrollHeight, clientHeight, durationSeconds } = params;
+  const { scrollHeight, clientHeight, durationSeconds, contentScale } = params;
   const safeScrollHeight = Number.isFinite(scrollHeight) ? scrollHeight : 0;
   const safeClientHeight = Number.isFinite(clientHeight) ? clientHeight : 0;
   const maxScroll = Math.max(0, safeScrollHeight - safeClientHeight);
@@ -180,9 +226,17 @@ export function computeAutoScrollBaseRate(params: {
     };
   }
 
+  const safeScale = clampAutoScrollContentScale(contentScale);
+  const minRate = AUTO_SCROLL_FALLBACK_MIN_PX_PER_SEC * safeScale;
+  const maxRate = AUTO_SCROLL_FALLBACK_MAX_PX_PER_SEC * safeScale;
+  const calibrated = Math.min(
+    maxRate,
+    Math.max(minRate, maxScroll / AUTO_SCROLL_FALLBACK_DURATION_SEC),
+  );
+
   return {
     maxScroll,
-    basePxPerSec: AUTO_SCROLL_FALLBACK_PX_PER_SEC,
+    basePxPerSec: calibrated,
     source: 'fallback',
     durationSeconds: null,
   };
@@ -203,9 +257,15 @@ export function stepAutoScrollFrame(
     currentScrollTop,
     durationSeconds,
     multiplier,
+    contentScale,
   } = input;
 
-  const rate = computeAutoScrollBaseRate({ scrollHeight, clientHeight, durationSeconds });
+  const rate = computeAutoScrollBaseRate({
+    scrollHeight,
+    clientHeight,
+    durationSeconds,
+    contentScale,
+  });
   const safeCurrent = Number.isFinite(currentScrollTop) ? Math.max(0, currentScrollTop) : 0;
 
   if (rate.source === 'unscrollable' || safeCurrent >= rate.maxScroll - AUTO_SCROLL_BOTTOM_EPSILON_PX) {
@@ -301,4 +361,86 @@ export function isPointerOnVerticalScrollbar(params: {
   const { clientX, rectLeft, clientWidth, offsetWidth } = params;
   if (offsetWidth <= clientWidth) return false;
   return clientX >= rectLeft + clientWidth;
+}
+
+// ---------------------------------------------------------------------------
+// Bounded Per-Song Auto-Scroll Speed Persistence (LRU 50, device-local)
+// ---------------------------------------------------------------------------
+
+function readAutoScrollSpeedMap(): Record<string, number> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(AUTO_SCROLL_SPEEDS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof k === 'string' && k.length > 0 && typeof v === 'number' && Number.isFinite(v)) {
+        clean[k] = clampAutoScrollMultiplier(v);
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function writeAutoScrollSpeedMap(map: Record<string, number>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(AUTO_SCROLL_SPEEDS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota/private-mode errors
+  }
+}
+
+export function readAutoScrollSpeed(songId: string | undefined): number {
+  if (!songId) return AUTO_SCROLL_DEFAULT_MULTIPLIER;
+  const map = readAutoScrollSpeedMap();
+  return songId in map ? map[songId] : AUTO_SCROLL_DEFAULT_MULTIPLIER;
+}
+
+export function writeAutoScrollSpeed(songId: string | undefined, multiplier: number): number {
+  const clamped = clampAutoScrollMultiplier(multiplier);
+  if (typeof window === 'undefined' || !songId) return clamped;
+
+  const map = readAutoScrollSpeedMap();
+  if (Object.prototype.hasOwnProperty.call(map, songId)) {
+    delete map[songId];
+  }
+
+  if (Math.abs(clamped - AUTO_SCROLL_DEFAULT_MULTIPLIER) > 1e-6) {
+    map[songId] = clamped;
+    const keys = Object.keys(map);
+    if (keys.length > AUTO_SCROLL_SPEEDS_MAX_ENTRIES) {
+      const overflow = keys.length - AUTO_SCROLL_SPEEDS_MAX_ENTRIES;
+      for (let i = 0; i < overflow; i += 1) {
+        delete map[keys[i]];
+      }
+    }
+  }
+
+  writeAutoScrollSpeedMap(map);
+  return clamped;
+}
+
+export function pruneAutoScrollSpeeds(songIds: Iterable<string>): number {
+  if (typeof window === 'undefined') return 0;
+  const ids = new Set(songIds);
+  if (ids.size === 0) return 0;
+
+  const map = readAutoScrollSpeedMap();
+  let removed = 0;
+  for (const id of ids) {
+    if (Object.prototype.hasOwnProperty.call(map, id)) {
+      delete map[id];
+      removed += 1;
+    }
+  }
+  if (removed > 0) {
+    writeAutoScrollSpeedMap(map);
+  }
+  return removed;
 }

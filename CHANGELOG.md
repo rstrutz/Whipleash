@@ -4,6 +4,19 @@ All notable changes to Whipleash are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-13
+
+### Added
+- **Library Cover Grid & Folder Organization:** Switch between List and Cover Grid views in the Library, color-code folders, drag folders into your preferred order, and save any song's element stack as a folder default layout.
+- **Faster Song & File Import:** Drop multiple audio tracks, PDFs, scores, lyrics, or images onto any folder or song to group them automatically, import PowerTab (`.ptb`) scores alongside Guitar Pro and MusicXML, or open **Add multiple / Import files** to paste song lists, import `.csv` or `.m3u` playlists, scan a desktop folder, or grab charts from the web with the Desktop Browser Clipper.
+- **Optional Online Auto-Fill & Share Menu Support:** Look up missing song details, durations, or covers on demand when online, and send files, lyrics, or YouTube links straight into Whipleash from your phone's Share menu.
+- **Chromatic Tuner, Standalone Metronome & Voice Memos:** Tune guitar, bass, or vocals anytime from the **Tools** menu (or press `T`), run a standalone metronome while browsing your library, record quick Voice Memos straight into a song, and scrub practice audio on a visual waveform.
+- **Gig Setlist Timelines, Tuning Grouping & Print Layouts:** Set a gig start time to see wall-clock start and end times for every song, group songs by tuning within sets (with Undo), choose between **Stage Floor** and **Compact Band** print layouts, and customize plain-text exports with reorderable fields and per-song overrides.
+- **More Cloud Sync Options & `/Inbox/` Auto-Import:** Sync with personal Microsoft OneDrive or self-hosted WebDAV (Nextcloud, ownCloud, Synology) and S3/R2 storage alongside Dropbox and Google Drive, auto-import new files dropped into `/Inbox/`, and stream large `.zip` backups straight to disk on desktop browsers.
+
+### Changed
+- **Song Reading & Stage Controls:** Added drag-to-resize card height handles on tall song elements, a direct Fullscreen button on desktop cards, automatic default-instrument track selection on multi-track scores, and zoom-calibrated Auto-Scroll pacing.
+
 ## [2.0.2] - 2026-12-08
 
 ### Added

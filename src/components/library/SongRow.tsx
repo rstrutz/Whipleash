@@ -1,23 +1,13 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  FolderInput,
-  ImagePlus,
-  ListMusic,
-  MoreHorizontal,
-  Music2,
-  Share2,
-  Trash2,
-} from 'lucide-react';
+import { Music2, Share2 } from 'lucide-react';
 import { FolderIconGlyph } from '../../config/folderIcons';
 import { STATUS_STYLE } from '../../config/statusStyles';
 import type { Folder, Song } from '../../db/schema';
 import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
-import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
-import { Modal } from '../ui/Modal';
+import { SongActionMenu, type SongActionCallbacks } from './SongActionMenu';
 
-interface SongRowProps {
+interface SongRowProps extends SongActionCallbacks {
   song: Song;
   folder?: Folder;
   showFolderBadge?: boolean;
@@ -26,12 +16,6 @@ interface SongRowProps {
   linkState?: Record<string, unknown>;
   isTagSelected: (tag: string) => boolean;
   onToggleTag: (tag: string) => void;
-  onShareSong?: (song: Song) => void;
-  onSetCover?: (song: Song) => void;
-  onRemoveCover?: (song: Song) => void;
-  onMoveFolder?: (song: Song) => void;
-  onAddToSetlist?: (song: Song) => void;
-  onDeleteSong?: (song: Song) => void;
   compact?: boolean;
 }
 
@@ -85,60 +69,21 @@ export function SongRow({
   onRemoveCover,
   onMoveFolder,
   onAddToSetlist,
+  onUseAsFolderDefault,
   onDeleteSong,
   compact = false,
 }: SongRowProps) {
   const isDesktop = useIsDesktop();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
   const statusInfo = song.metadata.status ? STATUS_STYLE[song.metadata.status] : null;
   const hasActions = Boolean(
-    onShareSong || onSetCover || onRemoveCover || onMoveFolder || onAddToSetlist || onDeleteSong,
+    onShareSong ||
+      onSetCover ||
+      onRemoveCover ||
+      onMoveFolder ||
+      onAddToSetlist ||
+      onUseAsFolderDefault ||
+      onDeleteSong,
   );
-
-  const desktopOverflowItems: DropdownMenuItem[] = [];
-  if (onAddToSetlist) {
-    desktopOverflowItems.push({
-      id: 'add-to-setlist',
-      label: 'Add to Setlist',
-      icon: <ListMusic className="h-3.5 w-3.5 text-ink-secondary" />,
-      onSelect: () => onAddToSetlist(song),
-    });
-  }
-  if (onSetCover) {
-    desktopOverflowItems.push({
-      id: 'set-cover',
-      label: song.coverMediaId ? 'Change Cover' : 'Set Cover',
-      icon: <ImagePlus className="h-3.5 w-3.5 text-ink-secondary" />,
-      onSelect: () => onSetCover(song),
-    });
-  }
-  if (song.coverMediaId && onRemoveCover) {
-    desktopOverflowItems.push({
-      id: 'remove-cover',
-      label: 'Remove Cover',
-      icon: <ImagePlus className="h-3.5 w-3.5 text-ink-muted" />,
-      onSelect: () => onRemoveCover(song),
-    });
-  }
-  if (onMoveFolder) {
-    desktopOverflowItems.push({
-      id: 'move-folder',
-      label: 'Move Folder',
-      icon: <FolderInput className="h-3.5 w-3.5 text-ink-secondary" />,
-      onSelect: () => onMoveFolder(song),
-    });
-  }
-  if (onDeleteSong) {
-    desktopOverflowItems.push({
-      id: 'delete-song',
-      label: 'Move to Bin',
-      icon: <Trash2 className="h-3.5 w-3.5" />,
-      danger: true,
-      separatorBefore: desktopOverflowItems.length > 0,
-      onSelect: () => onDeleteSong(song),
-    });
-  }
 
   return (
     <div
@@ -208,7 +153,11 @@ export function SongRow({
                   <span className="hidden items-center gap-1 rounded-md bg-surface-1 px-1.5 py-0.5 text-[11px] text-ink-secondary ring-1 ring-border-subtle md:inline-flex">
                     {folder ? (
                       <>
-                        <FolderIconGlyph icon={folder.icon} className="h-3 w-3 text-accent" />
+                        <FolderIconGlyph
+                          icon={folder.icon}
+                          color={folder.color}
+                          className={`h-3 w-3 ${folder.color ? '' : 'text-accent'}`}
+                        />
                         <span className="max-w-[90px] truncate">{folder.name}</span>
                       </>
                     ) : (
@@ -290,144 +239,37 @@ export function SongRow({
             </button>
           )}
 
-          {desktopOverflowItems.length > 0 && (
-            <DropdownMenu
-              align="right"
-              menuLabel={`Actions for ${song.title}`}
-              items={desktopOverflowItems}
-              trigger={({ toggle, ariaProps }) => (
-                <button
-                  type="button"
-                  data-testid={`song-row-more-${song.id}`}
-                  onClick={toggle}
-                  aria-label={`More actions for ${song.title}`}
-                  title="More actions"
-                  {...ariaProps}
-                  className="touch-reveal inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-ink-primary group-hover:opacity-100 focus-visible:opacity-100"
-                >
-                  <MoreHorizontal className="h-4 w-4" />
-                </button>
-              )}
-            />
-          )}
+          <SongActionMenu
+            song={song}
+            isDesktop
+            desktopTriggerTestId={`song-row-more-${song.id}`}
+            mobileTriggerTestId={`song-row-mobile-more-${song.id}`}
+            onShareSong={onShareSong}
+            onSetCover={onSetCover}
+            onRemoveCover={onRemoveCover}
+            onMoveFolder={onMoveFolder}
+            onAddToSetlist={onAddToSetlist}
+            onUseAsFolderDefault={onUseAsFolderDefault}
+            onDeleteSong={onDeleteSong}
+          />
         </div>
       )}
 
       {/* Mobile: ONE 44x44px [...] Button Opening Mobile Action Sheet (Share Song Pinned #1) */}
       {!compact && !isDesktop && hasActions && (
-        <button
-          type="button"
-          data-testid={`song-row-mobile-more-${song.id}`}
-          onClick={() => setMobileMenuOpen(true)}
-          aria-label={`Actions for ${song.title}`}
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
-        >
-          <MoreHorizontal className="h-5 w-5" />
-        </button>
-      )}
-
-      {/* Conditionally Mounted Mobile Row Action Sheet */}
-      {mobileMenuOpen && (
-        <Modal
-          open
-          onClose={() => setMobileMenuOpen(false)}
-          title={song.title}
-          description={song.metadata.artist || undefined}
-          size="sm"
-          mobileSheet
-          modalId={`song-row-sheet-${song.id}`}
-          testId="song-row-mobile-sheet"
-        >
-          <div className="space-y-2">
-            {/* Pinned #1: Share Song */}
-            {onShareSong && (
-              <button
-                type="button"
-                data-testid="mobile-sheet-share-song-btn"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onShareSong(song);
-                }}
-                className="flex min-h-[48px] w-full items-center gap-3 rounded-xl bg-accent-soft px-3.5 py-2.5 text-left text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90"
-              >
-                <Share2 className="h-4 w-4 shrink-0" />
-                <span>Share Song</span>
-              </button>
-            )}
-
-            {onSetCover && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onSetCover(song);
-                }}
-                className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2"
-              >
-                <ImagePlus className="h-4 w-4 shrink-0 text-ink-secondary" />
-                <span>{song.coverMediaId ? 'Change Cover Art' : 'Set Cover Art'}</span>
-              </button>
-            )}
-
-            {song.coverMediaId && onRemoveCover && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onRemoveCover(song);
-                }}
-                className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
-              >
-                <ImagePlus className="h-4 w-4 shrink-0 text-ink-muted" />
-                <span>Remove Cover Art</span>
-              </button>
-            )}
-
-            {onMoveFolder && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onMoveFolder(song);
-                }}
-                className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2"
-              >
-                <FolderInput className="h-4 w-4 shrink-0 text-ink-secondary" />
-                <span>Move Folder</span>
-              </button>
-            )}
-
-            {onAddToSetlist && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onAddToSetlist(song);
-                }}
-                className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2"
-              >
-                <ListMusic className="h-4 w-4 shrink-0 text-ink-secondary" />
-                <span>Add to Setlist</span>
-              </button>
-            )}
-
-            {onDeleteSong && (
-              <div className="border-t border-border-subtle pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onDeleteSong(song);
-                  }}
-                  className="flex min-h-[46px] w-full items-center gap-3 rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2.5 text-left text-xs font-semibold text-danger transition-colors hover:opacity-90"
-                >
-                  <Trash2 className="h-4 w-4 shrink-0" />
-                  <span>Move to Bin</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </Modal>
+        <SongActionMenu
+          song={song}
+          isDesktop={false}
+          desktopTriggerTestId={`song-row-more-${song.id}`}
+          mobileTriggerTestId={`song-row-mobile-more-${song.id}`}
+          onShareSong={onShareSong}
+          onSetCover={onSetCover}
+          onRemoveCover={onRemoveCover}
+          onMoveFolder={onMoveFolder}
+          onAddToSetlist={onAddToSetlist}
+          onUseAsFolderDefault={onUseAsFolderDefault}
+          onDeleteSong={onDeleteSong}
+        />
       )}
     </div>
   );

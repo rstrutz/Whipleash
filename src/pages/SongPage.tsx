@@ -21,7 +21,9 @@ import {
   FileMusic,
   FileSpreadsheet,
   FileText,
+  Layers,
   ListMusic,
+  Mic,
   MoreHorizontal,
   Music,
   PanelLeftClose,
@@ -29,6 +31,7 @@ import {
   Paperclip,
   Plus,
   Printer,
+  Radio,
   Share2,
   StickyNote,
   Trash2,
@@ -42,8 +45,13 @@ import {
   addSongBlock,
   deleteSong,
   findActiveSetlistsReferencingSong,
+  patchSongMetadata,
+  setSongCover,
+  updateFolder,
+  updateSongBlock,
   updateSongTitle,
 } from '../db/mutations';
+import { extractBlueprintFromSong } from '../utils/folderBlueprint';
 import { formatFileSize, saveMediaFile } from '../db/media';
 import { LARGE_MEDIA_THRESHOLD_BYTES } from '../sync/syncMedia';
 import { useLibraryFilter } from '../context/LibraryFilterContext';
@@ -60,11 +68,28 @@ import { useAutoScroll } from '../hooks/useAutoScroll';
 import { useCollapsedBlocks } from '../hooks/useCollapsedBlocks';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../hooks/useMediaObjectUrl';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { useSidebarState } from '../hooks/useSidebarState';
 import { useStagePedalEngine } from '../hooks/useStagePedalEngine';
 import type { BlockReaderState } from '../types/readerState';
-import { AUTO_SCROLL_DEFAULT_MULTIPLIER } from '../utils/autoScroll';
+import {
+  getTextScaleAutoScrollFactor,
+  readAutoScrollSpeed,
+  writeAutoScrollSpeed,
+} from '../utils/autoScroll';
+import {
+  closeDualPaneB,
+  dockPopOutBlock,
+  enterPopOutFullscreen,
+  exitPopOutFullscreen,
+  INITIAL_POPOUT_STATE,
+  openPopOutFullscreenDirect,
+  openPopOutSide,
+  reconcilePopOutBlocks,
+  selectDualSecondary,
+  type PopOutState,
+} from '../utils/popOutState';
 import {
   audioCoordinator,
   resolveSpacePlaybackAction,
@@ -94,6 +119,10 @@ import { BlockStack } from '../components/blocks/BlockStack';
 import { AddSongToSetlistModal } from '../components/setlists/AddSongToSetlistModal';
 import { AutoScrollControls } from '../components/song/AutoScrollControls';
 import { MobileMetronomeOptionsSheet } from '../components/song/MetronomeOptionsPanel';
+import {
+  OnlineAutoFillModal,
+  type OnlineAutoFillTab,
+} from '../components/song/OnlineAutoFillModal';
 import { ResizableSongSidebar } from '../components/song/ResizableSongSidebar';
 import { SetSongTempoModal } from '../components/song/SetSongTempoModal';
 import { formatCompactSongSummary } from '../config/elementMeta';
@@ -105,22 +134,23 @@ import {
 import { SongMetronomeSlot } from '../components/song/SongMetronomeSlot';
 import { StageHud } from '../components/song/StageHud';
 import { BakeTransposeUndoToast, SongTransposeTrigger } from '../components/song/SongTransposeBar';
-import { UniversalPopOut, type PopOutState } from '../components/song/UniversalPopOut';
+import {
+  SongSuggestionStrip,
+  type PendingMetadataSuggestion,
+  type PendingScoreLyricsSuggestion,
+} from '../components/song/SongSuggestionStrip';
+import { UniversalPopOut } from '../components/song/UniversalPopOut';
+import { VoiceMemoModal } from '../components/song/VoiceMemoModal';
+import { inferMetadataFromSongBlocks } from '../music/intakeInference';
+import { filterBlankMetadataPatch } from '../utils/intake/headerMetadata';
+import { fetchYouTubeMetadata } from '../utils/intake/onlineAutoFill';
+import { sanitizeAndClassifyWorkspacePaste } from '../utils/intake/pasteSanitizer';
 import {
   classifyWorkspaceFile,
-  classifyWorkspacePastedText,
   isScoreFileName,
 } from '../utils/workspaceRouting';
 
 const MULTI_PANE_MIN_WIDTH = 1440;
-
-const INITIAL_POPOUT_STATE: PopOutState = {
-  mode: 'closed',
-  isFullscreen: false,
-  primaryId: null,
-  secondaryId: null,
-  swapped: false,
-};
 
 interface SongLocationState {
   fromLibrary?: boolean;
@@ -208,13 +238,18 @@ export function SongPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
+  const isOnline = useOnlineStatus();
+  const { textScale, chordNotation, defaultInstrument } = useMusicPrefs();
   const { userSidebarOpen, toggleSidebar, sidebarWidth, setSidebarWidth } = useSidebarState();
   const {
     stageModeActive,
     setStageModeActive,
     showGlobalNotice,
     openImportFile,
-    hasBlockingModal,
+    openTuner,
+    setActiveSongContext,
+    registerSongMetronomeTrigger,
+    hasOpenLayer1,
   } = useOverlay();
 
   const fromSetlistId = searchParams.get('fromSetlist');
@@ -226,14 +261,22 @@ export function SongPage() {
   const songs = useSongs();
   const allTags = useAllTags(songs);
 
-  // Stage Mode UI state (in-place zero-remount)
+  // Stage Mode & song-scoped Auto-Scroll speed (persisted per song in localStorage)
   const [stageHudHidden, setStageHudHidden] = useState(false);
   const [pedalMode, setPedalMode] = useState<StagePedalMode>(readStagePedalMode);
-  const [stageAutoScrollMultiplier, setStageAutoScrollMultiplier] = useState<number>(
-    AUTO_SCROLL_DEFAULT_MULTIPLIER,
+  const [stageAutoScrollMultiplier, setStageAutoScrollMultiplier] = useState<number>(() =>
+    readAutoScrollSpeed(id),
   );
   const [mobileStageScrollBarOpen, setMobileStageScrollBarOpen] = useState(false);
   const [pedalYieldToken, setPedalYieldToken] = useState(0);
+
+  const handleAutoScrollMultiplierChange = useCallback(
+    (next: number) => {
+      const saved = writeAutoScrollSpeed(id, next);
+      setStageAutoScrollMultiplier(saved);
+    },
+    [id],
+  );
 
   const {
     activeFolderId,
@@ -261,13 +304,22 @@ export function SongPage() {
   const [mobileMoreSheetOpen, setMobileMoreSheetOpen] = useState(false);
   const [setTempoModalOpen, setSetTempoModalOpen] = useState(false);
   const [metronomeOptionsOpen, setMetronomeOptionsOpen] = useState(false);
+  const [voiceMemoOpen, setVoiceMemoOpen] = useState(false);
+  const [autoFillTab, setAutoFillTab] = useState<OnlineAutoFillTab | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const ytPasteAbortRef = useRef<AbortController | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const [pageError, setPageError] = useState<string | null>(null);
 
-  // Element insertion, upload & workspace drop state
+  // Element insertion, upload, opt-in suggestions & workspace drop state
   const [newlyAddedBlockId, setNewlyAddedBlockId] = useState<string | null>(null);
   const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
+  const [explicitMetaSuggestion, setExplicitMetaSuggestion] =
+    useState<PendingMetadataSuggestion | null>(null);
+  const [scoreLyricsSuggestion, setScoreLyricsSuggestion] =
+    useState<PendingScoreLyricsSuggestion | null>(null);
+  const [dismissedInferenceSig, setDismissedInferenceSig] = useState<string | null>(null);
+  const pendingCoverFileRef = useRef<File | null>(null);
   const [isDraggingWorkspaceFile, setIsDraggingWorkspaceFile] = useState(false);
   const workspaceDragDepthRef = useRef(0);
   const pdfInputRef = useRef<HTMLInputElement>(null);
@@ -322,12 +374,19 @@ export function SongPage() {
     setAutoCollapsedByPopOut(false);
     setPageError(null);
     setNewlyAddedBlockId(null);
+    setExplicitMetaSuggestion(null);
+    setScoreLyricsSuggestion(null);
+    setDismissedInferenceSig(null);
+    pendingCoverFileRef.current = null;
     setMobileInfoSheetOpen(false);
     setMobileAddSheetOpen(false);
     setMobileMoreSheetOpen(false);
     setSetTempoModalOpen(false);
     setMetronomeOptionsOpen(false);
-    setStageAutoScrollMultiplier(AUTO_SCROLL_DEFAULT_MULTIPLIER);
+    setVoiceMemoOpen(false);
+    setAutoFillTab(null);
+    ytPasteAbortRef.current?.abort();
+    setStageAutoScrollMultiplier(readAutoScrollSpeed(id));
     setMobileStageScrollBarOpen(false);
     lastInteractedBlockIdRef.current = null;
     lastMediaTargetIdRef.current = null;
@@ -373,6 +432,35 @@ export function SongPage() {
     metronomeEngine.syncSongTempo(song.metadata.bpm, song.metadata.timeSignature);
   }, [song]);
 
+  // Publish active song tuning/instrument context for Chromatic Tuner (zero extra DB queries)
+  useEffect(() => {
+    if (!song) {
+      setActiveSongContext(null);
+      return;
+    }
+    setActiveSongContext({
+      songId: song.id,
+      title: song.title,
+      tuning: song.metadata.tuning,
+      instrument: song.metadata.instrument,
+    });
+    return () => {
+      setActiveSongContext(null);
+    };
+  }, [song, setActiveSongContext]);
+
+  // Route Desktop Tools -> Metronome to song-bound Metronome Options / Set Tempo while on SongPage
+  useEffect(() => {
+    if (!song) return;
+    return registerSongMetronomeTrigger(() => {
+      if (song.metadata.bpm !== undefined) {
+        setMetronomeOptionsOpen(true);
+      } else {
+        setSetTempoModalOpen(true);
+      }
+    });
+  }, [song, registerSongMetronomeTrigger]);
+
   // Keep lastMediaTargetId synchronized whenever an AudioBlock or ScoreBlock plays on 'media'
   useEffect(() => {
     return audioCoordinator.subscribe((evt) => {
@@ -385,6 +473,7 @@ export function SongPage() {
   // Stop both media and click channels + release Wake Lock & exit Stage Mode when leaving SongPage
   useEffect(() => {
     return () => {
+      ytPasteAbortRef.current?.abort();
       audioCoordinator.stopAll();
       wakeLockController.release();
       setStageModeActive(false);
@@ -479,74 +568,39 @@ export function SongPage() {
   useEffect(() => {
     if (!song || popOut.mode === 'closed') return;
     const blockIds = new Set(song.blocks.map((b) => b.id));
-    const hasPrimary = Boolean(popOut.primaryId && blockIds.has(popOut.primaryId));
-    const hasSecondary = Boolean(popOut.secondaryId && blockIds.has(popOut.secondaryId));
-
-    if (popOut.mode === 'dual') {
-      if (!hasPrimary && !hasSecondary) {
-        setPopOut(INITIAL_POPOUT_STATE);
+    setPopOut((prev) => {
+      const next = reconcilePopOutBlocks(prev, blockIds, isDesktop);
+      if (next.mode === 'closed' && prev.mode !== 'closed') {
         setAutoCollapsedByPopOut(false);
-      } else if (!hasPrimary && hasSecondary) {
-        setPopOut((prev) => ({
-          mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
-          isFullscreen: isDesktop ? prev.isFullscreen : true,
-          primaryId: prev.secondaryId,
-          secondaryId: null,
-          swapped: false,
-        }));
-      } else if (hasPrimary && !hasSecondary) {
-        setPopOut((prev) => ({
-          mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
-          isFullscreen: isDesktop ? prev.isFullscreen : true,
-          primaryId: prev.primaryId,
-          secondaryId: null,
-          swapped: false,
-        }));
       }
-    } else if (!hasPrimary) {
-      setPopOut(INITIAL_POPOUT_STATE);
-      setAutoCollapsedByPopOut(false);
-    }
-  }, [song, popOut, isDesktop]);
+      return next;
+    });
+  }, [song, popOut.mode, isDesktop]);
 
   // Pop-Out state transitions
   const handlePopOutBlock = useCallback(
     (blockId: string) => {
       lastInteractedBlockIdRef.current = blockId;
       lastInteractedSurfaceRef.current = 'popout-primary';
-      if (isDesktop) {
-        setPopOut((prev) => {
-          if (prev.mode === 'dual') {
-            if (prev.primaryId === blockId || prev.secondaryId === blockId) return prev;
-            return { ...prev, primaryId: blockId };
-          }
-          return {
-            mode: 'side',
-            isFullscreen: false,
-            primaryId: blockId,
-            secondaryId: null,
-            swapped: false,
-          };
-        });
-        if (
-          typeof window !== 'undefined' &&
-          window.innerWidth >= 768 &&
-          window.innerWidth < MULTI_PANE_MIN_WIDTH
-        ) {
-          setAutoCollapsedByPopOut(true);
-        }
-      } else {
-        setPopOut({
-          mode: 'fullscreen',
-          isFullscreen: true,
-          primaryId: blockId,
-          secondaryId: null,
-          swapped: false,
-        });
+      setPopOut((prev) => openPopOutSide(prev, blockId, isDesktop));
+      if (
+        isDesktop &&
+        typeof window !== 'undefined' &&
+        window.innerWidth >= 768 &&
+        window.innerWidth < MULTI_PANE_MIN_WIDTH
+      ) {
+        setAutoCollapsedByPopOut(true);
       }
     },
     [isDesktop],
   );
+
+  const handleOpenFullscreenBlock = useCallback((blockId: string) => {
+    lastInteractedBlockIdRef.current = blockId;
+    lastInteractedSurfaceRef.current = 'popout-primary';
+    setAutoCollapsedByPopOut(false);
+    setPopOut(openPopOutFullscreenDirect(blockId));
+  }, []);
 
   const handleDockAll = useCallback(() => {
     setPopOut(INITIAL_POPOUT_STATE);
@@ -557,31 +611,11 @@ export function SongPage() {
   const handleDockBlock = useCallback(
     (blockId: string) => {
       setPopOut((prev) => {
-        if (prev.mode === 'dual') {
-          if (prev.primaryId === blockId && prev.secondaryId) {
-            return {
-              mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
-              isFullscreen: isDesktop ? prev.isFullscreen : true,
-              primaryId: prev.secondaryId,
-              secondaryId: null,
-              swapped: false,
-            };
-          }
-          if (prev.secondaryId === blockId && prev.primaryId) {
-            return {
-              mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
-              isFullscreen: isDesktop ? prev.isFullscreen : true,
-              primaryId: prev.primaryId,
-              secondaryId: null,
-              swapped: false,
-            };
-          }
-        }
-        if (prev.primaryId === blockId) {
+        const next = dockPopOutBlock(prev, blockId, isDesktop);
+        if (next.mode === 'closed') {
           setAutoCollapsedByPopOut(false);
-          return INITIAL_POPOUT_STATE;
         }
-        return prev;
+        return next;
       });
     },
     [isDesktop],
@@ -593,30 +627,16 @@ export function SongPage() {
   }, []);
 
   const handleEnterFullscreen = useCallback(() => {
-    setPopOut((prev) => {
-      if (prev.mode === 'closed' || !prev.primaryId) return prev;
-      return {
-        ...prev,
-        mode: prev.mode === 'dual' ? 'dual' : 'fullscreen',
-        isFullscreen: true,
-      };
-    });
+    setPopOut((prev) => enterPopOutFullscreen(prev));
   }, []);
 
   const handleExitFullscreen = useCallback(() => {
     setPopOut((prev) => {
-      if (!isDesktop) {
+      const next = exitPopOutFullscreen(prev, isDesktop);
+      if (next.mode === 'closed') {
         setAutoCollapsedByPopOut(false);
-        return INITIAL_POPOUT_STATE;
       }
-      if (prev.mode === 'dual') {
-        return { ...prev, isFullscreen: false };
-      }
-      if (prev.primaryId) {
-        return { ...prev, mode: 'side', isFullscreen: false };
-      }
-      setAutoCollapsedByPopOut(false);
-      return INITIAL_POPOUT_STATE;
+      return next;
     });
   }, [isDesktop]);
 
@@ -627,30 +647,13 @@ export function SongPage() {
 
   const handleSelectSecondary = useCallback(
     (blockId: string) => {
-      setPopOut((prev) => {
-        if (!prev.primaryId || prev.primaryId === blockId) return prev;
-        return {
-          ...prev,
-          mode: 'dual',
-          isFullscreen: isDesktop ? prev.isFullscreen : true,
-          secondaryId: blockId,
-        };
-      });
+      setPopOut((prev) => selectDualSecondary(prev, blockId, isDesktop));
     },
     [isDesktop],
   );
 
   const handleClosePaneB = useCallback(() => {
-    setPopOut((prev) => {
-      if (prev.mode !== 'dual' || !prev.primaryId) return prev;
-      return {
-        mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
-        isFullscreen: isDesktop ? prev.isFullscreen : true,
-        primaryId: prev.primaryId,
-        secondaryId: null,
-        swapped: false,
-      };
-    });
+    setPopOut((prev) => closeDualPaneB(prev, isDesktop));
   }, [isDesktop]);
 
   const handleSwapPanes = useCallback(() => {
@@ -806,7 +809,8 @@ export function SongPage() {
     duration: song?.metadata.duration,
     getScrollElement: getMainScrollElement,
     multiplier: stageAutoScrollMultiplier,
-    onMultiplierChange: setStageAutoScrollMultiplier,
+    onMultiplierChange: handleAutoScrollMultiplierChange,
+    contentScale: getTextScaleAutoScrollFactor(textScale),
     stageModeActive,
     resetKey: `${id ?? ''}:${activeItemId ?? ''}`,
   });
@@ -816,7 +820,6 @@ export function SongPage() {
     audioCoordinator.stopAll();
     wakeLockController.release();
     stageAutoScroll.pause();
-    setStageAutoScrollMultiplier(AUTO_SCROLL_DEFAULT_MULTIPLIER);
     setMobileStageScrollBarOpen(false);
     setStageHudHidden(false);
     setStageModeActive(false);
@@ -831,7 +834,6 @@ export function SongPage() {
       flushTitle();
       audioCoordinator.pauseChannel('media');
       stageAutoScroll.pause();
-      setStageAutoScrollMultiplier(AUTO_SCROLL_DEFAULT_MULTIPLIER);
       setMobileStageScrollBarOpen(false);
       setPopOut(INITIAL_POPOUT_STATE);
       setAutoCollapsedByPopOut(false);
@@ -1013,7 +1015,7 @@ export function SongPage() {
       if (!song) return;
       if (type === 'score' && !isScoreFileName(file.name)) {
         setPageError(
-          `“${file.name}” isn't a supported Guitar Pro (.gp/.gpx/.gp3–.gp5) or MusicXML (.mxl/.musicxml) file.`,
+          `“${file.name}” isn't a supported Guitar Pro (.gp/.gpx/.gp3–.gp5), PowerTab (.ptb), or score (.mxl/.musicxml) file.`,
         );
         return;
       }
@@ -1022,6 +1024,30 @@ export function SongPage() {
       setUploadingLabel(`Saving ${file.name}…`);
       try {
         const meta = await saveMediaFile(file);
+
+        let defaultTrackIndex: number | undefined;
+        let harvestedScoreMeta: Partial<Song['metadata']> | null = null;
+        let harvestedScoreLyrics: string | undefined;
+
+        if (type === 'score') {
+          try {
+            const [buf, { harvestScoreBytes }] = await Promise.all([
+              file.arrayBuffer(),
+              import('../utils/intake/scoreHarvest'),
+            ]);
+            const harvest = await harvestScoreBytes(
+              new Uint8Array(buf),
+              file.name,
+              defaultInstrument,
+            );
+            defaultTrackIndex = harvest.defaultTrackIndex;
+            harvestedScoreMeta = harvest.metadata;
+            harvestedScoreLyrics = harvest.embeddedLyrics;
+          } catch {
+            // Harvest is strictly best-effort and never blocks attaching the score
+          }
+        }
+
         const created =
           type === 'pdf'
             ? await addSongBlock(song.id, {
@@ -1036,6 +1062,7 @@ export function SongPage() {
                   title: meta.name,
                   mediaId: meta.mediaId,
                   fileName: meta.name,
+                  ...(defaultTrackIndex !== undefined ? { defaultTrackIndex } : {}),
                 })
               : await addSongBlock(song.id, {
                   type,
@@ -1045,11 +1072,68 @@ export function SongPage() {
                   mimeType: meta.mimeType,
                 });
         focusTopAfterInsert(created.id);
-        if (type === 'audio' && file.size > LARGE_MEDIA_THRESHOLD_BYTES) {
-          showGlobalNotice(
-            'success',
-            `Added ${file.name} (${formatFileSize(file.size)}). Tip: Converting large tracks to M4A or MP3 keeps offline storage and cloud sync fast.`,
-          );
+
+        if (type === 'score') {
+          if (harvestedScoreMeta && Object.keys(harvestedScoreMeta).length > 0) {
+            pendingCoverFileRef.current = null;
+            setExplicitMetaSuggestion({
+              id: crypto.randomUUID(),
+              sourceLabel: 'From score',
+              patch: harvestedScoreMeta,
+            });
+          }
+          if (harvestedScoreLyrics) {
+            setScoreLyricsSuggestion({
+              id: crypto.randomUUID(),
+              sourceLabel: file.name,
+              lyrics: harvestedScoreLyrics,
+            });
+          }
+        } else if (type === 'audio') {
+          if (file.size > LARGE_MEDIA_THRESHOLD_BYTES) {
+            showGlobalNotice(
+              'success',
+              `Added ${file.name} (${formatFileSize(file.size)}). Tip: Converting large tracks to M4A or MP3 keeps offline storage and cloud sync fast.`,
+            );
+          }
+          void Promise.all([file.arrayBuffer(), import('../utils/intake/audioTags')])
+            .then(([buf, { readAudioTags }]) => {
+              const tags = readAudioTags(buf);
+              let coverFile: File | null = null;
+              if (tags.embeddedCover && !song.coverMediaId) {
+                const rawCopy = new Uint8Array(tags.embeddedCover.data.byteLength);
+                rawCopy.set(tags.embeddedCover.data);
+                coverFile = new File([rawCopy], 'cover.jpg', {
+                  type: tags.embeddedCover.mimeType,
+                });
+              }
+              if (Object.keys(tags.metadata).length > 0 || coverFile) {
+                pendingCoverFileRef.current = coverFile;
+                setExplicitMetaSuggestion({
+                  id: crypto.randomUUID(),
+                  sourceLabel: 'From audio',
+                  patch: tags.metadata,
+                  includeCover: Boolean(coverFile),
+                });
+              }
+            })
+            .catch(() => {});
+        } else if (type === 'pdf') {
+          void Promise.all([file.arrayBuffer(), import('../utils/intake/pdfHeaderScan')])
+            .then(([buf, { scanPdfPageOneHeader }]) =>
+              scanPdfPageOneHeader(new Uint8Array(buf), chordNotation),
+            )
+            .then((pdfMeta) => {
+              if (Object.keys(pdfMeta).length > 0) {
+                pendingCoverFileRef.current = null;
+                setExplicitMetaSuggestion({
+                  id: crypto.randomUUID(),
+                  sourceLabel: 'From PDF',
+                  patch: pdfMeta,
+                });
+              }
+            })
+            .catch(() => {});
         }
       } catch (err) {
         setPageError(formatUserError(err, 'Failed to save file to local storage.'));
@@ -1057,7 +1141,7 @@ export function SongPage() {
         setUploadingLabel(null);
       }
     },
-    [song, focusTopAfterInsert, showGlobalNotice],
+    [song, focusTopAfterInsert, showGlobalNotice, defaultInstrument, chordNotation],
   );
 
   const handleElementFileUpload = async (
@@ -1122,11 +1206,12 @@ export function SongPage() {
     }
   };
 
-  // Workspace-level paste auto-routing (disabled in Stage Mode read-only lockout)
+  // Guarded global Site-Aware Paste Sanitizer:
+  // Strict no-op in Stage Mode, when ANY modal/popover is open, or inside any typing target.
   useEffect(() => {
     if (!song || stageModeActive) return;
     const onPaste = (e: ClipboardEvent) => {
-      if (hasBlockingModal) return;
+      if (hasOpenLayer1) return;
       if (isTypingTarget(document.activeElement) || isTypingTarget(e.target)) return;
 
       const files = Array.from(e.clipboardData?.files ?? []);
@@ -1137,29 +1222,91 @@ export function SongPage() {
       }
 
       const text = e.clipboardData?.getData('text/plain') ?? '';
-      const routed = classifyWorkspacePastedText(text);
-      if (routed && routed.kind === 'youtube') {
-        e.preventDefault();
-        setPageError(null);
-        void addSongBlock(song.id, {
-          type: 'youtube',
-          title: '',
-          url: routed.url,
-          ...(routed.startSeconds > 0 ? { startSeconds: routed.startSeconds } : {}),
+      const routed = sanitizeAndClassifyWorkspacePaste(text, chordNotation);
+      if (!routed) return;
+
+      e.preventDefault();
+      setPageError(null);
+
+      const createPromise =
+        routed.kind === 'youtube'
+          ? addSongBlock(song.id, {
+              type: 'youtube',
+              title: '',
+              url: routed.url,
+              ...(routed.startSeconds > 0 ? { startSeconds: routed.startSeconds } : {}),
+            })
+          : routed.kind === 'chords'
+            ? addSongBlock(song.id, {
+                type: 'chords',
+                title: '',
+                sections: routed.sections,
+              })
+            : addSongBlock(song.id, {
+                type: routed.kind,
+                title: '',
+                content: routed.content,
+              });
+
+      const labelMap: Record<typeof routed.kind, string> = {
+        youtube: 'YouTube',
+        tab: 'ASCII Tab',
+        chords: 'Chords',
+        lyrics: 'Lyrics',
+        notes: 'Notes',
+      };
+
+      void createPromise
+        .then((created) => {
+          focusTopAfterInsert(created.id);
+          showGlobalNotice('success', `Pasted as ${labelMap[routed.kind]}.`);
+          if (Object.keys(routed.peeledMetadata).length > 0) {
+            pendingCoverFileRef.current = null;
+            setExplicitMetaSuggestion({
+              id: crypto.randomUUID(),
+              sourceLabel: 'From pasted text',
+              patch: routed.peeledMetadata,
+            });
+          }
+          if (routed.kind === 'youtube' && isOnline) {
+            ytPasteAbortRef.current?.abort();
+            const controller = new AbortController();
+            ytPasteAbortRef.current = controller;
+            const targetSongId = song.id;
+            const songHasArtist = Boolean(song.metadata.artist);
+            void fetchYouTubeMetadata(routed.url, { signal: controller.signal })
+              .then(async (meta) => {
+                if (!meta || controller.signal.aborted) return;
+                await updateSongBlock(targetSongId, created.id, { title: meta.title });
+                if (!songHasArtist && meta.authorName && !controller.signal.aborted) {
+                  pendingCoverFileRef.current = null;
+                  setExplicitMetaSuggestion({
+                    id: crypto.randomUUID(),
+                    sourceLabel: 'From YouTube',
+                    patch: { artist: meta.authorName },
+                  });
+                }
+              })
+              .catch(() => {});
+          }
         })
-          .then((created) => {
-            focusTopAfterInsert(created.id);
-            showGlobalNotice('success', 'Added YouTube element from clipboard.');
-          })
-          .catch((err) => {
-            setPageError(formatUserError(err, 'Failed to add YouTube element.'));
-          });
-      }
+        .catch((err) => {
+          setPageError(formatUserError(err, 'Failed to paste element.'));
+        });
     };
 
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [song, stageModeActive, hasBlockingModal, routeWorkspaceFiles, focusTopAfterInsert, showGlobalNotice]);
+  }, [
+    song,
+    stageModeActive,
+    hasOpenLayer1,
+    chordNotation,
+    isOnline,
+    routeWorkspaceFiles,
+    focusTopAfterInsert,
+    showGlobalNotice,
+  ]);
 
   const handleRequestDeleteSong = async () => {
     if (!song) return;
@@ -1197,6 +1344,74 @@ export function SongPage() {
 
   const currentFolder =
     song?.folderId ? folders.find((f) => f.id === song.folderId) ?? null : null;
+
+  // Quiet live opt-in inference from existing chords/tab blocks when no explicit paste/file suggestion is active
+  const blockInferredSuggestion = useMemo<PendingMetadataSuggestion | null>(() => {
+    if (!song || stageModeActive || explicitMetaSuggestion) return null;
+    const inferred = inferMetadataFromSongBlocks(song.blocks);
+    const blankOnly = filterBlankMetadataPatch(inferred, song.metadata);
+    if (Object.keys(blankOnly).length === 0) return null;
+    const sig = JSON.stringify(blankOnly);
+    if (dismissedInferenceSig === sig) return null;
+    return {
+      id: `inferred:${sig}`,
+      sourceLabel: 'Suggested',
+      patch: blankOnly,
+    };
+  }, [song, stageModeActive, explicitMetaSuggestion, dismissedInferenceSig]);
+
+  const activeMetadataSuggestion = explicitMetaSuggestion ?? blockInferredSuggestion;
+
+  const handleApplyMetadataSuggestion = useCallback(
+    async (suggestion: PendingMetadataSuggestion) => {
+      if (!song) return;
+      setPageError(null);
+      try {
+        if (Object.keys(suggestion.patch).length > 0) {
+          await patchSongMetadata(song.id, suggestion.patch);
+        }
+        if (suggestion.includeCover && pendingCoverFileRef.current && !song.coverMediaId) {
+          const coverFile = pendingCoverFileRef.current;
+          pendingCoverFileRef.current = null;
+          await setSongCover(song.id, coverFile);
+        }
+        setExplicitMetaSuggestion(null);
+        showGlobalNotice('success', 'Applied to song info.');
+      } catch (err) {
+        setPageError(formatUserError(err, 'Failed to apply song info.'));
+      }
+    },
+    [song, showGlobalNotice],
+  );
+
+  const handleDismissMetadataSuggestion = useCallback(() => {
+    if (explicitMetaSuggestion) {
+      pendingCoverFileRef.current = null;
+      setExplicitMetaSuggestion(null);
+    } else if (blockInferredSuggestion) {
+      setDismissedInferenceSig(blockInferredSuggestion.id.replace(/^inferred:/, ''));
+    }
+  }, [explicitMetaSuggestion, blockInferredSuggestion]);
+
+  const handleExtractScoreLyrics = useCallback(
+    async (suggestion: PendingScoreLyricsSuggestion) => {
+      if (!song) return;
+      setPageError(null);
+      try {
+        const created = await addSongBlock(song.id, {
+          type: 'lyrics',
+          title: 'Lyrics',
+          content: suggestion.lyrics,
+        });
+        setScoreLyricsSuggestion(null);
+        focusTopAfterInsert(created.id);
+        showGlobalNotice('success', 'Extracted lyrics from score.');
+      } catch (err) {
+        setPageError(formatUserError(err, 'Failed to extract lyrics from score.'));
+      }
+    },
+    [song, focusTopAfterInsert, showGlobalNotice],
+  );
   const allTagSuggestions = allTags.map((t) => t.label);
   const showDesktopSidebar =
     isDesktop && userSidebarOpen && !autoCollapsedByPopOut && !stageModeActive;
@@ -1260,7 +1475,7 @@ export function SongPage() {
     {
       id: 'add-score',
       label: 'Score',
-      description: 'Interactive Guitar Pro / MusicXML viewer',
+      description: 'Interactive Guitar Pro & PowerTab viewer',
       icon: <FileMusic className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => scoreInputRef.current?.click(),
       testId: 'add-element-score',
@@ -1280,6 +1495,14 @@ export function SongPage() {
       icon: <FileAudio className="h-3.5 w-3.5 text-ink-secondary" />,
       onSelect: () => audioInputRef.current?.click(),
       testId: 'add-element-audio',
+    },
+    {
+      id: 'add-record-audio',
+      label: 'Record audio',
+      description: 'Record a voice memo or rehearsal take',
+      icon: <Mic className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => setVoiceMemoOpen(true),
+      testId: 'add-element-record-audio',
     },
     {
       id: 'add-notes',
@@ -1309,6 +1532,25 @@ export function SongPage() {
     },
   ];
 
+  const songBlueprint = useMemo(
+    () => (song && song.folderId ? extractBlueprintFromSong(song) : null),
+    [song],
+  );
+  const currentSongFolder = useMemo(
+    () => (song?.folderId ? folders.find((f) => f.id === song.folderId) ?? null : null),
+    [song?.folderId, folders],
+  );
+
+  const handleUseSongAsFolderDefault = async () => {
+    if (!song || !currentSongFolder || !songBlueprint) return;
+    try {
+      await updateFolder(currentSongFolder.id, { defaultBlueprint: songBlueprint });
+      showGlobalNotice('success', `Saved layout as default for “${currentSongFolder.name}”.`);
+    } catch (err) {
+      showGlobalNotice('error', formatUserError(err, 'Failed to save folder default.'));
+    }
+  };
+
   // Desktop [...] Song Overflow Dropdown Items
   const desktopMoreItems: DropdownMenuItem[] = song
     ? [
@@ -1333,6 +1575,17 @@ export function SongPage() {
           separatorBefore: true,
           onSelect: () => setAddToSetlistOpen(true),
         },
+        ...(currentSongFolder && songBlueprint
+          ? [
+              {
+                id: 'use-as-folder-default',
+                label: 'Use layout as folder default',
+                icon: <Layers className="h-3.5 w-3.5 text-ink-secondary" />,
+                onSelect: () => void handleUseSongAsFolderDefault(),
+                testId: 'song-use-folder-default-btn',
+              },
+            ]
+          : []),
         {
           id: 'print-song',
           label: 'Print Song Sheet',
@@ -1425,7 +1678,7 @@ export function SongPage() {
               <input
                 ref={scoreInputRef}
                 type="file"
-                accept={isDesktop ? '.gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.mxl,.xml' : undefined}
+                accept={isDesktop ? '.gp,.gp3,.gp4,.gp5,.gpx,.ptb,.musicxml,.mxl,.xml' : undefined}
                 onChange={(e) => void handleElementFileUpload('score', e)}
                 className="hidden"
                 aria-hidden="true"
@@ -1850,6 +2103,7 @@ export function SongPage() {
                           folders={folders}
                           allTagSuggestions={allTagSuggestions}
                           onOpenMetronomeOptions={() => setMetronomeOptionsOpen(true)}
+                          onOpenAutoFill={(tab) => setAutoFillTab(tab)}
                         />
                       ) : (
                         <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-1/50 px-3 py-1.5">
@@ -1864,6 +2118,20 @@ export function SongPage() {
                     </div>
                   )}
 
+                  {!stageModeActive && (
+                    <SongSuggestionStrip
+                      songMetadata={song.metadata}
+                      hasCover={Boolean(song.coverMediaId)}
+                      notation={chordNotation}
+                      metadataSuggestion={activeMetadataSuggestion}
+                      scoreLyricsSuggestion={scoreLyricsSuggestion}
+                      onApplyMetadata={(s) => void handleApplyMetadataSuggestion(s)}
+                      onDismissMetadata={handleDismissMetadataSuggestion}
+                      onExtractScoreLyrics={(s) => void handleExtractScoreLyrics(s)}
+                      onDismissScoreLyrics={() => setScoreLyricsSuggestion(null)}
+                    />
+                  )}
+
                   <BlockStack
                     song={song}
                     isDesktop={isDesktop}
@@ -1873,6 +2141,7 @@ export function SongPage() {
                     poppedOutBlockIds={poppedOutBlockIds}
                     getPopOutPaneLabel={getPopOutPaneLabel}
                     onPopOut={handlePopOutBlock}
+                    onOpenFullscreen={handleOpenFullscreenBlock}
                     onFocusPoppedOut={handleFocusPoppedOut}
                     onDockBlock={handleDockBlock}
                     onInteractBlock={handleInteractBlock}
@@ -1904,6 +2173,8 @@ export function SongPage() {
                 isDesktop={isDesktop}
                 readOnly={stageModeActive}
                 stageModeActive={stageModeActive}
+                autoScrollMultiplier={stageAutoScrollMultiplier}
+                onAutoScrollMultiplierChange={handleAutoScrollMultiplierChange}
                 pedalYieldToken={pedalYieldToken}
                 stageTopOffsetPx={stageTopOffsetPx}
                 rootRef={popOutRootRef}
@@ -1963,6 +2234,10 @@ export function SongPage() {
                   onOpenMetronomeOptions={() => {
                     setMobileInfoSheetOpen(false);
                     setMetronomeOptionsOpen(true);
+                  }}
+                  onOpenAutoFill={(tab) => {
+                    setMobileInfoSheetOpen(false);
+                    setAutoFillTab(tab);
                   }}
                 />
               </Modal>
@@ -2049,6 +2324,18 @@ export function SongPage() {
                         <FileAudio className="h-4 w-4 text-ink-secondary" />
                         <span>Audio</span>
                       </button>
+                      <button
+                        type="button"
+                        data-testid="mobile-add-record-audio"
+                        onClick={() => {
+                          setMobileAddSheetOpen(false);
+                          setVoiceMemoOpen(true);
+                        }}
+                        className="col-span-2 flex min-h-[48px] items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3 py-2 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                      >
+                        <Mic className="h-4 w-4 text-ink-secondary" />
+                        <span>Record audio</span>
+                      </button>
                     </div>
                   </div>
 
@@ -2107,6 +2394,18 @@ export function SongPage() {
                 <div className="space-y-2">
                   <button
                     type="button"
+                    data-testid="mobile-song-tuner-btn"
+                    onClick={() => {
+                      setMobileMoreSheetOpen(false);
+                      openTuner();
+                    }}
+                    className="flex min-h-[46px] w-full items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                  >
+                    <Radio className="h-4 w-4 text-ink-secondary" aria-hidden="true" />
+                    <span>Chromatic Tuner</span>
+                  </button>
+                  <button
+                    type="button"
                     disabled={song.blocks.length === 0}
                     onClick={() => {
                       collapseAll(song.blocks.map((b) => b.id));
@@ -2137,6 +2436,19 @@ export function SongPage() {
                   >
                     <span>Add to Setlist</span>
                   </button>
+                  {currentSongFolder && songBlueprint && (
+                    <button
+                      type="button"
+                      data-testid="mobile-song-use-folder-default-btn"
+                      onClick={() => {
+                        setMobileMoreSheetOpen(false);
+                        void handleUseSongAsFolderDefault();
+                      }}
+                      className="flex min-h-[46px] w-full items-center rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                    >
+                      <span>Use layout as folder default</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -2162,6 +2474,22 @@ export function SongPage() {
                   </div>
                 </div>
               </Modal>
+            )}
+
+            {/* Conditionally Mounted Online Auto-Fill Modal (hidden offline, zero closed-modal queries) */}
+            {autoFillTab !== null && (
+              <OnlineAutoFillModal
+                open
+                song={song}
+                initialTab={autoFillTab}
+                onClose={() => setAutoFillTab(null)}
+                onApplied={(msg, addedBlockId) => {
+                  if (addedBlockId) {
+                    focusTopAfterInsert(addedBlockId);
+                  }
+                  showGlobalNotice('success', msg);
+                }}
+              />
             )}
 
             {/* Conditionally Mounted Add-to-Setlist Picker Modal (zero closed-modal live queries) */}
@@ -2254,6 +2582,18 @@ export function SongPage() {
               />
             )}
 
+            {voiceMemoOpen && (
+              <VoiceMemoModal
+                song={song}
+                onClose={() => setVoiceMemoOpen(false)}
+                onSaved={(blockId) => {
+                  setVoiceMemoOpen(false);
+                  focusTopAfterInsert(blockId);
+                  showGlobalNotice('success', 'Saved recording to song.');
+                }}
+              />
+            )}
+
             {!stageModeActive && <BakeTransposeUndoToast />}
             {!stageModeActive && <AudioLoopUndoToast />}
             </SongTransposeProvider>
@@ -2273,7 +2613,7 @@ export function SongPage() {
                 Drop to attach to “{song.title}”
               </p>
               <p className="mt-1 text-xs text-ink-secondary">
-                Auto-routes Guitar Pro / MusicXML scores, PDFs, audio, images, or .whipleash bundles
+                Auto-routes Guitar Pro, PowerTab, PDFs, audio, images, or .whipleash bundles
                 to the top of your stack.
               </p>
             </div>

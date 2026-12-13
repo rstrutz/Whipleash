@@ -1,7 +1,7 @@
 {
   "name": "whipleash",
   "private": true,
-  "version": "2.0.2",
+  "version": "2.1.0",
   "license": "AGPL-3.0-only",
   "description": "Modular songbook for musicians and bands, from demos to gigs.",
   "homepage": "https://whipleash.app",
@@ -36,6 +36,7 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "client-zip": "^2.6.0",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "jszip": "^3.10.2",

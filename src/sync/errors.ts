@@ -1,5 +1,5 @@
 import { SUPPORTED_SCHEMA_VERSION } from '../db/schema';
-import type { SyncProviderId } from './providers/types';
+import { PROVIDER_LABELS, type SyncProviderId } from './providers/types';
 
 export const JSON_FETCH_TIMEOUT_MS = 15_000;
 export const MEDIA_FETCH_TIMEOUT_MS = 60_000;
@@ -68,7 +68,7 @@ export class SyncProviderError extends Error {
   readonly provider?: SyncProviderId;
 
   constructor(status: number, body: string, provider?: SyncProviderId) {
-    const label = provider === 'dropbox' ? 'Dropbox' : provider === 'google-drive' ? 'Google Drive' : 'Cloud';
+    const label = provider ? PROVIDER_LABELS[provider] : 'Cloud';
     super(`${label} API error (${status}): ${body.slice(0, 200)}`);
     this.name = 'SyncProviderError';
     this.status = status;

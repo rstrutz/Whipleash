@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import type { LucideIcon, LucideProps } from 'lucide-react';
 import {
   Archive,
   Bookmark,
@@ -22,7 +22,7 @@ import {
   Star,
   Volume2,
 } from 'lucide-react';
-import { ALLOWED_FOLDER_ICONS, type AllowedFolderIcon } from '../db/schema';
+import { ALLOWED_FOLDER_ICONS, type AllowedFolderIcon, type FolderColorId } from '../db/schema';
 
 export interface FolderIconOption {
   id: AllowedFolderIcon;
@@ -66,10 +66,20 @@ export function getFolderIconComponent(icon?: string): LucideIcon {
 
 interface FolderIconGlyphProps {
   icon?: string;
+  color?: FolderColorId;
   className?: string;
 }
 
-export function FolderIconGlyph({ icon, className = 'h-3.5 w-3.5' }: FolderIconGlyphProps) {
+export function FolderIconGlyph({
+  icon,
+  color,
+  className = 'h-3.5 w-3.5',
+}: FolderIconGlyphProps) {
   const Icon = getFolderIconComponent(icon);
-  return createElement(Icon, { className, 'aria-hidden': true });
+  const props: LucideProps & { 'data-folder-color'?: FolderColorId } = {
+    className: color ? `${className} folder-icon-tint` : className,
+    'aria-hidden': true,
+    ...(color ? { 'data-folder-color': color } : {}),
+  };
+  return createElement(Icon, props);
 }

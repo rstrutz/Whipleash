@@ -12,6 +12,10 @@ import {
   SyncConflictError,
   SyncSchemaTooNewError,
 } from './errors';
+import {
+  runInboxAutoIngest,
+  type InboxIngestSummary,
+} from './inboxIngest';
 import { mergeFolders, type SyncConflictItem } from './mergeFolders';
 import { mergeSetlists } from './mergeSetlists';
 import { isUntouchedSampleLibrary, mergeSingleSong, toPurgedSongStub } from './mergeSongs';
@@ -40,7 +44,7 @@ import {
   type RemoteSongDTO,
 } from './validators';
 
-export type { SyncConflictItem, MediaSyncErrorItem };
+export type { SyncConflictItem, MediaSyncErrorItem, InboxIngestSummary };
 
 export const SYNC_LOCK_NAME = 'whipleash-sync';
 export const SYNC_CHANNEL_NAME = 'whipleash-sync';
@@ -174,6 +178,7 @@ export interface SyncProgress {
     | 'uploading-media'
     | 'merging-meta'
     | 'merging-songs'
+    | 'ingesting-inbox'
     | 'caching-media';
   label: string;
   completed?: number;
@@ -189,6 +194,7 @@ export interface SyncRunResult {
   pausedMediaRemaining: number;
   mediaErrors: MediaSyncErrorItem[];
   deletedRemoteOrphans: number;
+  inboxIngest?: InboxIngestSummary;
   schemaTooNewVersion?: number;
   errorMessage?: string;
   completedAt?: number;
@@ -201,6 +207,8 @@ export interface RunSyncOptions {
   onProgress?: (progress: SyncProgress) => void;
   signal?: AbortSignal;
   now?: () => EpochMs;
+  skipInboxIngest?: boolean;
+  inboxAutoIngestEnabled?: boolean;
 }
 
 export async function hasPendingDirtyRecords(
@@ -340,6 +348,7 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
       let skippedLargeMedia = 0;
       let pausedMediaRemaining = 0;
       let deletedRemoteOrphans = 0;
+      let inboxIngest: InboxIngestSummary | undefined;
       const mediaErrors: MediaSyncErrorItem[] = [];
 
       broadcastSyncMessage({
@@ -753,6 +762,16 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
         // Enforce 30-item combined Song + Folder Bin cap deterministically post-merge
         await enforceBinCap(database, nowFn());
 
+        // 6b. Provider-Agnostic /Inbox/ Auto-Ingest (manual-drop providers only, capped at 20 files/cycle)
+        if (activeProvider.supportsManualDrops && !options.skipInboxIngest) {
+          inboxIngest = await runInboxAutoIngest(activeProvider, database, {
+            signal: options.signal,
+            enabled: options.inboxAutoIngestEnabled,
+            onProgress: (completed, total, label) =>
+              onProgress?.({ phase: 'ingesting-inbox', label, completed, total }),
+          });
+        }
+
         // 7. Sequential Media Caching Pass (honors mediaCacheMode + always caches <= 30 KB covers)
         const cacheRes = await cacheRemoteMedia(activeProvider, database, remoteMediaFiles, {
           signal: options.signal,
@@ -817,6 +836,7 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           pausedMediaRemaining: 0,
           mediaErrors,
           deletedRemoteOrphans,
+          ...(inboxIngest ? { inboxIngest } : {}),
           completedAt,
         };
       } catch (err) {

@@ -57,6 +57,7 @@ describe('Phase 4: Frozen V2 Shortcuts Registry (shortcuts.ts)', () => {
     expect(matchShortcutAction(keyEvent({ key: 'm' }), DEFAULT_OPTS)).toBe('TOGGLE_METRONOME');
     expect(matchShortcutAction(keyEvent({ key: 'g' }), DEFAULT_OPTS)).toBe('TOGGLE_STAGE_MODE');
     expect(matchShortcutAction(keyEvent({ key: 'G' }), DEFAULT_OPTS)).toBe('TOGGLE_STAGE_MODE');
+    expect(matchShortcutAction(keyEvent({ key: 't' }), DEFAULT_OPTS)).toBe('OPEN_TUNER');
     expect(matchShortcutAction(keyEvent({ key: ' ' }), DEFAULT_OPTS)).toBe('TOGGLE_PLAYBACK');
     expect(matchShortcutAction(keyEvent({ key: '?', shiftKey: true }), DEFAULT_OPTS)).toBe(
       'OPEN_SHORTCUTS',
@@ -85,6 +86,7 @@ describe('Phase 4: Frozen V2 Shortcuts Registry (shortcuts.ts)', () => {
     expect(matchShortcutAction(keyEvent({ key: ']' }), typingOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: 'p' }), typingOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: 'g' }), typingOpts)).toBeNull();
+    expect(matchShortcutAction(keyEvent({ key: 't' }), typingOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: '?' }), typingOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: 'k', ctrlKey: true }), typingOpts)).toBe(
       'QUICK_SEARCH',
@@ -97,8 +99,17 @@ describe('Phase 4: Frozen V2 Shortcuts Registry (shortcuts.ts)', () => {
     expect(matchShortcutAction(keyEvent({ key: 'k', ctrlKey: true }), modalOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: 'm' }), modalOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: 'g' }), modalOpts)).toBeNull();
+    expect(matchShortcutAction(keyEvent({ key: 't' }), modalOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: ' ' }), modalOpts)).toBeNull();
     expect(matchShortcutAction(keyEvent({ key: 'Escape' }), modalOpts)).toBe('DISMISS_OVERLAY');
+  });
+
+  it('suppresses T (Chromatic Tuner) inside Stage Mode while keeping G/M/Space active', () => {
+    const stageOpts: MatchShortcutOptions = { ...DEFAULT_OPTS, stageModeActive: true };
+    expect(matchShortcutAction(keyEvent({ key: 't' }), stageOpts)).toBeNull();
+    expect(matchShortcutAction(keyEvent({ key: 'g' }), stageOpts)).toBe('TOGGLE_STAGE_MODE');
+    expect(matchShortcutAction(keyEvent({ key: 'm' }), stageOpts)).toBe('TOGGLE_METRONOME');
+    expect(matchShortcutAction(keyEvent({ key: ' ' }), stageOpts)).toBe('TOGGLE_PLAYBACK');
   });
 
   it('suppresses Space inside interactive elements (button/link/role=button) and while any Layer 1 popover is open', () => {

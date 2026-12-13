@@ -91,6 +91,7 @@ export async function createSong(
     artist?: string;
     tags?: string[];
     metadata?: Partial<SongMetadata>;
+    blocks?: SongBlock[];
   },
   database: WhipleashDB = defaultDb,
 ): Promise<Song> {
@@ -109,7 +110,7 @@ export async function createSong(
     folderId: input.folderId,
     title,
     metadata,
-    blocks: [],
+    blocks: input.blocks ? input.blocks.slice() : [],
     tags: normalizeTags(input.tags ?? []),
     localDirty: 1,
     updatedAt: now,

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { FOLDER_COLOR_PICKER_SLOTS } from '../../config/folderColors';
 import { FOLDER_ICON_LIST } from '../../config/folderIcons';
-import type { Folder } from '../../db/schema';
+import type { Folder, FolderColorId } from '../../db/schema';
 import { createFolder, deleteFolder, updateFolder } from '../../db/mutations';
 import { formatUserError } from '../../utils/errors';
 import { Modal } from '../ui/Modal';
@@ -17,6 +18,7 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
   const inputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [icon, setIcon] = useState<string>('folder');
+  const [color, setColor] = useState<FolderColorId | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -24,6 +26,7 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
     if (!open) return;
     setName(folder?.name ?? '');
     setIcon(folder?.icon ?? 'folder');
+    setColor(folder?.color ?? null);
     setSaving(false);
     setErrorMsg(null);
   }, [open, folder]);
@@ -39,10 +42,10 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
     setErrorMsg(null);
     try {
       if (folder) {
-        await updateFolder(folder.id, { name: trimmed, icon });
+        await updateFolder(folder.id, { name: trimmed, icon, color });
         onSaved?.(folder.id);
       } else {
-        const created = await createFolder({ name: trimmed, icon });
+        const created = await createFolder({ name: trimmed, icon, color });
         onSaved?.(created.id);
       }
       onClose();
@@ -104,6 +107,48 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
         </div>
 
         <div>
+          <span className="mb-2 block text-xs font-medium text-ink-secondary">Color</span>
+          <div
+            data-testid="folder-color-picker"
+            className="grid grid-cols-4 gap-1.5"
+          >
+            {FOLDER_COLOR_PICKER_SLOTS.map((slot) => {
+              const selected = color === slot.id;
+              const testKey = slot.id ?? 'default';
+              return (
+                <button
+                  key={testKey}
+                  type="button"
+                  data-testid={`folder-color-opt-${testKey}`}
+                  data-folder-color={selected && slot.id ? slot.id : undefined}
+                  onClick={() => setColor(slot.id)}
+                  aria-pressed={selected}
+                  aria-label={`Color: ${slot.label}`}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors md:min-h-[36px] ${
+                    selected
+                      ? slot.id
+                        ? 'folder-pill-active'
+                        : 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                      : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    data-folder-color={slot.id ?? undefined}
+                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                      slot.id
+                        ? 'folder-swatch-dot'
+                        : 'border border-border-strong bg-transparent'
+                    }`}
+                  />
+                  <span className="truncate">{slot.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
           <span className="mb-2 block text-xs font-medium text-ink-secondary">
             Icon ({FOLDER_ICON_LIST.length} choices)
           </span>
@@ -118,13 +163,16 @@ export function FolderModal({ open, folder, onClose, onSaved }: FolderModalProps
                   key={id}
                   type="button"
                   data-testid={`folder-icon-opt-${id}`}
+                  data-folder-color={selected && color ? color : undefined}
                   onClick={() => setIcon(id)}
                   aria-pressed={selected}
                   aria-label={label}
                   title={label}
                   className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-medium transition-colors md:min-h-[42px] ${
                     selected
-                      ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                      ? color
+                        ? 'folder-pill-active'
+                        : 'bg-accent-soft text-accent ring-1 ring-accent-border'
                       : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
                   }`}
                 >

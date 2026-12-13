@@ -20,13 +20,16 @@ import { formatStartingNoteForDisplay } from '../music/startingNote';
 import { renderChordProToTwoLinePlainText } from '../music/chordPro';
 import {
   DEFAULT_SETLIST_EXPORT_CONFIG,
+  getEffectiveSetlistFieldOrder,
   sanitizeSetlistExportConfig,
   type SetlistExportConfig,
+  type SetlistExportFieldId,
   type SetlistItemFieldOverrides,
   type SongFieldKey,
 } from '../utils/setlistExportPrefs';
 import {
   analyzeSetlist,
+  formatBreakDurationEnglish,
   formatMissingDurationEnglish,
   formatSetDurationEnglish,
   formatSongCountEnglish,
@@ -208,8 +211,18 @@ function buildSectionSummarySuffix(
   knownDurationSeconds: number,
   missingDurationCount: number,
   config: SetlistExportConfig,
+  extra?: {
+    breakMinutes?: number;
+    timeRange?: string | null;
+  },
 ): string {
   const parts: string[] = [];
+  if (extra?.breakMinutes && extra.breakMinutes > 0) {
+    parts.push(formatBreakDurationEnglish(extra.breakMinutes));
+  }
+  if (config.wallClockTimes && extra?.timeRange) {
+    parts.push(extra.timeRange);
+  }
   if (config.counts) {
     parts.push(formatSongCountEnglish(playableCount));
   }
@@ -228,10 +241,59 @@ function buildSectionSummarySuffix(
   return parts.length > 0 ? ` (${parts.join(' · ')})` : '';
 }
 
+function formatSongFieldToken(
+  field: SetlistExportFieldId,
+  song: Song,
+  note: string | undefined,
+  notation: ChordNotation,
+): string | null {
+  switch (field) {
+    case 'artist':
+      return song.metadata.artist || null;
+    case 'length':
+      return song.metadata.duration || null;
+    case 'key': {
+      if (!song.metadata.key) return null;
+      const keyLabel = formatKeyForDisplay(song.metadata.key, 0, notation) ?? song.metadata.key;
+      return `Key ${keyLabel}`;
+    }
+    case 'tuning':
+      return song.metadata.tuning || null;
+    case 'capo':
+      return song.metadata.capo !== undefined && song.metadata.capo > 0
+        ? `Capo ${song.metadata.capo}`
+        : null;
+    case 'bpm':
+      return song.metadata.bpm !== undefined ? `${song.metadata.bpm} BPM` : null;
+    case 'timeSignature':
+      return song.metadata.timeSignature || null;
+    case 'startingNote': {
+      if (!song.metadata.startingNote) return null;
+      const startLabel =
+        formatStartingNoteForDisplay(song.metadata.startingNote, 0, notation) ??
+        song.metadata.startingNote;
+      return `Start: ${startLabel}`;
+    }
+    case 'endingNote': {
+      if (!song.metadata.endingNote) return null;
+      const endLabel =
+        formatStartingNoteForDisplay(song.metadata.endingNote, 0, notation) ??
+        song.metadata.endingNote;
+      return `End: ${endLabel}`;
+    }
+    case 'instrument':
+      return song.metadata.instrument || null;
+    case 'notes':
+      return note || null;
+  }
+}
+
 /**
  * Tier 3 — English-Only Plain-Text Setlist Designer Formatter:
  * - English labels (`1 song` / `8 songs`, `50 min`, `Capo 2`, `Tuning switch`)
- * - Verbatim user divider labels (with optional `---` dashes)
+ * - Verbatim user divider labels (with optional `---` dashes, break durations, and time ranges)
+ * - Optional wall-clock timestamps honoring `config.wallClockTimes`
+ * - Custom drag-ordered song metadata fields honoring `config.fieldOrder`
  * - Pitch spelling for Key & Starting Note honoring `whipleash:chordNotation`
  * - Duplicate-safe per-item field overrides (`itemOverrides[item.id]`)
  */
@@ -246,15 +308,22 @@ export function formatSetlistPlainText(
   });
   const itemOverrides = options.itemOverrides ?? {};
   const notation: ChordNotation = options.notation ?? 'intl';
+  const fieldOrder = getEffectiveSetlistFieldOrder(config);
 
   const analysis = analyzeSetlist(setlist, songMap);
   const lines: string[] = [];
+
+  const headerTimeRange =
+    analysis.startTime && analysis.endTimeLabel
+      ? `${analysis.startTime}–${analysis.endTimeLabel}`
+      : analysis.startTime;
 
   const headerSuffix = buildSectionSummarySuffix(
     analysis.totalPlayableCount,
     analysis.totalKnownDurationSeconds,
     analysis.totalMissingDurationCount,
     config,
+    { timeRange: headerTimeRange },
   );
   lines.push(`${setlist.name}${headerSuffix}`);
 
@@ -268,12 +337,20 @@ export function formatSetlistPlainText(
 
     if (item.type === 'divider') {
       const sec = analysis.sectionByDividerId.get(item.id);
+      const secTimeRange =
+        sec?.startTimeLabel && sec?.endTimeLabel
+          ? `${sec.startTimeLabel}–${sec.endTimeLabel}`
+          : null;
       const secSuffix = sec
         ? buildSectionSummarySuffix(
             sec.playableCount,
             sec.knownDurationSeconds,
             sec.missingDurationCount,
             config,
+            {
+              breakMinutes: sec.hasPrecedingPlayableSongs ? sec.breakMinutes : undefined,
+              timeRange: secTimeRange,
+            },
           )
         : '';
       const verbatimLabel = item.label;
@@ -304,54 +381,37 @@ export function formatSetlistPlainText(
     const song = entry.song;
     const num = entry.songNumber ?? 0;
 
-    let head = `${num}. ${song.title}`;
-    if (isFieldEnabled(item.id, 'artist') && song.metadata.artist) {
-      head += ` — ${song.metadata.artist}`;
+    let head =
+      config.wallClockTimes && entry.startTimeLabel
+        ? `${num}. [${entry.startTimeLabel}] ${song.title}`
+        : `${num}. ${song.title}`;
+
+    const orderedTokens: Array<{ field: SetlistExportFieldId; token: string }> = [];
+    for (const field of fieldOrder) {
+      if (!isFieldEnabled(item.id, field)) continue;
+      const token = formatSongFieldToken(field, song, item.note, notation);
+      if (token) {
+        orderedTokens.push({ field, token });
+      }
     }
 
-    const details: string[] = [];
-    if (isFieldEnabled(item.id, 'length') && song.metadata.duration) {
-      details.push(song.metadata.duration);
-    }
-    if (isFieldEnabled(item.id, 'key') && song.metadata.key) {
-      const keyLabel = formatKeyForDisplay(song.metadata.key, 0, notation) ?? song.metadata.key;
-      details.push(`Key ${keyLabel}`);
-    }
-    if (isFieldEnabled(item.id, 'tuning') && song.metadata.tuning) {
-      details.push(song.metadata.tuning);
-    }
-    if (
-      isFieldEnabled(item.id, 'capo') &&
-      song.metadata.capo !== undefined &&
-      song.metadata.capo > 0
-    ) {
-      details.push(`Capo ${song.metadata.capo}`);
-    }
-    if (isFieldEnabled(item.id, 'bpm') && song.metadata.bpm !== undefined) {
-      details.push(`${song.metadata.bpm} BPM`);
-    }
-    if (isFieldEnabled(item.id, 'timeSignature') && song.metadata.timeSignature) {
-      details.push(song.metadata.timeSignature);
-    }
-    if (isFieldEnabled(item.id, 'startingNote') && song.metadata.startingNote) {
-      const startLabel =
-        formatStartingNoteForDisplay(song.metadata.startingNote, 0, notation) ??
-        song.metadata.startingNote;
-      details.push(`Start: ${startLabel}`);
-    }
-    if (isFieldEnabled(item.id, 'endingNote') && song.metadata.endingNote) {
-      const endLabel =
-        formatStartingNoteForDisplay(song.metadata.endingNote, 0, notation) ??
-        song.metadata.endingNote;
-      details.push(`End: ${endLabel}`);
-    }
-    if (isFieldEnabled(item.id, 'instrument') && song.metadata.instrument) {
-      details.push(song.metadata.instrument);
+    // Preserve classic `Title — Artist (...) — Note` phrasing when artist is first and/or note is last;
+    // when dragged elsewhere in fieldOrder, render them inline in exact dragged sequence.
+    if (orderedTokens.length > 0 && orderedTokens[0].field === 'artist') {
+      head += ` — ${orderedTokens[0].token}`;
+      orderedTokens.shift();
     }
 
-    const detailSuffix = details.length > 0 ? ` (${details.join(' · ')})` : '';
-    const noteSuffix =
-      isFieldEnabled(item.id, 'notes') && item.note ? ` — ${item.note}` : '';
+    let noteSuffix = '';
+    if (orderedTokens.length > 0 && orderedTokens[orderedTokens.length - 1].field === 'notes') {
+      noteSuffix = ` — ${orderedTokens[orderedTokens.length - 1].token}`;
+      orderedTokens.pop();
+    }
+
+    const detailSuffix =
+      orderedTokens.length > 0
+        ? ` (${orderedTokens.map((entryToken) => entryToken.token).join(' · ')})`
+        : '';
 
     lines.push(`${head}${detailSuffix}${noteSuffix}`);
   }

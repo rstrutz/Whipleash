@@ -3,6 +3,9 @@ import {
   ArrowUpDown,
   ChevronDown,
   ChevronUp,
+  Layers,
+  LayoutGrid,
+  LayoutList,
   MoreHorizontal,
   Music2,
   Pencil,
@@ -21,6 +24,7 @@ import {
   findActiveSetlistsReferencingSong,
   removeSongCover,
   setSongCover,
+  updateFolder,
   updateSong,
 } from '../db/mutations';
 import { SONG_STATUS_OPTIONS, type Folder, type Setlist, type Song } from '../db/schema';
@@ -29,16 +33,20 @@ import { useOverlay } from '../context/OverlayContext';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import type { ShareBundleTarget } from '../sync/shareBundle';
 import { formatUserError } from '../utils/errors';
+import { extractBlueprintFromSong } from '../utils/folderBlueprint';
 import {
   filterAndSortLibrarySongs,
   LIBRARY_SORT_OPTIONS,
 } from '../utils/libraryState';
 import { DeleteSongInSetlistModal } from '../components/DeleteSongInSetlistModal';
 import { DropBundleOverlay } from '../components/DropBundleOverlay';
+import { routeDroppedFilesToIntake } from '../utils/intake/dropRouting';
 import { ShareModal } from '../components/ShareModal';
 import { FolderBar } from '../components/library/FolderBar';
 import { DeleteFolderModal, FolderModal } from '../components/library/FolderModal';
+import { ReorderFoldersModal } from '../components/library/ReorderFoldersModal';
 import { SearchInput } from '../components/library/SearchInput';
+import { SongGridCard } from '../components/library/SongGridCard';
 import { SongRow } from '../components/library/SongRow';
 import { TagFilterBar } from '../components/library/TagFilterBar';
 import { AddSongToSetlistModal } from '../components/setlists/AddSongToSetlistModal';
@@ -62,6 +70,8 @@ export function LibraryPage() {
     setStatusFilter,
     sortBy,
     setSortBy,
+    viewMode,
+    setViewMode,
     clearFilters,
     hasActiveFilters,
     activeFilterCount,
@@ -69,13 +79,15 @@ export function LibraryPage() {
     recentSongs,
     openNewSongModal,
   } = useLibraryFilter();
-  const { openBin, triggerImportPicker, showGlobalNotice } = useOverlay();
+  const { openBin, triggerImportPicker, openImportFile, openFolderIntake, showGlobalNotice } =
+    useOverlay();
 
   const coverFileInputRef = useRef<HTMLInputElement>(null);
   const coverTargetSongRef = useRef<Song | null>(null);
 
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
   const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [reorderFoldersOpen, setReorderFoldersOpen] = useState(false);
   const [editingFolder, setEditingFolder] = useState<Folder | null>(null);
   const [deletingFolder, setDeletingFolder] = useState<Folder | null>(null);
   const [shareTarget, setShareTarget] = useState<ShareBundleTarget | null>(null);
@@ -94,6 +106,16 @@ export function LibraryPage() {
     for (const f of folders) map.set(f.id, f);
     return map;
   }, [folders]);
+
+  const songCountByFolder = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of activeSongs) {
+      if (s.folderId) {
+        map.set(s.folderId, (map.get(s.folderId) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [activeSongs]);
 
   const folderScopedSongs = useMemo(() => {
     if (activeFolderId === 'all') return activeSongs;
@@ -194,6 +216,36 @@ export function LibraryPage() {
     }
   };
 
+  const handleUseAsFolderDefault = async (song: Song) => {
+    if (!song.folderId) return;
+    const blueprint = extractBlueprintFromSong(song);
+    if (!blueprint) return;
+    try {
+      await updateFolder(song.folderId, { defaultBlueprint: blueprint });
+      const folderName = folderMap.get(song.folderId)?.name ?? 'folder';
+      showGlobalNotice('success', `Saved layout as default for “${folderName}”.`);
+    } catch (err) {
+      showGlobalNotice('error', formatUserError(err, 'Failed to save folder default.'));
+    }
+  };
+
+  const handleClearFolderDefault = async (folder: Folder) => {
+    try {
+      await updateFolder(folder.id, { defaultBlueprint: null });
+      showGlobalNotice('success', `Cleared default layout for “${folder.name}”.`);
+    } catch (err) {
+      showGlobalNotice('error', formatUserError(err, 'Failed to clear folder default.'));
+    }
+  };
+
+  const handleDropFilesToFolder = (files: File[], targetFolderId: string | null) => {
+    routeDroppedFilesToIntake(files, targetFolderId, {
+      openImportFile,
+      openFolderIntake,
+      showGlobalNotice,
+    });
+  };
+
   const songListPlusItems: DropdownMenuItem[] = [
     {
       id: 'new-song',
@@ -217,7 +269,7 @@ export function LibraryPage() {
     ? [
         {
           id: 'rename-folder',
-          label: 'Rename / Icon',
+          label: 'Edit Folder',
           icon: <Pencil className="h-3.5 w-3.5 text-ink-secondary" />,
           onSelect: () => {
             setEditingFolder(activeFolderObj);
@@ -225,6 +277,28 @@ export function LibraryPage() {
           },
           testId: 'active-folder-rename-btn',
         },
+        ...(folders.length >= 2
+          ? [
+              {
+                id: 'reorder-folders',
+                label: 'Reorder folders',
+                icon: <ArrowUpDown className="h-3.5 w-3.5 text-ink-secondary" />,
+                onSelect: () => setReorderFoldersOpen(true),
+                testId: 'active-folder-reorder-btn',
+              },
+            ]
+          : []),
+        ...(activeFolderObj.defaultBlueprint
+          ? [
+              {
+                id: 'clear-folder-default',
+                label: 'Clear folder default',
+                icon: <Layers className="h-3.5 w-3.5 text-ink-secondary" />,
+                onSelect: () => void handleClearFolderDefault(activeFolderObj),
+                testId: 'active-folder-clear-default-btn',
+              },
+            ]
+          : []),
         {
           id: 'delete-folder',
           label: 'Delete Folder',
@@ -240,6 +314,7 @@ export function LibraryPage() {
   return (
     <DropBundleOverlay
       defaultFolderId={activeImportFolderId}
+      targetFolderName={activeFolderObj?.name ?? null}
       className="relative flex h-full w-full flex-col overflow-hidden bg-canvas"
     >
       {/* Hidden Cover Image File Picker for Row Actions */}
@@ -262,7 +337,7 @@ export function LibraryPage() {
         }}
       >
         <div className="mx-auto w-full max-w-5xl space-y-2.5">
-          {/* 1. Tap-Only Custom-Icon FolderBar */}
+          {/* 1. Adaptive Custom-Icon FolderBar */}
           <FolderBar
             folders={folders}
             songs={activeSongs}
@@ -272,7 +347,9 @@ export function LibraryPage() {
               setEditingFolder(null);
               setFolderModalOpen(true);
             }}
+            onReorderFolders={() => setReorderFoldersOpen(true)}
             onImportBundle={() => triggerImportPicker(activeImportFolderId)}
+            onDropFilesToFolder={handleDropFilesToFolder}
           />
 
           {/* 2. Quiet Active Folder Sub-Header (when a specific folder is selected) */}
@@ -284,7 +361,8 @@ export function LibraryPage() {
               <div className="flex min-w-0 items-center gap-2">
                 <FolderIconGlyph
                   icon={activeFolderObj.icon}
-                  className="h-4 w-4 shrink-0 text-accent"
+                  color={activeFolderObj.color}
+                  className={`h-4 w-4 shrink-0 ${activeFolderObj.color ? '' : 'text-accent'}`}
                 />
                 <span className="truncate text-xs font-semibold text-ink-primary">
                   {activeFolderObj.name}
@@ -332,7 +410,7 @@ export function LibraryPage() {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <SearchInput value={searchQuery} onChange={setSearchQuery} />
 
-            <div className="flex items-center gap-2 sm:shrink-0">
+            <div className="flex min-w-0 items-center gap-1.5 sm:shrink-0 sm:gap-2">
               {/* Sort Dropdown (5 modes persisted in whipleash:libraryContext) */}
               <DropdownMenu
                 align="right"
@@ -359,15 +437,15 @@ export function LibraryPage() {
                     onClick={toggle}
                     aria-label="Sort songs"
                     {...ariaProps}
-                    className="inline-flex min-h-[44px] flex-1 items-center justify-between gap-1.5 rounded-lg border border-border-subtle bg-canvas px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 sm:flex-none md:min-h-[36px] md:px-2.5"
+                    className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-1 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 sm:flex-none md:min-h-[36px]"
                   >
-                    <span className="inline-flex items-center gap-1.5">
-                      <ArrowUpDown className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-                      <span>
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
+                      <span className="truncate">
                         {LIBRARY_SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? 'Sort'}
                       </span>
                     </span>
-                    <ChevronDown className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
                   </button>
                 )}
               />
@@ -377,26 +455,66 @@ export function LibraryPage() {
                 type="button"
                 data-testid="library-filter-drawer-btn"
                 aria-expanded={filterDrawerOpen}
+                aria-label={activeFilterCount > 0 ? `Filter songs (${activeFilterCount} active)` : 'Filter songs'}
                 onClick={() => setFilterDrawerOpen((v) => !v)}
-                className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[36px] md:px-2.5 ${
+                className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors md:min-h-[36px] md:min-w-0 ${
                   filterDrawerOpen || activeFilterCount > 0
                     ? 'border-accent-border bg-accent-soft text-accent'
                     : 'border-border-subtle bg-canvas text-ink-secondary hover:bg-surface-2 hover:text-ink-primary'
                 }`}
               >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>Filter</span>
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Filter</span>
                 {activeFilterCount > 0 && (
                   <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[11px] font-semibold text-accent tabular-nums leading-none ring-1 ring-accent-border">
                     {activeFilterCount}
                   </span>
                 )}
                 {filterDrawerOpen ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
+                  <ChevronUp className="hidden h-3.5 w-3.5 sm:inline" />
                 ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
+                  <ChevronDown className="hidden h-3.5 w-3.5 sm:inline" />
                 )}
               </button>
+
+              {/* [List | Grid] Segmented View Toggle (persisted in whipleash:libraryContext.viewMode) */}
+              <div
+                role="group"
+                aria-label="Library view"
+                data-testid="library-view-toggle"
+                className="inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-border-subtle bg-canvas p-0 md:p-0.5"
+              >
+                <button
+                  type="button"
+                  data-testid="library-view-list-btn"
+                  aria-pressed={viewMode === 'list'}
+                  aria-label="List view"
+                  title="List view"
+                  onClick={() => setViewMode('list')}
+                  className={`inline-flex h-11 w-11 select-none items-center justify-center border-r border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent md:h-[30px] md:w-8 md:rounded-md md:border-r-0 ${
+                    viewMode === 'list'
+                      ? 'bg-surface-2 text-ink-primary md:ring-1 md:ring-inset md:ring-border-strong'
+                      : 'text-ink-secondary hover:bg-surface-2/60 hover:text-ink-primary'
+                  }`}
+                >
+                  <LayoutList className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="library-view-grid-btn"
+                  aria-pressed={viewMode === 'grid'}
+                  aria-label="Grid view"
+                  title="Grid view"
+                  onClick={() => setViewMode('grid')}
+                  className={`inline-flex h-11 w-11 select-none items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent md:h-[30px] md:w-8 md:rounded-md ${
+                    viewMode === 'grid'
+                      ? 'bg-surface-2 text-ink-primary md:ring-1 md:ring-inset md:ring-border-strong'
+                      : 'text-ink-secondary hover:bg-surface-2/60 hover:text-ink-primary'
+                  }`}
+                >
+                  <LayoutGrid className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                </button>
+              </div>
 
               {/* Library Song List + Dropdown: New Song · Import .whipleash */}
               <DropdownMenu
@@ -411,7 +529,7 @@ export function LibraryPage() {
                     onClick={toggle}
                     aria-label="New song or import"
                     {...ariaProps}
-                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-3 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-2 md:min-h-[36px] md:min-w-0 md:px-2.5"
+                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-2 md:min-h-[36px] md:min-w-0"
                   >
                     <Plus className="h-4 w-4 stroke-[2.5] md:h-3.5 md:w-3.5" />
                     <span className="hidden sm:inline">Add</span>
@@ -566,7 +684,8 @@ export function LibraryPage() {
                         : 'No songs in this folder'}
                   </p>
                   <p className="mt-1 text-xs text-ink-secondary">
-                    Add a song with just a title and refine details later.
+                    Add a song with just a title, drop charts or audio here, or use + to import a
+                    song list.
                   </p>
                   <button
                     type="button"
@@ -579,8 +698,12 @@ export function LibraryPage() {
               )}
             </div>
           ) : (
-            <div data-testid="library-song-list" data-has-covers={String(showCoverColumn)}>
-              <div className="flex items-center justify-between border-b border-border-subtle px-4 py-1.5 text-[11px] font-medium text-ink-secondary">
+            <div
+              data-testid={viewMode === 'grid' ? 'library-song-grid' : 'library-song-list'}
+              data-view-mode={viewMode}
+              data-has-covers={String(showCoverColumn)}
+            >
+              <div className="flex items-center justify-between border-b border-border-subtle px-4 py-1.5 text-[11px] font-medium text-ink-secondary md:px-0">
                 <span className="tabular-nums">
                   {filteredSongs.length} {filteredSongs.length === 1 ? 'song' : 'songs'}
                   {activeFolderObj
@@ -597,27 +720,52 @@ export function LibraryPage() {
                 )}
               </div>
 
-              {filteredSongs.map((song) => (
-                <SongRow
-                  key={song.id}
-                  song={song}
-                  folder={song.folderId ? folderMap.get(song.folderId) : undefined}
-                  showFolderBadge={activeFolderId === 'all'}
-                  showCoverColumn={showCoverColumn}
-                  linkState={{
-                    fromLibrary: true,
-                    orderedSongIds: filteredSongs.map((s) => s.id),
-                  }}
-                  isTagSelected={isTagSelected}
-                  onToggleTag={toggleTag}
-                  onShareSong={(s) => setShareTarget({ kind: 'song', songId: s.id })}
-                  onSetCover={handleTriggerSetCover}
-                  onRemoveCover={(s) => void handleRemoveCover(s)}
-                  onMoveFolder={(s) => setMovingSong(s)}
-                  onAddToSetlist={(s) => setAddToSetlistSong(s)}
-                  onDeleteSong={(s) => void handleRequestDeleteSong(s)}
-                />
-              ))}
+              {viewMode === 'grid' ? (
+                <div className="grid grid-cols-2 gap-3 px-4 py-3 sm:grid-cols-3 lg:grid-cols-4 md:px-0 md:py-4">
+                  {filteredSongs.map((song) => (
+                    <SongGridCard
+                      key={song.id}
+                      song={song}
+                      folder={song.folderId ? folderMap.get(song.folderId) : undefined}
+                      showFolderBadge={activeFolderId === 'all'}
+                      linkState={{
+                        fromLibrary: true,
+                        orderedSongIds: filteredSongs.map((s) => s.id),
+                      }}
+                      onShareSong={(s) => setShareTarget({ kind: 'song', songId: s.id })}
+                      onSetCover={handleTriggerSetCover}
+                      onRemoveCover={(s) => void handleRemoveCover(s)}
+                      onMoveFolder={(s) => setMovingSong(s)}
+                      onAddToSetlist={(s) => setAddToSetlistSong(s)}
+                      onUseAsFolderDefault={(s) => void handleUseAsFolderDefault(s)}
+                      onDeleteSong={(s) => void handleRequestDeleteSong(s)}
+                    />
+                  ))}
+                </div>
+              ) : (
+                filteredSongs.map((song) => (
+                  <SongRow
+                    key={song.id}
+                    song={song}
+                    folder={song.folderId ? folderMap.get(song.folderId) : undefined}
+                    showFolderBadge={activeFolderId === 'all'}
+                    showCoverColumn={showCoverColumn}
+                    linkState={{
+                      fromLibrary: true,
+                      orderedSongIds: filteredSongs.map((s) => s.id),
+                    }}
+                    isTagSelected={isTagSelected}
+                    onToggleTag={toggleTag}
+                    onShareSong={(s) => setShareTarget({ kind: 'song', songId: s.id })}
+                    onSetCover={handleTriggerSetCover}
+                    onRemoveCover={(s) => void handleRemoveCover(s)}
+                    onMoveFolder={(s) => setMovingSong(s)}
+                    onAddToSetlist={(s) => setAddToSetlistSong(s)}
+                    onUseAsFolderDefault={(s) => void handleUseAsFolderDefault(s)}
+                    onDeleteSong={(s) => void handleRequestDeleteSong(s)}
+                  />
+                ))
+              )}
             </div>
           )}
 
@@ -651,6 +799,15 @@ export function LibraryPage() {
           open
           folder={editingFolder}
           onClose={() => setFolderModalOpen(false)}
+        />
+      )}
+
+      {reorderFoldersOpen && (
+        <ReorderFoldersModal
+          open
+          folders={folders}
+          songCountByFolder={songCountByFolder}
+          onClose={() => setReorderFoldersOpen(false)}
         />
       )}
 
@@ -707,7 +864,11 @@ export function LibraryPage() {
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <FolderIconGlyph icon={folder.icon} className="h-3.5 w-3.5 shrink-0" />
+                    <FolderIconGlyph
+                      icon={folder.icon}
+                      color={folder.color}
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
                     <span className="truncate">{folder.name}</span>
                   </span>
                   {current && <span className="shrink-0 text-[11px]">Current</span>}

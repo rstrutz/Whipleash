@@ -3,6 +3,7 @@ import { useMusicPrefs } from '../../context/MusicPrefsContext';
 import { formatKeyForDisplay } from '../../music/pitch';
 import { formatStartingNoteForDisplay } from '../../music/startingNote';
 import {
+  formatBreakDurationEnglish,
   formatMissingDurationEnglish,
   formatSetDurationEnglish,
   formatSongCountEnglish,
@@ -35,6 +36,14 @@ export function SetlistPrintSheet({
   if (analysis.totalKnownDurationSeconds > 0) {
     summaryBits.push(formatSetDurationEnglish(analysis.totalKnownDurationSeconds));
   }
+  if (analysis.startTime && analysis.endTimeLabel) {
+    summaryBits.push(`${analysis.startTime}–${analysis.endTimeLabel}`);
+  } else if (analysis.startTime) {
+    summaryBits.push(analysis.startTime);
+  }
+  if (analysis.totalBreakMinutes > 0) {
+    summaryBits.push(formatBreakDurationEnglish(analysis.totalBreakMinutes));
+  }
   if (analysis.totalMissingDurationCount > 0) {
     summaryBits.push(formatMissingDurationEnglish(analysis.totalMissingDurationCount));
   }
@@ -64,6 +73,12 @@ export function SetlistPrintSheet({
               const sec = analysis.sectionByDividerId.get(item.id);
               const secBits: string[] = [];
               if (sec) {
+                if (sec.hasPrecedingPlayableSongs && sec.breakMinutes && sec.breakMinutes > 0) {
+                  secBits.push(formatBreakDurationEnglish(sec.breakMinutes));
+                }
+                if (analysis.startTime && sec.startTimeLabel && sec.endTimeLabel) {
+                  secBits.push(`${sec.startTimeLabel}–${sec.endTimeLabel}`);
+                }
                 secBits.push(formatSongCountEnglish(sec.playableCount));
                 if (sec.knownDurationSeconds > 0) {
                   secBits.push(formatSetDurationEnglish(sec.knownDurationSeconds));
@@ -75,11 +90,14 @@ export function SetlistPrintSheet({
               return (
                 <div
                   key={item.id}
+                  data-testid={`print-divider-${item.id}`}
                   className="print-avoid-break mt-3 border-y-2 border-black bg-zinc-100 px-2 py-1 text-xs font-bold uppercase tracking-wider text-black"
                 >
                   <span>{item.label}</span>
                   {secBits.length > 0 && (
-                    <span className="ml-2 font-normal normal-case">({secBits.join(' · ')})</span>
+                    <span className="ml-2 font-mono font-normal normal-case tabular-nums">
+                      ({secBits.join(' · ')})
+                    </span>
                   )}
                 </div>
               );
@@ -128,6 +146,14 @@ export function SetlistPrintSheet({
                 <div className="border-b border-black/30 py-1.5 text-xs text-black">
                   <div className="flex items-baseline justify-between gap-3">
                     <div>
+                      {entry.startTimeLabel && (
+                        <span
+                          data-testid={`print-song-time-${item.id}`}
+                          className="mr-2 font-mono text-[11px] font-semibold tabular-nums"
+                        >
+                          {entry.startTimeLabel}
+                        </span>
+                      )}
                       <span className="mr-2 font-mono font-bold tabular-nums">
                         {entry.songNumber}.
                       </span>
@@ -176,19 +202,29 @@ export function SetlistPrintSheet({
 
           if (item.type === 'divider') {
             const sec = analysis.sectionByDividerId.get(item.id);
+            const floorSecBits: string[] = [];
+            if (sec) {
+              if (sec.hasPrecedingPlayableSongs && sec.breakMinutes && sec.breakMinutes > 0) {
+                floorSecBits.push(formatBreakDurationEnglish(sec.breakMinutes));
+              }
+              if (analysis.startTime && sec.startTimeLabel && sec.endTimeLabel) {
+                floorSecBits.push(`${sec.startTimeLabel}–${sec.endTimeLabel}`);
+              }
+              floorSecBits.push(formatSongCountEnglish(sec.playableCount));
+              if (sec.knownDurationSeconds > 0) {
+                floorSecBits.push(formatSetDurationEnglish(sec.knownDurationSeconds));
+              }
+            }
             return (
               <div
                 key={item.id}
+                data-testid={`print-divider-${item.id}`}
                 className="print-avoid-break mt-5 border-y-2 border-black bg-zinc-100 px-3 py-1.5 text-base font-black uppercase tracking-wider text-black"
               >
                 <span>{item.label}</span>
-                {sec && (
-                  <span className="ml-3 text-xs font-bold normal-case">
-                    ({formatSongCountEnglish(sec.playableCount)}
-                    {sec.knownDurationSeconds > 0
-                      ? ` · ${formatSetDurationEnglish(sec.knownDurationSeconds)}`
-                      : ''}
-                    )
+                {floorSecBits.length > 0 && (
+                  <span className="ml-3 font-mono text-xs font-bold normal-case tabular-nums">
+                    ({floorSecBits.join(' · ')})
                   </span>
                 )}
               </div>
@@ -228,9 +264,19 @@ export function SetlistPrintSheet({
                     {entry.songNumber}.
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-2xl font-black leading-tight tracking-tight text-black">
-                      {song.title}
-                    </p>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <p className="text-2xl font-black leading-tight tracking-tight text-black">
+                        {song.title}
+                      </p>
+                      {entry.startTimeLabel && (
+                        <span
+                          data-testid={`print-song-time-${item.id}`}
+                          className="shrink-0 font-mono text-sm font-bold tabular-nums text-black"
+                        >
+                          {entry.startTimeLabel}
+                        </span>
+                      )}
+                    </div>
                     {(floorBadges.length > 0 || item.note) && (
                       <p className="mt-0.5 text-sm font-bold text-black">
                         {floorBadges.join(' · ')}

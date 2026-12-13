@@ -63,8 +63,9 @@ export function TermsPage() {
             </h2>
             <p>
               Whipleash stores your songbook locally in your browser and optionally syncs directly
-              to your own personal cloud storage account (such as Dropbox or Google Drive).
-              Whipleash does not host, monitor, or maintain backups of your files.
+              to your own personal cloud storage or self-hosted server (such as Dropbox, Google
+              Drive, Microsoft OneDrive, WebDAV, or S3-compatible storage). Whipleash does not host,
+              monitor, or maintain backups of your files.
             </p>
             <p>
               You are solely responsible for maintaining backups of your repertoire, especially
@@ -91,7 +92,8 @@ export function TermsPage() {
               4. Third-Party Services
             </h2>
             <p>
-              Optional integrations with third-party services (Dropbox, Google Drive, YouTube) are
+              Optional integrations with third-party services (Dropbox, Google Drive, Microsoft
+              OneDrive, YouTube, optional online song lookups, or your chosen WebDAV / S3 host) are
               governed by those providers&apos; respective terms and policies. Availability of
               third-party APIs is outside Whipleash&apos;s control, while local offline use of
               Whipleash remains independent of any external service.

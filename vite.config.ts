@@ -49,6 +49,9 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       VitePWA({
+        strategies: 'injectManifest',
+        srcDir: 'src',
+        filename: 'sw.ts',
         registerType: 'prompt',
         includeManifestIcons: false,
         manifest: {
@@ -80,8 +83,61 @@ export default defineConfig(({ mode }) => {
               purpose: 'maskable',
             },
           ],
+          share_target: {
+            action: '/share-target',
+            method: 'POST',
+            enctype: 'multipart/form-data',
+            params: {
+              title: 'title',
+              text: 'text',
+              url: 'url',
+              files: [
+                {
+                  name: 'files',
+                  accept: [
+                    'audio/*',
+                    'application/pdf',
+                    'image/jpeg',
+                    'image/png',
+                    'image/webp',
+                    'image/gif',
+                    'text/plain',
+                    'text/markdown',
+                    'application/octet-stream',
+                    '.mp3',
+                    '.m4a',
+                    '.wav',
+                    '.ogg',
+                    '.flac',
+                    '.aac',
+                    '.pdf',
+                    '.gp',
+                    '.gp3',
+                    '.gp4',
+                    '.gp5',
+                    '.gpx',
+                    '.ptb',
+                    '.mxl',
+                    '.musicxml',
+                    '.cho',
+                    '.pro',
+                    '.crd',
+                    '.txt',
+                    '.md',
+                    '.jpg',
+                    '.jpeg',
+                    '.png',
+                    '.webp',
+                    '.gif',
+                    '.whipleash',
+                    '.zip',
+                  ],
+                },
+              ],
+            },
+          },
         },
-        workbox: {
+        injectManifest: {
           globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff2}'],
           globIgnores: [
             'alphatab/**',
@@ -90,52 +146,6 @@ export default defineConfig(({ mode }) => {
             '**/pdf.worker*.mjs',
           ],
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-          navigateFallback: '/index.html',
-          cleanupOutdatedCaches: true,
-          runtimeCaching: [
-            {
-              urlPattern: ({ url }) => /\/pdf\.worker[^/]*\.mjs$/i.test(url.pathname),
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'whipleash-pdf-worker-v1',
-                expiration: {
-                  maxEntries: 4,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: ({ url }) => /^\/alphatab\/(?!.*\.sf2$)/i.test(url.pathname),
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'whipleash-alphatab-engine-v1',
-                expiration: {
-                  maxEntries: 16,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: ({ url }) => /^\/alphatab\/.*\.sf2$/i.test(url.pathname),
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'whipleash-soundfont-v1',
-                expiration: {
-                  maxEntries: 2,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-          ],
         },
       }),
     ],

@@ -1,6 +1,12 @@
-import { normalizeSubdivision, type MetronomeSubdivision } from '../music/metronomeMeter';
+import {
+  clampBpm,
+  normalizeSubdivision,
+  type MetronomeSubdivision,
+} from '../music/metronomeMeter';
 
 export const METRONOME_PREFS_KEY = 'whipleash:metronomePrefs';
+export const STANDALONE_METRONOME_BPM_KEY = 'whipleash:standaloneMetronomeBpm';
+export const STANDALONE_METRONOME_DEFAULT_BPM = 100;
 
 export type MetronomeSound = 'woodblock' | 'click' | 'soft';
 
@@ -62,6 +68,29 @@ export function writeMetronomePrefs(prefs: MetronomePrefs): MetronomePrefs {
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(METRONOME_PREFS_KEY, JSON.stringify(clean));
+    } catch {
+      // Ignore storage quota/private-mode errors
+    }
+  }
+  return clean;
+}
+
+export function readStandaloneMetronomeBpm(): number {
+  if (typeof window === 'undefined') return STANDALONE_METRONOME_DEFAULT_BPM;
+  try {
+    const raw = window.localStorage.getItem(STANDALONE_METRONOME_BPM_KEY);
+    if (raw === null) return STANDALONE_METRONOME_DEFAULT_BPM;
+    return clampBpm(Number(raw), STANDALONE_METRONOME_DEFAULT_BPM);
+  } catch {
+    return STANDALONE_METRONOME_DEFAULT_BPM;
+  }
+}
+
+export function writeStandaloneMetronomeBpm(bpm: number): number {
+  const clean = clampBpm(bpm, STANDALONE_METRONOME_DEFAULT_BPM);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(STANDALONE_METRONOME_BPM_KEY, String(clean));
     } catch {
       // Ignore storage quota/private-mode errors
     }

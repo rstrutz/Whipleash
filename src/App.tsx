@@ -1,15 +1,23 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { AlertTriangle, Database, RefreshCw } from 'lucide-react';
 import { subscribeDbLifecycle, type DbLifecycleEvent } from './db';
+import { useFolders, useSongs } from './db/hooks';
 import { ensureSeeded, hydrateMissingDemoMedia } from './db/seed';
 import { LibraryFilterProvider, useLibraryFilter } from './context/LibraryFilterContext';
-import { MusicPrefsProvider } from './context/MusicPrefsContext';
-import { OverlayProvider, useOverlay } from './context/OverlayContext';
-import { SyncProvider } from './context/SyncContext';
+import { MusicPrefsProvider, useMusicPrefs } from './context/MusicPrefsContext';
+import {
+  OverlayProvider,
+  useOverlay,
+  type FolderIntakeRequest,
+} from './context/OverlayContext';
+import { SyncProvider, useSync } from './context/SyncContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { useShortcuts } from './hooks/useShortcuts';
 import { formatUserError } from './utils/errors';
+import { buildIntakePlan } from './utils/intake/filenameGrouping';
+import { commitFolderIntake } from './utils/intake/batchCommit';
+import { markLocalFolderFingerprintsSeen } from './utils/intake/localFolderWatch';
 import { initPwaInstallListener } from './utils/pwaInstall';
 import { BinModal } from './components/BinModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -17,11 +25,15 @@ import { ImportPreviewModal } from './components/ImportPreviewModal';
 import { AppShell } from './components/layout/AppShell';
 import { PwaUpdateToast } from './components/PwaUpdateToast';
 import { RestoreBackupModal } from './components/RestoreBackupModal';
+import { BulkImportModal } from './components/library/BulkImportModal';
+import { FolderIntakeReviewModal } from './components/library/FolderIntakeReviewModal';
 import { FolderModal } from './components/library/FolderModal';
 import { NewSongModal } from './components/library/NewSongModal';
 import { QuickSearchModal } from './components/overlays/QuickSearchModal';
 import { ShortcutsModal } from './components/overlays/ShortcutsModal';
 import { WelcomeModal } from './components/overlays/WelcomeModal';
+import { ChromaticTunerModal } from './components/tools/ChromaticTunerModal';
+import { StandaloneMetronomeModal } from './components/tools/StandaloneMetronomeModal';
 
 // Route-level code splitting so heavy views and dependencies never block initial paint
 const HomePage = lazy(() => import('./pages/HomePage'));
@@ -30,6 +42,8 @@ const SongPage = lazy(() => import('./pages/SongPage'));
 const SetlistsPage = lazy(() => import('./pages/SetlistsPage'));
 const SetlistDetailPage = lazy(() => import('./pages/SetlistDetailPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const ClipPage = lazy(() => import('./pages/ClipPage'));
+const ShareTargetPage = lazy(() => import('./pages/ShareTargetPage'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 const TermsPage = lazy(() => import('./pages/TermsPage'));
 
@@ -50,15 +64,145 @@ function DefaultStartRoute() {
 }
 
 function GlobalShortcutsBridge() {
-  const { openQuickSearch, openShortcuts, dismissTopLayer } = useOverlay();
+  const { openQuickSearch, openShortcuts, openTuner, dismissTopLayer } = useOverlay();
 
   useShortcuts({
     QUICK_SEARCH: openQuickSearch,
     OPEN_SHORTCUTS: openShortcuts,
+    OPEN_TUNER: openTuner,
     DISMISS_OVERLAY: dismissTopLayer,
   });
 
   return null;
+}
+
+/**
+ * Conditionally mounted ONLY when files are dropped onto Home/Library folders.
+ * Decides between single-file immediate create + 5s Undo toast vs FolderIntakeReviewModal.
+ */
+function FolderIntakeCoordinator({
+  request,
+  onClose,
+}: {
+  request: FolderIntakeRequest;
+  onClose: () => void;
+}) {
+  const folders = useFolders();
+  const songs = useSongs();
+  const { defaultInstrument, chordNotation } = useMusicPrefs();
+  const { isConnected, isOnline, syncNow } = useSync();
+  const { showGlobalNotice, showSingleIntakeUndo } = useOverlay();
+
+  const startedRequestRef = useRef<FolderIntakeRequest | null>(null);
+  const syncStateRef = useRef({ isConnected, isOnline, syncNow });
+  syncStateRef.current = { isConnected, isOnline, syncNow };
+
+  const targetFolderId =
+    request.defaultFolderId &&
+    request.defaultFolderId !== 'all' &&
+    request.defaultFolderId !== 'unfiled'
+      ? request.defaultFolderId
+      : null;
+
+  const plan = useMemo(() => {
+    if (songs === undefined) return null;
+    return buildIntakePlan(request.files, targetFolderId, songs, folders);
+  }, [request.files, targetFolderId, songs, folders]);
+
+  useEffect(() => {
+    if (!plan || !plan.isSingleUnmatchedFastPath) return;
+    if (startedRequestRef.current === request) return;
+    startedRequestRef.current = request;
+
+    const group = plan.groups[0];
+    if (!group) {
+      onClose();
+      return;
+    }
+
+    void commitFolderIntake(
+      [
+        {
+          id: group.id,
+          included: true,
+          title: group.title,
+          artist: group.artist,
+          action: { mode: 'new' },
+          files: group.files,
+        },
+      ],
+      {
+        targetFolderId,
+        defaultInstrument,
+        chordNotation,
+      },
+    )
+      .then((res) => {
+        if (request.scannedFingerprints && request.scannedFingerprints.length > 0) {
+          void markLocalFolderFingerprintsSeen(request.scannedFingerprints);
+        }
+        onClose();
+        if (res.singleCreateUndo) {
+          showSingleIntakeUndo(res.singleCreateUndo, () => {
+            const { isConnected: connected, isOnline: online, syncNow: sync } = syncStateRef.current;
+            if (connected && online) {
+              void sync('post-edit');
+            }
+          });
+        } else {
+          showGlobalNotice('success', `Imported “${group.title}”.`);
+        }
+      })
+      .catch((err) => {
+        onClose();
+        showGlobalNotice('error', formatUserError(err, 'Failed to import file.'));
+      });
+  }, [
+    plan,
+    request,
+    targetFolderId,
+    defaultInstrument,
+    chordNotation,
+    onClose,
+    showSingleIntakeUndo,
+    showGlobalNotice,
+  ]);
+
+  if (!plan || plan.isSingleUnmatchedFastPath) {
+    return null;
+  }
+
+  return (
+    <FolderIntakeReviewModal
+      open
+      files={request.files}
+      initialFolderId={targetFolderId}
+      onClose={onClose}
+      onCommitted={(res) => {
+        if (request.scannedFingerprints && request.scannedFingerprints.length > 0) {
+          void markLocalFolderFingerprintsSeen(request.scannedFingerprints);
+        }
+        const created = res.createdSongIds.length;
+        const updated = res.updatedSongIds.length;
+        if (created > 0 && updated > 0) {
+          showGlobalNotice(
+            'success',
+            `Created ${created} ${created === 1 ? 'song' : 'songs'} and updated ${updated} existing ${updated === 1 ? 'song' : 'songs'}.`,
+          );
+        } else if (updated > 0) {
+          showGlobalNotice(
+            'success',
+            `Added files to ${updated} ${updated === 1 ? 'song' : 'songs'}.`,
+          );
+        } else {
+          showGlobalNotice(
+            'success',
+            `Imported ${created} ${created === 1 ? 'song' : 'songs'}.`,
+          );
+        }
+      }}
+    />
+  );
 }
 
 /**
@@ -70,6 +214,8 @@ function GlobalModals() {
     quickSearchOpen,
     shortcutsOpen,
     welcomeOpen,
+    tunerOpen,
+    standaloneMetronomeOpen,
     binOpen,
     closeBin,
     newFolderOpen,
@@ -77,6 +223,10 @@ function GlobalModals() {
     importRequest,
     closeImportFile,
     openImportFile,
+    folderIntakeRequest,
+    closeFolderIntake,
+    bulkImportRequest,
+    closeBulkImport,
     restoreFile,
     closeRestoreFile,
     openRestoreFile,
@@ -89,8 +239,25 @@ function GlobalModals() {
       {quickSearchOpen && <QuickSearchModal />}
       {shortcutsOpen && <ShortcutsModal />}
       {welcomeOpen && <WelcomeModal />}
+      {tunerOpen && <ChromaticTunerModal />}
+      {standaloneMetronomeOpen && <StandaloneMetronomeModal />}
       {binOpen && <BinModal open onClose={closeBin} />}
       {newFolderOpen && <FolderModal open folder={null} onClose={closeNewFolder} />}
+      {folderIntakeRequest && (
+        <FolderIntakeCoordinator request={folderIntakeRequest} onClose={closeFolderIntake} />
+      )}
+      {bulkImportRequest && (
+        <BulkImportModal
+          open
+          initialTab={bulkImportRequest.initialTab}
+          initialFolderId={bulkImportRequest.defaultFolderId}
+          onClose={closeBulkImport}
+          onHandoffBundle={(bundleFile, folderId) => {
+            openImportFile(bundleFile, folderId);
+          }}
+          onCommitted={(summary) => showGlobalNotice('success', summary)}
+        />
+      )}
       {importRequest && (
         <ImportPreviewModal
           open
@@ -305,6 +472,8 @@ function AuthenticatedAppWorkspace() {
                 <Route path="/setlists" element={<SetlistsPage />} />
                 <Route path="/setlists/:setlistId" element={<SetlistDetailPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/clip" element={<ClipPage />} />
+                <Route path="/share-target" element={<ShareTargetPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>

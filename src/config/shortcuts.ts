@@ -10,6 +10,7 @@ export type ShortcutActionId =
   | 'TOGGLE_METRONOME'
   | 'TOGGLE_STAGE_MODE'
   | 'TOGGLE_PLAYBACK'
+  | 'OPEN_TUNER'
   | 'DISMISS_OVERLAY';
 
 export type DisplayedShortcutId = ShortcutActionId | 'EXIT_INLINE_EDIT' | 'AUDIO_SKIP_5S';
@@ -48,6 +49,13 @@ export function getShortcutDefinitions(): ShortcutDefinition[] {
       label: 'Quick Search',
       description: 'Search songs by Title, Artist, or Tags from anywhere',
       keys: [apple ? '⌘K' : 'Ctrl+K'],
+      category: 'General',
+    },
+    {
+      id: 'OPEN_TUNER',
+      label: 'Chromatic Tuner',
+      description: 'Open the built-in Chromatic Tuner',
+      keys: ['T'],
       category: 'General',
     },
     {
@@ -170,10 +178,11 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   if (target instanceof HTMLElement && target.isContentEditable) {
     return true;
   }
-  if (target.getAttribute('contenteditable') === 'true') {
+  const ceAttr = target.getAttribute('contenteditable');
+  if (ceAttr !== null && ceAttr.toLowerCase() !== 'false') {
     return true;
   }
-  if (target.closest('[contenteditable="true"]')) {
+  if (target.closest('[contenteditable]:not([contenteditable="false"])')) {
     return true;
   }
 
@@ -233,6 +242,7 @@ export interface MatchShortcutOptions {
   hasBlockingModal: boolean;
   hasOpenLayer1?: boolean;
   isQuickSearchOpen: boolean;
+  stageModeActive?: boolean;
 }
 
 export function matchShortcutAction(
@@ -311,6 +321,7 @@ export function matchShortcutAction(
     if (lower === 'p') return 'TOGGLE_POP_OUT';
     if (lower === 'm') return 'TOGGLE_METRONOME';
     if (lower === 'g') return 'TOGGLE_STAGE_MODE';
+    if (lower === 't' && !options.stageModeActive) return 'OPEN_TUNER';
   }
 
   return null;

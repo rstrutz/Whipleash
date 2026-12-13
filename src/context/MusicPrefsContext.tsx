@@ -10,13 +10,16 @@ import type { ChordNotation } from '../music/pitch';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import {
   readChordNotation,
+  readDefaultInstrument,
   readScoreScale,
   readScoreViewMode,
   readTextScale,
   writeChordNotation,
+  writeDefaultInstrument,
   writeScoreScale,
   writeScoreViewMode,
   writeTextScale,
+  type DefaultInstrument,
   type ScoreViewMode,
   type TextScale,
 } from '../utils/musicPreferences';
@@ -30,6 +33,8 @@ interface MusicPrefsContextValue {
   setScoreScale: (next: number) => void;
   scoreViewMode: ScoreViewMode;
   setScoreViewMode: (next: ScoreViewMode) => void;
+  defaultInstrument: DefaultInstrument;
+  setDefaultInstrument: (next: DefaultInstrument) => void;
 }
 
 const MusicPrefsContext = createContext<MusicPrefsContextValue | null>(null);
@@ -42,6 +47,8 @@ export function MusicPrefsProvider({ children }: { children: ReactNode }) {
   const [scoreViewMode, setScoreViewModeState] = useState<ScoreViewMode>(() =>
     readScoreViewMode(isDesktop),
   );
+  const [defaultInstrument, setDefaultInstrumentState] =
+    useState<DefaultInstrument>(readDefaultInstrument);
 
   const setChordNotation = useCallback((next: ChordNotation) => {
     writeChordNotation(next);
@@ -63,6 +70,11 @@ export function MusicPrefsProvider({ children }: { children: ReactNode }) {
     setScoreViewModeState(next);
   }, []);
 
+  const setDefaultInstrument = useCallback((next: DefaultInstrument) => {
+    const saved = writeDefaultInstrument(next);
+    setDefaultInstrumentState(saved);
+  }, []);
+
   const value = useMemo<MusicPrefsContextValue>(
     () => ({
       chordNotation,
@@ -73,6 +85,8 @@ export function MusicPrefsProvider({ children }: { children: ReactNode }) {
       setScoreScale,
       scoreViewMode,
       setScoreViewMode,
+      defaultInstrument,
+      setDefaultInstrument,
     }),
     [
       chordNotation,
@@ -83,6 +97,8 @@ export function MusicPrefsProvider({ children }: { children: ReactNode }) {
       setScoreScale,
       scoreViewMode,
       setScoreViewMode,
+      defaultInstrument,
+      setDefaultInstrument,
     ],
   );
 

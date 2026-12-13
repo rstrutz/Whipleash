@@ -81,9 +81,11 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
     expect(builtNoAudio.manifest.skippedAudio).toBe(true);
     expect(builtNoAudio.fileName).toBe('neon-highway.whipleash.zip');
 
-    // Verify STORE compression on every media/ file entry (ignoring JSZip folder stub) and that audio was omitted while score/pdf/file/cover stayed!
-    const mediaEntries = Object.keys(builtNoAudio.zip.files).filter(
-      (p) => p.startsWith('media/') && !builtNoAudio.zip.files[p].dir,
+    // Verify STORE compression on every entry via JSZip unpack & local header bytes and that audio was omitted while score/pdf/file/cover stayed!
+    const rawZipBuf = await builtNoAudio.blob.arrayBuffer();
+    const unpackedZip = await JSZip.loadAsync(rawZipBuf);
+    const mediaEntries = Object.keys(unpackedZip.files).filter(
+      (p) => p.startsWith('media/') && !unpackedZip.files[p].dir,
     );
     expect(mediaEntries.sort()).toEqual([
       'media/media-cover-1.jpg',
@@ -91,16 +93,14 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
       'media/media-pdf-1.pdf',
       'media/media-score-1.gp',
     ]);
-    for (const path of mediaEntries) {
-      const zipObj = builtNoAudio.zip.files[path] as unknown as {
-        options?: { compression?: string };
-      };
-      expect(zipObj.options?.compression).toBe('STORE');
-    }
+    // Local file header signature 0x04034b50 has compression method = 0 (STORE) at offset +8
+    const view = new DataView(rawZipBuf);
+    expect(view.getUint32(0, true)).toBe(0x04034b50);
+    expect(view.getUint16(8, true)).toBe(0);
 
     // 2. Round-trip inspect & import TWICE into a fresh DB -> zero ID or mediaId collisions!
     const bundleFile = new File(
-      [await builtNoAudio.zip.generateAsync({ type: 'arraybuffer' })],
+      [rawZipBuf],
       builtNoAudio.fileName,
       { type: 'application/zip' },
     );
@@ -211,7 +211,7 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
     expect(built.manifest.counts.songs).toBe(1);
 
     const bundleFile = new File(
-      [await built.zip.generateAsync({ type: 'arraybuffer' })],
+      [await built.blob.arrayBuffer()],
       built.fileName,
       { type: 'application/zip' },
     );
@@ -298,5 +298,105 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
 
     const importedSongs = await testDb.songs.toArray();
     expect(importedSongs.every((s) => s.folderId === imported.importedFolderIds[0])).toBe(true);
+  });
+
+  it('round-trips curated Folder.color across .whipleash.zip folder share export and import', async () => {
+    await testDb.folders.add({
+      id: 'folder-colored',
+      name: 'Acoustic Trio',
+      sortOrder: 0,
+      icon: 'guitar',
+      color: 'teal',
+      localDirty: 0,
+      updatedAt: 2_000,
+      deletedAt: null,
+    });
+    await testDb.songs.add({
+      id: 'song-in-colored',
+      folderId: 'folder-colored',
+      title: 'Campfire Song',
+      metadata: { key: 'G', tuning: 'E Std' },
+      blocks: [{ id: 'b1', type: 'lyrics', title: 'Lyrics', content: '[G]Hello' }],
+      tags: [],
+      localDirty: 0,
+      updatedAt: 2_000,
+      deletedAt: null,
+    });
+
+    const built = await buildShareBundleZip(
+      { kind: 'folder', folderId: 'folder-colored' },
+      { skipAudio: false, database: testDb },
+    );
+    const file = new File(
+      [await built.blob.arrayBuffer()],
+      built.fileName,
+      { type: 'application/zip' },
+    );
+
+    const inspected = await inspectShareBundle(file);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+    expect(inspected.bundle.folders[0].color).toBe('teal');
+
+    const imported = await importShareBundle(inspected.bundle, { database: testDb });
+    const importedFolder = await testDb.folders.get(imported.importedFolderIds[0]);
+    expect(importedFolder?.color).toBe('teal');
+    expect(importedFolder?.icon).toBe('guitar');
+  });
+
+  it('round-trips Setlist.startTime and divider breakMinutes across .whipleash.zip share export and import', async () => {
+    await testDb.songs.add({
+      id: 'song-timed',
+      folderId: null,
+      title: 'Midnight Opener',
+      metadata: { duration: '4:00', tuning: 'E Std' },
+      blocks: [],
+      tags: [],
+      localDirty: 0,
+      updatedAt: 2_000,
+      deletedAt: null,
+    });
+    await testDb.setlists.add({
+      id: 'sl-timed',
+      name: 'Late Night Show',
+      startTime: '23:55',
+      items: [
+        { type: 'divider', id: 'd-1', label: 'Set 1' },
+        { type: 'song', id: 'i-1', songId: 'song-timed' },
+        { type: 'divider', id: 'd-2', label: 'Encore', breakMinutes: 15 },
+      ],
+      localDirty: 0,
+      updatedAt: 2_000,
+      deletedAt: null,
+    });
+
+    const built = await buildShareBundleZip(
+      { kind: 'setlist', setlistId: 'sl-timed' },
+      { skipAudio: false, database: testDb },
+    );
+    const file = new File(
+      [await built.blob.arrayBuffer()],
+      built.fileName,
+      { type: 'application/zip' },
+    );
+
+    const inspected = await inspectShareBundle(file);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+    expect(inspected.bundle.setlists[0].startTime).toBe('23:55');
+    expect(inspected.bundle.setlists[0].items[2]).toMatchObject({
+      type: 'divider',
+      label: 'Encore',
+      breakMinutes: 15,
+    });
+
+    const imported = await importShareBundle(inspected.bundle, { database: testDb });
+    const importedSetlist = await testDb.setlists.get(imported.importedSetlistIds[0]);
+    expect(importedSetlist?.startTime).toBe('23:55');
+    expect(importedSetlist?.items[2]).toMatchObject({
+      type: 'divider',
+      label: 'Encore',
+      breakMinutes: 15,
+    });
   });
 });

@@ -23,12 +23,18 @@ import {
 } from '../sync/plainTextShare';
 import { shareRawMediaFile, triggerBlobDownload } from '../sync/rawShare';
 import {
+  buildShareBundleFileName,
   buildShareBundleZip,
+  exportShareBundleToFileHandle,
   preflightShareBundle,
   type BuiltShareBundle,
   type ShareBundleTarget,
   type SharePreflightResult,
 } from '../sync/shareBundle';
+import {
+  isStreamingSaveSupported,
+  requestStreamingSaveFileHandle,
+} from '../sync/streamingZip';
 import { formatUserError } from '../utils/errors';
 import {
   readSetlistExportConfig,
@@ -52,6 +58,7 @@ function ShareModalContent({
 }) {
   const isDesktop = useIsDesktop();
   const isMobile = !isDesktop;
+  const canStreamToDisk = isStreamingSaveSupported(isDesktop);
   const { chordNotation } = useMusicPrefs();
   const { semitones, capoFret } = useSongTranspose();
 
@@ -111,7 +118,7 @@ function ShareModalContent({
     setPreflightError(null);
     setBuiltBundle(null);
 
-    void preflightShareBundle(target, { skipAudio, isMobile })
+    void preflightShareBundle(target, { skipAudio, isMobile, canStreamToDisk })
       .then((res) => {
         if (!active) return;
         setPreflight(res);
@@ -128,7 +135,38 @@ function ShareModalContent({
     return () => {
       active = false;
     };
-  }, [target, skipAudio, isMobile, autoSkipApplied]);
+  }, [target, skipAudio, isMobile, canStreamToDisk, autoSkipApplied]);
+
+  const handleStreamSaveBundle = () => {
+    if (building || !preflight) return;
+    const suggestedName = buildShareBundleFileName(preflight.title);
+    // CRITICAL: Request save file handle synchronously on click gesture BEFORE any await
+    const fileHandlePromise = requestStreamingSaveFileHandle(suggestedName, isDesktop);
+    if (!fileHandlePromise) {
+      void handleBuildBundle();
+      return;
+    }
+
+    setBuilding(true);
+    setBundleNotice(null);
+    void exportShareBundleToFileHandle(target, { skipAudio, fileHandlePromise })
+      .then((res) => {
+        if (res.cancelled) return;
+        setBundleNotice({
+          kind: 'success',
+          text: `Saved ${res.fileName} (${formatFileSize(res.totalBytes)}).`,
+        });
+      })
+      .catch((err) => {
+        setBundleNotice({
+          kind: 'error',
+          text: formatUserError(err, 'Failed to save share bundle.'),
+        });
+      })
+      .finally(() => {
+        setBuilding(false);
+      });
+  };
 
   const handleBuildBundle = async () => {
     if (building) return;
@@ -254,10 +292,11 @@ function ShareModalContent({
     target.kind === 'song' ? 'Share Song' : target.kind === 'folder' ? 'Share Folder' : 'Share Setlist';
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      title={preflight ? `${headingKind}: ${preflight.title}` : headingKind}
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        title={preflight ? `${headingKind}: ${preflight.title}` : headingKind}
       size="md"
       mobileSheet
       modalId="share-modal"
@@ -379,7 +418,27 @@ function ShareModalContent({
               )}
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                {!builtBundle ? (
+                {canStreamToDisk ? (
+                  <button
+                    type="button"
+                    data-testid="share-stream-save-bundle-btn"
+                    disabled={building}
+                    onClick={handleStreamSaveBundle}
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                  >
+                    {building ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Saving Bundle…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Archive className="h-3.5 w-3.5" />
+                        <span>Save Bundle (.whipleash.zip)</span>
+                      </>
+                    )}
+                  </button>
+                ) : !builtBundle ? (
                   <button
                     type="button"
                     data-testid="share-build-bundle-btn"
@@ -557,6 +616,7 @@ function ShareModalContent({
           </section>
         )}
       </div>
+      </Modal>
 
       {designerOpen && target.kind === 'setlist' && setlistShareData && (
         <SetlistPlainTextDesignerModal
@@ -565,7 +625,7 @@ function ShareModalContent({
           onClose={() => setDesignerOpen(false)}
         />
       )}
-    </Modal>
+    </>
   );
 }
 

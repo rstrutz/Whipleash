@@ -3,19 +3,27 @@ import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  AUTO_SCROLL_FALLBACK_PX_PER_SEC,
+  AUTO_SCROLL_FALLBACK_DURATION_SEC,
+  AUTO_SCROLL_FALLBACK_MAX_PX_PER_SEC,
+  AUTO_SCROLL_FALLBACK_MIN_PX_PER_SEC,
   AUTO_SCROLL_MAX_DT_MS,
+  AUTO_SCROLL_SPEEDS_MAX_ENTRIES,
+  AUTO_SCROLL_SPEEDS_STORAGE_KEY,
   clampAutoScrollMultiplier,
   computeAutoScrollBaseRate,
   formatAutoScrollDuration,
   formatAutoScrollMultiplier,
+  getTextScaleAutoScrollFactor,
   isAutoScrollOverflowing,
   isPointerOnVerticalScrollbar,
   isUnexpectedManualScroll,
+  pruneAutoScrollSpeeds,
+  readAutoScrollSpeed,
   resolveAutoScrollDurationSeconds,
   shouldYieldAutoScrollOnKey,
   stepAutoScrollFrame,
   stepAutoScrollMultiplier,
+  writeAutoScrollSpeed,
 } from './autoScroll';
 import { useAutoScroll, type AutoScrollController } from '../hooks/useAutoScroll';
 
@@ -55,7 +63,7 @@ describe('autoScroll pure engine (src/utils/autoScroll.ts)', () => {
     });
     expect(fallback).toEqual({
       maxScroll: 900,
-      basePxPerSec: AUTO_SCROLL_FALLBACK_PX_PER_SEC,
+      basePxPerSec: 900 / AUTO_SCROLL_FALLBACK_DURATION_SEC,
       source: 'fallback',
       durationSeconds: null,
     });
@@ -67,6 +75,69 @@ describe('autoScroll pure engine (src/utils/autoScroll.ts)', () => {
     });
     expect(unscrollable.source).toBe('unscrollable');
     expect(unscrollable.basePxPerSec).toBe(0);
+  });
+
+  it('calibrates fallback speed dynamically across wide/zoomed-out desktop vs narrow/zoomed-in phone charts', () => {
+    // Wide desktop fullscreen (short overflow, zoomed out 0.75x) slows smoothly to floor * scale
+    const wideZoomedOut = computeAutoScrollBaseRate({
+      scrollHeight: 1200,
+      clientHeight: 820,
+      durationSeconds: null,
+      contentScale: 0.75,
+    });
+    expect(wideZoomedOut.basePxPerSec).toBeCloseTo(
+      AUTO_SCROLL_FALLBACK_MIN_PX_PER_SEC * 0.75,
+      5,
+    );
+
+    // Narrow wrapped phone chart (tall overflow, xl text scale) paces proportionally faster
+    const narrowWrappedPhone = computeAutoScrollBaseRate({
+      scrollHeight: 5000,
+      clientHeight: 680,
+      durationSeconds: null,
+      contentScale: getTextScaleAutoScrollFactor('xl'),
+    });
+    expect(narrowWrappedPhone.basePxPerSec).toBeCloseTo(4320 / AUTO_SCROLL_FALLBACK_DURATION_SEC, 5);
+    expect(narrowWrappedPhone.basePxPerSec).toBeGreaterThan(wideZoomedOut.basePxPerSec * 5);
+
+    // High-zoom multi-page PDF scales ceiling by zoom factor
+    const giantZoomedPdf = computeAutoScrollBaseRate({
+      scrollHeight: 25000,
+      clientHeight: 800,
+      durationSeconds: null,
+      contentScale: 1.75,
+    });
+    expect(giantZoomedPdf.basePxPerSec).toBeCloseTo(
+      AUTO_SCROLL_FALLBACK_MAX_PX_PER_SEC * 1.75,
+      5,
+    );
+  });
+
+  it('persists per-song auto-scroll speeds in whipleash:autoScrollSpeeds with 50-entry LRU cap & pruning', () => {
+    window.localStorage.clear();
+    expect(readAutoScrollSpeed('song-unknown')).toBe(1.0);
+
+    writeAutoScrollSpeed('song-a', 1.75);
+    expect(readAutoScrollSpeed('song-a')).toBe(1.75);
+
+    // Resetting to 1.0x clears the song entry cleanly
+    writeAutoScrollSpeed('song-a', 1.0);
+    expect(readAutoScrollSpeed('song-a')).toBe(1.0);
+
+    // Enforce strict 50-entry LRU cap
+    for (let i = 1; i <= 60; i += 1) {
+      writeAutoScrollSpeed(`song-${i}`, 1.5);
+    }
+    const raw = JSON.parse(window.localStorage.getItem(AUTO_SCROLL_SPEEDS_STORAGE_KEY) ?? '{}');
+    expect(Object.keys(raw)).toHaveLength(AUTO_SCROLL_SPEEDS_MAX_ENTRIES);
+    expect(readAutoScrollSpeed('song-60')).toBe(1.5);
+    expect(readAutoScrollSpeed('song-11')).toBe(1.5);
+    expect(readAutoScrollSpeed('song-10')).toBe(1.0);
+
+    // Pruning removes purged song IDs cleanly
+    expect(pruneAutoScrollSpeeds(['song-60', 'song-59'])).toBe(2);
+    expect(readAutoScrollSpeed('song-60')).toBe(1.0);
+    window.localStorage.clear();
   });
 
   it('accumulates sub-pixel increments across slow 60fps frames without truncating to 0px', () => {
@@ -122,38 +193,41 @@ describe('autoScroll pure engine (src/utils/autoScroll.ts)', () => {
     expect(scrollTop).toBe(24);
   });
 
-  it('scales across 0.5x to 2.0x multipliers and formats fixed-width labels', () => {
-    expect(clampAutoScrollMultiplier(0.1)).toBe(0.5);
-    expect(clampAutoScrollMultiplier(3.5)).toBe(2.0);
+  it('scales across 0.25x to 4.0x non-linear ladder and formats fixed-width labels', () => {
+    expect(clampAutoScrollMultiplier(0.1)).toBe(0.25);
+    expect(clampAutoScrollMultiplier(6.5)).toBe(4.0);
     expect(clampAutoScrollMultiplier(Number.NaN)).toBe(1.0);
     expect(stepAutoScrollMultiplier(1.0, 1)).toBe(1.1);
     expect(stepAutoScrollMultiplier(1.0, -1)).toBe(0.9);
-    expect(stepAutoScrollMultiplier(0.5, -1)).toBe(0.5);
-    expect(stepAutoScrollMultiplier(2.0, 1)).toBe(2.0);
+    expect(stepAutoScrollMultiplier(1.5, 1)).toBe(1.75);
+    expect(stepAutoScrollMultiplier(2.5, 1)).toBe(3.0);
+    expect(stepAutoScrollMultiplier(0.25, -1)).toBe(0.25);
+    expect(stepAutoScrollMultiplier(4.0, 1)).toBe(4.0);
+    expect(formatAutoScrollMultiplier(0.25)).toBe('0.25x');
     expect(formatAutoScrollMultiplier(0.5)).toBe('0.5x');
     expect(formatAutoScrollMultiplier(1.0)).toBe('1.0x');
-    expect(formatAutoScrollMultiplier(1.25)).toBe('1.3x');
-    expect(formatAutoScrollMultiplier(2.0)).toBe('2.0x');
+    expect(formatAutoScrollMultiplier(1.75)).toBe('1.75x');
+    expect(formatAutoScrollMultiplier(4.0)).toBe('4.0x');
 
-    // Base rate 100 px/s -> at 0.5x = 50 px/s (5px per 100ms), at 2.0x = 200 px/s (20px per 100ms)
-    const half = stepAutoScrollFrame(0, {
+    // Base rate 100 px/s -> at 0.25x = 25 px/s (2px per 100ms), at 4.0x = 400 px/s (40px per 100ms)
+    const quarter = stepAutoScrollFrame(0, {
       dtMs: 100,
       scrollHeight: 2000,
       clientHeight: 1000,
       currentScrollTop: 0,
       durationSeconds: 10,
-      multiplier: 0.5,
+      multiplier: 0.25,
     });
-    const double = stepAutoScrollFrame(0, {
+    const quad = stepAutoScrollFrame(0, {
       dtMs: 100,
       scrollHeight: 2000,
       clientHeight: 1000,
       currentScrollTop: 0,
       durationSeconds: 10,
-      multiplier: 2.0,
+      multiplier: 4.0,
     });
-    expect(half.appliedPx).toBe(5);
-    expect(double.appliedPx).toBe(20);
+    expect(quarter.appliedPx).toBe(2);
+    expect(quad.appliedPx).toBe(40);
   });
 
   it('clamps large dt spikes (tab switch / wake from sleep) and stops at bottom', () => {

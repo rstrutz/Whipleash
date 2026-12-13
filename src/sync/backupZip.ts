@@ -21,6 +21,13 @@ import { SyncSchemaTooNewError } from './errors';
 import { getSyncProvider, type SyncProvider } from './providers';
 import { triggerBlobDownload } from './rawShare';
 import { validateMediaMetaList, type ShareMediaMetaDTO } from './shareBundle';
+import {
+  isPickerAbortError,
+  streamZipEntriesToBlob,
+  streamZipEntriesToFileHandle,
+  type SaveFileHandleLike,
+  type ZipStreamEntry,
+} from './streamingZip';
 import { extractMediaIdFromRemoteName, remoteMediaFileName } from './syncMedia';
 import { broadcastSyncMessage } from './syncRunner';
 import {
@@ -70,13 +77,21 @@ export interface BackupPreflightResult {
 }
 
 export interface BackupZipResult {
-  zip: JSZip;
+  blob: Blob;
+  fileName: string;
+  sizeBytes: number;
   manifest: BackupManifest;
   folderCount: number;
   setlistCount: number;
   songCount: number;
   binnedCount: number;
   mediaCount: number;
+}
+
+export function buildBackupZipFileName(skipLargeAudio = false): string {
+  const today = new Date().toISOString().slice(0, 10);
+  const suffix = skipLargeAudio ? '-no-audio' : '';
+  return `whipleash-backup-${today}${suffix}.zip`;
 }
 
 export interface ParsedBackupZip {
@@ -156,6 +171,7 @@ function collectLiveReferencedMedia(
 export async function preflightBackupZip(
   isMobile: boolean,
   database: WhipleashDB = defaultDb,
+  opts?: { canStreamToDisk?: boolean },
 ): Promise<BackupPreflightResult> {
   const [folders, setlists, songs, mediaMetas, blobKeys] = await Promise.all([
     database.folders.toArray(),
@@ -195,6 +211,7 @@ export async function preflightBackupZip(
   const jsonOverhead = 4096 + exportSongs.length * 4096 + exportFolders.length * 512 + exportSetlists.length * 1024;
   const totalBytes = totalMediaBytes + jsonOverhead;
   const nonAudioBytes = Math.max(0, totalBytes - audioBytes);
+  const canStream = Boolean(!isMobile && opts?.canStreamToDisk);
   const warnBytes = isMobile ? BACKUP_WARN_MOBILE_BYTES : BACKUP_WARN_DESKTOP_BYTES;
 
   return {
@@ -208,35 +225,36 @@ export async function preflightBackupZip(
     audioBytes,
     nonAudioBytes,
     warnBytes,
-    exceedsWarning: totalBytes > warnBytes,
+    exceedsWarning: canStream ? false : totalBytes > warnBytes,
   };
 }
 
-/**
- * Pure V2-native full `.zip` library backup builder (`schemaVersion: 2`, zero V1 heuristics):
- * - Excludes `purgedAt` stubs, deleted Setlist tombstones, and unreferenced orphan blobs.
- * - Includes `manifest.json` and `meta/mediaMeta.json`.
- * - Streams cached media blobs sequentially by primary key (never `mediaBlobs.toArray()`)
- *   using `compression: 'STORE'` for binary media and `'DEFLATE'` for JSON.
- */
-export async function buildLocalBackupZip(
-  options: {
-    database?: WhipleashDB;
-    skipLargeAudio?: boolean;
-  } = {},
-): Promise<BackupZipResult> {
+interface PreparedBackupStream {
+  entries: AsyncIterable<ZipStreamEntry>;
+  getSummary: () => {
+    manifest: BackupManifest;
+    folderCount: number;
+    setlistCount: number;
+    songCount: number;
+    binnedCount: number;
+    mediaCount: number;
+  };
+}
+
+async function prepareBackupStream(options: {
+  database?: WhipleashDB;
+  skipLargeAudio?: boolean;
+} = {}): Promise<PreparedBackupStream> {
   const database = options.database ?? defaultDb;
   const skipLargeAudio = Boolean(options.skipLargeAudio);
 
-  const [{ default: JSZipCtor }, folders, setlists, songs, mediaMetas, blobKeys] =
-    await Promise.all([
-      import('jszip'),
-      database.folders.toArray(),
-      database.setlists.toArray(),
-      database.songs.toArray(),
-      database.mediaMeta.toArray(),
-      database.mediaBlobs.toCollection().primaryKeys() as Promise<string[]>,
-    ]);
+  const [folders, setlists, songs, mediaMetas, blobKeys] = await Promise.all([
+    database.folders.toArray(),
+    database.setlists.toArray(),
+    database.songs.toArray(),
+    database.mediaMeta.toArray(),
+    database.mediaBlobs.toCollection().primaryKeys() as Promise<string[]>,
+  ]);
 
   // Exclude purgedAt stubs (Folders & Songs) and deletedAt tombstones (Setlists)
   const exportFolders = folders.filter((f) => f.purgedAt == null);
@@ -249,65 +267,10 @@ export async function buildLocalBackupZip(
   const { includedIds } = collectLiveReferencedMedia(exportSongs, skipLargeAudio);
   const cachedKeySet = new Set(blobKeys);
   const metaMap = new Map(mediaMetas.map((m) => [m.mediaId, m]));
-
-  const zip = new JSZipCtor();
   const exportedAt = Date.now();
+  const lastModified = new Date(exportedAt);
 
-  zip.file(
-    'meta/folders.json',
-    JSON.stringify(serializeFoldersEnvelope(exportFolders, exportedAt), null, 2),
-    { compression: 'DEFLATE' },
-  );
-  zip.file(
-    'meta/setlists.json',
-    JSON.stringify(serializeSetlistsEnvelope(exportSetlists, exportedAt), null, 2),
-    { compression: 'DEFLATE' },
-  );
-
-  for (const song of exportSongs) {
-    zip.file(
-      `songs/${song.id}.json`,
-      JSON.stringify(serializeSongEnvelope(song), null, 2),
-      { compression: 'DEFLATE' },
-    );
-  }
-
-  // Stream ONLY referenced live media blobs sequentially one-by-one by primary key
-  const exportedMediaMetas: ShareMediaMetaDTO[] = [];
-  for (const mediaId of includedIds) {
-    if (!cachedKeySet.has(mediaId)) continue;
-    const blobRecord = await database.mediaBlobs.get(mediaId);
-    if (!blobRecord) continue;
-
-    const meta = metaMap.get(mediaId);
-    const name = meta?.name || mediaId;
-    const ext = extractLowerExtension(name);
-    const { mimeType } = normalizeMimeByExtension(name, meta?.mimeType);
-    const fileName = remoteMediaFileName(mediaId, ext);
-
-    zip.file(`media/${fileName}`, blobRecord.data, { compression: 'STORE' });
-    exportedMediaMetas.push({
-      mediaId,
-      name,
-      mimeType,
-      size: blobRecord.data.byteLength,
-    });
-  }
-
-  zip.file(
-    'meta/mediaMeta.json',
-    JSON.stringify(
-      {
-        schemaVersion: SUPPORTED_SCHEMA_VERSION,
-        mediaMeta: exportedMediaMetas,
-      },
-      null,
-      2,
-    ),
-    { compression: 'DEFLATE' },
-  );
-
-  const manifest: BackupManifest = {
+  let finalManifest: BackupManifest = {
     format: 'whipleash-backup',
     schemaVersion: SUPPORTED_SCHEMA_VERSION,
     exportedAt,
@@ -318,20 +281,131 @@ export async function buildLocalBackupZip(
       songs: exportSongs.length,
       setlists: exportSetlists.length,
       binnedItems: binnedCount,
-      mediaFiles: exportedMediaMetas.length,
+      mediaFiles: 0,
     },
   };
+  let exportedMediaCount = 0;
 
-  zip.file('manifest.json', JSON.stringify(manifest, null, 2), { compression: 'DEFLATE' });
+  async function* generateEntries(): AsyncGenerator<ZipStreamEntry> {
+    yield {
+      name: 'meta/folders.json',
+      input: JSON.stringify(serializeFoldersEnvelope(exportFolders, exportedAt), null, 2),
+      lastModified,
+    };
+    yield {
+      name: 'meta/setlists.json',
+      input: JSON.stringify(serializeSetlistsEnvelope(exportSetlists, exportedAt), null, 2),
+      lastModified,
+    };
+
+    for (const song of exportSongs) {
+      yield {
+        name: `songs/${song.id}.json`,
+        input: JSON.stringify(serializeSongEnvelope(song), null, 2),
+        lastModified,
+      };
+    }
+
+    // Stream ONLY referenced live media blobs sequentially one-by-one by primary key (Guardrail #2)
+    const exportedMediaMetas: ShareMediaMetaDTO[] = [];
+    for (const mediaId of includedIds) {
+      if (!cachedKeySet.has(mediaId)) continue;
+      const blobRecord = await database.mediaBlobs.get(mediaId);
+      if (!blobRecord) continue;
+
+      const meta = metaMap.get(mediaId);
+      const name = meta?.name || mediaId;
+      const ext = extractLowerExtension(name);
+      const { mimeType } = normalizeMimeByExtension(name, meta?.mimeType);
+      const fileName = remoteMediaFileName(mediaId, ext);
+
+      yield {
+        name: `media/${fileName}`,
+        input: blobRecord.data,
+        lastModified,
+      };
+
+      exportedMediaMetas.push({
+        mediaId,
+        name,
+        mimeType,
+        size: blobRecord.data.byteLength,
+      });
+    }
+
+    exportedMediaCount = exportedMediaMetas.length;
+
+    yield {
+      name: 'meta/mediaMeta.json',
+      input: JSON.stringify(
+        {
+          schemaVersion: SUPPORTED_SCHEMA_VERSION,
+          mediaMeta: exportedMediaMetas,
+        },
+        null,
+        2,
+      ),
+      lastModified,
+    };
+
+    finalManifest = {
+      format: 'whipleash-backup',
+      schemaVersion: SUPPORTED_SCHEMA_VERSION,
+      exportedAt,
+      appVersion: '2.0.0',
+      includesAudio: !skipLargeAudio,
+      counts: {
+        folders: exportFolders.length,
+        songs: exportSongs.length,
+        setlists: exportSetlists.length,
+        binnedItems: binnedCount,
+        mediaFiles: exportedMediaCount,
+      },
+    };
+
+    yield {
+      name: 'manifest.json',
+      input: JSON.stringify(finalManifest, null, 2),
+      lastModified,
+    };
+  }
 
   return {
-    zip,
-    manifest,
-    folderCount: exportFolders.length,
-    setlistCount: exportSetlists.length,
-    songCount: exportSongs.length,
-    binnedCount,
-    mediaCount: exportedMediaMetas.length,
+    entries: generateEntries(),
+    getSummary: () => ({
+      manifest: finalManifest,
+      folderCount: exportFolders.length,
+      setlistCount: exportSetlists.length,
+      songCount: exportSongs.length,
+      binnedCount,
+      mediaCount: exportedMediaCount,
+    }),
+  };
+}
+
+/**
+ * Pure V2-native full `.zip` library backup builder (`schemaVersion: 2`, zero V1 heuristics):
+ * - Excludes `purgedAt` stubs, deleted Setlist tombstones, and unreferenced orphan blobs.
+ * - Includes `manifest.json` and `meta/mediaMeta.json`.
+ * - Lazily streams cached media blobs sequentially one-by-one via `client-zip` STORE mode
+ *   (never `mediaBlobs.toArray()`, zero `jszip` export double-buffering).
+ */
+export async function buildLocalBackupZip(
+  options: {
+    database?: WhipleashDB;
+    skipLargeAudio?: boolean;
+  } = {},
+): Promise<BackupZipResult> {
+  const prepared = await prepareBackupStream(options);
+  const blob = await streamZipEntriesToBlob(prepared.entries);
+  const summary = prepared.getSummary();
+  const fileName = buildBackupZipFileName(options.skipLargeAudio);
+
+  return {
+    blob,
+    fileName,
+    sizeBytes: blob.size,
+    ...summary,
   };
 }
 
@@ -339,26 +413,61 @@ export async function exportLocalBackupZip(
   options: {
     database?: WhipleashDB;
     skipLargeAudio?: boolean;
+    fileName?: string;
+    /** Pre-acquired synchronously on user click via `requestStreamingSaveFileHandle()`. */
+    fileHandlePromise?: Promise<SaveFileHandleLike> | null;
   } = {},
 ): Promise<{
   fileName: string;
   sizeBytes: number;
   songCount: number;
   mediaCount: number;
+  cancelled?: boolean;
+  streamedToDisk?: boolean;
 }> {
-  const { zip, songCount, mediaCount } = await buildLocalBackupZip(options);
-  const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/zip' });
+  const fileName = options.fileName || buildBackupZipFileName(options.skipLargeAudio);
 
-  const today = new Date().toISOString().slice(0, 10);
-  const suffix = options.skipLargeAudio ? '-no-audio' : '';
-  const fileName = `whipleash-backup-${today}${suffix}.zip`;
-  triggerBlobDownload(blob, fileName);
+  if (options.fileHandlePromise) {
+    let fileHandle: SaveFileHandleLike;
+    try {
+      fileHandle = await options.fileHandlePromise;
+    } catch (err) {
+      if (isPickerAbortError(err)) {
+        return {
+          fileName,
+          sizeBytes: 0,
+          songCount: 0,
+          mediaCount: 0,
+          cancelled: true,
+        };
+      }
+      throw err;
+    }
+
+    const prepared = await prepareBackupStream({
+      database: options.database,
+      skipLargeAudio: options.skipLargeAudio,
+    });
+    const { sizeBytes } = await streamZipEntriesToFileHandle(prepared.entries, fileHandle);
+    const summary = prepared.getSummary();
+    return {
+      fileName: fileHandle.name || fileName,
+      sizeBytes,
+      songCount: summary.songCount,
+      mediaCount: summary.mediaCount,
+      streamedToDisk: true,
+    };
+  }
+
+  const built = await buildLocalBackupZip(options);
+  triggerBlobDownload(built.blob, fileName);
 
   return {
     fileName,
-    sizeBytes: blob.size,
-    songCount,
-    mediaCount,
+    sizeBytes: built.sizeBytes,
+    songCount: built.songCount,
+    mediaCount: built.mediaCount,
+    streamedToDisk: false,
   };
 }
 
@@ -585,6 +694,9 @@ function foldersEqualIgnoringTimestamps(a: Folder, b: RemoteFolderDTO): boolean 
     a.name === b.name &&
     a.sortOrder === b.sortOrder &&
     (a.icon ?? 'folder') === (b.icon ?? 'folder') &&
+    (a.color ?? undefined) === (b.color ?? undefined) &&
+    canonicalStringify(a.defaultBlueprint ?? null) ===
+      canonicalStringify(b.defaultBlueprint ?? null) &&
     a.deletedAt === b.deletedAt
   );
 }
@@ -607,6 +719,7 @@ function setlistsEqualIgnoringTimestamps(a: Setlist, b: RemoteSetlistDTO): boole
   return (
     aDto.name === b.name &&
     aDto.deletedAt === b.deletedAt &&
+    (aDto.startTime ?? undefined) === (b.startTime ?? undefined) &&
     canonicalStringify(aDto.items) === canonicalStringify(b.items)
   );
 }
@@ -739,7 +852,12 @@ export async function restoreBackupZip(
         items.map((item) => {
           const id = mintItemIds ? crypto.randomUUID() : item.id;
           if (item.type === 'divider') {
-            return { type: 'divider', id, label: item.label };
+            return {
+              type: 'divider',
+              id,
+              label: item.label,
+              ...(item.breakMinutes !== undefined ? { breakMinutes: item.breakMinutes } : {}),
+            };
           }
           const songId = songIdRemap.get(item.songId) ?? item.songId;
           return {

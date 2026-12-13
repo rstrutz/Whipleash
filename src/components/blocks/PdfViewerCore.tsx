@@ -8,6 +8,7 @@ import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../../hooks/useMediaObjectUrl';
 import type { BlockReaderState } from '../../types/readerState';
 import { readPdfNightPaper, writePdfNightPaper } from '../../utils/libraryState';
+import { PDF_ZOOM_STEPS } from '../../utils/musicPreferences';
 import { isDemoMediaId } from '../../db/demoPack';
 import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
@@ -16,12 +17,14 @@ interface PdfViewerCoreProps {
   mediaId: string;
   title: string;
   mode: 'inline' | 'popout';
+  stageExpanded?: boolean;
+  customHeightActive?: boolean;
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
 }
 
-const ZOOM_STEPS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+const ZOOM_STEPS = PDF_ZOOM_STEPS;
 const DEFAULT_ASPECT_RATIO = 1.414;
 const RESIZE_DEBOUNCE_MS = 180;
 
@@ -101,6 +104,8 @@ export function PdfViewerCore({
   mediaId,
   title,
   mode,
+  stageExpanded = false,
+  customHeightActive = false,
   headerSlotEl,
   initialReaderState,
   onReaderStateChange,
@@ -167,9 +172,10 @@ export function PdfViewerCore({
     }
   }, [currentPage, numPages]);
 
-  // 2 shared IntersectionObservers across all pages
+  // 2 shared IntersectionObservers across all pages (viewport root in Stage Mode Auto-Expand)
   useEffect(() => {
     if (!scrollRoot) return;
+    const observerRoot = stageExpanded ? null : scrollRoot;
 
     const mountObserver = new IntersectionObserver(
       (entries) => {
@@ -193,7 +199,7 @@ export function PdfViewerCore({
         });
       },
       {
-        root: scrollRoot,
+        root: observerRoot,
         rootMargin: '400px 0px',
         threshold: 0,
       },
@@ -224,7 +230,7 @@ export function PdfViewerCore({
         }
       },
       {
-        root: scrollRoot,
+        root: observerRoot,
         threshold: [0, 0.25, 0.5, 0.75, 1],
       },
     );
@@ -243,7 +249,7 @@ export function PdfViewerCore({
       mountObserverRef.current = null;
       pageObserverRef.current = null;
     };
-  }, [scrollRoot]);
+  }, [scrollRoot, stageExpanded]);
 
   const registerPageNode = useCallback((pageNumber: number, node: HTMLDivElement | null) => {
     const prev = pageNodesRef.current.get(pageNumber);
@@ -426,7 +432,9 @@ export function PdfViewerCore({
     <div
       className={
         mode === 'inline'
-          ? 'flex min-w-0 flex-col overflow-hidden rounded-lg border border-border-subtle bg-canvas print:border-0 print:bg-white'
+          ? customHeightActive
+            ? 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border-subtle bg-canvas print:h-auto print:border-0 print:bg-white'
+            : 'flex min-w-0 flex-col overflow-hidden rounded-lg border border-border-subtle bg-canvas print:border-0 print:bg-white'
           : 'flex h-full min-h-0 min-w-0 flex-col bg-canvas print:bg-white'
       }
     >
@@ -444,14 +452,18 @@ export function PdfViewerCore({
 
       <div
         ref={setScrollRoot}
-        data-stage-scroll-surface="true"
+        data-stage-scroll-surface={stageExpanded ? undefined : 'true'}
         onScroll={(e) => {
           onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop });
         }}
         data-night-paper={String(applyNightPaper)}
         className={`print:hidden ${applyNightPaper ? 'pdf-night-paper ' : ''}${
           mode === 'inline'
-            ? 'max-h-[70dvh] min-h-[260px] w-full overflow-x-auto overflow-y-auto bg-inset p-3'
+            ? stageExpanded
+              ? 'w-full overflow-x-auto bg-inset p-3'
+              : customHeightActive
+                ? 'min-h-0 w-full flex-1 overflow-x-auto overflow-y-auto bg-inset p-3'
+                : 'max-h-[70dvh] min-h-[260px] w-full overflow-x-auto overflow-y-auto bg-inset p-3'
             : 'min-h-0 flex-1 overflow-x-auto overflow-y-auto bg-inset p-3'
         }`}
       >

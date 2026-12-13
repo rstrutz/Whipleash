@@ -18,10 +18,11 @@ import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
 
 interface FileBlockProps {
   block: FileBlockType;
+  customHeightActive?: boolean;
   headerSlotEl?: HTMLElement | null;
 }
 
-export function FileBlock({ block, headerSlotEl }: FileBlockProps) {
+export function FileBlock({ block, customHeightActive = false, headerSlotEl }: FileBlockProps) {
   const { url, meta, mediaMeta, blobExists, loading, error } = useMediaObjectUrl(block.mediaId);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [zoomed, setZoomed] = useState(false);
@@ -95,7 +96,7 @@ export function FileBlock({ block, headerSlotEl }: FileBlockProps) {
   );
 
   return (
-    <div className="space-y-3">
+    <div className={isImage && customHeightActive ? 'flex h-full min-h-0 flex-col' : 'space-y-3'}>
       {headerSlotEl ? createPortal(headerControls, headerSlotEl) : null}
 
       {isImage ? (
@@ -103,12 +104,16 @@ export function FileBlock({ block, headerSlotEl }: FileBlockProps) {
           type="button"
           onClick={() => setLightboxOpen(true)}
           aria-label={`Open fullscreen preview of ${fileName}`}
-          className="group relative block w-full overflow-hidden rounded-lg border border-border-subtle bg-canvas p-2 text-center transition-colors hover:border-border-strong"
+          className={`group relative block w-full overflow-hidden rounded-lg border border-border-subtle bg-canvas p-2 text-center transition-colors hover:border-border-strong ${
+            customHeightActive ? 'flex h-full min-h-0 flex-1 items-center justify-center' : ''
+          }`}
         >
           <img
             src={url}
             alt={block.title.trim() || fileName}
-            className="mx-auto max-h-80 max-w-full rounded-md object-contain"
+            className={`mx-auto max-w-full rounded-md object-contain ${
+              customHeightActive ? 'max-h-full' : 'max-h-80'
+            }`}
           />
           <span className="no-print pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-md bg-surface-1/95 px-2 py-1 text-[11px] font-medium text-ink-primary ring-1 ring-border-subtle">
             <ZoomIn className="h-3 w-3 text-accent" />

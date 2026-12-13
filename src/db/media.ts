@@ -1,12 +1,14 @@
 import { db as defaultDb, type WhipleashDB } from './index';
 import { isMediaBlock, type MediaBlobRecord, type MediaMeta } from './schema';
 import { isQuotaExceededError } from '../utils/errors';
+import { pruneWaveformPeaks } from '../utils/waveformPeaks';
 
 const EXT_TO_MIME: Record<string, string> = {
   m4a: 'audio/mp4',
   mp3: 'audio/mpeg',
   wav: 'audio/wav',
   ogg: 'audio/ogg',
+  webm: 'audio/webm',
   flac: 'audio/flac',
   aac: 'audio/aac',
   pdf: 'application/pdf',
@@ -21,6 +23,7 @@ const EXT_TO_MIME: Record<string, string> = {
   gp4: 'application/x-guitar-pro',
   gp5: 'application/x-guitar-pro',
   gpx: 'application/x-guitar-pro',
+  ptb: 'application/x-powertab',
   mxl: 'application/vnd.recordare.musicxml',
   musicxml: 'application/vnd.recordare.musicxml+xml',
   xml: 'application/vnd.recordare.musicxml+xml',
@@ -65,10 +68,13 @@ export function normalizeMimeByExtension(
 }
 
 /**
- * Checks navigator.storage.estimate() before loading a File into RAM so
- * oversized uploads fail fast with a QuotaExceededError rather than crashing.
+ * Checks navigator.storage.estimate() before loading binary payloads into RAM so
+ * oversized imports fail fast with a MediaQuotaError rather than crashing.
  */
-async function precheckStorageQuota(file: File): Promise<void> {
+export async function precheckStorageQuotaBytes(
+  requiredBytes: number,
+  label: string,
+): Promise<void> {
   if (typeof navigator === 'undefined' || !navigator.storage?.estimate) {
     return;
   }
@@ -88,12 +94,16 @@ async function precheckStorageQuota(file: File): Promise<void> {
     Number.isFinite(estimate.usage)
   ) {
     const remaining = Math.max(0, estimate.quota - estimate.usage);
-    if (file.size > remaining) {
+    if (requiredBytes > remaining) {
       throw new MediaQuotaError(
-        `Not enough storage space for "${file.name}" (${formatFileSize(file.size)} required, ${formatFileSize(remaining)} available). Free up space or clean up unused media in Settings.`,
+        `Not enough storage space for "${label}" (${formatFileSize(requiredBytes)} required, ${formatFileSize(remaining)} available). Free up space or clean up unused media in Settings.`,
       );
     }
   }
+}
+
+async function precheckStorageQuota(file: File): Promise<void> {
+  await precheckStorageQuotaBytes(file.size, file.name);
 }
 
 /**
@@ -246,6 +256,8 @@ export async function cleanupUnusedLocalMedia(
       await database.mediaMeta.bulkDelete(orphanMetaIds);
     }
   });
+
+  pruneWaveformPeaks([...orphanBlobIds, ...orphanMetaIds]);
 
   return {
     removedCount: orphanBlobIds.length,

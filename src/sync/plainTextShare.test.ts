@@ -304,4 +304,67 @@ describe('Phase 7 CI Module #9 — formatSetlistPlainText (English-Only Setlist 
     expect(out).not.toContain('Stale Old Title');
     expect(out).toContain('• Purged Track (Deleted)');
   });
+
+  it('honors custom drag-reordered fieldOrder including Artist and Note repositioning', () => {
+    const out = formatSetlistPlainText(setlist, songMap, {
+      config: {
+        artist: true,
+        tuning: true,
+        key: true,
+        length: true,
+        notes: true,
+        fieldOrder: [
+          'notes',
+          'tuning',
+          'key',
+          'artist',
+          'length',
+          'capo',
+          'bpm',
+          'timeSignature',
+          'startingNote',
+          'endingNote',
+          'instrument',
+        ],
+      },
+    });
+
+    expect(out).toContain(
+      '1. Midnight Drive (Count in 4 clicks · Drop D · Key Bm · The Static Collective · 3:45)',
+    );
+    expect(out).toContain(
+      '2. Glass Horizon (Quiet acoustic intro · E Std · Key Bbm · The Static Collective · 4:15)',
+    );
+  });
+
+  it('includes wall-clock timestamps, divider breaks, midnight rollover, and ~ estimates when wallClockTimes is enabled', () => {
+    const timedSetlist: Setlist = {
+      ...setlist,
+      startTime: '23:55',
+      items: [
+        { type: 'divider', id: 'd1', label: 'Set 1' },
+        { type: 'song', id: 'it-1', songId: songA.id, note: 'Count in 4 clicks' }, // 23:55 + 3:45 -> 23:58:45 (23:59)
+        { type: 'song', id: 'it-miss', songId: songNoDur.id }, // 23:59 + 3:30 -> 00:02:15 (~00:02)
+        { type: 'divider', id: 'd2', label: 'Encore', breakMinutes: 15 }, // +15m -> 00:17:15 (~00:17)
+        { type: 'song', id: 'it-3', songId: songB.id }, // ~00:17 + 4:15 -> 00:21:30 (~00:22)
+      ],
+    };
+
+    const withClock = formatSetlistPlainText(timedSetlist, songMap, {
+      config: { wallClockTimes: true },
+    });
+    expect(withClock).toContain('Friday Club Gig (23:55–~00:22 · 3 songs · 8 min, 1 song missing duration)');
+    expect(withClock).toContain('--- Set 1 (23:55–~00:02 · 2 songs · 4 min, 1 song missing duration) ---');
+    expect(withClock).toContain('1. [23:55] Midnight Drive (3:45) — Count in 4 clicks');
+    expect(withClock).toContain('2. [23:59] Soundcheck Jam');
+    expect(withClock).toContain('--- Encore (15 min break · ~00:17–~00:22 · 1 song · 4 min) ---');
+    expect(withClock).toContain('3. [~00:17] Glass Horizon (4:15)');
+
+    const withoutClock = formatSetlistPlainText(timedSetlist, songMap, {
+      config: { wallClockTimes: false },
+    });
+    expect(withoutClock).not.toContain('[23:55]');
+    expect(withoutClock).not.toContain('23:55–~00:22');
+    expect(withoutClock).toContain('15 min break');
+  });
 });

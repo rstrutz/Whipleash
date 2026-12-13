@@ -265,12 +265,12 @@ export function ResizableSongSidebar({
                 className="min-w-0 flex-1 rounded-md border border-border-subtle bg-canvas px-2 py-1 text-xs font-medium text-ink-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base"
               >
                 <option value="all">All Songs ({activeSongs.length})</option>
-                <option value="unfiled">Unfiled ({unfiledCount})</option>
                 {folders.map((folder) => (
                   <option key={folder.id} value={folder.id}>
                     {folder.name}
                   </option>
                 ))}
+                <option value="unfiled">Unfiled ({unfiledCount})</option>
               </select>
 
               <button

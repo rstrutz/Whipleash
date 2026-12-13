@@ -20,15 +20,26 @@ import {
 } from '../db/syncKV';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { audioCoordinator } from '../utils/audioCoordinator';
+import { useOverlay } from './OverlayContext';
 import { switchClearLocalData, switchKeepLocalData } from '../sync/accountSwitch';
+import {
+  formatInboxIngestNotice,
+  readInboxAutoIngestEnabled,
+  writeInboxAutoIngestEnabled,
+} from '../sync/inboxIngest';
 import { consumePendingOAuthCallback } from '../sync/oauthCallback';
 import {
   dropboxProvider,
   getSyncProvider,
   googleDriveProvider,
   loadOAuthOverrides,
+  oneDriveProvider,
+  s3Provider,
+  webDavProvider,
   type ConnectLaunchResult,
+  type S3ConfigInput,
   type SyncProviderId,
+  type WebDavConfigInput,
 } from '../sync/providers';
 import {
   downloadSingleMediaOnDemand,
@@ -83,12 +94,16 @@ interface SyncContextValue {
   mediaErrors: MediaSyncErrorItem[];
   mediaCacheMode: MediaCacheMode;
   setMediaCacheMode: (mode: MediaCacheMode) => Promise<void>;
+  inboxAutoIngest: boolean;
+  setInboxAutoIngest: (enabled: boolean) => void;
   persistentStorage: PersistentStorageState;
   requestPersistentStorage: () => Promise<PersistentStorageState>;
   connectProvider: (
     providerId: SyncProviderId,
     opts?: { promptAccountSelect?: boolean },
   ) => Promise<ConnectLaunchResult>;
+  connectWebDav: (config: WebDavConfigInput) => Promise<ConnectLaunchResult>;
+  connectS3: (config: S3ConfigInput) => Promise<ConnectLaunchResult>;
   reconnectActiveProvider: () => Promise<ConnectLaunchResult>;
   disconnectAndKeepLocal: () => Promise<void>;
   disconnectAndClearLocal: () => Promise<void>;
@@ -123,6 +138,7 @@ function emptyBusyResult(): SyncRunResult {
 export function SyncProvider({ children }: { children: ReactNode }) {
   const isOnline = useOnlineStatus();
   const navigate = useNavigate();
+  const { showGlobalNotice } = useOverlay();
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [reconnectNeeded, setReconnectNeeded] = useState<boolean>(false);
@@ -134,6 +150,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [oauthError, setOAuthError] = useState<string | null>(null);
   const [schemaTooNewVersion, setSchemaTooNewVersion] = useState<number | null>(null);
   const [mediaErrors, setMediaErrors] = useState<MediaSyncErrorItem[]>([]);
+  const [inboxAutoIngest, setInboxAutoIngestState] = useState<boolean>(() =>
+    readInboxAutoIngestEnabled(),
+  );
   const [persistentStorage, setPersistentStorage] =
     useState<PersistentStorageState>('unsupported');
 
@@ -207,6 +226,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     try {
       result = await runSync({
         onProgress: (p) => setProgress(p),
+        skipInboxIngest: reason === 'post-edit',
       });
 
       if (result.conflicts.length > 0) {
@@ -238,6 +258,15 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         setSchemaTooNewVersion(null);
         setPausedMediaRemaining(0);
         lastAutoPullAtRef.current = Date.now();
+        if (result.inboxIngest) {
+          const notice = formatInboxIngestNotice(result.inboxIngest);
+          if (notice) {
+            showGlobalNotice('success', notice, { durationMs: 6_000 });
+          }
+          if (result.inboxIngest.ingestedFiles > 0) {
+            pendingFollowUpPushRef.current = true;
+          }
+        }
       } else if (result.status === 'error' && result.errorMessage) {
         setSyncError(result.errorMessage);
       }
@@ -248,7 +277,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       setIsSyncing(false);
       setProgress(null);
 
-      // If local edits queued while we were pulling, run an immediate follow-up push!
+      // If local edits or /Inbox/ imports landed during pull, run an immediate follow-up push (skipInboxIngest=true).
       const shouldFollowUp =
         result.status === 'synced' &&
         (pendingFollowUpPushRef.current ||
@@ -259,7 +288,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         void syncNow('post-edit');
       }
     }
-  }, []);
+  }, [showGlobalNotice]);
 
   // 1. Consume pre-router OAuth callback ONCE on mount (StrictMode-safe)
   useEffect(() => {
@@ -273,7 +302,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       const result =
         captured.provider === 'dropbox'
           ? await dropboxProvider.completeAuthCallback(captured)
-          : await googleDriveProvider.completeAuthCallback(captured);
+          : captured.provider === 'onedrive'
+            ? await oneDriveProvider.completeAuthCallback(captured)
+            : await googleDriveProvider.completeAuthCallback(captured);
 
       if (result.status === 'connected') {
         setOAuthError(null);
@@ -494,18 +525,58 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     [syncNow],
   );
 
+  const connectWebDav = useCallback(
+    async (config: WebDavConfigInput): Promise<ConnectLaunchResult> => {
+      setOAuthError(null);
+      setSyncError(null);
+      const result = await webDavProvider.connectWithConfig(config);
+      if (result.status === 'connected') {
+        setIsAuthenticated(true);
+        setReconnectNeeded(false);
+        bootAutoPullDoneRef.current = true;
+        void syncNow('connect');
+      } else if (result.status === 'offline' || result.status === 'error') {
+        setOAuthError(result.message);
+      }
+      return result;
+    },
+    [syncNow],
+  );
+
+  const connectS3 = useCallback(
+    async (config: S3ConfigInput): Promise<ConnectLaunchResult> => {
+      setOAuthError(null);
+      setSyncError(null);
+      const result = await s3Provider.connectWithConfig(config);
+      if (result.status === 'connected') {
+        setIsAuthenticated(true);
+        setReconnectNeeded(false);
+        bootAutoPullDoneRef.current = true;
+        void syncNow('connect');
+      } else if (result.status === 'offline' || result.status === 'error') {
+        setOAuthError(result.message);
+      }
+      return result;
+    },
+    [syncNow],
+  );
+
   const reconnectActiveProvider = useCallback(async (): Promise<ConnectLaunchResult> => {
     const conn = activeConnectionRef.current;
     if (!conn) {
       const res: ConnectLaunchResult = {
         status: 'error',
-        message: 'No cloud provider connected. Open Settings to connect Dropbox or Google Drive.',
+        message: 'No cloud storage connected. Open Settings to connect a provider.',
       };
       setOAuthError(res.message);
       return res;
     }
+    if (conn.provider === 'webdav' || conn.provider === 's3') {
+      navigate(`/settings?reconnect=${conn.provider}`);
+      return { status: 'redirecting' };
+    }
     return connectProvider(conn.provider, { promptAccountSelect: false });
-  }, [connectProvider]);
+  }, [connectProvider, navigate]);
 
   const disconnectAndKeepLocal = useCallback(async () => {
     await switchKeepLocalData();
@@ -535,6 +606,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
   const setMediaCacheMode = useCallback(async (mode: MediaCacheMode) => {
     await setSyncKV('mediaCacheMode', mode, db);
+  }, []);
+
+  const setInboxAutoIngest = useCallback((enabled: boolean) => {
+    setInboxAutoIngestState(writeInboxAutoIngestEnabled(enabled));
   }, []);
 
   const downloadLargeMedia = useCallback(async (mediaId: string) => {
@@ -584,9 +659,13 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       mediaErrors,
       mediaCacheMode,
       setMediaCacheMode,
+      inboxAutoIngest,
+      setInboxAutoIngest,
       persistentStorage,
       requestPersistentStorage,
       connectProvider,
+      connectWebDav,
+      connectS3,
       reconnectActiveProvider,
       disconnectAndKeepLocal,
       disconnectAndClearLocal,
@@ -617,9 +696,13 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       mediaErrors,
       mediaCacheMode,
       setMediaCacheMode,
+      inboxAutoIngest,
+      setInboxAutoIngest,
       persistentStorage,
       requestPersistentStorage,
       connectProvider,
+      connectWebDav,
+      connectS3,
       reconnectActiveProvider,
       disconnectAndKeepLocal,
       disconnectAndClearLocal,

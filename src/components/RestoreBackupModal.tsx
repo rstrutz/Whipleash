@@ -8,7 +8,9 @@ import {
 } from 'lucide-react';
 import { useSync } from '../context/SyncContext';
 import { formatFileSize } from '../db/media';
+import { useIsDesktop } from '../hooks/useMediaQuery';
 import {
+  buildBackupZipFileName,
   exportLocalBackupZip,
   inspectBackupZip,
   restoreBackupZip,
@@ -17,6 +19,7 @@ import {
   type RestoreBackupResult,
 } from '../sync/backupZip';
 import { getProviderLabel } from '../sync/providers';
+import { requestStreamingSaveFileHandle } from '../sync/streamingZip';
 import { formatUserError } from '../utils/errors';
 import { Modal } from './ui/Modal';
 
@@ -46,6 +49,7 @@ function RestoreBackupModalContent({
   onHandoffToShareBundle,
 }: Omit<RestoreBackupModalProps, 'open'>) {
   const { activeConnection, syncNow } = useSync();
+  const isDesktop = useIsDesktop();
 
   const [inspecting, setInspecting] = useState(true);
   const [inspection, setInspection] = useState<InspectBackupZipResult | null>(null);
@@ -96,18 +100,26 @@ function RestoreBackupModalContent({
   const replaceConfirmed = replaceConfirmText.trim().toUpperCase() === 'REPLACE';
   const canConfirm = Boolean(parsed && !restoring && (mode === 'merge' || replaceConfirmed));
 
-  const handleDownloadCurrentBackup = async () => {
+  const handleDownloadCurrentBackup = () => {
     if (exportingSafety) return;
+    const fileName = buildBackupZipFileName(false);
+    // CRITICAL: Request save handle synchronously on click gesture BEFORE any await
+    const fileHandlePromise = requestStreamingSaveFileHandle(fileName, isDesktop);
+
     setExportingSafety(true);
     setErrorMsg(null);
-    try {
-      await exportLocalBackupZip();
-      setSafetyExportDone(true);
-    } catch (err) {
-      setErrorMsg(formatUserError(err, 'Failed to export current library backup.'));
-    } finally {
-      setExportingSafety(false);
-    }
+    void exportLocalBackupZip({ fileName, fileHandlePromise })
+      .then((res) => {
+        if (!res.cancelled) {
+          setSafetyExportDone(true);
+        }
+      })
+      .catch((err) => {
+        setErrorMsg(formatUserError(err, 'Failed to export current library backup.'));
+      })
+      .finally(() => {
+        setExportingSafety(false);
+      });
   };
 
   const handleRestore = async () => {
@@ -323,7 +335,7 @@ function RestoreBackupModalContent({
                 <button
                   type="button"
                   disabled={exportingSafety}
-                  onClick={() => void handleDownloadCurrentBackup()}
+                  onClick={handleDownloadCurrentBackup}
                   className="inline-flex items-center gap-1.5 font-semibold text-accent hover:opacity-85 disabled:opacity-50"
                 >
                   {safetyExportDone ? (

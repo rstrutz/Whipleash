@@ -13,6 +13,7 @@ import {
   Rows2,
 } from 'lucide-react';
 import { isUnknownSongBlock, type Song, type SongBlock } from '../../db/schema';
+import { useMusicPrefs } from '../../context/MusicPrefsContext';
 import {
   useRegisterDualSplitPaneB,
   useRegisterPopOutFullscreen,
@@ -20,15 +21,17 @@ import {
 } from '../../context/OverlayContext';
 import { useAutoScroll } from '../../hooks/useAutoScroll';
 import { useIsLandscape } from '../../hooks/useMediaQuery';
+import { DEFAULT_TAB_FONT_SIZE, useTabFontSize } from '../../hooks/useTabFontSize';
 import type { BlockReaderState } from '../../types/readerState';
-import {
-  AUTO_SCROLL_DEFAULT_MULTIPLIER,
-  clampAutoScrollMultiplier,
-} from '../../utils/autoScroll';
+import { getTextScaleAutoScrollFactor } from '../../utils/autoScroll';
+import { PDF_ZOOM_STEPS } from '../../utils/musicPreferences';
+import type { PopOutMode, PopOutState } from '../../utils/popOutState';
 import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
 import { getElementDisplayTitle, getElementMeta } from '../../config/elementMeta';
 import { AutoScrollControls } from './AutoScrollControls';
 import { ElementRenderer } from './ElementRenderer';
+
+export type { PopOutMode, PopOutState };
 
 const AUTO_SCROLLABLE_BLOCK_TYPES = new Set([
   'lyrics',
@@ -40,16 +43,6 @@ const AUTO_SCROLLABLE_BLOCK_TYPES = new Set([
   'file',
 ]);
 
-export type PopOutMode = 'closed' | 'side' | 'fullscreen' | 'dual';
-
-export interface PopOutState {
-  mode: PopOutMode;
-  isFullscreen: boolean;
-  primaryId: string | null;
-  secondaryId: string | null;
-  swapped: boolean;
-}
-
 interface UniversalPopOutProps {
   song: Song;
   activeItemId?: string | null;
@@ -57,6 +50,8 @@ interface UniversalPopOutProps {
   isDesktop: boolean;
   readOnly?: boolean;
   stageModeActive?: boolean;
+  autoScrollMultiplier: number;
+  onAutoScrollMultiplierChange: (next: number) => void;
   pedalYieldToken?: number;
   stageTopOffsetPx?: number;
   rootRef?: RefObject<HTMLDivElement | null>;
@@ -90,6 +85,8 @@ interface PopOutPaneProps {
   canSplit: boolean;
   readOnly: boolean;
   stageModeActive: boolean;
+  autoScrollMultiplier: number;
+  onAutoScrollMultiplierChange: (next: number) => void;
   pedalYieldToken: number;
   availableBlocks: SongBlock[];
   onSwitchBlock: (blockId: string) => void;
@@ -119,6 +116,8 @@ function PopOutPane({
   canSplit,
   readOnly,
   stageModeActive,
+  autoScrollMultiplier,
+  onAutoScrollMultiplierChange,
   pedalYieldToken,
   availableBlocks,
   onSwitchBlock,
@@ -134,6 +133,8 @@ function PopOutPane({
   onReaderStateChange,
   style,
 }: PopOutPaneProps) {
+  const { textScale, scoreScale } = useMusicPrefs();
+  const { fontSize: tabFontSize } = useTabFontSize(song.id);
   const [headerSlotEl, setHeaderSlotEl] = useState<HTMLDivElement | null>(null);
   const paneRootRef = useRef<HTMLDivElement>(null);
   const bodyScrollRef = useRef<HTMLDivElement>(null);
@@ -141,10 +142,11 @@ function PopOutPane({
   onReaderStateChangeRef.current = onReaderStateChange;
   const restoredBodyScrollRef = useRef(false);
 
-  const [autoScrollMultiplier, setAutoScrollMultiplier] = useState<number>(() =>
-    clampAutoScrollMultiplier(
-      initialReaderState?.autoScrollMultiplier ?? AUTO_SCROLL_DEFAULT_MULTIPLIER,
-    ),
+  const [livePdfZoomIndex, setLivePdfZoomIndex] = useState<number>(
+    initialReaderState?.pdfZoomIndex ?? 1,
+  );
+  const [liveScoreScale, setLiveScoreScale] = useState<number>(
+    initialReaderState?.scoreScale ?? scoreScale,
   );
 
   const meta = getElementMeta(block);
@@ -165,11 +167,26 @@ function PopOutPane({
     restoredBodyScrollRef.current = true;
   }, [isFullBleedCanvas, initialReaderState?.scrollTop]);
 
-  const handleMultiplierChange = useCallback((next: number) => {
-    const clamped = clampAutoScrollMultiplier(next);
-    setAutoScrollMultiplier(clamped);
-    onReaderStateChangeRef.current({ autoScrollMultiplier: clamped });
+  const handlePaneReaderStateChange = useCallback((patch: Partial<BlockReaderState>) => {
+    if (typeof patch.pdfZoomIndex === 'number') {
+      setLivePdfZoomIndex(patch.pdfZoomIndex);
+    }
+    if (typeof patch.scoreScale === 'number') {
+      setLiveScoreScale(patch.scoreScale);
+    }
+    onReaderStateChangeRef.current(patch);
   }, []);
+
+  const contentScale =
+    block.type === 'pdf'
+      ? (PDF_ZOOM_STEPS[livePdfZoomIndex] ?? 1.0)
+      : block.type === 'score'
+        ? liveScoreScale
+        : block.type === 'tab'
+          ? tabFontSize / DEFAULT_TAB_FONT_SIZE
+          : block.type === 'lyrics' || block.type === 'chords'
+            ? getTextScaleAutoScrollFactor(textScale)
+            : 1.0;
 
   const getPaneScrollElement = useCallback((): HTMLElement | null => {
     if (!isFullBleedCanvas) {
@@ -188,7 +205,8 @@ function PopOutPane({
     getScrollElement: getPaneScrollElement,
     getObserveRoot: getPaneObserveRoot,
     multiplier: autoScrollMultiplier,
-    onMultiplierChange: handleMultiplierChange,
+    onMultiplierChange: onAutoScrollMultiplierChange,
+    contentScale,
     stageModeActive,
     resetKey: `${song.id}:${activeItemId ?? ''}:${block.id}`,
   });
@@ -398,7 +416,7 @@ function PopOutPane({
           readOnly={readOnly}
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
-          onReaderStateChange={onReaderStateChange}
+          onReaderStateChange={handlePaneReaderStateChange}
         />
       </div>
 
@@ -429,6 +447,8 @@ export function UniversalPopOut({
   isDesktop,
   readOnly = false,
   stageModeActive = false,
+  autoScrollMultiplier,
+  onAutoScrollMultiplierChange,
   pedalYieldToken = 0,
   stageTopOffsetPx = 0,
   rootRef,
@@ -598,6 +618,8 @@ export function UniversalPopOut({
         canSplit={canSplit}
         readOnly={readOnly}
         stageModeActive={stageModeActive}
+        autoScrollMultiplier={autoScrollMultiplier}
+        onAutoScrollMultiplierChange={onAutoScrollMultiplierChange}
         pedalYieldToken={pedalYieldToken}
         availableBlocks={song.blocks}
         onSwitchBlock={onSelectPrimary}
@@ -671,6 +693,8 @@ export function UniversalPopOut({
             canSplit={canSplit}
             readOnly={readOnly}
             stageModeActive={stageModeActive}
+            autoScrollMultiplier={autoScrollMultiplier}
+            onAutoScrollMultiplierChange={onAutoScrollMultiplierChange}
             pedalYieldToken={pedalYieldToken}
             availableBlocks={song.blocks}
             onSwitchBlock={onSelectSecondary}

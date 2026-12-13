@@ -232,7 +232,11 @@ export function QuickSearchModal() {
                         )}
                         {folder ? (
                           <span className="inline-flex items-center gap-1 rounded-md bg-canvas px-1.5 py-0.5 text-[11px] text-ink-secondary ring-1 ring-border-subtle">
-                            <FolderIconGlyph icon={folder.icon} className="h-2.5 w-2.5 text-accent" />
+                            <FolderIconGlyph
+                              icon={folder.icon}
+                              color={folder.color}
+                              className={`h-2.5 w-2.5 ${folder.color ? '' : 'text-accent'}`}
+                            />
                             <span className="max-w-[70px] truncate">{folder.name}</span>
                           </span>
                         ) : (

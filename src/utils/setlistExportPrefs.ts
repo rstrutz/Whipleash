@@ -17,6 +17,9 @@ export const SONG_FIELD_KEYS = [
 ] as const;
 
 export type SongFieldKey = (typeof SONG_FIELD_KEYS)[number];
+export type SetlistExportFieldId = SongFieldKey;
+
+export const DEFAULT_SETLIST_EXPORT_FIELD_ORDER: readonly SetlistExportFieldId[] = SONG_FIELD_KEYS;
 
 export interface SetlistExportConfig {
   // Song-level toggleable fields (overridable per itemId)
@@ -36,8 +39,12 @@ export interface SetlistExportConfig {
   counts: boolean;
   setDuration: boolean;
   dashes: boolean;
+  wallClockTimes: boolean;
   tuningSwitches: boolean;
   deletedSongs: boolean;
+
+  // Optional custom field order after pinned Title (omitted when default)
+  fieldOrder?: SetlistExportFieldId[];
 }
 
 export const DEFAULT_SETLIST_EXPORT_CONFIG: SetlistExportConfig = {
@@ -45,6 +52,7 @@ export const DEFAULT_SETLIST_EXPORT_CONFIG: SetlistExportConfig = {
   counts: true,
   setDuration: true,
   dashes: true,
+  wallClockTimes: true,
   notes: true,
   artist: false,
   key: false,
@@ -64,11 +72,42 @@ export type SetlistExportOverridesMap = Record<string, Record<string, SetlistIte
 
 const SONG_FIELD_SET = new Set<string>(SONG_FIELD_KEYS);
 
+export function sanitizeSetlistFieldOrder(raw: unknown): SetlistExportFieldId[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+
+  const ordered: SetlistExportFieldId[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (typeof entry === 'string' && SONG_FIELD_SET.has(entry) && !seen.has(entry)) {
+      seen.add(entry);
+      ordered.push(entry as SetlistExportFieldId);
+    }
+  }
+  for (const key of DEFAULT_SETLIST_EXPORT_FIELD_ORDER) {
+    if (!seen.has(key)) {
+      ordered.push(key);
+    }
+  }
+
+  const isDefault = ordered.every(
+    (field, idx) => field === DEFAULT_SETLIST_EXPORT_FIELD_ORDER[idx],
+  );
+  return isDefault ? undefined : ordered;
+}
+
+export function getEffectiveSetlistFieldOrder(
+  config: Pick<SetlistExportConfig, 'fieldOrder'>,
+): SetlistExportFieldId[] {
+  return config.fieldOrder ? [...config.fieldOrder] : [...DEFAULT_SETLIST_EXPORT_FIELD_ORDER];
+}
+
 export function sanitizeSetlistExportConfig(raw: unknown): SetlistExportConfig {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ...DEFAULT_SETLIST_EXPORT_CONFIG };
   }
   const obj = raw as Record<string, unknown>;
+  const fieldOrder = sanitizeSetlistFieldOrder(obj.fieldOrder);
+
   return {
     length: typeof obj.length === 'boolean' ? obj.length : DEFAULT_SETLIST_EXPORT_CONFIG.length,
     counts: typeof obj.counts === 'boolean' ? obj.counts : DEFAULT_SETLIST_EXPORT_CONFIG.counts,
@@ -77,6 +116,10 @@ export function sanitizeSetlistExportConfig(raw: unknown): SetlistExportConfig {
         ? obj.setDuration
         : DEFAULT_SETLIST_EXPORT_CONFIG.setDuration,
     dashes: typeof obj.dashes === 'boolean' ? obj.dashes : DEFAULT_SETLIST_EXPORT_CONFIG.dashes,
+    wallClockTimes:
+      typeof obj.wallClockTimes === 'boolean'
+        ? obj.wallClockTimes
+        : DEFAULT_SETLIST_EXPORT_CONFIG.wallClockTimes,
     notes: typeof obj.notes === 'boolean' ? obj.notes : DEFAULT_SETLIST_EXPORT_CONFIG.notes,
     artist: typeof obj.artist === 'boolean' ? obj.artist : DEFAULT_SETLIST_EXPORT_CONFIG.artist,
     key: typeof obj.key === 'boolean' ? obj.key : DEFAULT_SETLIST_EXPORT_CONFIG.key,
@@ -107,6 +150,7 @@ export function sanitizeSetlistExportConfig(raw: unknown): SetlistExportConfig {
       typeof obj.deletedSongs === 'boolean'
         ? obj.deletedSongs
         : DEFAULT_SETLIST_EXPORT_CONFIG.deletedSongs,
+    ...(fieldOrder ? { fieldOrder } : {}),
   };
 }
 

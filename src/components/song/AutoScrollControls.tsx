@@ -1,3 +1,4 @@
+import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { Minus, Pause, Play, Plus, X } from 'lucide-react';
 import type { AutoScrollController } from '../../hooks/useAutoScroll';
 import {
@@ -47,6 +48,35 @@ export function AutoScrollControls({
   const atMin = multiplier <= AUTO_SCROLL_MIN_MULTIPLIER + 1e-6;
   const atMax = multiplier >= AUTO_SCROLL_MAX_MULTIPLIER - 1e-6;
   const isModified = Math.abs(multiplier - AUTO_SCROLL_DEFAULT_MULTIPLIER) > 1e-6;
+
+  // Double-tap / double-click snaps speed back to 1.0x while ignoring accidental single taps
+  const lastTouchTapMsRef = useRef<number>(0);
+
+  const handleSpeedReadoutDoubleClick = () => {
+    if (!canScroll || !isModified) return;
+    lastTouchTapMsRef.current = 0;
+    resetMultiplier();
+  };
+
+  const handleSpeedReadoutPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType !== 'touch') return;
+    if (!canScroll || !isModified) return;
+    const now = Date.now();
+    if (now - lastTouchTapMsRef.current <= 350) {
+      lastTouchTapMsRef.current = 0;
+      resetMultiplier();
+    } else {
+      lastTouchTapMsRef.current = now;
+    }
+  };
+
+  const handleSpeedReadoutKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (!canScroll || !isModified) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      resetMultiplier();
+    }
+  };
 
   const paceLabel =
     paceSource === 'duration' && formattedDuration
@@ -138,15 +168,17 @@ export function AutoScrollControls({
         <button
           type="button"
           data-testid={`${testIdPrefix}-speed`}
-          onClick={resetMultiplier}
+          onDoubleClick={handleSpeedReadoutDoubleClick}
+          onPointerUp={handleSpeedReadoutPointerUp}
+          onKeyDown={handleSpeedReadoutKeyDown}
           disabled={!isModified}
           title={
             isModified
-              ? `Speed ${multLabel} (${paceLabel}) · click to reset to 1.0x`
+              ? `Speed ${multLabel} (${paceLabel}) · Double-click to reset to 1.0x`
               : `${paceTitle}`
           }
-          aria-label={`Auto-scroll speed ${multLabel}${isModified ? ', click to reset to 1.0x' : ''}`}
-          className={`inline-flex h-7 min-w-[40px] select-none items-center justify-center rounded px-1 font-mono text-[11px] font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default ${
+          aria-label={`Auto-scroll speed ${multLabel}${isModified ? ', double-click to reset to 1.0x' : ''}`}
+          className={`inline-flex h-7 min-w-[46px] touch-manipulation select-none items-center justify-center rounded px-1 font-mono text-[11px] font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default ${
             isModified
               ? 'text-accent hover:bg-surface-2'
               : 'text-ink-secondary'
@@ -230,9 +262,16 @@ export function AutoScrollControls({
             type="button"
             data-testid={`${testIdPrefix}-sheet-speed`}
             disabled={!canScroll || !isModified}
-            onClick={resetMultiplier}
-            aria-label={`Auto-scroll speed ${multLabel}${canScroll && isModified ? ', tap to reset to 1.0x' : ''}`}
-            className={`flex h-11 min-w-0 flex-1 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-1 px-2 font-mono text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default ${
+            onDoubleClick={handleSpeedReadoutDoubleClick}
+            onPointerUp={handleSpeedReadoutPointerUp}
+            onKeyDown={handleSpeedReadoutKeyDown}
+            title={
+              canScroll && isModified
+                ? `Speed ${multLabel} · Double-tap to reset to 1.0x`
+                : paceTitle
+            }
+            aria-label={`Auto-scroll speed ${multLabel}${canScroll && isModified ? ', double-tap to reset to 1.0x' : ''}`}
+            className={`flex h-11 min-w-0 flex-1 touch-manipulation select-none items-center justify-center rounded-md border border-border-subtle bg-surface-1 px-2 font-mono text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default ${
               canScroll && isModified ? 'text-accent hover:bg-surface-2' : 'text-ink-primary'
             }`}
           >
@@ -335,16 +374,18 @@ export function AutoScrollControls({
               type="button"
               data-testid={`${testIdPrefix}-speed`}
               disabled={!canScroll || !isModified}
-              onClick={resetMultiplier}
+              onDoubleClick={handleSpeedReadoutDoubleClick}
+              onPointerUp={handleSpeedReadoutPointerUp}
+              onKeyDown={handleSpeedReadoutKeyDown}
               title={
                 !canScroll
                   ? 'Fits view (no scrolling needed)'
                   : isModified
-                    ? `Speed ${multLabel} · tap to reset to 1.0x`
+                    ? `Speed ${multLabel} · Double-click to reset to 1.0x`
                     : paceTitle
               }
-              aria-label={`Auto-scroll speed ${multLabel}${canScroll && isModified ? ', reset to 1.0x' : ''}`}
-              className={`inline-flex h-11 min-w-[44px] select-none items-center justify-center border-x border-border-subtle px-1.5 font-mono text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default md:h-7 md:min-w-[42px] md:text-[11px] ${
+              aria-label={`Auto-scroll speed ${multLabel}${canScroll && isModified ? ', double-tap to reset to 1.0x' : ''}`}
+              className={`inline-flex h-11 min-w-[46px] touch-manipulation select-none items-center justify-center border-x border-border-subtle px-1.5 font-mono text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default md:h-7 md:min-w-[46px] md:text-[11px] ${
                 canScroll && isModified
                   ? 'text-accent hover:bg-surface-2'
                   : 'text-ink-secondary'

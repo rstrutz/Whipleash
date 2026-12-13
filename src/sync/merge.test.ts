@@ -270,6 +270,10 @@ describe('V2 Phase 2 Merge, Incremental Sync, Tombstones & Account Switcher', ()
     const localSetlist = makeSetlist({
       id: 'sl1',
       name: 'Friday Set',
+      startTime: '21:15',
+      items: [
+        { type: 'divider', id: 'div-a', label: 'Set 2', breakMinutes: 15 },
+      ],
       localDirty: 1,
       updatedAt: 3000,
     });
@@ -300,6 +304,8 @@ describe('V2 Phase 2 Merge, Incremental Sync, Tombstones & Account Switcher', ()
     });
     const copy = setlistRes.mergedLocal.find((s) => s.id === 'sl-gen-1');
     expect(copy?.items[0].id).toBe('sl-gen-2'); // Fresh item UUID
+    expect(copy?.startTime).toBe('21:15');
+    expect(copy?.items[0]).toMatchObject({ type: 'divider', label: 'Set 2', breakMinutes: 15 });
   });
 
   it('enforces purgedAt tombstone non-resurrection vs. post-delete local edit Conflict Copy protection', () => {

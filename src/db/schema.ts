@@ -16,11 +16,23 @@ export interface SongMetadata {
   endingNote?: string;      // e.g. 'Em (hold)'
 }
 
+export const BLUEPRINT_BLOCK_TYPES = ['lyrics', 'chords', 'tab', 'notes'] as const;
+export type BlueprintBlockType = (typeof BLUEPRINT_BLOCK_TYPES)[number];
+
+export interface FolderSongBlueprint {
+  blockTypes: BlueprintBlockType[];
+  tuning?: string;
+  instrument?: string;
+  timeSignature?: string;
+}
+
 export interface Folder {
   id: string;
   name: string;
   sortOrder: number;
   icon?: string;
+  color?: FolderColorId;
+  defaultBlueprint?: FolderSongBlueprint;
   isSample?: boolean;
   localDirty: 0 | 1;
   updatedAt: EpochMs;
@@ -46,12 +58,13 @@ export interface Song {
 
 export type SetlistItem =
   | { type: 'song'; id: string; songId: string; titleSnapshot?: string; note?: string }
-  | { type: 'divider'; id: string; label: string };
+  | { type: 'divider'; id: string; label: string; breakMinutes?: number };
 
 export interface Setlist {
   id: string;
   name: string;
   items: SetlistItem[];
+  startTime?: string; // HH:MM 24-hour clock (00:00-23:59)
   isSample?: boolean;
   localDirty: 0 | 1;
   updatedAt: EpochMs;
@@ -241,6 +254,18 @@ export const ALLOWED_FOLDER_ICONS = [
 ] as const;
 
 export type AllowedFolderIcon = (typeof ALLOWED_FOLDER_ICONS)[number];
+
+export const ALLOWED_FOLDER_COLORS = [
+  'amber',
+  'crimson',
+  'rose',
+  'violet',
+  'cobalt',
+  'teal',
+  'emerald',
+] as const;
+
+export type FolderColorId = (typeof ALLOWED_FOLDER_COLORS)[number];
 
 export const SONG_STATUS_OPTIONS: Array<{ value: SongStatus; label: string }> = [
   { value: 'idea', label: 'Idea' },
