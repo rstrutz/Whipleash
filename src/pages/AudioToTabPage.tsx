@@ -16,6 +16,7 @@ import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { WhipleashMarkSvg } from '../components/WhipleashMarkSvg';
 import { AudioToTabIntroModal } from '../components/transcribe/AudioToTabIntroModal';
+import { AudioToTabWorkbench } from '../components/transcribe/AudioToTabWorkbench';
 import { AudioTrimmerRack } from '../components/transcribe/AudioTrimmerRack';
 import {
   AUDIO_DECODE_ERROR_MESSAGE,
@@ -26,7 +27,6 @@ import {
 import { loadSongAudioHandoff } from '../transcribe/songHandoff';
 import {
   TRANSCRIBE_DOWNLOADING_MESSAGE,
-  TRANSCRIBE_NO_NOTES_MESSAGE,
   TRANSCRIBE_OFFLINE_MESSAGE,
   TRANSCRIBE_RUNNING_MESSAGE,
   TRANSCRIBE_WORKER_FAILED_MESSAGE,
@@ -37,6 +37,7 @@ import {
   hasSeenAudioToTabIntro,
   markAudioToTabIntroSeen,
   parseAudioToTabQuery,
+  type SelectionWindow,
 } from '../transcribe/trimmerLogic';
 import type { TranscribeProgress } from '../transcribe/engine/types';
 import type { RunSelectionTranscriptionResult } from '../transcribe/runTranscription';
@@ -45,6 +46,12 @@ import type {
   SongHandoffContext,
   TranscribeSelectionPayload,
 } from '../transcribe/types';
+import { audioCoordinator } from '../utils/audioCoordinator';
+
+interface Stage3Session {
+  result: RunSelectionTranscriptionResult;
+  selection: SelectionWindow;
+}
 
 interface AudioToTabLocationState {
   fromTools?: boolean;
@@ -82,14 +89,14 @@ function AudioToTabWorkspace() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
-  // Stage 2 transcription state (retained in memory for Phase 2.2-3 live workbench seam)
+  // Stage 2 / Stage 3 transcription state (cleanly retained for instant re-tuning & Phase 2.2-4)
   const [transcribeProgress, setTranscribeProgress] = useState<TranscribeProgress | null>(null);
   const [transcribeNotice, setTranscribeNotice] = useState<{
-    kind: 'offline' | 'empty' | 'error';
+    kind: 'offline' | 'error';
     message: string;
   } | null>(null);
-  const [transcriptionResult, setTranscriptionResult] =
-    useState<RunSelectionTranscriptionResult | null>(null);
+  const [stage3Session, setStage3Session] = useState<Stage3Session | null>(null);
+  const [trimmerExpanded, setTrimmerExpanded] = useState<boolean>(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const loadGenRef = useRef(0);
@@ -115,6 +122,7 @@ function AudioToTabWorkspace() {
         transcribeAbortRef.current.abort();
         transcribeAbortRef.current = null;
       }
+      audioCoordinator.stopAll();
     };
   }, []);
 
@@ -134,8 +142,10 @@ function AudioToTabWorkspace() {
     ) => {
       const gen = ++loadGenRef.current;
       cancelActiveTranscription();
+      audioCoordinator.stopAll();
       setTranscribeNotice(null);
-      setTranscriptionResult(null);
+      setStage3Session(null);
+      setTrimmerExpanded(true);
       setLoadError(null);
       setBusyLabel('Reading audio…');
 
@@ -174,7 +184,6 @@ function AudioToTabWorkspace() {
       transcribeAbortRef.current = controller;
 
       setTranscribeNotice(null);
-      setTranscriptionResult(null);
 
       const alreadyCached = await hasLocalTranscribeCacheQuick();
       if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
@@ -201,15 +210,16 @@ function AudioToTabWorkspace() {
         transcribeAbortRef.current = null;
         setTranscribeProgress(null);
 
-        if (output.draft.totalNoteCount === 0) {
-          setTranscribeNotice({
-            kind: 'empty',
-            message: TRANSCRIBE_NO_NOTES_MESSAGE,
-          });
-          return;
-        }
-
-        setTranscriptionResult(output);
+        // Transition into Stage 3 even when 0 notes were found at default sensitivity so
+        // the musician can adjust sensitivity or expand Edit trim immediately.
+        setStage3Session({
+          result: output,
+          selection: {
+            startSec: payload.startSec,
+            endSec: payload.endSec,
+          },
+        });
+        setTrimmerExpanded(false);
       } catch (err) {
         if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
         if (
@@ -358,6 +368,8 @@ function AudioToTabWorkspace() {
 
   const showEmptyIntro = !loadedSource && !isSongHandoff;
   const resolvedSongTitle = loadedSource?.songContext?.songTitle || songHeaderTitle;
+  const isStage3Active = Boolean(loadedSource && stage3Session);
+  const workspaceMaxWidthClass = isStage3Active ? 'max-w-6xl' : 'max-w-5xl';
 
   return (
     <div
@@ -386,7 +398,9 @@ function AudioToTabWorkspace() {
           paddingRight: 'env(safe-area-inset-right)',
         }}
       >
-        <div className="mx-auto flex h-[52px] w-full max-w-5xl items-center justify-between gap-2 px-3 md:h-14 sm:px-5">
+        <div
+          className={`mx-auto flex h-[52px] w-full items-center justify-between gap-2 px-3 md:h-14 sm:px-5 ${workspaceMaxWidthClass}`}
+        >
           {/* Left Navigation */}
           <div className="flex min-w-0 items-center gap-2">
             {isSongHandoff && query.fromSongId ? (
@@ -481,7 +495,9 @@ function AudioToTabWorkspace() {
           paddingRight: 'env(safe-area-inset-right)',
         }}
       >
-        <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-5 sm:py-8">
+        <div
+          className={`mx-auto w-full px-3 py-4 sm:px-5 sm:py-6 ${workspaceMaxWidthClass}`}
+        >
           {/* Empty-State Intro Title + 1-Line Subtitle (hidden once audio loads or on song handoff) */}
           {showEmptyIntro && (
             <div data-testid="audio-to-tab-empty-intro" className="mx-auto mb-6 max-w-3xl">
@@ -507,18 +523,35 @@ function AudioToTabWorkspace() {
             </div>
           )}
 
-          {/* Stage 2: Full-Width Trimmer Rack + Calm Progress / Temporary Read-Only Result Seam */}
+          {/* Stage 2 (Trimmer Rack) & Stage 3 (Adaptive Workbench + Expandable Inline Trimmer) */}
           {loadedSource ? (
             <div className="space-y-4">
-              <AudioTrimmerRack
-                source={loadedSource}
-                initialStartSec={loadedSource.songContext ? query.startSec : null}
-                initialEndSec={loadedSource.songContext ? query.endSec : null}
-                isTranscribing={Boolean(transcribeProgress)}
-                onRequestChangeAudio={handleOpenFilePicker}
-                onDropNewFile={(file) => void decodeAndSetFile(file)}
-                onTranscribe={(payload) => void handleTranscribeSelection(payload)}
-              />
+              {(!stage3Session || trimmerExpanded) && (
+                <AudioTrimmerRack
+                  source={loadedSource}
+                  initialStartSec={
+                    stage3Session
+                      ? stage3Session.selection.startSec
+                      : loadedSource.songContext
+                        ? query.startSec
+                        : null
+                  }
+                  initialEndSec={
+                    stage3Session
+                      ? stage3Session.selection.endSec
+                      : loadedSource.songContext
+                        ? query.endSec
+                        : null
+                  }
+                  isTranscribing={Boolean(transcribeProgress)}
+                  hideSourceStrip={Boolean(stage3Session)}
+                  enableSpaceShortcut={!stage3Session || trimmerExpanded}
+                  onClose={stage3Session ? () => setTrimmerExpanded(false) : undefined}
+                  onRequestChangeAudio={handleOpenFilePicker}
+                  onDropNewFile={(file) => void decodeAndSetFile(file)}
+                  onTranscribe={(payload) => void handleTranscribeSelection(payload)}
+                />
+              )}
 
               {/* Calm Matte Progress Rack with tabular-nums percentage and >= 44px mobile Cancel */}
               {transcribeProgress && (
@@ -581,7 +614,7 @@ function AudioToTabWorkspace() {
                 </section>
               )}
 
-              {/* Inline Offline / No-Notes / Worker-Failure Recovery Note (zero amber callout boxes) */}
+              {/* Inline Offline / Worker-Failure Recovery Note (zero amber callout boxes) */}
               {transcribeNotice && !transcribeProgress && (
                 <div
                   role={transcribeNotice.kind === 'error' ? 'alert' : 'status'}
@@ -596,39 +629,17 @@ function AudioToTabWorkspace() {
                 </div>
               )}
 
-              {/* Quiet Temporary Read-Only Result Card (clean seam for Phase 2.2-3 workbench) */}
-              {transcriptionResult && !transcribeProgress && (
-                <section
-                  aria-label="Draft tab preview"
-                  data-testid="transcribe-result-card"
-                  data-notation-ready={transcriptionResult.scoreNotation.length > 0 ? 'true' : 'false'}
-                  className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
-                >
-                  <div className="flex flex-col gap-1 border-b border-border-subtle px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                    <h2 className="text-xs font-semibold text-ink-primary">Draft tab</h2>
-                    <p
-                      data-testid="transcribe-result-meta"
-                      className="text-xs text-ink-secondary tabular-nums"
-                    >
-                      {transcriptionResult.draft.bpm} BPM · {transcriptionResult.draft.bars.length}{' '}
-                      {transcriptionResult.draft.bars.length === 1 ? 'bar' : 'bars'} ·{' '}
-                      {transcriptionResult.draft.totalNoteCount}{' '}
-                      {transcriptionResult.draft.totalNoteCount === 1 ? 'note' : 'notes'} ·{' '}
-                      {transcriptionResult.draft.tuningLabel} (
-                      {transcriptionResult.draft.shortTuningLowToHigh})
-                      {transcriptionResult.draft.capo > 0
-                        ? ` · Capo ${transcriptionResult.draft.capo}`
-                        : ''}
-                    </p>
-                  </div>
-
-                  <pre
-                    data-testid="transcribe-ascii-preview"
-                    className="overflow-x-auto bg-canvas px-4 py-3.5 font-mono text-xs leading-relaxed text-ink-primary sm:px-5"
-                  >
-                    {transcriptionResult.asciiTab}
-                  </pre>
-                </section>
+              {/* Stage 3 Adaptive Audio to Tab Workbench */}
+              {stage3Session && (
+                <AudioToTabWorkbench
+                  source={loadedSource}
+                  raw={stage3Session.result.raw}
+                  initialSettings={stage3Session.result.settings}
+                  transcribedSelection={stage3Session.selection}
+                  trimmerExpanded={trimmerExpanded}
+                  onExpandTrimmer={() => setTrimmerExpanded(true)}
+                  onRequestChangeAudio={handleOpenFilePicker}
+                />
               )}
             </div>
           ) : busyLabel && isSongHandoff ? (

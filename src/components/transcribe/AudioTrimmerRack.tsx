@@ -39,6 +39,9 @@ interface AudioTrimmerRackProps {
   initialStartSec?: number | null;
   initialEndSec?: number | null;
   isTranscribing?: boolean;
+  hideSourceStrip?: boolean;
+  enableSpaceShortcut?: boolean;
+  onClose?: () => void;
   onRequestChangeAudio: () => void;
   onDropNewFile: (file: File) => void;
   onTranscribe?: (payload: TranscribeSelectionPayload) => void;
@@ -58,6 +61,9 @@ export function AudioTrimmerRack({
   initialStartSec = null,
   initialEndSec = null,
   isTranscribing = false,
+  hideSourceStrip = false,
+  enableSpaceShortcut = true,
+  onClose,
   onRequestChangeAudio,
   onDropNewFile,
   onTranscribe,
@@ -297,6 +303,7 @@ export function AudioTrimmerRack({
   // Spacebar toggles selection playback (yields inside inputs, buttons, and modals)
   useShortcuts({
     TOGGLE_PLAYBACK: () => {
+      if (!enableSpaceShortcut) return false;
       void togglePlayback();
       return true;
     },
@@ -483,41 +490,43 @@ export function AudioTrimmerRack({
       />
 
       {/* Slim 1-Line Source Strip (filename · duration · Change audio) */}
-      <div
-        data-testid="audio-trimmer-source-strip"
-        className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-2.5"
-      >
-        <div className="flex min-w-0 items-center gap-1.5 text-xs">
-          <span
-            title={source.fileName}
-            data-testid="audio-trimmer-filename"
-            className="truncate font-medium text-ink-primary"
-          >
-            {source.fileName}
-          </span>
-          <span aria-hidden="true" className="shrink-0 text-ink-muted">
-            ·
-          </span>
-          <span
-            data-testid="audio-trimmer-duration"
-            className="shrink-0 font-mono text-ink-secondary tabular-nums"
-          >
-            {formatShortDuration(source.durationSec)}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          data-testid="audio-trimmer-change-btn"
-          onClick={() => {
-            stopPlayback();
-            onRequestChangeAudio();
-          }}
-          className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+      {!hideSourceStrip && (
+        <div
+          data-testid="audio-trimmer-source-strip"
+          className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-2.5"
         >
-          Change audio
-        </button>
-      </div>
+          <div className="flex min-w-0 items-center gap-1.5 text-xs">
+            <span
+              title={source.fileName}
+              data-testid="audio-trimmer-filename"
+              className="truncate font-medium text-ink-primary"
+            >
+              {source.fileName}
+            </span>
+            <span aria-hidden="true" className="shrink-0 text-ink-muted">
+              ·
+            </span>
+            <span
+              data-testid="audio-trimmer-duration"
+              className="shrink-0 font-mono text-ink-secondary tabular-nums"
+            >
+              {formatShortDuration(source.durationSec)}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            data-testid="audio-trimmer-change-btn"
+            onClick={() => {
+              stopPlayback();
+              onRequestChangeAudio();
+            }}
+            className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+          >
+            Change audio
+          </button>
+        </div>
+      )}
 
       {/* Trimmer Body: Numeric Start/End Row + Waveform + Set Start/End + Calm Footnotes */}
       <div className="space-y-4 px-4 py-4 sm:px-5">
@@ -668,16 +677,33 @@ export function AudioTrimmerRack({
           </button>
         </div>
 
-        {/* Viewport's Single Solid Amber Primary CTA */}
-        <button
-          type="button"
-          data-testid="trimmer-transcribe-cta"
-          disabled={isTranscribing}
-          onClick={handleTranscribeClick}
-          className="inline-flex min-h-[44px] w-full select-none items-center justify-center rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-inset disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px] md:w-auto"
-        >
-          Transcribe selection
-        </button>
+        <div className="flex w-full items-center gap-2 md:w-auto">
+          {onClose && (
+            <button
+              type="button"
+              data-testid="trimmer-close-btn"
+              disabled={isTranscribing}
+              onClick={() => {
+                stopPlayback();
+                onClose();
+              }}
+              className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-strong bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px]"
+            >
+              Close
+            </button>
+          )}
+
+          {/* Viewport's Single Solid Amber Primary CTA */}
+          <button
+            type="button"
+            data-testid="trimmer-transcribe-cta"
+            disabled={isTranscribing}
+            onClick={handleTranscribeClick}
+            className="inline-flex min-h-[44px] flex-1 select-none items-center justify-center rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-inset disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px] md:flex-none"
+          >
+            Transcribe selection
+          </button>
+        </div>
       </div>
 
       {preEngineNotice && (

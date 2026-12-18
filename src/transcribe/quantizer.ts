@@ -42,9 +42,48 @@ export interface QuantizationResult {
   bars: QuantizedBar[];
 }
 
-function clampBpm(raw: number): number {
+export function clampBpm(raw: number): number {
   if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_FALLBACK_BPM;
   return Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(raw)));
+}
+
+/**
+ * Infers default time signature (`4/4 | 3/4 | 6/8`) from detected downbeat grouping
+ * when beat confidence passes the floor and at least 2 downbeats are present.
+ */
+export function inferDetectedMeter(beats: BeatEstimate): MeterId {
+  if (
+    beats.confidence < BEAT_CONFIDENCE_FLOOR ||
+    beats.beatsSec.length < 4 ||
+    beats.downbeatsSec.length < 2
+  ) {
+    return '4/4';
+  }
+
+  const beatsPerBarCounts: number[] = [];
+  for (let i = 0; i < beats.downbeatsSec.length - 1; i += 1) {
+    const startDb = beats.downbeatsSec[i];
+    const endDb = beats.downbeatsSec[i + 1];
+    if (!Number.isFinite(startDb) || !Number.isFinite(endDb) || endDb <= startDb) continue;
+
+    // Count beats falling inside [startDb - 0.04, endDb - 0.04)
+    let count = 0;
+    for (const b of beats.beatsSec) {
+      if (b >= startDb - 0.04 && b < endDb - 0.04) {
+        count += 1;
+      }
+    }
+    if (count >= 2 && count <= 8) {
+      beatsPerBarCounts.push(count);
+    }
+  }
+
+  if (beatsPerBarCounts.length === 0) return '4/4';
+  beatsPerBarCounts.sort((a, b) => a - b);
+  const median = beatsPerBarCounts[Math.floor(beatsPerBarCounts.length / 2)];
+  if (median === 3) return '3/4';
+  if (median === 6) return '6/8';
+  return '4/4';
 }
 
 /**
@@ -72,12 +111,60 @@ function scaleBeatTrack(beatsSec: readonly number[], multiplier: 0.5 | 1 | 2): n
   return out;
 }
 
+export interface ResolvedQuantizerTiming {
+  hasConfidentBeats: boolean;
+  effectiveBpm: number;
+  usedTempoDrift: boolean;
+  quartersPerBar: number;
+  baseStepsPerBar: number;
+  baseStepQuarters: number;
+  bar1OffsetQuarters: number;
+}
+
+export function resolveQuantizerTiming(
+  beats: BeatEstimate,
+  settings: Pick<
+    MusicalTranscribeSettings,
+    'timingGrid' | 'bpm' | 'tempoMultiplier' | 'meter' | 'followTempoDrift' | 'bar1OffsetSteps'
+  >,
+): ResolvedQuantizerTiming {
+  const hasConfidentBeats =
+    beats.confidence >= BEAT_CONFIDENCE_FLOOR && beats.beatsSec.length >= 4;
+
+  const baseBpm =
+    typeof settings.bpm === 'number' && Number.isFinite(settings.bpm) && settings.bpm > 0
+      ? settings.bpm
+      : beats.estimatedBpm && beats.estimatedBpm > 0
+        ? beats.estimatedBpm
+        : DEFAULT_FALLBACK_BPM;
+
+  const effectiveBpm = clampBpm(baseBpm * settings.tempoMultiplier);
+  const usedTempoDrift = Boolean(settings.followTempoDrift && hasConfidentBeats);
+
+  const quartersPerBar = getQuartersPerBar(settings.meter);
+  const baseStepsPerBar = getStepsPerBar(settings.meter, settings.timingGrid);
+  const baseStepQuarters = quartersPerBar / baseStepsPerBar;
+  const bar1OffsetQuarters =
+    (Number.isFinite(settings.bar1OffsetSteps) ? Math.trunc(settings.bar1OffsetSteps) : 0) *
+    baseStepQuarters;
+
+  return {
+    hasConfidentBeats,
+    effectiveBpm,
+    usedTempoDrift,
+    quartersPerBar,
+    baseStepsPerBar,
+    baseStepQuarters,
+    bar1OffsetQuarters,
+  };
+}
+
 /**
  * Builds a monotonic time(sec) -> continuous quarter-note position mapper.
  * - Steady mode: anchors to the first reliable downbeat (or first beat, or 0) + `bar1OffsetQuarters`.
  * - Beat-warped mode: piece-wise linear interpolation along detected beats with linear edge extrapolation.
  */
-function buildTimeToQuarterMapper(options: {
+export function buildTimeToQuarterMapper(options: {
   beats: BeatEstimate;
   effectiveBpm: number;
   tempoMultiplier: 0.5 | 1 | 2;
@@ -199,26 +286,12 @@ export function quantizeRawNotes(
   const baseGrid = settings.timingGrid;
   const multiplier = settings.tempoMultiplier;
 
-  const hasConfidentBeats =
-    beats.confidence >= BEAT_CONFIDENCE_FLOOR && beats.beatsSec.length >= 4;
-
-  // Low beat-confidence / rubato fallback: steady detected BPM (or 120 BPM) + followTempoDrift = false
-  const baseBpm =
-    typeof settings.bpm === 'number' && Number.isFinite(settings.bpm) && settings.bpm > 0
-      ? settings.bpm
-      : beats.estimatedBpm && beats.estimatedBpm > 0
-        ? beats.estimatedBpm
-        : DEFAULT_FALLBACK_BPM;
-
-  const effectiveBpm = clampBpm(baseBpm * multiplier);
-  const usedTempoDrift = Boolean(settings.followTempoDrift && hasConfidentBeats);
-
-  const quartersPerBar = getQuartersPerBar(meter);
-  const baseStepsPerBar = getStepsPerBar(meter, baseGrid);
-  const baseStepQuarters = quartersPerBar / baseStepsPerBar;
-  const bar1OffsetQuarters =
-    (Number.isFinite(settings.bar1OffsetSteps) ? Math.trunc(settings.bar1OffsetSteps) : 0) *
-    baseStepQuarters;
+  const {
+    effectiveBpm,
+    usedTempoDrift,
+    quartersPerBar,
+    bar1OffsetQuarters,
+  } = resolveQuantizerTiming(beats, settings);
 
   const { timeToQuarter, quarterToTime } = buildTimeToQuarterMapper({
     beats,

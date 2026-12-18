@@ -16,6 +16,7 @@ import {
 import { ensureTranscribeAssetsCached } from './modelCache';
 import { buildDraftTabFromRaw, type TranscriptionPipelineOutput } from './pipeline';
 import { readAudioToTabPrefs } from './prefs';
+import { clampBpm, DEFAULT_FALLBACK_BPM, inferDetectedMeter } from './quantizer';
 import { resolveTuningFromSongMetadata } from './tunings';
 import type { TranscribeSelectionPayload } from './types';
 
@@ -145,7 +146,17 @@ export async function runSelectionTranscription(
     },
   );
 
-  const settings = resolveInitialMusicalSettings(payload);
+  const baseSettings = resolveInitialMusicalSettings(payload);
+  const detectedBpm =
+    raw.beats.estimatedBpm && raw.beats.estimatedBpm > 0
+      ? clampBpm(raw.beats.estimatedBpm)
+      : DEFAULT_FALLBACK_BPM;
+  const detectedMeter = inferDetectedMeter(raw.beats);
+  const settings: MusicalTranscribeSettings = {
+    ...baseSettings,
+    bpm: detectedBpm,
+    meter: detectedMeter,
+  };
   const pipelineOut = buildDraftTabFromRaw(raw, settings);
 
   return {

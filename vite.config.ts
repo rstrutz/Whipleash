@@ -43,6 +43,13 @@ export default defineConfig(({ mode }) => {
             if (id.includes('@coderline/alphatab')) {
               return 'alphatab';
             }
+            const norm = id.replace(/\\/g, '/');
+            if (
+              norm.endsWith('/src/utils/alphaTabLoader.ts') ||
+              norm.endsWith('/src/utils/soundfontCache.ts')
+            ) {
+              return 'soundfontCache';
+            }
             return undefined;
           },
           chunkFileNames(chunkInfo) {

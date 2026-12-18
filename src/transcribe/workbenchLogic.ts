@@ -1,0 +1,528 @@
+import {
+  getStepsPerBar,
+  type DraftTabDocument,
+  type HandPosition,
+  type MeterId,
+  type MusicalTranscribeSettings,
+  type TempoMultiplier,
+} from './draftDocument';
+import type { AudioToTabPrefs, TimingGrid } from './prefs';
+import {
+  clampBpm,
+  DEFAULT_FALLBACK_BPM,
+  MAX_BPM,
+  MIN_BPM,
+} from './quantizer';
+import {
+  clampCapoForInstrument,
+  getDefaultTuningIdForInstrument,
+  getTuningPreset,
+  midiToNoteName,
+  normalizeCustomTuning,
+  parseTuningNoteToken,
+  resolveTuning,
+  type TranscribeInstrument,
+  type TuningSelectionId,
+} from './tunings';
+import {
+  formatTrimmerTime,
+  LONG_SELECTION_TIP_SEC,
+  roundToTenth,
+} from './trimmerLogic';
+
+export const SENSITIVITY_THRESHOLD_MIN = 0.15;
+export const SENSITIVITY_THRESHOLD_MAX = 0.85;
+export const ALPHATAB_LONG_SELECTION_DEBOUNCE_MS = 150;
+
+const MIN_PLAYABLE_STRING_MIDI = 21; // A0
+const MAX_PLAYABLE_STRING_MIDI = 84; // C6
+
+/**
+ * Converts confidence threshold (`0.85` = Fewer .. `0.15` = More) into an intuitive
+ * `0..100` slider integer (`0` = Fewer notes, `50` = default, `100` = More notes).
+ */
+export function sensitivityThresholdToSlider(threshold: number): number {
+  const clamped = Math.max(
+    SENSITIVITY_THRESHOLD_MIN,
+    Math.min(SENSITIVITY_THRESHOLD_MAX, Number.isFinite(threshold) ? threshold : 0.5),
+  );
+  const ratio =
+    (SENSITIVITY_THRESHOLD_MAX - clamped) /
+    (SENSITIVITY_THRESHOLD_MAX - SENSITIVITY_THRESHOLD_MIN);
+  return Math.max(0, Math.min(100, Math.round(ratio * 100)));
+}
+
+/**
+ * Converts `0..100` slider integer (`0` = Fewer .. `100` = More) into a confidence threshold
+ * (`0.85` = strictest/fewest notes .. `0.15` = most sensitive/most notes).
+ */
+export function sliderToSensitivityThreshold(sliderValue: number): number {
+  const clamped = Math.max(0, Math.min(100, Number.isFinite(sliderValue) ? sliderValue : 50));
+  const raw =
+    SENSITIVITY_THRESHOLD_MAX -
+    (clamped / 100) * (SENSITIVITY_THRESHOLD_MAX - SENSITIVITY_THRESHOLD_MIN);
+  return Math.round(raw * 1000) / 1000;
+}
+
+export function getEffectiveBpm(
+  settings: Pick<MusicalTranscribeSettings, 'bpm' | 'tempoMultiplier'>,
+  detectedBpm: number | null,
+): number {
+  const base =
+    typeof settings.bpm === 'number' && Number.isFinite(settings.bpm) && settings.bpm > 0
+      ? settings.bpm
+      : detectedBpm && detectedBpm > 0
+        ? detectedBpm
+        : DEFAULT_FALLBACK_BPM;
+  return clampBpm(base * settings.tempoMultiplier);
+}
+
+export function getStepsPerBeat(meter: MeterId, grid: TimingGrid): number {
+  if (meter === '6/8') {
+    switch (grid) {
+      case '1/8':
+        return 3;
+      case '1/16':
+        return 6;
+      case 'triplets':
+        return 9;
+    }
+  }
+  switch (grid) {
+    case '1/8':
+      return 2;
+    case '1/16':
+      return 4;
+    case 'triplets':
+      return 3;
+  }
+}
+
+export function clampBar1OffsetSteps(
+  offsetSteps: number,
+  meter: MeterId,
+  grid: TimingGrid,
+): number {
+  const maxOffset = getStepsPerBar(meter, grid);
+  const safe = Number.isFinite(offsetSteps) ? Math.trunc(offsetSteps) : 0;
+  return Math.max(-maxOffset, Math.min(maxOffset, safe));
+}
+
+export function extractPrefsFromSettings(
+  settings: Pick<MusicalTranscribeSettings, 'instrument' | 'tuningId' | 'customTuning' | 'timingGrid'>,
+): AudioToTabPrefs {
+  if (settings.tuningId === 'custom') {
+    const normalized = normalizeCustomTuning(settings.customTuning, settings.instrument);
+    if (normalized) {
+      return {
+        instrument: settings.instrument,
+        tuningId: 'custom',
+        customTuning: normalized,
+        timingGrid: settings.timingGrid,
+      };
+    }
+  }
+
+  return {
+    instrument: settings.instrument,
+    tuningId:
+      settings.tuningId === 'custom'
+        ? getDefaultTuningIdForInstrument(settings.instrument)
+        : settings.tuningId,
+    timingGrid: settings.timingGrid,
+  };
+}
+
+export function applyInstrumentChange(
+  settings: MusicalTranscribeSettings,
+  nextInstrument: TranscribeInstrument,
+): MusicalTranscribeSettings {
+  if (settings.instrument === nextInstrument) return settings;
+
+  let nextTuningId: TuningSelectionId = getDefaultTuningIdForInstrument(nextInstrument);
+  if (settings.tuningId === 'guitar-drop-d' && nextInstrument === 'bass-4') {
+    nextTuningId = 'bass-drop-d';
+  } else if (settings.tuningId === 'bass-drop-d' && nextInstrument === 'guitar-6') {
+    nextTuningId = 'guitar-drop-d';
+  } else if (settings.tuningId === 'guitar-eb-standard' && nextInstrument === 'bass-4') {
+    nextTuningId = 'bass-eb-standard';
+  } else if (settings.tuningId === 'bass-eb-standard' && nextInstrument === 'guitar-6') {
+    nextTuningId = 'guitar-eb-standard';
+  }
+
+  return {
+    ...settings,
+    instrument: nextInstrument,
+    tuningId: nextTuningId,
+    customTuning: undefined,
+    capo: nextInstrument === 'bass-4' ? 0 : settings.capo,
+  };
+}
+
+export function applyTuningSelection(
+  settings: MusicalTranscribeSettings,
+  nextTuningId: TuningSelectionId,
+): MusicalTranscribeSettings {
+  if (nextTuningId === 'custom') {
+    const existingValid = normalizeCustomTuning(settings.customTuning, settings.instrument);
+    if (existingValid) {
+      return {
+        ...settings,
+        tuningId: 'custom',
+        customTuning: existingValid,
+      };
+    }
+    const resolved = resolveTuning({
+      instrument: settings.instrument,
+      tuningId: settings.tuningId,
+      customTuning: settings.customTuning,
+      capo: settings.capo,
+    });
+    const seededLowToHigh = [...resolved.notesHighToLow].reverse();
+    return {
+      ...settings,
+      tuningId: 'custom',
+      customTuning: seededLowToHigh,
+    };
+  }
+
+  const preset = getTuningPreset(nextTuningId);
+  if (!preset || preset.instrument !== settings.instrument) {
+    return {
+      ...settings,
+      tuningId: getDefaultTuningIdForInstrument(settings.instrument),
+      customTuning: undefined,
+    };
+  }
+
+  return {
+    ...settings,
+    tuningId: preset.id,
+    customTuning: undefined,
+  };
+}
+
+export function stepCustomTuningString(
+  settings: MusicalTranscribeSettings,
+  stringIndexLowToHigh: number,
+  deltaSemitones: number,
+): MusicalTranscribeSettings {
+  const baseCustom =
+    normalizeCustomTuning(settings.customTuning, settings.instrument) ??
+    [
+      ...resolveTuning({
+        instrument: settings.instrument,
+        tuningId: settings.tuningId,
+        customTuning: settings.customTuning,
+        capo: settings.capo,
+      }).notesHighToLow,
+    ].reverse();
+
+  if (stringIndexLowToHigh < 0 || stringIndexLowToHigh >= baseCustom.length) {
+    return settings;
+  }
+
+  const currentTok = parseTuningNoteToken(baseCustom[stringIndexLowToHigh]);
+  if (!currentTok) return settings;
+
+  const currentOctave = currentTok.octave ?? (settings.instrument === 'bass-4' ? 1 : 2);
+  const currentMidi = (currentOctave + 1) * 12 + currentTok.semitone;
+  const nextMidi = Math.max(
+    MIN_PLAYABLE_STRING_MIDI,
+    Math.min(MAX_PLAYABLE_STRING_MIDI, currentMidi + Math.trunc(deltaSemitones)),
+  );
+
+  const nextCustom = [...baseCustom];
+  nextCustom[stringIndexLowToHigh] = midiToNoteName(nextMidi);
+
+  return {
+    ...settings,
+    tuningId: 'custom',
+    customTuning: nextCustom,
+  };
+}
+
+export function applyCapoChange(
+  settings: MusicalTranscribeSettings,
+  nextCapo: number,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    capo: clampCapoForInstrument(nextCapo, settings.instrument),
+  };
+}
+
+export function applyHandPositionChange(
+  settings: MusicalTranscribeSettings,
+  handPosition: HandPosition,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    handPosition,
+  };
+}
+
+export function applySensitivitySlider(
+  settings: MusicalTranscribeSettings,
+  sliderValue: number,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    sensitivity: sliderToSensitivityThreshold(sliderValue),
+  };
+}
+
+export function applyTimingGridChange(
+  settings: MusicalTranscribeSettings,
+  timingGrid: TimingGrid,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    timingGrid,
+    bar1OffsetSteps: clampBar1OffsetSteps(settings.bar1OffsetSteps, settings.meter, timingGrid),
+  };
+}
+
+export function applyDirectBpmChange(
+  settings: MusicalTranscribeSettings,
+  nextBpm: number,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    bpm: clampBpm(nextBpm),
+    tempoMultiplier: 1,
+  };
+}
+
+/**
+ * One-shot halve/double tempo action on active BPM (`30..300`) while keeping
+ * `tempoMultiplier` (`0.5 | 1 | 2`) synchronized so `Follow tempo drift` scales
+ * detected beat tracks cleanly.
+ */
+export function applyTempoHalfOrDouble(
+  settings: MusicalTranscribeSettings,
+  direction: 'half' | 'double',
+  detectedBpm: number | null,
+): MusicalTranscribeSettings {
+  const currentEffective = getEffectiveBpm(settings, detectedBpm);
+  const rawTarget = direction === 'half' ? currentEffective / 2 : currentEffective * 2;
+  const targetEffective = clampBpm(rawTarget);
+
+  let nextMultiplier: TempoMultiplier = settings.tempoMultiplier;
+  if (direction === 'half') {
+    nextMultiplier = settings.tempoMultiplier === 2 ? 1 : 0.5;
+  } else {
+    nextMultiplier = settings.tempoMultiplier === 0.5 ? 1 : 2;
+  }
+
+  let nextBaseBpm = targetEffective / nextMultiplier;
+  if (nextBaseBpm < MIN_BPM || nextBaseBpm > MAX_BPM) {
+    nextMultiplier = 1;
+    nextBaseBpm = targetEffective;
+  }
+
+  return {
+    ...settings,
+    bpm: nextBaseBpm,
+    tempoMultiplier: nextMultiplier,
+  };
+}
+
+export function applyMeterChange(
+  settings: MusicalTranscribeSettings,
+  meter: MeterId,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    meter,
+    bar1OffsetSteps: clampBar1OffsetSteps(settings.bar1OffsetSteps, meter, settings.timingGrid),
+  };
+}
+
+export function applyTempoDriftToggle(
+  settings: MusicalTranscribeSettings,
+  followTempoDrift: boolean,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    followTempoDrift,
+  };
+}
+
+export function stepBar1Offset(
+  settings: MusicalTranscribeSettings,
+  deltaSteps: number,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    bar1OffsetSteps: clampBar1OffsetSteps(
+      settings.bar1OffsetSteps + deltaSteps,
+      settings.meter,
+      settings.timingGrid,
+    ),
+  };
+}
+
+export function resetBar1Offset(
+  settings: MusicalTranscribeSettings,
+): MusicalTranscribeSettings {
+  if (settings.bar1OffsetSteps === 0) return settings;
+  return {
+    ...settings,
+    bar1OffsetSteps: 0,
+  };
+}
+
+export function formatCompactTuningShort(
+  draft: Pick<DraftTabDocument, 'tuningId' | 'tuningLabel'>,
+): string {
+  switch (draft.tuningId) {
+    case 'guitar-standard':
+    case 'bass-standard':
+      return 'E Std';
+    case 'guitar-eb-standard':
+    case 'bass-eb-standard':
+      return 'Eb Std';
+    default:
+      return draft.tuningLabel;
+  }
+}
+
+export function formatTimingGridLabel(grid: TimingGrid): string {
+  switch (grid) {
+    case '1/8':
+      return '1/8';
+    case '1/16':
+      return '1/16';
+    case 'triplets':
+      return 'Triplets';
+  }
+}
+
+/**
+ * Passive middot summary for the collapsed Mobile/Tablet `Adjust tab` tray:
+ * e.g. `Guitar · E Std · 112 BPM · 1/16`.
+ */
+export function formatAdjustTabSummary(
+  draft: Pick<DraftTabDocument, 'instrument' | 'tuningId' | 'tuningLabel' | 'bpm' | 'timingGrid'>,
+): string {
+  const inst = draft.instrument === 'bass-4' ? 'Bass' : 'Guitar';
+  const tuning = formatCompactTuningShort(draft);
+  const grid = formatTimingGridLabel(draft.timingGrid);
+  return `${inst} · ${tuning} · ${draft.bpm} BPM · ${grid}`;
+}
+
+/**
+ * Plain musician offset label for `Shift bar 1`:
+ * e.g. `0 steps`, `+2 steps`, `-1 beat`, `+1 beat`.
+ */
+export function formatBar1OffsetLabel(
+  offsetSteps: number,
+  meter: MeterId,
+  grid: TimingGrid,
+): string {
+  const safe = Number.isFinite(offsetSteps) ? Math.trunc(offsetSteps) : 0;
+  if (safe === 0) return '0 steps';
+
+  const sign = safe > 0 ? '+' : '-';
+  const abs = Math.abs(safe);
+  const perBeat = getStepsPerBeat(meter, grid);
+
+  if (perBeat > 0 && abs % perBeat === 0) {
+    const beats = abs / perBeat;
+    return `${sign}${beats} ${beats === 1 ? 'beat' : 'beats'}`;
+  }
+
+  return `${sign}${abs} ${abs === 1 ? 'step' : 'steps'}`;
+}
+
+/**
+ * Passive summary for the collapsed `Fine-tune timing` sub-drawer:
+ * e.g. `112 BPM · 4/4 · Steady` or `112 BPM · 4/4 · +2 steps`.
+ */
+export function formatFineTuneTimingSummary(
+  settings: Pick<MusicalTranscribeSettings, 'bar1OffsetSteps' | 'followTempoDrift' | 'meter' | 'timingGrid'>,
+  draft: Pick<DraftTabDocument, 'bpm' | 'meter'>,
+): string {
+  const tail =
+    settings.bar1OffsetSteps !== 0
+      ? formatBar1OffsetLabel(settings.bar1OffsetSteps, settings.meter, settings.timingGrid)
+      : settings.followTempoDrift
+        ? 'Drift'
+        : 'Steady';
+  return `${draft.bpm} BPM · ${draft.meter} · ${tail}`;
+}
+
+/**
+ * Compact hairline summary for the auto-collapsed Stage 3 Trimmer strip:
+ * e.g. `Selection 0:12.0 to 0:42.0 · 30.0s`.
+ */
+export function formatCollapsedTrimSummary(startSec: number, endSec: number): string {
+  const spanSec = Math.max(0, roundToTenth(endSec - startSec));
+  const spanLabel = spanSec < 60 ? `${spanSec.toFixed(1)}s` : formatTrimmerTime(spanSec);
+  return `Selection ${formatTrimmerTime(startSec)} to ${formatTrimmerTime(endSec)} · ${spanLabel}`;
+}
+
+/**
+ * Returns `0 ms` for normal selections (`<= 2:00`) and `150 ms` for long selections (`> 2:00`)
+ * so slider drags stay smooth without redundant score redraws.
+ */
+export function getNotationUpdateDebounceMs(selectionDurationSec: number): number {
+  return selectionDurationSec > LONG_SELECTION_TIP_SEC ? ALPHATAB_LONG_SELECTION_DEBOUNCE_MS : 0;
+}
+
+export interface DebouncedTask<T> {
+  schedule: (payload: T) => void;
+  flush: () => void;
+  cancel: () => void;
+}
+
+export function createDebouncedTask<T>(
+  callback: (payload: T) => void,
+  delayMs: number,
+): DebouncedTask<T> {
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  let pending: { hasValue: true; value: T } | { hasValue: false } = { hasValue: false };
+
+  const cancel = () => {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+    pending = { hasValue: false };
+  };
+
+  const flush = () => {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+    if (pending.hasValue) {
+      const value = pending.value;
+      pending = { hasValue: false };
+      callback(value);
+    }
+  };
+
+  const schedule = (payload: T) => {
+    if (delayMs <= 0) {
+      cancel();
+      callback(payload);
+      return;
+    }
+    pending = { hasValue: true, value: payload };
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
+    timerId = setTimeout(() => {
+      timerId = null;
+      if (pending.hasValue) {
+        const value = pending.value;
+        pending = { hasValue: false };
+        callback(value);
+      }
+    }, delayMs);
+  };
+
+  return { schedule, flush, cancel };
+}

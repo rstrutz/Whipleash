@@ -1,0 +1,739 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { useShortcuts } from '../../hooks/useShortcuts';
+import {
+  buildAuditionTimeline,
+  computeSyncCorrection,
+  getAuditionMixLevels,
+  type AuditionMode,
+  type AuditionSpeed,
+} from '../../transcribe/auditionSync';
+import type { MusicalTranscribeSettings } from '../../transcribe/draftDocument';
+import type { RawTranscriptionResult } from '../../transcribe/engine/types';
+import { buildDraftTabFromRaw } from '../../transcribe/pipeline';
+import { writeAudioToTabPrefs } from '../../transcribe/prefs';
+import {
+  formatShortDuration,
+  type SelectionWindow,
+} from '../../transcribe/trimmerLogic';
+import type { LoadedAudioSource } from '../../transcribe/types';
+import {
+  extractPrefsFromSettings,
+  formatAdjustTabSummary,
+  formatCollapsedTrimSummary,
+} from '../../transcribe/workbenchLogic';
+import {
+  audioCoordinator,
+  ensurePlaybackAudioSession,
+} from '../../utils/audioCoordinator';
+import { AuditionTransportBar } from './AuditionTransportBar';
+import {
+  LiveTabPreviewCard,
+  type LiveTabPreviewHandle,
+} from './LiveTabPreviewCard';
+import { Stage3ControlsPanel } from './Stage3ControlsPanel';
+
+const AUDITION_PLAYER_ID = 'audio-to-tab-audition';
+const RAF_UI_INTERVAL_MS = 50;
+const BOTH_SYNC_MIN_INTERVAL_MS = 400;
+
+interface AudioElementWithPitch extends HTMLAudioElement {
+  mozPreservesPitch?: boolean;
+  webkitPreservesPitch?: boolean;
+}
+
+function enablePitchPreservation(audio: HTMLAudioElement): void {
+  const ext = audio as AudioElementWithPitch;
+  try {
+    if ('preservesPitch' in ext) ext.preservesPitch = true;
+    if ('mozPreservesPitch' in ext) ext.mozPreservesPitch = true;
+    if ('webkitPreservesPitch' in ext) ext.webkitPreservesPitch = true;
+  } catch {
+    // Ignore unsupported pitch-preservation flags
+  }
+}
+
+interface AudioToTabWorkbenchProps {
+  source: LoadedAudioSource;
+  raw: RawTranscriptionResult;
+  initialSettings: MusicalTranscribeSettings;
+  transcribedSelection: SelectionWindow;
+  trimmerExpanded: boolean;
+  onExpandTrimmer: () => void;
+  onRequestChangeAudio: () => void;
+  onOpenCleanUp?: () => void;
+}
+
+/**
+ * Stage 3 Adaptive Audio to Tab Workbench (`B2` Layout):
+ * - Desktop (>= 1024px): Sticky 300px Left Rail (Source + Edit trim + instant controls) + Right Main Canvas (Transport + Live Preview)
+ * - Tablet/Mobile (< 1024px): Single-column vertical stack (Source + Edit trim -> Transport -> collapsible `Adjust tab` tray -> Live Preview)
+ * - Instant zero-worker re-tuning + synced `Tab | Original | Both` audio audition
+ */
+export function AudioToTabWorkbench({
+  source,
+  raw,
+  initialSettings,
+  transcribedSelection,
+  trimmerExpanded,
+  onExpandTrimmer,
+  onRequestChangeAudio,
+  onOpenCleanUp,
+}: AudioToTabWorkbenchProps) {
+  const isWideDesktop = useMediaQuery('(min-width: 1024px)');
+
+  const [settings, setSettings] = useState<MusicalTranscribeSettings>(initialSettings);
+  const [auditionMode, setAuditionMode] = useState<AuditionMode>('tab');
+  const [auditionSpeed, setAuditionSpeed] = useState<AuditionSpeed>(1);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [currentBar, setCurrentBar] = useState(1);
+  const [currentTimeSec, setCurrentTimeSec] = useState(0);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [mobileAdjustOpen, setMobileAdjustOpen] = useState(false);
+  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+
+  // Sync settings cleanly whenever a fresh transcription finishes
+  useEffect(() => {
+    setSettings(initialSettings);
+    setCurrentBar(1);
+    setCurrentTimeSec(0);
+    setStatusNotice(null);
+  }, [raw, initialSettings]);
+
+  // Scoped Object URL for Original slice audition
+  useEffect(() => {
+    const url = URL.createObjectURL(source.file);
+    setObjectUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [source.file]);
+
+  // Synchronous pure-TS re-solve (< 5 ms, strictly zero worker re-runs)
+  const pipelineOut = useMemo(
+    () => buildDraftTabFromRaw(raw, settings),
+    [raw, settings],
+  );
+
+  const timeline = useMemo(
+    () =>
+      buildAuditionTimeline({
+        raw,
+        settings,
+        draft: pipelineOut.draft,
+        selection: transcribedSelection,
+      }),
+    [raw, settings, pipelineOut.draft, transcribedSelection],
+  );
+
+  const previewRef = useRef<LiveTabPreviewHandle | null>(null);
+  const originalAudioRef = useRef<HTMLAudioElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const playGenRef = useRef(0);
+  const lastSyncSnapTsRef = useRef(0);
+
+  const auditionModeRef = useRef(auditionMode);
+  auditionModeRef.current = auditionMode;
+  const auditionSpeedRef = useRef(auditionSpeed);
+  auditionSpeedRef.current = auditionSpeed;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const currentTabSecRef = useRef(currentTimeSec);
+  currentTabSecRef.current = currentTimeSec;
+  const timelineRef = useRef(timeline);
+  timelineRef.current = timeline;
+  const draftNoteCountRef = useRef(pipelineOut.draft.totalNoteCount);
+  draftNoteCountRef.current = pipelineOut.draft.totalNoteCount;
+  const trimmerExpandedRef = useRef(trimmerExpanded);
+  trimmerExpandedRef.current = trimmerExpanded;
+
+  const stopOriginalRaf = useCallback(() => {
+    if (rafRef.current !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const pauseOriginalElement = useCallback(() => {
+    stopOriginalRaf();
+    const audio = originalAudioRef.current;
+    if (audio && !audio.paused) {
+      try {
+        audio.pause();
+      } catch {
+        // Ignore teardown pause errors
+      }
+    }
+  }, [stopOriginalRaf]);
+
+  const stopAudition = useCallback(
+    (resetPosition = false) => {
+      playGenRef.current += 1;
+      pauseOriginalElement();
+      previewRef.current?.stop();
+      setIsPlaying(false);
+      isPlayingRef.current = false;
+      audioCoordinator.notifyPause(AUDITION_PLAYER_ID);
+
+      if (resetPosition) {
+        currentTabSecRef.current = 0;
+        setCurrentBar(1);
+        setCurrentTimeSec(0);
+      }
+    },
+    [pauseOriginalElement],
+  );
+
+  const startOriginalRaf = useCallback(() => {
+    stopOriginalRaf();
+    if (typeof window === 'undefined') return;
+
+    let lastEmit = 0;
+
+    const tick = (ts: number) => {
+      const audio = originalAudioRef.current;
+      if (!audio || audio.paused || auditionModeRef.current !== 'original') {
+        rafRef.current = null;
+        return;
+      }
+
+      const tl = timelineRef.current;
+      const now = Number.isFinite(audio.currentTime) ? audio.currentTime : tl.selectionStartSec;
+
+      if (now >= tl.selectionEndSec - 0.02) {
+        stopAudition(false);
+        const endInfo = tl.fileSecToBarAndTime(tl.selectionEndSec);
+        currentTabSecRef.current = endInfo.tabSec;
+        setCurrentBar(endInfo.barNumber);
+        setCurrentTimeSec(endInfo.sliceSec);
+        return;
+      }
+
+      if (ts - lastEmit >= RAF_UI_INTERVAL_MS) {
+        lastEmit = ts;
+        const info = tl.fileSecToBarAndTime(now);
+        currentTabSecRef.current = info.tabSec;
+        setCurrentBar(info.barNumber);
+        setCurrentTimeSec(info.sliceSec);
+      }
+
+      rafRef.current = window.requestAnimationFrame(tick);
+    };
+
+    rafRef.current = window.requestAnimationFrame(tick);
+  }, [stopOriginalRaf, stopAudition]);
+
+  const startAuditionFromTabSec = useCallback(
+    async (rawTabSec: number, mode: AuditionMode) => {
+      const tl = timelineRef.current;
+      const speed = auditionSpeedRef.current;
+      const targetTabSec = Math.max(0, Math.min(tl.totalTabDurationSec, rawTabSec));
+
+      if (mode === 'tab' && draftNoteCountRef.current === 0) {
+        return;
+      }
+
+      const gen = ++playGenRef.current;
+      setStatusNotice(null);
+
+      // Synchronously claim iOS playback audio session inside the user tap/click gesture
+      ensurePlaybackAudioSession();
+      audioCoordinator.notifyPlay(AUDITION_PLAYER_ID);
+
+      // Mode: Original only — strictly ZERO soundfont fetch!
+      if (mode === 'original') {
+        previewRef.current?.stop();
+        const audio = originalAudioRef.current;
+        if (!audio || !objectUrl) {
+          audioCoordinator.notifyPause(AUDITION_PLAYER_ID);
+          return;
+        }
+
+        const targetFileSec = tl.tabSecToFileSec(targetTabSec);
+        enablePitchPreservation(audio);
+        audio.playbackRate = speed;
+        audio.volume = getAuditionMixLevels('original').originalVolume;
+        try {
+          audio.currentTime = targetFileSec;
+        } catch {
+          // Seek retries once metadata is loaded
+        }
+
+        const startInfo = tl.fileSecToBarAndTime(targetFileSec);
+        currentTabSecRef.current = startInfo.tabSec;
+        setCurrentBar(startInfo.barNumber);
+        setCurrentTimeSec(startInfo.sliceSec);
+
+        try {
+          await audio.play();
+          if (gen !== playGenRef.current) {
+            audio.pause();
+            return;
+          }
+          setIsPlaying(true);
+          isPlayingRef.current = true;
+          startOriginalRaf();
+        } catch {
+          if (gen !== playGenRef.current) return;
+          audioCoordinator.notifyPause(AUDITION_PLAYER_ID);
+          setIsPlaying(false);
+          isPlayingRef.current = false;
+        }
+        return;
+      }
+
+      // Modes requiring synthesized tab audio (`tab` or `both`)
+      const preview = previewRef.current;
+      if (!preview) {
+        audioCoordinator.notifyPause(AUDITION_PLAYER_ID);
+        return;
+      }
+
+      // Synchronously prime Web Audio / synthesizer inside gesture before async soundfont fetch
+      preview.primeAudioInGesture();
+
+      const ready = await preview.ensureSoundbankReady();
+      if (gen !== playGenRef.current) return;
+      if (!ready) {
+        audioCoordinator.notifyPause(AUDITION_PLAYER_ID);
+        setIsPlaying(false);
+        isPlayingRef.current = false;
+        return;
+      }
+
+      const mix = getAuditionMixLevels(mode);
+      currentTabSecRef.current = targetTabSec;
+      setCurrentBar(tl.tabSecToBarNumber(targetTabSec));
+      setCurrentTimeSec(targetTabSec);
+
+      if (mode === 'tab') {
+        pauseOriginalElement();
+        preview.playFromTabSec(targetTabSec, speed, mix.tabVolume);
+        setIsPlaying(true);
+        isPlayingRef.current = true;
+        return;
+      }
+
+      // Mode: Both (synced Tab + Original slice)
+      const audio = originalAudioRef.current;
+      if (audio && objectUrl) {
+        const targetFileSec = tl.tabSecToFileSec(targetTabSec);
+        enablePitchPreservation(audio);
+        audio.playbackRate = speed;
+        audio.volume = mix.originalVolume;
+        try {
+          audio.currentTime = targetFileSec;
+        } catch {
+          // Ignore seek before metadata ready
+        }
+        lastSyncSnapTsRef.current = performance.now();
+        void audio.play().catch(() => {
+          // Tab still plays cleanly if original audio play is blocked
+        });
+      }
+
+      preview.playFromTabSec(targetTabSec, speed, mix.tabVolume);
+      setIsPlaying(true);
+      isPlayingRef.current = true;
+    },
+    [objectUrl, pauseOriginalElement, startOriginalRaf],
+  );
+
+  const handleTogglePlay = useCallback(() => {
+    if (isPlayingRef.current) {
+      stopAudition(false);
+      return;
+    }
+
+    const tl = timelineRef.current;
+    const mode = auditionModeRef.current;
+    const atEnd =
+      mode === 'original'
+        ? currentTabSecRef.current >= Math.max(0, tl.selectionDurationSec - 0.15)
+        : currentTabSecRef.current >= Math.max(0, tl.totalTabDurationSec - 0.15);
+    const startSec = atEnd ? 0 : currentTabSecRef.current;
+    void startAuditionFromTabSec(startSec, mode);
+  }, [stopAudition, startAuditionFromTabSec]);
+
+  const handleTogglePlayRef = useRef(handleTogglePlay);
+  handleTogglePlayRef.current = handleTogglePlay;
+
+  // Register on AudioCoordinator 'media' channel and release cleanly on unmount
+  useEffect(() => {
+    const unregister = audioCoordinator.register(
+      AUDITION_PLAYER_ID,
+      () => {
+        playGenRef.current += 1;
+        pauseOriginalElement();
+        previewRef.current?.stop();
+        setIsPlaying(false);
+        isPlayingRef.current = false;
+      },
+      'media',
+      () => handleTogglePlayRef.current(),
+    );
+
+    return () => {
+      stopAudition(false);
+      unregister();
+    };
+  }, [pauseOriginalElement, stopAudition]);
+
+  // Spacebar toggles Stage 3 audition whenever the inline Trimmer is collapsed
+  useShortcuts({
+    TOGGLE_PLAYBACK: () => {
+      if (trimmerExpandedRef.current) return false;
+      handleTogglePlayRef.current();
+      return true;
+    },
+  });
+
+  // Pause audition cleanly if Trimmer expands and user begins re-trimming
+  useEffect(() => {
+    if (trimmerExpanded && isPlayingRef.current) {
+      stopAudition(false);
+    }
+  }, [trimmerExpanded, stopAudition]);
+
+  const handleChangeSettings = useCallback(
+    (next: MusicalTranscribeSettings, options?: { persistPrefs?: boolean }) => {
+      if (isPlayingRef.current) {
+        stopAudition(false);
+      }
+      setSettings(next);
+      if (options?.persistPrefs) {
+        writeAudioToTabPrefs(extractPrefsFromSettings(next));
+      }
+    },
+    [stopAudition],
+  );
+
+  // Clamp bar readout when re-tuning reduces bar count
+  useEffect(() => {
+    const maxBar = Math.max(1, pipelineOut.draft.bars.length);
+    if (currentBar > maxBar) {
+      setCurrentBar(1);
+      setCurrentTimeSec(0);
+      currentTabSecRef.current = 0;
+    }
+  }, [pipelineOut.draft.bars.length, currentBar]);
+
+  const handleChangeMode = useCallback(
+    (nextMode: AuditionMode) => {
+      if (nextMode === auditionModeRef.current) return;
+      setAuditionMode(nextMode);
+      auditionModeRef.current = nextMode;
+      setStatusNotice(null);
+
+      if (!isPlayingRef.current) return;
+
+      const resumeSec = currentTabSecRef.current;
+      void startAuditionFromTabSec(resumeSec, nextMode);
+    },
+    [startAuditionFromTabSec],
+  );
+
+  const handleChangeSpeed = useCallback((nextSpeed: AuditionSpeed) => {
+    setAuditionSpeed(nextSpeed);
+    auditionSpeedRef.current = nextSpeed;
+
+    const audio = originalAudioRef.current;
+    if (audio) {
+      enablePitchPreservation(audio);
+      audio.playbackRate = nextSpeed;
+    }
+    previewRef.current?.setPlaybackSpeed(nextSpeed);
+  }, []);
+
+  const handleBarClick = useCallback(
+    (barIndex: number) => {
+      const tl = timelineRef.current;
+      const targetTabSec = tl.barIndexToTabSec(barIndex);
+      setCurrentBar(barIndex + 1);
+      setCurrentTimeSec(targetTabSec);
+      currentTabSecRef.current = targetTabSec;
+      void startAuditionFromTabSec(targetTabSec, auditionModeRef.current);
+    },
+    [startAuditionFromTabSec],
+  );
+
+  const handleTabPositionChanged = useCallback((tabSec: number, barNumber: number) => {
+    const mode = auditionModeRef.current;
+    if (mode === 'original') return;
+
+    currentTabSecRef.current = tabSec;
+    setCurrentBar(barNumber);
+    setCurrentTimeSec(tabSec);
+
+    if (mode === 'both' && isPlayingRef.current) {
+      const audio = originalAudioRef.current;
+      if (!audio) return;
+      const tl = timelineRef.current;
+      const expectedFileSec = tl.selectionStartSec + tl.tabSecToSliceSec(tabSec);
+
+      if (expectedFileSec >= tl.selectionEndSec - 0.02) {
+        if (!audio.paused) {
+          audio.pause();
+        }
+        return;
+      }
+
+      if (expectedFileSec < tl.selectionStartSec) {
+        return;
+      }
+
+      const nowMs = performance.now();
+      if (nowMs - lastSyncSnapTsRef.current >= BOTH_SYNC_MIN_INTERVAL_MS) {
+        const correction = computeSyncCorrection(
+          expectedFileSec,
+          audio.currentTime,
+          transcribedSelection,
+        );
+        if (correction !== null) {
+          lastSyncSnapTsRef.current = nowMs;
+          try {
+            audio.currentTime = correction;
+          } catch {
+            // Ignore transient seek errors
+          }
+        }
+      }
+    }
+  }, [transcribedSelection]);
+
+  const handleTabPlaybackStateChanged = useCallback(
+    (playing: boolean) => {
+      if (auditionModeRef.current === 'original') return;
+      setIsPlaying(playing);
+      isPlayingRef.current = playing;
+      if (!playing) {
+        pauseOriginalElement();
+        audioCoordinator.notifyPause(AUDITION_PLAYER_ID);
+      }
+    },
+    [pauseOriginalElement],
+  );
+
+  const handleTabPlaybackFinished = useCallback(() => {
+    if (auditionModeRef.current === 'original') return;
+    pauseOriginalElement();
+    setIsPlaying(false);
+    isPlayingRef.current = false;
+    audioCoordinator.notifyPause(AUDITION_PLAYER_ID);
+  }, [pauseOriginalElement]);
+
+  const collapsedTrimLabel = formatCollapsedTrimSummary(
+    transcribedSelection.startSec,
+    transcribedSelection.endSec,
+  );
+  const adjustTabSummary = formatAdjustTabSummary(pipelineOut.draft);
+
+  const sourceAndTrimHeader = (
+    <div className="divide-y divide-border-subtle">
+      {/* Slim Source Strip */}
+      <div
+        data-testid="stage3-source-strip"
+        className="flex items-center justify-between gap-2 px-3.5 py-2"
+      >
+        <div className="flex min-w-0 items-center gap-1.5 text-xs">
+          <span
+            title={source.fileName}
+            data-testid="stage3-filename"
+            className="truncate font-medium text-ink-primary"
+          >
+            {source.fileName}
+          </span>
+          <span aria-hidden="true" className="shrink-0 text-ink-muted">
+            ·
+          </span>
+          <span className="shrink-0 font-mono text-ink-secondary tabular-nums">
+            {formatShortDuration(source.durationSec)}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          data-testid="stage3-change-audio-btn"
+          onClick={() => {
+            stopAudition(false);
+            onRequestChangeAudio();
+          }}
+          className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px]"
+        >
+          Change audio
+        </button>
+      </div>
+
+      {/* Collapsed Trimmer Strip */}
+      {!trimmerExpanded && (
+        <div
+          data-testid="stage3-collapsed-trim-strip"
+          className="flex items-center justify-between gap-2 px-3.5 py-2"
+        >
+          <span
+            data-testid="stage3-trim-summary"
+            className="min-w-0 truncate text-[11px] text-ink-secondary tabular-nums"
+          >
+            {collapsedTrimLabel}
+          </span>
+
+          <button
+            type="button"
+            data-testid="stage3-edit-trim-btn"
+            onClick={() => {
+              stopAudition(false);
+              onExpandTrimmer();
+            }}
+            className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px]"
+          >
+            Edit trim
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div
+      data-testid="audio-to-tab-workbench"
+      className="flex flex-col gap-3 lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start lg:gap-4"
+    >
+      {/* Hidden Managed <audio> Element for Original / Both Slice Audition */}
+      <audio
+        ref={originalAudioRef}
+        src={objectUrl ?? undefined}
+        preload="metadata"
+        onTimeUpdate={(e) => {
+          if (auditionModeRef.current !== 'original') return;
+          const audio = e.currentTarget;
+          const tl = timelineRef.current;
+          const now = Number.isFinite(audio.currentTime) ? audio.currentTime : tl.selectionStartSec;
+          if (!audio.paused && now >= tl.selectionEndSec - 0.02) {
+            stopAudition(false);
+            const endInfo = tl.fileSecToBarAndTime(tl.selectionEndSec);
+            currentTabSecRef.current = endInfo.tabSec;
+            setCurrentBar(endInfo.barNumber);
+            setCurrentTimeSec(endInfo.sliceSec);
+          }
+        }}
+        onEnded={() => {
+          if (auditionModeRef.current === 'original') {
+            stopAudition(false);
+          }
+        }}
+      />
+
+      {/* Desktop Left Rail (sticky 300px) / Mobile Top Source + Edit Trim Card */}
+      <aside
+        aria-label="Tab controls"
+        className="order-1 overflow-hidden rounded-xl border border-border-subtle bg-surface-1 lg:sticky lg:top-0 lg:order-none lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto"
+      >
+        <div className="divide-y divide-border-subtle">
+          {sourceAndTrimHeader}
+
+          {isWideDesktop && (
+            <Stage3ControlsPanel
+              settings={settings}
+              draft={pipelineOut.draft}
+              detectedBpm={raw.beats.estimatedBpm}
+              onChangeSettings={handleChangeSettings}
+            />
+          )}
+        </div>
+      </aside>
+
+      {/* Desktop Right Main Canvas (single-instance Transport + Live Preview; contents on < 1024px) */}
+      <div className="contents lg:block lg:min-w-0 lg:space-y-3">
+        {/* Matte Audition Transport Bar */}
+        <div className="order-2 lg:order-none">
+          <AuditionTransportBar
+            mode={auditionMode}
+            speed={auditionSpeed}
+            isPlaying={isPlaying}
+            isLoadingAudio={isLoadingAudio}
+            currentBar={currentBar}
+            currentTimeSec={currentTimeSec}
+            canPlayTab={pipelineOut.draft.totalNoteCount > 0}
+            statusNotice={statusNotice}
+            onTogglePlay={handleTogglePlay}
+            onChangeMode={handleChangeMode}
+            onChangeSpeed={handleChangeSpeed}
+            onOpenCleanUp={onOpenCleanUp}
+          />
+        </div>
+
+        {/* Mobile & Tablet (< 1024px) Collapsible 1-Row `Adjust tab` Tray */}
+        {!isWideDesktop && (
+          <section
+            aria-label="Adjust tab controls"
+            data-testid="mobile-adjust-tab-tray"
+            className="order-3 overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
+          >
+            <button
+              type="button"
+              data-testid="mobile-adjust-tab-toggle"
+              aria-expanded={mobileAdjustOpen}
+              aria-controls="mobile-adjust-tab-body"
+              onClick={() => setMobileAdjustOpen((v) => !v)}
+              className="flex min-h-[44px] w-full select-none items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+            >
+              <span className="flex min-w-0 items-center gap-1.5 text-xs">
+                <span className="shrink-0 font-medium text-ink-primary">Adjust tab</span>
+                <span aria-hidden="true" className="shrink-0 text-ink-muted">
+                  ·
+                </span>
+                <span
+                  data-testid="mobile-adjust-tab-summary"
+                  className="truncate text-ink-secondary tabular-nums"
+                >
+                  {adjustTabSummary}
+                </span>
+              </span>
+
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-ink-secondary transition-transform ${
+                  mobileAdjustOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {mobileAdjustOpen && (
+              <div
+                id="mobile-adjust-tab-body"
+                data-testid="mobile-adjust-tab-body"
+                className="border-t border-border-subtle"
+              >
+                <Stage3ControlsPanel
+                  settings={settings}
+                  draft={pipelineOut.draft}
+                  detectedBpm={raw.beats.estimatedBpm}
+                  onChangeSettings={handleChangeSettings}
+                />
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Single-Instance Live Preview Card (Tab | Tab + Staff | Text) */}
+        <div className="order-4 lg:order-none">
+          <LiveTabPreviewCard
+            ref={previewRef}
+            draft={pipelineOut.draft}
+            scoreNotation={pipelineOut.scoreNotation}
+            asciiTab={pipelineOut.asciiTab}
+            selectionDurationSec={timeline.selectionDurationSec}
+            onBarClick={handleBarClick}
+            onTabPositionChanged={handleTabPositionChanged}
+            onTabPlaybackStateChanged={handleTabPlaybackStateChanged}
+            onTabPlaybackFinished={handleTabPlaybackFinished}
+            onSoundbankLoadingChanged={setIsLoadingAudio}
+            onAudioNotice={setStatusNotice}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
