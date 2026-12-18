@@ -81,6 +81,7 @@ export function cloneDraftTabBar(bar: DraftTabBar): DraftTabBar {
       durationSteps: ev.durationSteps,
       notes: ev.notes.map((n) => ({ ...n })),
     })),
+    ...(bar.chords && bar.chords.length > 0 ? { chords: bar.chords.map((c) => ({ ...c })) } : {}),
   };
 }
 
@@ -253,9 +254,11 @@ export function serializeBarNoteSpans(
   grid: TimingGrid,
   stepsPerBar: number,
   spans: readonly BarNoteSpan[],
+  chords?: DraftTabBar['chords'],
 ): DraftTabBar {
+  const chordProp = chords && chords.length > 0 ? { chords: chords.map((c) => ({ ...c })) } : {};
   if (spans.length === 0) {
-    return { barIndex, grid, stepsPerBar, events: [] };
+    return { barIndex, grid, stepsPerBar, events: [], ...chordProp };
   }
 
   const normalized = spans
@@ -266,7 +269,7 @@ export function serializeBarNoteSpans(
     }));
 
   if (normalized.length === 0) {
-    return { barIndex, grid, stepsPerBar, events: [] };
+    return { barIndex, grid, stepsPerBar, events: [], ...chordProp };
   }
 
   const boundarySet = new Set<number>();
@@ -324,6 +327,7 @@ export function serializeBarNoteSpans(
     grid,
     stepsPerBar,
     events,
+    ...chordProp,
   };
 }
 
@@ -623,7 +627,7 @@ export function deleteNoteInBar(bar: DraftTabBar, noteId: string): DraftTabBar |
   const spans = extractBarNoteSpans(bar);
   const nextSpans = spans.filter((s) => s.id !== noteId);
   if (nextSpans.length === spans.length) return null;
-  return serializeBarNoteSpans(bar.barIndex, bar.grid, bar.stepsPerBar, nextSpans);
+  return serializeBarNoteSpans(bar.barIndex, bar.grid, bar.stepsPerBar, nextSpans, bar.chords);
 }
 
 export function moveNoteStringInBar(
@@ -651,7 +655,7 @@ export function moveNoteStringInBar(
         }
       : s,
   );
-  return serializeBarNoteSpans(bar.barIndex, bar.grid, bar.stepsPerBar, nextSpans);
+  return serializeBarNoteSpans(bar.barIndex, bar.grid, bar.stepsPerBar, nextSpans, bar.chords);
 }
 
 export function shiftNotePitchInBar(
@@ -681,7 +685,7 @@ export function shiftNotePitchInBar(
       : s,
   );
   return {
-    bar: serializeBarNoteSpans(bar.barIndex, bar.grid, bar.stepsPerBar, nextSpans),
+    bar: serializeBarNoteSpans(bar.barIndex, bar.grid, bar.stepsPerBar, nextSpans, bar.chords),
     nextMidiPitch: resolved.midiPitch,
   };
 }
@@ -710,7 +714,7 @@ export function nudgeNoteBeatInBar(
         }
       : s,
   );
-  return serializeBarNoteSpans(bar.barIndex, bar.grid, bar.stepsPerBar, nextSpans);
+  return serializeBarNoteSpans(bar.barIndex, bar.grid, bar.stepsPerBar, nextSpans, bar.chords);
 }
 
 export function stepNoteLengthInBar(
@@ -743,7 +747,7 @@ export function stepNoteLengthInBar(
         }
       : s,
   );
-  return serializeBarNoteSpans(bar.barIndex, bar.grid, bar.stepsPerBar, nextSpans);
+  return serializeBarNoteSpans(bar.barIndex, bar.grid, bar.stepsPerBar, nextSpans, bar.chords);
 }
 
 // ---------------------------------------------------------------------------
@@ -767,10 +771,16 @@ export function reQuantizeSingleBarFromRaw(
     [barIndex]: nextGrid,
   };
 
-  const quantized = quantizeRawNotes(raw.notes, raw.beats, raw.durationSec, {
-    ...settings,
-    perBarGridOverrides: mergedOverrides,
-  });
+  const quantized = quantizeRawNotes(
+    raw.notes,
+    raw.beats,
+    raw.durationSec,
+    {
+      ...settings,
+      perBarGridOverrides: mergedOverrides,
+    },
+    raw.chords,
+  );
   const solved = solveFretboard(quantized, settings);
 
   const nextStepsPerBar = getStepsPerBar(settings.meter, nextGrid);

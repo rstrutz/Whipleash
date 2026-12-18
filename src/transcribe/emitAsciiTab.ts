@@ -7,8 +7,15 @@ export interface EmitAsciiTabOptions {
   includeHeader?: boolean;
 }
 
-function renderBarColumns(bar: DraftTabBar, stringCount: number): string[] {
+interface RenderedBarColumns {
+  rows: string[];
+  /** Character offset inside `rows[s]` where each grid `step` begins. */
+  stepOffsets: number[];
+}
+
+function renderBarColumns(bar: DraftTabBar, stringCount: number): RenderedBarColumns {
   const rowStrings = Array.from({ length: stringCount }, () => '-');
+  const stepOffsets: number[] = [];
 
   const eventByStep = new Map<number, DraftTabEvent>();
   for (const ev of bar.events) {
@@ -16,6 +23,7 @@ function renderBarColumns(bar: DraftTabBar, stringCount: number): string[] {
   }
 
   for (let step = 0; step < bar.stepsPerBar; step += 1) {
+    stepOffsets.push(rowStrings[0].length);
     const ev = eventByStep.get(step);
     if (!ev || ev.notes.length === 0) {
       for (let s = 0; s < stringCount; s += 1) {
@@ -49,19 +57,32 @@ function renderBarColumns(bar: DraftTabBar, stringCount: number): string[] {
     }
   }
 
-  return rowStrings;
+  return { rows: rowStrings, stepOffsets };
+}
+
+function buildAlignedChordLine(placements: ReadonlyArray<{ col: number; label: string }>): string {
+  let line = '';
+  for (const { col, label } of placements) {
+    const startCol = Math.max(col, line.length > 0 ? line.length + 1 : 0);
+    if (startCol > line.length) {
+      line += ' '.repeat(startCol - line.length);
+    }
+    line += label;
+  }
+  return line;
 }
 
 /**
  * Deterministic plain-text ASCII Tab emitter for 6-String Guitar and 4-String Bass.
- * Produces cleanly aligned bars with right-padded tuning labels ready for live Text preview
- * and Whipleash `Tab` blocks.
+ * Produces cleanly aligned bars with right-padded tuning labels and optional chord symbol
+ * headers above each system line ready for live Text preview and Whipleash `Tab` blocks.
  */
 export function emitAsciiTab(
   doc: DraftTabDocument,
   options: EmitAsciiTabOptions = {},
 ): string {
   const includeHeader = options.includeHeader ?? true;
+  const showChords = doc.showChords !== false;
   const defaultBarsPerLine = doc.timingGrid === '1/8' ? 4 : 2;
   const barsPerLine = Math.max(1, Math.min(8, options.barsPerLine ?? defaultBarsPerLine));
 
@@ -91,15 +112,30 @@ export function emitAsciiTab(
   for (let startBar = 0; startBar < doc.bars.length; startBar += barsPerLine) {
     const slice = doc.bars.slice(startBar, startBar + barsPerLine);
     const systemRows = paddedLabels.map((lbl) => `${lbl}|`);
+    const chordPlacements: Array<{ col: number; label: string }> = [];
 
     for (const bar of slice) {
-      const cols = renderBarColumns(bar, doc.stringCount);
+      const barStartCol = systemRows[0].length;
+      const { rows, stepOffsets } = renderBarColumns(bar, doc.stringCount);
+
+      if (showChords && bar.chords && bar.chords.length > 0) {
+        for (const ch of bar.chords) {
+          const safeStep = Math.max(0, Math.min(stepOffsets.length - 1, ch.step));
+          const stepOffset = stepOffsets[safeStep] ?? 1;
+          chordPlacements.push({ col: barStartCol + stepOffset, label: ch.label });
+        }
+      }
+
       for (let s = 0; s < doc.stringCount; s += 1) {
-        systemRows[s] += `${cols[s]}|`;
+        systemRows[s] += `${rows[s]}|`;
       }
     }
 
-    sections.push(systemRows.join('\n'));
+    if (chordPlacements.length > 0) {
+      sections.push([buildAlignedChordLine(chordPlacements), ...systemRows].join('\n'));
+    } else {
+      sections.push(systemRows.join('\n'));
+    }
   }
 
   return sections.join('\n\n');

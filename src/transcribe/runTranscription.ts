@@ -6,20 +6,30 @@ import {
 import { applyNaturalTempoPrior } from './engine/dsp';
 import {
   selectInferenceBackend,
+  selectModelSizeTier,
   type RawTranscriptionResult,
   type TranscribeProgress,
   type TranscriptionEngine,
 } from './engine/types';
 import {
-  BasicPitchBeatThisWorkerEngine,
+  EngineV2WorkerEngine,
   getTranscribeWorkerScriptUrl,
 } from './engine/workerEngine';
-import { ensureTranscribeAssetsCached } from './modelCache';
+import {
+  ensureTranscribeAssetsCached,
+  getTranscribeModelsBaseUrl,
+  resolveTranscriptionRoute,
+} from './modelCache';
 import { buildDraftTabFromRaw, type TranscriptionPipelineOutput } from './pipeline';
-import { readAudioToTabPrefs } from './prefs';
+import { readAudioToTabPrefs, type GuitarToneMode } from './prefs';
 import { inferDetectedMeter, resolveInitialDetectedBpm } from './quantizer';
 import { estimateTuningOffsetCents } from './tuningCalibration';
-import { resolveTuningFromSongMetadata } from './tunings';
+import {
+  getDefaultTuningIdForInstrument,
+  resolveTuningFromSongMetadata,
+  type TranscribeInstrument,
+  type TuningSelectionId,
+} from './tunings';
 import type { TranscribeSelectionPayload } from './types';
 
 export interface RunSelectionTranscriptionResult extends TranscriptionPipelineOutput {
@@ -27,11 +37,11 @@ export interface RunSelectionTranscriptionResult extends TranscriptionPipelineOu
   settings: MusicalTranscribeSettings;
 }
 
-let sharedWorkerEngine: BasicPitchBeatThisWorkerEngine | null = null;
+let sharedWorkerEngine: EngineV2WorkerEngine | null = null;
 
 function getSharedEngine(): TranscriptionEngine {
   if (!sharedWorkerEngine) {
-    sharedWorkerEngine = new BasicPitchBeatThisWorkerEngine();
+    sharedWorkerEngine = new EngineV2WorkerEngine();
   }
   return sharedWorkerEngine;
 }
@@ -45,11 +55,14 @@ export function disposeTranscriptionEngine(): void {
 
 /**
  * Resolves initial musical settings from device-local `whipleash:audioToTabPrefs`,
- * applying optional `?fromSong=` song metadata overrides (`tuning`, `instrument`, `capo`)
- * for the current session without overwriting the user's saved preferences.
+ * applying explicit Stage 2 source selections and optional `?fromSong=` song metadata
+ * overrides without mutating saved defaults unexpectedly.
  */
 export function resolveInitialMusicalSettings(
-  payload: Pick<TranscribeSelectionPayload, 'fileName' | 'songContext'>,
+  payload: Pick<
+    TranscribeSelectionPayload,
+    'fileName' | 'songContext' | 'instrument' | 'tuningId' | 'customTuning'
+  >,
 ): MusicalTranscribeSettings {
   const prefs = readAudioToTabPrefs();
   const baseTitle =
@@ -66,37 +79,47 @@ export function resolveInitialMusicalSettings(
       })
     : null;
 
-  if (songOverride) {
-    return {
-      ...DEFAULT_MUSICAL_SETTINGS,
-      instrument: songOverride.instrument,
-      tuningId: songOverride.tuningId,
-      customTuning: songOverride.customTuning,
-      capo: songOverride.capo,
-      timingGrid: prefs.timingGrid,
-      letNotesRing: prefs.letNotesRing,
-      title: baseTitle,
-    };
-  }
+  const instrument: TranscribeInstrument =
+    payload.instrument ?? songOverride?.instrument ?? prefs.instrument;
+  const tuningId: TuningSelectionId =
+    payload.tuningId ??
+    (songOverride && songOverride.instrument === instrument
+      ? songOverride.tuningId
+      : prefs.instrument === instrument
+        ? prefs.tuningId
+        : getDefaultTuningIdForInstrument(instrument));
+  const customTuning =
+    tuningId === 'custom'
+      ? payload.customTuning ??
+        (songOverride?.tuningId === 'custom' ? songOverride.customTuning : prefs.customTuning)
+      : undefined;
+  const capo =
+    instrument === 'bass-4'
+      ? 0
+      : songOverride && songOverride.instrument === instrument
+        ? songOverride.capo
+        : 0;
 
   return {
     ...DEFAULT_MUSICAL_SETTINGS,
-    instrument: prefs.instrument,
-    tuningId: prefs.tuningId,
-    customTuning: prefs.customTuning,
-    capo: 0,
+    instrument,
+    tuningId,
+    customTuning,
+    capo,
     timingGrid: prefs.timingGrid,
     letNotesRing: prefs.letNotesRing,
+    showChords: prefs.showChords,
     title: baseTitle,
   };
 }
 
 /**
  * Full Stage 2 transcription runner (lazy-loaded strictly on `Transcribe selection` click):
- * 1. Ensures versioned `whipleash-transcribe-v1` Cache Storage holds this tier's models & runtime.
- * 2. Slices strictly `[startSec, endSec]` into 22,050 Hz mono PCM.
- * 3. Executes the isolated Dedicated Web Worker engine with AbortSignal & progress.
- * 4. Runs the deterministic pure-TS quantizer + fretboard solver + dual emitters.
+ * 1. Routes active `(instrument, tuningId, guitarTone, modelTier)` to Guitab or Okarina + Beat This + Chord Model.
+ * 2. Ensures versioned `whipleash-transcribe-v2` Cache Storage holds SHA-256-verified R2 weights & ORT runtime.
+ * 3. Slices strictly `[startSec, endSec]` into 22,050 Hz mono PCM.
+ * 4. Executes the isolated Dedicated Web Worker engine with AbortSignal & progress.
+ * 5. Runs the deterministic pure-TS quantizer + fretboard solver + chord mapper + dual emitters.
  */
 export async function runSelectionTranscription(
   payload: TranscribeSelectionPayload,
@@ -108,14 +131,26 @@ export async function runSelectionTranscription(
 ): Promise<RunSelectionTranscriptionResult> {
   const { signal, onProgress } = options;
   const backendTier = selectInferenceBackend();
+  const modelTier = selectModelSizeTier();
+  const baseSettings = resolveInitialMusicalSettings(payload);
+  const prefs = readAudioToTabPrefs();
+  const guitarTone: GuitarToneMode = payload.guitarTone ?? prefs.guitarTone;
 
-  // Include both the lazy engine bundle and worker script so offline reload works even after
-  // a first-visit run on an uncontrolled tab before the Service Worker claims clients.
+  const route = resolveTranscriptionRoute({
+    instrument: baseSettings.instrument,
+    tuningId: baseSettings.tuningId,
+    guitarTone,
+    modelTier,
+  });
+
+  const modelsBaseUrl = getTranscribeModelsBaseUrl();
   const extraRuntimeUrls = [import.meta.url, getTranscribeWorkerScriptUrl()];
 
-  await ensureTranscribeAssetsCached({
+  const { manifest } = await ensureTranscribeAssetsCached({
+    route,
     tier: backendTier,
     extraRuntimeUrls,
+    baseUrl: modelsBaseUrl,
     signal,
     onProgress: (p) => {
       onProgress?.({
@@ -123,6 +158,7 @@ export async function runSelectionTranscription(
         percent: p.percent,
         loadedBytes: p.loadedBytes,
         totalBytes: p.totalBytes,
+        missingBytes: p.missingBytes,
       });
     },
   });
@@ -145,6 +181,9 @@ export async function runSelectionTranscription(
       sampleRate: sliced.sampleRate,
       durationSec: sliced.durationSec,
       tuningOffsetCents,
+      route,
+      modelsBaseUrl,
+      manifest,
     },
     {
       signal,
@@ -153,20 +192,25 @@ export async function runSelectionTranscription(
     },
   );
 
-  // Normalize beat octave with the natural 70-145 BPM prior (idempotent if worker already ran it)
   const normalizedBeats = applyNaturalTempoPrior(rawEngineOut.beats);
   const raw: RawTranscriptionResult =
     normalizedBeats === rawEngineOut.beats
       ? rawEngineOut
       : { ...rawEngineOut, beats: normalizedBeats };
 
-  const baseSettings = resolveInitialMusicalSettings(payload);
   const detectedBpm = resolveInitialDetectedBpm(raw.beats);
   const detectedMeter = inferDetectedMeter(raw.beats);
+  const hasDetectedFingerings =
+    baseSettings.instrument === 'guitar-6' &&
+    baseSettings.tuningId === 'guitar-standard' &&
+    baseSettings.capo === 0 &&
+    raw.notes.some((n) => n.detectedString !== undefined && n.detectedFret !== undefined);
+
   const settings: MusicalTranscribeSettings = {
     ...baseSettings,
     bpm: detectedBpm,
     meter: detectedMeter,
+    useDetectedFingerings: hasDetectedFingerings,
   };
   const pipelineOut = buildDraftTabFromRaw(raw, settings);
 

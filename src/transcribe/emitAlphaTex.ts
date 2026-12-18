@@ -146,23 +146,25 @@ function decomposeSpan(
   return out;
 }
 
-function formatBeatProperties(unit: RhythmUnit): string {
+function formatBeatProperties(unit: RhythmUnit, chordLabel?: string): string {
   const props: string[] = [];
   if (unit.dotted) props.push('d');
   if (unit.tuplet) props.push(`tu ${unit.tuplet}`);
+  if (chordLabel) props.push(`ch "${escapeAlphaTexString(chordLabel)}"`);
   return props.length > 0 ? `{${props.join(' ')}}` : '';
 }
 
-function formatRestToken(unit: RhythmUnit): string {
-  return `r.${unit.duration}${formatBeatProperties(unit)}`;
+function formatRestToken(unit: RhythmUnit, chordLabel?: string): string {
+  return `r.${unit.duration}${formatBeatProperties(unit, chordLabel)}`;
 }
 
 function formatNotesToken(
   notes: readonly DraftTabNote[],
   unit: RhythmUnit,
   forceAllTied: boolean,
+  chordLabel?: string,
 ): string {
-  const propSuffix = formatBeatProperties(unit);
+  const propSuffix = formatBeatProperties(unit, chordLabel);
 
   if (notes.length === 1) {
     const n = notes[0];
@@ -229,16 +231,46 @@ function escapeAlphaTexString(raw: string): string {
   return raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ').trim();
 }
 
-function emitBarBody(bar: DraftTabBar, meter: MeterId): string {
+function emitBarBody(bar: DraftTabBar, meter: MeterId, showChords: boolean): string {
   const tokens: string[] = [];
   let cursor = 0;
 
+  // Pending chord marks ordered by step for this bar
+  const pendingChords =
+    showChords && bar.chords && bar.chords.length > 0
+      ? [...bar.chords].sort((a, b) => a.step - b.step)
+      : [];
+  let chordIdx = 0;
+
+  const consumeChordAt = (step: number): string | undefined => {
+    let picked: string | undefined;
+    while (chordIdx < pendingChords.length && pendingChords[chordIdx].step <= step) {
+      picked = pendingChords[chordIdx].label;
+      chordIdx += 1;
+    }
+    return picked;
+  };
+
+  const emitRestRange = (fromStep: number, toStep: number) => {
+    let cur = fromStep;
+    while (cur < toStep) {
+      const chordHere = consumeChordAt(cur);
+      const nextChordStep =
+        chordIdx < pendingChords.length && pendingChords[chordIdx].step < toStep
+          ? pendingChords[chordIdx].step
+          : toStep;
+      const segEnd = Math.max(cur + 1, nextChordStep);
+      const restUnits = decomposeSpan(cur, segEnd - cur, meter, bar.grid);
+      for (let i = 0; i < restUnits.length; i += 1) {
+        tokens.push(formatRestToken(restUnits[i], i === 0 ? chordHere : undefined));
+      }
+      cur = segEnd;
+    }
+  };
+
   for (const ev of bar.events) {
     if (ev.step > cursor) {
-      const restUnits = decomposeSpan(cursor, ev.step - cursor, meter, bar.grid);
-      for (const u of restUnits) {
-        tokens.push(formatRestToken(u));
-      }
+      emitRestRange(cursor, ev.step);
       cursor = ev.step;
     }
 
@@ -246,18 +278,18 @@ function emitBarBody(bar: DraftTabBar, meter: MeterId): string {
     if (dur <= 0 || ev.notes.length === 0) continue;
 
     const noteUnits = decomposeSpan(cursor, dur, meter, bar.grid);
+    let unitStep = cursor;
     for (let i = 0; i < noteUnits.length; i += 1) {
+      const chordHere = consumeChordAt(unitStep);
       // First sub-unit respects note-level `tieFromPrev`; subsequent sub-units are tied continuations
-      tokens.push(formatNotesToken(ev.notes, noteUnits[i], i > 0));
+      tokens.push(formatNotesToken(ev.notes, noteUnits[i], i > 0, chordHere));
+      unitStep += noteUnits[i].steps;
     }
     cursor += dur;
   }
 
   if (cursor < bar.stepsPerBar) {
-    const restUnits = decomposeSpan(cursor, bar.stepsPerBar - cursor, meter, bar.grid);
-    for (const u of restUnits) {
-      tokens.push(formatRestToken(u));
-    }
+    emitRestRange(cursor, bar.stepsPerBar);
   }
 
   return tokens.join(' ');
@@ -304,15 +336,16 @@ export function emitAlphaTex(
       doc.meter,
       '1/8',
     )
-      .map(formatRestToken)
+      .map((u) => formatRestToken(u))
       .join(' ');
     lines.push(`\\ts (${numerator} ${denominator}) ${fullBarRest || formatRestToken(emptyRestUnits[0])} |`);
     return lines.join('\n');
   }
 
+  const showChords = doc.showChords !== false;
   for (let i = 0; i < doc.bars.length; i += 1) {
     const bar = doc.bars[i];
-    const body = emitBarBody(bar, doc.meter);
+    const body = emitBarBody(bar, doc.meter, showChords);
     const prefix = i === 0 ? `\\ts (${numerator} ${denominator}) ` : '';
     lines.push(`${prefix}${body} |`);
   }

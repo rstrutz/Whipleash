@@ -1,86 +1,250 @@
-import { getTranscribeOfflineMessage } from './messages';
+import {
+  getTranscribeOfflineMessage,
+  getTranscribeStorageSpaceMessage,
+} from './messages';
+import type { GuitarToneMode } from './prefs';
+import type { TranscribeInstrument, TuningSelectionId } from './tunings';
 
-export const TRANSCRIBE_CACHE_NAME = 'whipleash-transcribe-v1';
+export const TRANSCRIBE_CACHE_NAME = 'whipleash-transcribe-v2';
 export const TRANSCRIBE_CACHE_PREFIX = 'whipleash-transcribe-v';
-export const TRANSCRIBE_MODEL_MANIFEST_VERSION = 1;
+export const TRANSCRIBE_MODEL_MANIFEST_VERSION = 2;
 
-export const TRANSCRIBE_MODELS_BASE = '/transcribe-models';
-export const TRANSCRIBE_MANIFEST_URL = `${TRANSCRIBE_MODELS_BASE}/manifest.json`;
-export const BASIC_PITCH_MODEL_URL = `${TRANSCRIBE_MODELS_BASE}/basic-pitch-nmp.onnx`;
-export const BEAT_THIS_MODEL_URL = `${TRANSCRIBE_MODELS_BASE}/beat-this-small0-int8.onnx`;
+export const DEFAULT_TRANSCRIBE_MODELS_URL = 'https://models.whipleash.app';
 
-export const ORT_WASM_MJS_URL = `${TRANSCRIBE_MODELS_BASE}/ort/ort.wasm.min.mjs`;
-export const ORT_WASM_GLUE_URL = `${TRANSCRIBE_MODELS_BASE}/ort/ort-wasm-simd-threaded.mjs`;
-export const ORT_WASM_BIN_URL = `${TRANSCRIBE_MODELS_BASE}/ort/ort-wasm-simd-threaded.wasm`;
-
-export const ORT_WEBGPU_MJS_URL = `${TRANSCRIBE_MODELS_BASE}/ort/ort.webgpu.min.mjs`;
-export const ORT_WEBGPU_GLUE_URL = `${TRANSCRIBE_MODELS_BASE}/ort/ort-wasm-simd-threaded.jsep.mjs`;
-export const ORT_WEBGPU_BIN_URL = `${TRANSCRIBE_MODELS_BASE}/ort/ort-wasm-simd-threaded.jsep.wasm`;
+export const TRANSCRIBE_LOCAL_BASE = '/transcribe-models';
+export const ORT_WASM_MJS_URL = `${TRANSCRIBE_LOCAL_BASE}/ort/ort.wasm.min.mjs`;
+export const ORT_WASM_GLUE_URL = `${TRANSCRIBE_LOCAL_BASE}/ort/ort-wasm-simd-threaded.mjs`;
+export const ORT_WEBGPU_MJS_URL = `${TRANSCRIBE_LOCAL_BASE}/ort/ort.webgpu.min.mjs`;
+export const ORT_WEBGPU_GLUE_URL = `${TRANSCRIBE_LOCAL_BASE}/ort/ort-wasm-simd-threaded.jsep.mjs`;
 
 export type InferenceBackendTier = 'wasm' | 'webgpu';
+export type ModelSizeTier = 'desktop' | 'mobile';
 
-export class TranscribeOfflineError extends Error {
-  constructor(message = getTranscribeOfflineMessage()) {
-    super(message);
-    this.name = 'TranscribeOfflineError';
-  }
-}
+export type ModelAssetId =
+  | 'guitab_e25'
+  | 'guitab_e24'
+  | 'chord_model'
+  | 'guitab_dsp'
+  | 'beat_this_final0'
+  | 'beat_this_small0'
+  | 'cqt156'
+  | 'okarina_l'
+  | 'okarina_m'
+  | 'logmel'
+  | 'ort_wasm_bin'
+  | 'ort_webgpu_bin';
+
+/** Accurate byte-size fallbacks used strictly when offline before manifest.json is cached. */
+export const FALLBACK_ASSET_SIZES_BYTES: Readonly<Record<ModelAssetId, number>> = Object.freeze({
+  guitab_e25: 21_085_721,
+  guitab_e24: 9_504_911,
+  chord_model: 552_555,
+  guitab_dsp: 74_000,
+  beat_this_final0: 22_065_540,
+  beat_this_small0: 3_783_954,
+  cqt156: 17_479_436,
+  okarina_l: 13_141_883,
+  okarina_m: 2_896_039,
+  logmel: 4_467_499,
+  ort_wasm_bin: 14_848_852,
+  ort_webgpu_bin: 29_520_971,
+});
+
+const STORAGE_QUOTA_HEADROOM_BYTES = 20 * 1024 * 1024; // 20 MiB safety margin
 
 export interface TranscribeManifestFileEntry {
   path: string;
   sizeBytes: number;
   sha256: string;
-  tier: 'common' | 'wasm' | 'webgpu';
   license: string;
+  source?: string;
+}
+
+export interface OkarinaThresholdSet {
+  vocal: [number, number];
+  bass: [number, number];
+  other: [number, number];
+}
+
+export interface OkarinaModelThresholds {
+  f8: OkarinaThresholdSet;
+  f16: OkarinaThresholdSet;
+  off: OkarinaThresholdSet;
 }
 
 export interface TranscribeModelManifest {
   version: number;
   ortVersion: string;
-  files: TranscribeManifestFileEntry[];
+  generatedAt?: string;
+  files: Partial<Record<ModelAssetId, TranscribeManifestFileEntry>>;
+  okarinaThresholds?: Partial<Record<'okarina_l' | 'okarina_m', OkarinaModelThresholds>>;
+}
+
+export interface TranscriptionRouteInput {
+  instrument: TranscribeInstrument;
+  tuningId: TuningSelectionId;
+  guitarTone: GuitarToneMode;
+  modelTier: ModelSizeTier;
+}
+
+export interface TranscriptionRoute {
+  noteEngine: 'guitab' | 'okarina';
+  noteModelId: 'guitab_e25' | 'guitab_e24' | 'okarina_l' | 'okarina_m';
+  okarinaPart?: 'bass' | 'other';
+  beatModelId: 'beat_this_final0' | 'beat_this_small0';
+  modelTier: ModelSizeTier;
+  instrument: TranscribeInstrument;
+  guitarTone: GuitarToneMode;
+  tuningId: TuningSelectionId;
 }
 
 export interface CacheDownloadProgress {
   loadedBytes: number;
   totalBytes: number;
   percent: number;
+  missingBytes: number;
+}
+
+export interface CachedModelsStorageStats {
+  totalBytes: number;
+  fileCount: number;
+}
+
+export class TranscribeOfflineError extends Error {
+  readonly missingBytes: number;
+
+  constructor(message = getTranscribeOfflineMessage(), missingBytes = 0) {
+    super(message);
+    this.name = 'TranscribeOfflineError';
+    this.missingBytes = missingBytes;
+  }
+}
+
+export class TranscribeStorageSpaceError extends Error {
+  readonly requiredBytes: number;
+
+  constructor(requiredBytes: number, message = getTranscribeStorageSpaceMessage(requiredBytes)) {
+    super(message);
+    this.name = 'TranscribeStorageSpaceError';
+    this.requiredBytes = requiredBytes;
+  }
+}
+
+export class TranscribeIntegrityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TranscribeIntegrityError';
+  }
+}
+
+export function getTranscribeModelsBaseUrl(override?: string): string {
+  const envUrl =
+    override ??
+    (typeof import.meta !== 'undefined' &&
+    typeof import.meta.env === 'object' &&
+    typeof import.meta.env.VITE_TRANSCRIBE_MODELS_URL === 'string'
+      ? import.meta.env.VITE_TRANSCRIBE_MODELS_URL
+      : '');
+  const trimmed = envUrl.trim().replace(/\/+$/, '');
+  return trimmed || DEFAULT_TRANSCRIBE_MODELS_URL;
+}
+
+export function getTranscribeManifestUrl(baseUrl = getTranscribeModelsBaseUrl()): string {
+  return `${baseUrl.replace(/\/+$/, '')}/manifest.json`;
+}
+
+export function resolveRemoteAssetUrl(
+  manifest: TranscribeModelManifest,
+  assetId: ModelAssetId,
+  baseUrl = getTranscribeModelsBaseUrl(),
+): string {
+  const entry = manifest.files[assetId];
+  if (!entry || typeof entry.path !== 'string' || !entry.path.trim()) {
+    throw new Error(`Manifest is missing required asset "${assetId}"`);
+  }
+  const cleanPath = entry.path.replace(/^\/+/, '');
+  return `${baseUrl.replace(/\/+$/, '')}/${cleanPath}`;
 }
 
 /**
- * Returns the exact set of static model + ORT runtime URLs required for one device tier.
- * Guarantees each device downloads strictly ONE ORT WASM binary (never both).
+ * Deterministic Engine V2 model router:
+ * - Clean / Acoustic Standard 6-String Guitar -> Guitab E25 (Desktop) / E24 (Mobile)
+ * - 4-String Bass -> Okarina L (Desktop) / M (Mobile) + cqt156 (`bass` head)
+ * - Distorted Guitar or Non-Standard / Drop / Custom Guitar Tunings -> Okarina L/M + cqt156 (`other` head)
+ * - Beats & Downbeats -> Beat This! final0 (Desktop) / small0 (Mobile) + logmel
+ * - Chords -> chord_model + guitab-dsp (Chordonomicon bigram + CQT constants)
  */
-export function getRequiredAssetUrlsForTier(
-  tier: InferenceBackendTier,
-  extraRuntimeUrls: readonly string[] = [],
-): string[] {
-  const base =
-    tier === 'webgpu'
-      ? [
-          TRANSCRIBE_MANIFEST_URL,
-          BASIC_PITCH_MODEL_URL,
-          BEAT_THIS_MODEL_URL,
-          ORT_WEBGPU_MJS_URL,
-          ORT_WEBGPU_GLUE_URL,
-          ORT_WEBGPU_BIN_URL,
-        ]
-      : [
-          TRANSCRIBE_MANIFEST_URL,
-          BASIC_PITCH_MODEL_URL,
-          BEAT_THIS_MODEL_URL,
-          ORT_WASM_MJS_URL,
-          ORT_WASM_GLUE_URL,
-          ORT_WASM_BIN_URL,
-        ];
+export function resolveTranscriptionRoute(input: TranscriptionRouteInput): TranscriptionRoute {
+  const isCleanStandardGuitar =
+    input.instrument === 'guitar-6' &&
+    input.tuningId === 'guitar-standard' &&
+    input.guitarTone === 'clean';
 
-  const out = [...base];
+  const beatModelId: 'beat_this_final0' | 'beat_this_small0' =
+    input.modelTier === 'desktop' ? 'beat_this_final0' : 'beat_this_small0';
+
+  if (isCleanStandardGuitar) {
+    return {
+      noteEngine: 'guitab',
+      noteModelId: input.modelTier === 'desktop' ? 'guitab_e25' : 'guitab_e24',
+      beatModelId,
+      modelTier: input.modelTier,
+      instrument: input.instrument,
+      guitarTone: input.guitarTone,
+      tuningId: input.tuningId,
+    };
+  }
+
+  return {
+    noteEngine: 'okarina',
+    noteModelId: input.modelTier === 'desktop' ? 'okarina_l' : 'okarina_m',
+    okarinaPart: input.instrument === 'bass-4' ? 'bass' : 'other',
+    beatModelId,
+    modelTier: input.modelTier,
+    instrument: input.instrument,
+    guitarTone: input.guitarTone,
+    tuningId: input.tuningId,
+  };
+}
+
+/**
+ * Exact set of R2 asset IDs required for one `(route, backendTier)` transcription run.
+ * Guarantees each device downloads strictly ONE ORT WASM binary (never both) and ONLY
+ * the note/beat weights needed for the active instrument, tone, tuning, and device tier.
+ */
+export function getRequiredModelAssetIds(
+  route: TranscriptionRoute,
+  tier: InferenceBackendTier,
+): ModelAssetId[] {
+  const ids: ModelAssetId[] = [
+    tier === 'webgpu' ? 'ort_webgpu_bin' : 'ort_wasm_bin',
+    'logmel',
+    route.beatModelId,
+    route.noteModelId,
+    'chord_model',
+    'guitab_dsp',
+  ];
+  if (route.noteEngine === 'okarina') {
+    ids.push('cqt156');
+  }
+  return ids;
+}
+
+export function getRequiredLocalOrtGlueUrls(tier: InferenceBackendTier): string[] {
+  return tier === 'webgpu'
+    ? [ORT_WEBGPU_MJS_URL, ORT_WEBGPU_GLUE_URL]
+    : [ORT_WASM_MJS_URL, ORT_WASM_GLUE_URL];
+}
+
+function normalizeLocalRuntimeUrls(extraRuntimeUrls: readonly string[]): string[] {
+  const out: string[] = [];
   for (const raw of extraRuntimeUrls) {
     try {
       const parsed = new URL(
         raw,
         typeof location !== 'undefined' ? location.origin : 'https://whipleash.app',
       );
-      if (parsed.pathname.startsWith(`${TRANSCRIBE_MODELS_BASE}/`)) {
+      if (parsed.pathname.startsWith(`${TRANSCRIBE_LOCAL_BASE}/`)) {
         const rel = parsed.pathname;
         if (!out.includes(rel)) {
           out.push(rel);
@@ -96,63 +260,6 @@ export function getRequiredAssetUrlsForTier(
 function getCacheStorage(): CacheStorage | null {
   if (typeof caches === 'undefined') return null;
   return caches;
-}
-
-/**
- * Evicts older `whipleash-transcribe-v*` CacheStorage buckets and clears stale entries
- * inside `whipleash-transcribe-v1` if the cached manifest version does not match.
- */
-export async function evictStaleTranscribeCaches(
-  cacheStorage: CacheStorage | null = getCacheStorage(),
-): Promise<void> {
-  if (!cacheStorage) return;
-
-  try {
-    const names = await cacheStorage.keys();
-    for (const name of names) {
-      if (name.startsWith(TRANSCRIBE_CACHE_PREFIX) && name !== TRANSCRIBE_CACHE_NAME) {
-        await cacheStorage.delete(name);
-      }
-    }
-
-    const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
-    const cachedManifestRes = await cache.match(TRANSCRIBE_MANIFEST_URL);
-    if (cachedManifestRes && cachedManifestRes.ok) {
-      try {
-        const parsed = (await cachedManifestRes.clone().json()) as Partial<TranscribeModelManifest>;
-        if (parsed.version !== TRANSCRIBE_MODEL_MANIFEST_VERSION) {
-          await cacheStorage.delete(TRANSCRIBE_CACHE_NAME);
-        }
-      } catch {
-        await cacheStorage.delete(TRANSCRIBE_CACHE_NAME);
-      }
-    }
-  } catch {
-    // Non-fatal in restricted storage environments
-  }
-}
-
-export async function areTranscribeAssetsCached(
-  tier: InferenceBackendTier,
-  extraRuntimeUrls: readonly string[] = [],
-  cacheStorage: CacheStorage | null = getCacheStorage(),
-): Promise<boolean> {
-  if (!cacheStorage) return false;
-
-  try {
-    const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
-    const urls = getRequiredAssetUrlsForTier(tier, extraRuntimeUrls);
-    for (const url of urls) {
-      const match = await cache.match(url);
-      if (!match || !match.ok) return false;
-    }
-    const manifestMatch = await cache.match(TRANSCRIBE_MANIFEST_URL);
-    if (!manifestMatch) return false;
-    const manifest = (await manifestMatch.clone().json()) as Partial<TranscribeModelManifest>;
-    return manifest.version === TRANSCRIBE_MODEL_MANIFEST_VERSION;
-  } catch {
-    return false;
-  }
 }
 
 function isAbortError(err: unknown): boolean {
@@ -178,30 +285,245 @@ function getContentTypeForUrl(url: string): string {
   return 'application/octet-stream';
 }
 
-async function fetchWithProgress(
+function isValidManifest(parsed: unknown): parsed is TranscribeModelManifest {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+  const m = parsed as Partial<TranscribeModelManifest>;
+  return (
+    m.version === TRANSCRIBE_MODEL_MANIFEST_VERSION &&
+    typeof m.ortVersion === 'string' &&
+    Boolean(m.files) &&
+    typeof m.files === 'object'
+  );
+}
+
+export async function computeBufferSha256Hex(buffer: ArrayBuffer | Uint8Array): Promise<string> {
+  const view =
+    buffer instanceof Uint8Array
+      ? buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength
+        ? buffer
+        : buffer.slice()
+      : new Uint8Array(buffer);
+  const digest = await crypto.subtle.digest('SHA-256', view as BufferSource);
+  const bytes = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+/**
+ * Evicts legacy `whipleash-transcribe-v1` (and any non-v2 `whipleash-transcribe-v*`) caches,
+ * and clears `whipleash-transcribe-v2` if its cached manifest version does not match v2.
+ */
+export async function evictStaleTranscribeCaches(
+  cacheStorage: CacheStorage | null = getCacheStorage(),
+  baseUrl = getTranscribeModelsBaseUrl(),
+): Promise<void> {
+  if (!cacheStorage) return;
+
+  try {
+    const names = await cacheStorage.keys();
+    for (const name of names) {
+      if (name.startsWith(TRANSCRIBE_CACHE_PREFIX) && name !== TRANSCRIBE_CACHE_NAME) {
+        await cacheStorage.delete(name);
+      }
+    }
+
+    const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
+    const manifestUrl = getTranscribeManifestUrl(baseUrl);
+    const cachedManifestRes = await cache.match(manifestUrl, { ignoreVary: true });
+    if (cachedManifestRes && cachedManifestRes.ok) {
+      try {
+        const parsed: unknown = await cachedManifestRes.clone().json();
+        if (!isValidManifest(parsed)) {
+          await cacheStorage.delete(TRANSCRIBE_CACHE_NAME);
+        }
+      } catch {
+        await cacheStorage.delete(TRANSCRIBE_CACHE_NAME);
+      }
+    }
+  } catch {
+    // Non-fatal in restricted storage environments
+  }
+}
+
+export async function readCachedManifest(
+  cacheStorage: CacheStorage | null = getCacheStorage(),
+  baseUrl = getTranscribeModelsBaseUrl(),
+): Promise<TranscribeModelManifest | null> {
+  if (!cacheStorage) return null;
+  try {
+    const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
+    const hit = await cache.match(getTranscribeManifestUrl(baseUrl), { ignoreVary: true });
+    if (!hit || !hit.ok) return null;
+    const parsed: unknown = await hit.clone().json();
+    return isValidManifest(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Zero-network cache inspection for a specific `(route, backendTier)` pair.
+ * Returns whether every required R2 asset + local ORT glue is cached and the exact
+ * uncached byte total (for dynamic honest rounded-MB copy before downloads begin).
+ */
+export async function inspectRouteCacheState(options: {
+  route: TranscriptionRoute;
+  tier: InferenceBackendTier;
+  extraRuntimeUrls?: readonly string[];
+  baseUrl?: string;
+  cacheStorage?: CacheStorage | null;
+}): Promise<{
+  allCached: boolean;
+  missingAssetIds: ModelAssetId[];
+  missingLocalUrls: string[];
+  missingBytes: number;
+  manifest: TranscribeModelManifest | null;
+}> {
+  const { route, tier, extraRuntimeUrls = [] } = options;
+  const baseUrl = options.baseUrl ?? getTranscribeModelsBaseUrl();
+  const cacheStorage = options.cacheStorage !== undefined ? options.cacheStorage : getCacheStorage();
+
+  const requiredIds = getRequiredModelAssetIds(route, tier);
+  const requiredLocalUrls = [
+    ...getRequiredLocalOrtGlueUrls(tier),
+    ...normalizeLocalRuntimeUrls(extraRuntimeUrls),
+  ];
+
+  const fallbackTotalBytes = requiredIds.reduce(
+    (sum, id) => sum + (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0),
+    0,
+  );
+
+  if (!cacheStorage) {
+    return {
+      allCached: false,
+      missingAssetIds: requiredIds,
+      missingLocalUrls: requiredLocalUrls,
+      missingBytes: fallbackTotalBytes,
+      manifest: null,
+    };
+  }
+
+  try {
+    const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
+    const manifest = await readCachedManifest(cacheStorage, baseUrl);
+
+    const missingLocalUrls: string[] = [];
+    for (const localUrl of requiredLocalUrls) {
+      const hit = await cache.match(localUrl, { ignoreVary: true });
+      if (!hit || !hit.ok) {
+        missingLocalUrls.push(localUrl);
+      }
+    }
+
+    if (!manifest) {
+      return {
+        allCached: false,
+        missingAssetIds: requiredIds,
+        missingLocalUrls,
+        missingBytes: fallbackTotalBytes,
+        manifest: null,
+      };
+    }
+
+    const missingAssetIds: ModelAssetId[] = [];
+    let missingBytes = 0;
+    for (const id of requiredIds) {
+      const entry = manifest.files[id];
+      if (!entry) {
+        missingAssetIds.push(id);
+        missingBytes += FALLBACK_ASSET_SIZES_BYTES[id] ?? 0;
+        continue;
+      }
+      const remoteUrl = resolveRemoteAssetUrl(manifest, id, baseUrl);
+      const hit = await cache.match(remoteUrl, { ignoreVary: true });
+      if (!hit || !hit.ok) {
+        missingAssetIds.push(id);
+        missingBytes += entry.sizeBytes > 0 ? entry.sizeBytes : (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0);
+      }
+    }
+
+    return {
+      allCached: missingAssetIds.length === 0 && missingLocalUrls.length === 0,
+      missingAssetIds,
+      missingLocalUrls,
+      missingBytes,
+      manifest,
+    };
+  } catch {
+    return {
+      allCached: false,
+      missingAssetIds: requiredIds,
+      missingLocalUrls: requiredLocalUrls,
+      missingBytes: fallbackTotalBytes,
+      manifest: null,
+    };
+  }
+}
+
+export async function checkStorageQuotaForDownload(
+  requiredBytes: number,
+  estimateFn?: () => Promise<StorageEstimate>,
+): Promise<void> {
+  if (!Number.isFinite(requiredBytes) || requiredBytes <= 0) return;
+  const estimator =
+    estimateFn ??
+    (typeof navigator !== 'undefined' &&
+    navigator.storage &&
+    typeof navigator.storage.estimate === 'function'
+      ? () => navigator.storage.estimate()
+      : null);
+
+  if (!estimator) return;
+
+  let estimate: StorageEstimate;
+  try {
+    estimate = await estimator();
+  } catch {
+    // Ignore storage estimate permission quirks; allow download to attempt
+    return;
+  }
+
+  const quota = estimate.quota;
+  const usage = estimate.usage ?? 0;
+  if (typeof quota !== 'number' || !Number.isFinite(quota) || quota <= 0) {
+    return;
+  }
+  const available = Math.max(0, quota - (Number.isFinite(usage) ? usage : 0));
+  if (available < requiredBytes + STORAGE_QUOTA_HEADROOM_BYTES) {
+    throw new TranscribeStorageSpaceError(requiredBytes);
+  }
+}
+
+async function fetchBufferWithProgress(
   url: string,
-  signal: AbortSignal | undefined,
-  onChunk: (deltaBytes: number, totalHint?: number) => void,
-): Promise<Response> {
-  const res = await fetch(url, { signal, cache: 'default' });
+  options: {
+    cors: boolean;
+    signal?: AbortSignal;
+    onChunk: (deltaBytes: number) => void;
+    fetchImpl?: typeof fetch;
+  },
+): Promise<{ buffer: ArrayBuffer; contentType: string }> {
+  const fetcher = options.fetchImpl ?? fetch;
+  const res = await fetcher(url, {
+    mode: options.cors ? 'cors' : 'same-origin',
+    credentials: 'omit',
+    signal: options.signal,
+    cache: 'default',
+  });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} while fetching ${url}`);
   }
 
-  const contentLengthHeader = res.headers.get('content-length');
-  const parsedLen = contentLengthHeader ? Number(contentLengthHeader) : 0;
-  const totalHint = Number.isFinite(parsedLen) && parsedLen > 0 ? parsedLen : undefined;
+  const contentType = res.headers.get('content-type') || getContentTypeForUrl(url);
 
   if (!res.body || typeof res.body.getReader !== 'function') {
-    const buf = await res.arrayBuffer();
-    onChunk(buf.byteLength, totalHint ?? buf.byteLength);
-    return new Response(buf, {
-      status: 200,
-      headers: {
-        'Content-Type': res.headers.get('content-type') || getContentTypeForUrl(url),
-        'Content-Length': String(buf.byteLength),
-      },
-    });
+    const buffer = await res.arrayBuffer();
+    options.onChunk(buffer.byteLength);
+    return { buffer, contentType };
   }
 
   const reader = res.body.getReader();
@@ -209,7 +531,7 @@ async function fetchWithProgress(
   let received = 0;
 
   while (true) {
-    if (signal?.aborted) {
+    if (options.signal?.aborted) {
       try {
         await reader.cancel();
       } catch {
@@ -222,7 +544,7 @@ async function fetchWithProgress(
     if (value && value.byteLength > 0) {
       chunks.push(value);
       received += value.byteLength;
-      onChunk(value.byteLength, totalHint);
+      options.onChunk(value.byteLength);
     }
   }
 
@@ -233,120 +555,235 @@ async function fetchWithProgress(
     offset += chunk.byteLength;
   }
 
-  return new Response(merged.buffer, {
-    status: 200,
-    headers: {
-      'Content-Type': res.headers.get('content-type') || getContentTypeForUrl(url),
-      'Content-Length': String(received),
-    },
-  });
+  return { buffer: merged.buffer, contentType };
 }
 
 /**
- * Ensures all required transcription assets for the active device tier are stored
- * in `whipleash-transcribe-v1`.
- * - If already cached -> returns `{ downloaded: false }` immediately (0 network calls, works offline).
- * - If uncached & offline -> throws `TranscribeOfflineError` with the approved musician copy.
- * - If uncached & online -> streams assets with progress & AbortSignal and stores in CacheStorage.
+ * Ensures every R2 model/WASM asset and same-origin ORT glue script required for this
+ * `(route, tier)` run is verified via SHA-256 and stored in `whipleash-transcribe-v2`.
  */
 export async function ensureTranscribeAssetsCached(options: {
+  route: TranscriptionRoute;
   tier: InferenceBackendTier;
   extraRuntimeUrls?: readonly string[];
+  baseUrl?: string;
   signal?: AbortSignal;
   onProgress?: (progress: CacheDownloadProgress) => void;
   cacheStorage?: CacheStorage | null;
-}): Promise<{ downloaded: boolean }> {
-  const { tier, extraRuntimeUrls = [], signal, onProgress } = options;
+  fetchImpl?: typeof fetch;
+  estimateStorage?: () => Promise<StorageEstimate>;
+}): Promise<{ downloaded: boolean; manifest: TranscribeModelManifest }> {
+  const { route, tier, extraRuntimeUrls = [], signal, onProgress, fetchImpl, estimateStorage } =
+    options;
+  const baseUrl = options.baseUrl ?? getTranscribeModelsBaseUrl();
   const cacheStorage = options.cacheStorage !== undefined ? options.cacheStorage : getCacheStorage();
+  const fetcher = fetchImpl ?? fetch;
 
   if (signal?.aborted) {
     throw createAbortError();
   }
 
-  await evictStaleTranscribeCaches(cacheStorage);
+  await evictStaleTranscribeCaches(cacheStorage, baseUrl);
 
-  const alreadyCached = await areTranscribeAssetsCached(tier, extraRuntimeUrls, cacheStorage);
-  if (alreadyCached) {
-    return { downloaded: false };
+  const initial = await inspectRouteCacheState({
+    route,
+    tier,
+    extraRuntimeUrls,
+    baseUrl,
+    cacheStorage,
+  });
+
+  if (initial.allCached && initial.manifest) {
+    return { downloaded: false, manifest: initial.manifest };
   }
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    throw new TranscribeOfflineError(getTranscribeOfflineMessage(tier));
+    throw new TranscribeOfflineError(
+      getTranscribeOfflineMessage({
+        instrument: route.instrument,
+        missingBytes: initial.missingBytes,
+      }),
+      initial.missingBytes,
+    );
   }
 
-  const requiredUrls = getRequiredAssetUrlsForTier(tier, extraRuntimeUrls);
   const cache = cacheStorage ? await cacheStorage.open(TRANSCRIBE_CACHE_NAME) : null;
+  const manifestUrl = getTranscribeManifestUrl(baseUrl);
 
-  // Determine which URLs are still missing
-  const missingUrls: string[] = [];
-  if (cache) {
-    for (const url of requiredUrls) {
-      const hit = await cache.match(url);
-      if (!hit || !hit.ok) {
-        missingUrls.push(url);
-      }
-    }
+  let manifest: TranscribeModelManifest;
+  let fetchedFreshManifest = false;
+
+  if (initial.manifest) {
+    manifest = initial.manifest;
   } else {
-    missingUrls.push(...requiredUrls);
+    let manifestRes: Response;
+    try {
+      manifestRes = await fetcher(manifestUrl, {
+        mode: 'cors',
+        credentials: 'omit',
+        signal,
+        cache: 'default',
+      });
+    } catch (err) {
+      if (isAbortError(err)) throw err;
+      throw new TranscribeOfflineError(
+        getTranscribeOfflineMessage({
+          instrument: route.instrument,
+          missingBytes: initial.missingBytes,
+        }),
+        initial.missingBytes,
+      );
+    }
+
+    if (!manifestRes.ok) {
+      throw new TranscribeOfflineError(
+        getTranscribeOfflineMessage({
+          instrument: route.instrument,
+          missingBytes: initial.missingBytes,
+        }),
+        initial.missingBytes,
+      );
+    }
+
+    const parsed: unknown = await manifestRes.json();
+    if (!isValidManifest(parsed)) {
+      throw new TranscribeIntegrityError('Invalid transcription model manifest.');
+    }
+    manifest = parsed;
+    fetchedFreshManifest = true;
   }
 
-  if (missingUrls.length === 0) {
-    return { downloaded: false };
+  // Re-evaluate exact missing R2 assets and exact byte total from the verified manifest
+  const requiredIds = getRequiredModelAssetIds(route, tier);
+  const missingR2Ids: ModelAssetId[] = [];
+  let missingBytes = 0;
+
+  for (const id of requiredIds) {
+    const entry = manifest.files[id];
+    if (!entry) {
+      throw new TranscribeIntegrityError(`Model manifest is missing "${id}".`);
+    }
+    const remoteUrl = resolveRemoteAssetUrl(manifest, id, baseUrl);
+    const hit = cache ? await cache.match(remoteUrl, { ignoreVary: true }) : undefined;
+    if (!hit || !hit.ok) {
+      missingR2Ids.push(id);
+      missingBytes += entry.sizeBytes > 0 ? entry.sizeBytes : (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0);
+    }
   }
 
-  // Fetch manifest first (if missing) so we know accurate byte sizes for progress
-  const expectedSizes = new Map<string, number>();
-  let totalExpectedBytes = 0;
+  // Pre-check available browser storage quota before downloading large weights
+  await checkStorageQuotaForDownload(missingBytes, estimateStorage);
+
+  const totalExpectedBytes = Math.max(missingBytes, initial.missingLocalUrls.length * 60_000, 1);
+  let loadedBytes = 0;
+
+  onProgress?.({
+    loadedBytes: 0,
+    totalBytes: totalExpectedBytes,
+    percent: 0,
+    missingBytes,
+  });
 
   try {
-    let manifestData: TranscribeModelManifest | null = null;
-    if (missingUrls.includes(TRANSCRIBE_MANIFEST_URL)) {
-      const manifestRes = await fetch(TRANSCRIBE_MANIFEST_URL, { signal, cache: 'default' });
-      if (!manifestRes.ok) {
-        throw new Error(`Manifest HTTP ${manifestRes.status}`);
-      }
-      manifestData = (await manifestRes.clone().json()) as TranscribeModelManifest;
-      if (cache) {
-        await cache.put(TRANSCRIBE_MANIFEST_URL, manifestRes);
-      }
-    } else if (cache) {
-      const hit = await cache.match(TRANSCRIBE_MANIFEST_URL);
-      if (hit) {
-        manifestData = (await hit.clone().json()) as TranscribeModelManifest;
-      }
-    }
-
-    if (manifestData && Array.isArray(manifestData.files)) {
-      for (const f of manifestData.files) {
-        expectedSizes.set(`${TRANSCRIBE_MODELS_BASE}/${f.path}`, f.sizeBytes);
-      }
-    }
-
-    const urlsToFetch = missingUrls.filter((u) => u !== TRANSCRIBE_MANIFEST_URL);
-    for (const u of urlsToFetch) {
-      totalExpectedBytes += expectedSizes.get(u) ?? 250_000;
-    }
-
-    let loadedBytes = 0;
-    onProgress?.({ loadedBytes: 0, totalBytes: totalExpectedBytes, percent: 0 });
-
-    for (const url of urlsToFetch) {
+    // 1. Download, SHA-256 verify, and cache every missing R2 weight / WASM / DSP asset
+    for (const id of missingR2Ids) {
       if (signal?.aborted) {
         throw createAbortError();
       }
-      const res = await fetchWithProgress(url, signal, (deltaBytes) => {
-        loadedBytes += deltaBytes;
-        const denom = Math.max(loadedBytes, totalExpectedBytes, 1);
-        const percent = Math.min(99, Math.round((loadedBytes / denom) * 100));
-        onProgress?.({ loadedBytes, totalBytes: denom, percent });
+      const entry = manifest.files[id]!;
+      const remoteUrl = resolveRemoteAssetUrl(manifest, id, baseUrl);
+
+      const { buffer, contentType } = await fetchBufferWithProgress(remoteUrl, {
+        cors: true,
+        signal,
+        fetchImpl: fetcher,
+        onChunk: (delta) => {
+          loadedBytes += delta;
+          const denom = Math.max(loadedBytes, totalExpectedBytes, 1);
+          const percent = Math.min(99, Math.round((loadedBytes / denom) * 100));
+          onProgress?.({ loadedBytes, totalBytes: denom, percent, missingBytes });
+        },
+      });
+
+      if (signal?.aborted) {
+        throw createAbortError();
+      }
+
+      const actualSha256 = await computeBufferSha256Hex(buffer);
+      if (actualSha256 !== entry.sha256.toLowerCase()) {
+        throw new TranscribeIntegrityError(
+          `SHA-256 verification failed for ${entry.path}: expected ${entry.sha256}, got ${actualSha256}.`,
+        );
+      }
+
+      if (cache) {
+        const cleanRes = new Response(buffer, {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'Content-Length': String(buffer.byteLength),
+            'X-Whipleash-Sha256': actualSha256,
+          },
+        });
+        try {
+          await cache.put(remoteUrl, cleanRes);
+        } catch {
+          throw new TranscribeStorageSpaceError(missingBytes);
+        }
+      }
+    }
+
+    // 2. Cache any missing same-origin ORT .mjs glue or lazy worker chunks
+    for (const localUrl of initial.missingLocalUrls) {
+      if (signal?.aborted) {
+        throw createAbortError();
+      }
+      const { buffer, contentType } = await fetchBufferWithProgress(localUrl, {
+        cors: false,
+        signal,
+        fetchImpl: fetcher,
+        onChunk: (delta) => {
+          loadedBytes += delta;
+          const denom = Math.max(loadedBytes, totalExpectedBytes, 1);
+          const percent = Math.min(99, Math.round((loadedBytes / denom) * 100));
+          onProgress?.({ loadedBytes, totalBytes: denom, percent, missingBytes });
+        },
       });
 
       if (cache) {
+        const cleanRes = new Response(buffer, {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'Content-Length': String(buffer.byteLength),
+            'Cross-Origin-Embedder-Policy': 'require-corp',
+            'Cross-Origin-Resource-Policy': 'same-origin',
+          },
+        });
         try {
-          await cache.put(url, res);
+          await cache.put(localUrl, cleanRes);
         } catch {
-          // Non-fatal if cache storage quota is tight
+          // Non-fatal for tiny JS glue files
         }
+      }
+    }
+
+    // 3. Persist manifest.json into Cache Storage only after all required weights succeeded
+    if (cache && fetchedFreshManifest) {
+      const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
+      try {
+        await cache.put(
+          manifestUrl,
+          new Response(manifestBytes, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Content-Length': String(manifestBytes.byteLength),
+            },
+          }),
+        );
+      } catch {
+        // Non-fatal
       }
     }
 
@@ -354,23 +791,31 @@ export async function ensureTranscribeAssetsCached(options: {
       loadedBytes: Math.max(loadedBytes, totalExpectedBytes),
       totalBytes: Math.max(loadedBytes, totalExpectedBytes),
       percent: 100,
+      missingBytes,
     });
-    return { downloaded: true };
+
+    return { downloaded: missingR2Ids.length > 0 || initial.missingLocalUrls.length > 0, manifest };
   } catch (err) {
-    if (isAbortError(err)) {
+    if (
+      isAbortError(err) ||
+      err instanceof TranscribeStorageSpaceError ||
+      err instanceof TranscribeIntegrityError
+    ) {
       throw err;
     }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      throw new TranscribeOfflineError(getTranscribeOfflineMessage(tier));
-    }
-    // Network fetch failure while trying to populate cache -> surface offline download note
-    throw new TranscribeOfflineError(getTranscribeOfflineMessage(tier));
+    throw new TranscribeOfflineError(
+      getTranscribeOfflineMessage({
+        instrument: route.instrument,
+        missingBytes,
+      }),
+      missingBytes,
+    );
   }
 }
 
 /**
- * Reads a cached binary asset from `whipleash-transcribe-v1` (falling back to network if uncached).
- * Works cleanly inside both Main Thread and Dedicated Web Workers.
+ * Reads a cached binary asset from `whipleash-transcribe-v2` (falling back to CORS fetch if uncached).
+ * Works identically inside both Main Thread and Dedicated Web Workers under `COEP: require-corp`.
  */
 export async function loadCachedTranscribeBinary(
   url: string,
@@ -379,7 +824,7 @@ export async function loadCachedTranscribeBinary(
   if (cacheStorage) {
     try {
       const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
-      const hit = await cache.match(url);
+      const hit = await cache.match(url, { ignoreVary: true });
       if (hit && hit.ok) {
         const buf = await hit.arrayBuffer();
         if (buf.byteLength > 0) return buf;
@@ -389,9 +834,86 @@ export async function loadCachedTranscribeBinary(
     }
   }
 
-  const res = await fetch(url, { cache: 'default' });
+  const isRemote = /^https?:\/\//i.test(url);
+  const res = await fetch(url, {
+    mode: isRemote ? 'cors' : 'same-origin',
+    credentials: 'omit',
+    cache: 'default',
+  });
   if (!res.ok) {
     throw new Error(`Failed to load transcription asset ${url} (HTTP ${res.status})`);
   }
   return res.arrayBuffer();
+}
+
+export async function loadCachedTranscribeJson<T>(
+  url: string,
+  cacheStorage: CacheStorage | null = getCacheStorage(),
+): Promise<T> {
+  const buf = await loadCachedTranscribeBinary(url, cacheStorage);
+  const text = new TextDecoder('utf-8').decode(buf);
+  return JSON.parse(text) as T;
+}
+
+/**
+ * Summarizes cached audio model storage usage inside `whipleash-transcribe-v2`
+ * (zero Dexie access, zero network calls) for the `?` modal's storage row.
+ */
+export async function getCachedModelsStorageStats(
+  cacheStorage: CacheStorage | null = getCacheStorage(),
+): Promise<CachedModelsStorageStats> {
+  if (!cacheStorage) return { totalBytes: 0, fileCount: 0 };
+
+  try {
+    const hasBucket = await cacheStorage.has(TRANSCRIBE_CACHE_NAME);
+    if (!hasBucket) return { totalBytes: 0, fileCount: 0 };
+
+    const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
+    const keys = await cache.keys();
+    let totalBytes = 0;
+    let fileCount = 0;
+
+    for (const req of keys) {
+      const res = await cache.match(req, { ignoreVary: true });
+      if (!res || !res.ok) continue;
+      fileCount += 1;
+      const cl = Number(res.headers.get('content-length') || 0);
+      if (Number.isFinite(cl) && cl > 0) {
+        totalBytes += cl;
+      } else {
+        try {
+          const blob = await res.clone().blob();
+          totalBytes += blob.size;
+        } catch {
+          // Ignore unreadable entry
+        }
+      }
+    }
+
+    return { totalBytes, fileCount };
+  } catch {
+    return { totalBytes: 0, fileCount: 0 };
+  }
+}
+
+/**
+ * Deletes all downloaded Audio-to-Tab model caches (`whipleash-transcribe-v2` and any legacy `v*`).
+ */
+export async function clearDownloadedModelsCache(
+  cacheStorage: CacheStorage | null = getCacheStorage(),
+): Promise<boolean> {
+  if (!cacheStorage) return false;
+  let cleared = false;
+  try {
+    const names = await cacheStorage.keys();
+    for (const name of names) {
+      if (name.startsWith(TRANSCRIBE_CACHE_PREFIX)) {
+        const ok = await cacheStorage.delete(name);
+        if (ok) cleared = true;
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return cleared;
 }

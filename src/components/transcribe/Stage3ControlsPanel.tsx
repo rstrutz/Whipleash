@@ -22,7 +22,9 @@ import {
   applyInstrumentChange,
   applyLetNotesRingToggle,
   applyMeterChange,
+  applyRestoreDetectedFingerings,
   applySensitivitySlider,
+  applyShowChordsToggle,
   applyTempoDriftToggle,
   applyTempoHalfOrDouble,
   applyTimingGridChange,
@@ -57,9 +59,10 @@ interface Stage3ControlsPanelProps {
   settings: MusicalTranscribeSettings;
   draft: DraftTabDocument;
   detectedBpm: number | null;
+  hasDetectedFingerings?: boolean;
   onChangeSettings: (
     next: MusicalTranscribeSettings,
-    options?: { persistPrefs?: boolean },
+    options?: { persistPrefs?: boolean; nonDestructive?: boolean },
   ) => void;
 }
 
@@ -75,6 +78,7 @@ export function Stage3ControlsPanel({
   settings,
   draft,
   detectedBpm,
+  hasDetectedFingerings = false,
   onChangeSettings,
 }: Stage3ControlsPanelProps) {
   const [fineTuneOpen, setFineTuneOpen] = useState(false);
@@ -299,14 +303,38 @@ export function Stage3ControlsPanel({
 
       {/* Hand Position */}
       <div className="px-3.5 py-2.5">
-        <div className="mb-1.5 text-xs font-medium text-ink-secondary">Hand position</div>
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-ink-secondary">Hand position</span>
+          {settings.useDetectedFingerings && hasDetectedFingerings ? (
+            <span
+              data-testid="control-hand-matched-label"
+              className="text-[11px] text-ink-muted"
+            >
+              Matched
+            </span>
+          ) : (
+            hasDetectedFingerings &&
+            settings.instrument === 'guitar-6' &&
+            settings.tuningId === 'guitar-standard' &&
+            settings.capo === 0 && (
+              <button
+                type="button"
+                data-testid="control-hand-reset"
+                onClick={() => onChangeSettings(applyRestoreDetectedFingerings(settings))}
+                className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-1.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[24px] md:min-w-0"
+              >
+                Reset
+              </button>
+            )
+          )}
+        </div>
         <div
           role="radiogroup"
           aria-label="Hand position"
           className="grid grid-cols-4 rounded-lg border border-border-subtle bg-canvas p-0.5"
         >
           {HAND_POSITIONS.map((pos) => {
-            const active = settings.handPosition === pos.id;
+            const active = !settings.useDetectedFingerings && settings.handPosition === pos.id;
             return (
               <button
                 key={pos.id}
@@ -392,6 +420,44 @@ export function Stage3ControlsPanel({
             );
           })}
         </div>
+      </div>
+
+      {/* Show Chords Toggle (0 worker re-runs, non-destructive to note cleanup) */}
+      <div className="px-3.5 py-2">
+        <label className="flex min-h-[44px] w-full cursor-pointer select-none items-center justify-between gap-3 md:min-h-[32px]">
+          <span className="text-xs font-medium text-ink-secondary">Show chords</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.showChords !== false}
+            aria-label="Show chords"
+            data-testid="control-show-chords-toggle"
+            onClick={() =>
+              onChangeSettings(applyShowChordsToggle(settings, !(settings.showChords !== false)), {
+                persistPrefs: true,
+                nonDestructive: true,
+              })
+            }
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+          >
+            <span
+              aria-hidden="true"
+              className={`relative inline-flex h-6 w-11 items-center rounded-full border transition-colors ${
+                settings.showChords !== false
+                  ? 'border-border-strong bg-ink-primary'
+                  : 'border-border-subtle bg-canvas'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                  settings.showChords !== false
+                    ? 'translate-x-5 bg-canvas'
+                    : 'translate-x-1 bg-ink-secondary'
+                }`}
+              />
+            </span>
+          </button>
+        </label>
       </div>
 
       {/* Collapsible Fine-Tune Timing Sub-Drawer */}

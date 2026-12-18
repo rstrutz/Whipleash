@@ -12,7 +12,7 @@ const REQUIRED_RUNTIME_CACHES = [
   'whipleash-pdf-worker-v1',
   'whipleash-alphatab-engine-v1',
   'whipleash-soundfont-v1',
-  'whipleash-transcribe-v1',
+  'whipleash-transcribe-v2',
 ];
 
 const MAX_DEMO_ASSETS_BYTES = 250 * 1024; // 250 KB
@@ -338,18 +338,45 @@ function verifyPublicAssetsAndEdgeConfig(errors) {
     }
   }
 
-  // 6. Self-hosted Audio-to-Tab model & ORT runtime hygiene (< 25 MiB Cloudflare Pages limit)
+  // 6. Audio-to-Tab ORT JS glue & R2 weight hygiene (ZERO .onnx/.wasm in public/ or dist/, < 25 MiB Cloudflare Pages limit)
+  const publicAllFiles = walkFiles(PUBLIC_DIR);
+  for (const file of publicAllFiles) {
+    const rel = path.relative(PUBLIC_DIR, file).replace(/\\/g, '/');
+    if (rel.toLowerCase().endsWith('.onnx')) {
+      errors.push(`public/${rel}: .onnx model weights are strictly forbidden in public/ (must live on Cloudflare R2).`);
+    }
+    const stat = fs.statSync(file);
+    if (stat.size >= MAX_CLOUDFLARE_STATIC_FILE_BYTES) {
+      errors.push(
+        `public/${rel} (${stat.size} bytes) exceeds Cloudflare Pages 25 MiB per-file limit.`,
+      );
+    }
+  }
+
+  const distAllFiles = walkFiles(DIST_DIR);
+  for (const file of distAllFiles) {
+    const rel = path.relative(DIST_DIR, file).replace(/\\/g, '/');
+    if (rel.toLowerCase().endsWith('.onnx')) {
+      errors.push(`dist/${rel}: .onnx model weights are strictly forbidden in dist/ (must live on Cloudflare R2).`);
+    }
+    const stat = fs.statSync(file);
+    if (stat.size >= MAX_CLOUDFLARE_STATIC_FILE_BYTES) {
+      errors.push(
+        `dist/${rel} (${stat.size} bytes) exceeds Cloudflare Pages 25 MiB per-file limit.`,
+      );
+    }
+  }
+
   const transcribeDir = path.join(PUBLIC_DIR, 'transcribe-models');
   const transcribeFiles = walkFiles(transcribeDir);
   if (transcribeFiles.length === 0) {
-    errors.push('Missing public/transcribe-models/* assets (run npm run sync:transcribe).');
+    errors.push('Missing public/transcribe-models/ort/* JS glue assets (run npm run sync:transcribe).');
   } else {
     const requiredRelative = [
-      'manifest.json',
-      'basic-pitch-nmp.onnx',
-      'beat-this-small0-int8.onnx',
       path.join('ort', 'ort.wasm.min.mjs'),
-      path.join('ort', 'ort-wasm-simd-threaded.wasm'),
+      path.join('ort', 'ort-wasm-simd-threaded.mjs'),
+      path.join('ort', 'ort.webgpu.min.mjs'),
+      path.join('ort', 'ort-wasm-simd-threaded.jsep.mjs'),
     ];
     for (const rel of requiredRelative) {
       if (!fs.existsSync(path.join(transcribeDir, rel))) {
@@ -357,12 +384,9 @@ function verifyPublicAssetsAndEdgeConfig(errors) {
       }
     }
     for (const file of transcribeFiles) {
-      const stat = fs.statSync(file);
-      if (stat.size >= MAX_CLOUDFLARE_STATIC_FILE_BYTES) {
-        const rel = path.relative(PUBLIC_DIR, file).replace(/\\/g, '/');
-        errors.push(
-          `public/${rel} (${stat.size} bytes) exceeds Cloudflare Pages 25 MiB per-file limit.`,
-        );
+      const rel = path.relative(PUBLIC_DIR, file).replace(/\\/g, '/');
+      if (rel.toLowerCase().endsWith('.wasm')) {
+        errors.push(`public/${rel}: ORT .wasm binaries must be hosted on Cloudflare R2 (not bundled in public/).`);
       }
     }
   }

@@ -16,6 +16,7 @@
   "scripts": {
     "sync:alphatab": "node scripts/sync-alphatab-assets.mjs",
     "sync:transcribe": "node scripts/sync-transcribe-assets.mjs",
+    "r2:upload-models": "node scripts/upload-r2-models.mjs",
     "generate:icons": "node scripts/generate-icons.mjs",
     "generate:demo-assets": "node scripts/generate-demo-assets.mjs",
     "postinstall": "node scripts/sync-alphatab-assets.mjs && node scripts/sync-transcribe-assets.mjs",
@@ -42,7 +43,7 @@
     "dexie-react-hooks": "^4.4.0",
     "jszip": "^3.10.2",
     "lucide-react": "^1.83.0",
-    "onnxruntime-web": "1.22.0",
+    "onnxruntime-web": "1.31.1",
     "pdfjs-dist": "6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

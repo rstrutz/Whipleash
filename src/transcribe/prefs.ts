@@ -9,6 +9,7 @@ import {
 export const AUDIO_TO_TAB_PREFS_KEY = 'whipleash:audioToTabPrefs';
 
 export type TimingGrid = '1/8' | '1/16' | 'triplets';
+export type GuitarToneMode = 'clean' | 'distorted';
 
 export interface AudioToTabPrefs {
   instrument: TranscribeInstrument;
@@ -17,6 +18,10 @@ export interface AudioToTabPrefs {
   timingGrid: TimingGrid;
   /** Default `false` = Clean Legato overlap trimming; `true` = preserve overlapping sustain ties. */
   letNotesRing: boolean;
+  /** Default `'clean'` = clean/acoustic guitar routing; `'distorted'` routes to distorted guitar model. */
+  guitarTone: GuitarToneMode;
+  /** Default `true` = show detected chord names above bars in Tab and Text views. */
+  showChords: boolean;
 }
 
 export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.freeze({
@@ -24,10 +29,13 @@ export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.free
   tuningId: 'guitar-standard',
   timingGrid: '1/16',
   letNotesRing: false,
+  guitarTone: 'clean',
+  showChords: true,
 });
 
 const VALID_INSTRUMENTS = new Set<TranscribeInstrument>(['guitar-6', 'bass-4']);
 const VALID_TIMING_GRIDS = new Set<TimingGrid>(['1/8', '1/16', 'triplets']);
+const VALID_GUITAR_TONES = new Set<GuitarToneMode>(['clean', 'distorted']);
 
 /**
  * Defensively validates any parsed JSON value into a strict, bounded `AudioToTabPrefs` shape.
@@ -54,6 +62,14 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
 
   const letNotesRing = record.letNotesRing === true;
 
+  const guitarTone: GuitarToneMode =
+    typeof record.guitarTone === 'string' &&
+    VALID_GUITAR_TONES.has(record.guitarTone as GuitarToneMode)
+      ? (record.guitarTone as GuitarToneMode)
+      : DEFAULT_AUDIO_TO_TAB_PREFS.guitarTone;
+
+  const showChords = typeof record.showChords === 'boolean' ? record.showChords : true;
+
   const rawTuningId = typeof record.tuningId === 'string' ? record.tuningId.trim() : '';
 
   if (rawTuningId === 'custom') {
@@ -68,6 +84,8 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
         customTuning: normalizedCustom,
         timingGrid,
         letNotesRing,
+        guitarTone,
+        showChords,
       };
     }
     return {
@@ -75,6 +93,8 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
       tuningId: getDefaultTuningIdForInstrument(instrument),
       timingGrid,
       letNotesRing,
+      guitarTone,
+      showChords,
     };
   }
 
@@ -85,6 +105,8 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
       tuningId: preset.id,
       timingGrid,
       letNotesRing,
+      guitarTone,
+      showChords,
     };
   }
 
@@ -93,6 +115,8 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
     tuningId: getDefaultTuningIdForInstrument(instrument),
     timingGrid,
     letNotesRing,
+    guitarTone,
+    showChords,
   };
 }
 

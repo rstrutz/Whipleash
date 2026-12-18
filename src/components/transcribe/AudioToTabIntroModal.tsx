@@ -1,3 +1,9 @@
+import { useEffect, useState } from 'react';
+import { formatRoundedDownloadMb } from '../../transcribe/messages';
+import {
+  clearDownloadedModelsCache,
+  getCachedModelsStorageStats,
+} from '../../transcribe/modelCache';
 import { Modal } from '../ui/Modal';
 
 const FEEDBACK_MAILTO_HREF =
@@ -25,14 +31,48 @@ const INTRO_BULLETS = [
 interface AudioToTabIntroModalProps {
   open: boolean;
   onClose: () => void;
+  onClearedModels?: () => void;
 }
 
 /**
- * First-visit Intro Modal for Audio to Tab:
+ * First-visit Intro Modal for Audio to Tab (reopenable anytime via ?):
  * - Uses shared accessible <Modal> (Layer 1 Esc stack, focuses panelRef on mount)
  * - Exact plain-musician guidance with hairline studio rack rows
+ * - Quiet downloaded-models cache control (only queries Cache Storage when open)
  */
-export function AudioToTabIntroModal({ open, onClose }: AudioToTabIntroModalProps) {
+export function AudioToTabIntroModal({
+  open,
+  onClose,
+  onClearedModels,
+}: AudioToTabIntroModalProps) {
+  const [cachedBytes, setCachedBytes] = useState(0);
+  const [clearing, setClearing] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void getCachedModelsStorageStats().then((stats) => {
+      if (!cancelled) {
+        setCachedBytes(stats.totalBytes);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const handleClearModels = async () => {
+    if (clearing) return;
+    setClearing(true);
+    try {
+      await clearDownloadedModelsCache();
+      setCachedBytes(0);
+      onClearedModels?.();
+    } finally {
+      setClearing(false);
+    }
+  };
+
   return (
     <Modal
       open={open}
@@ -67,17 +107,43 @@ export function AudioToTabIntroModal({ open, onClose }: AudioToTabIntroModalProp
         </div>
       }
     >
-      <ul
-        data-testid="audio-to-tab-intro-bullets"
-        className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-canvas"
-      >
-        {INTRO_BULLETS.map((item) => (
-          <li key={item.lead} className="px-3.5 py-3 text-xs leading-relaxed text-ink-secondary">
-            <strong className="font-semibold text-ink-primary">{item.lead}</strong>{' '}
-            <span>{item.body}</span>
-          </li>
-        ))}
-      </ul>
+      <div className="space-y-3">
+        <ul
+          data-testid="audio-to-tab-intro-bullets"
+          className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-canvas"
+        >
+          {INTRO_BULLETS.map((item) => (
+            <li key={item.lead} className="px-3.5 py-3 text-xs leading-relaxed text-ink-secondary">
+              <strong className="font-semibold text-ink-primary">{item.lead}</strong>{' '}
+              <span>{item.body}</span>
+            </li>
+          ))}
+        </ul>
+
+        {cachedBytes > 0 && (
+          <div
+            data-testid="audio-to-tab-cached-models-row"
+            className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="text-xs text-ink-secondary tabular-nums">
+              <span className="font-medium text-ink-primary">Downloaded audio models</span>{' '}
+              <span data-testid="audio-to-tab-cached-models-size">
+                (about {formatRoundedDownloadMb(cachedBytes)} MB)
+              </span>
+            </div>
+
+            <button
+              type="button"
+              data-testid="audio-to-tab-clear-models-btn"
+              disabled={clearing}
+              onClick={() => void handleClearModels()}
+              className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[32px]"
+            >
+              {clearing ? 'Clearing...' : 'Clear downloaded models'}
+            </button>
+          </div>
+        )}
+      </div>
     </Modal>
   );
 }

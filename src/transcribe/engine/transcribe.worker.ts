@@ -1,50 +1,70 @@
 import {
-  BASIC_PITCH_MODEL_URL,
-  BEAT_THIS_MODEL_URL,
-  ORT_WASM_BIN_URL,
   ORT_WASM_GLUE_URL,
   ORT_WASM_MJS_URL,
-  ORT_WEBGPU_BIN_URL,
   ORT_WEBGPU_GLUE_URL,
   ORT_WEBGPU_MJS_URL,
   loadCachedTranscribeBinary,
+  loadCachedTranscribeJson,
+  resolveRemoteAssetUrl,
   type InferenceBackendTier,
+  type ModelAssetId,
+  type ModelSizeTier,
+  type TranscribeModelManifest,
+  type TranscriptionRoute,
 } from '../modelCache';
 import {
-  BASIC_PITCH_ANNOTATIONS_FPS,
-  BASIC_PITCH_FRAMES_PER_WINDOW,
-  BASIC_PITCH_HOP_SAMPLES,
-  BASIC_PITCH_NUM_CONTOURS,
-  BASIC_PITCH_NUM_NOTES,
-  BASIC_PITCH_OVERLAP_FRAMES,
-  BASIC_PITCH_OVERLAP_SAMPLES,
-  BASIC_PITCH_WINDOW_SAMPLES,
-  BEAT_THIS_BORDER_FRAMES,
-  BEAT_THIS_CHUNK_FRAMES,
-  BEAT_THIS_FPS,
-  BEAT_THIS_HOP_LENGTH,
-  BEAT_THIS_N_FFT,
-  BEAT_THIS_N_MELS,
-  BEAT_THIS_SAMPLE_RATE,
-  computeBeatThisLogMel,
-  decodeBasicPitchPosteriorgrams,
-  decodeBeatThisLogits,
-} from './dsp';
-import {
   clampTuningOffsetCents,
-  createStreamingPcmResampler,
   getPitchCalibrationRate,
+  resamplePcmForPitchCalibration,
   scaleNoteTimestampsByRate,
-  type StreamingPcmResampler,
 } from '../tuningCalibration';
 import {
+  BEAT_THIS_CHUNK_FRAMES,
+  BEAT_THIS_FPS,
+  BEAT_THIS_N_MELS,
+  BEAT_THIS_SAMPLE_RATE,
+  decodeBeatThisLogits,
+  padPcmForLogMelOnnx,
+  runBeatThisChunkedLogits,
+} from './dsp';
+import {
+  GUITAB_E24_ONSET_THRESHOLD,
+  GUITAB_E25_ONSET_THRESHOLD,
+  GUITAB_N_BINS,
+  GUITAB_WINDOW_FRAMES,
+  computeGuitabCqt,
+  decodeGuitabPosteriors,
+  predictGuitabWindows,
+  suggestChordsFromNotes,
+  type GuitabDspConstants,
+} from './guitabDsp';
+import {
+  DEFAULT_OKARINA_THRESHOLDS,
+  OKARINA_CHUNK,
+  OKARINA_HOP,
+  OKARINA_N_BINS,
+  OKARINA_WINDOW_SAMPLES,
+  OkarinaStreamingDecoder,
+  convertOkarinaNotesToCandidates,
+  fillOkarinaAudioWindow,
+  maskOkarinaCqtOutOfRange,
+  planOkarinaWindows,
+  resample22050To16000,
+  sliceOkarinaPartFrames,
+  type DecodedOkarinaFrameNote,
+  type OkarinaTargetPart,
+} from './okarinaDsp';
+import {
   resolveWorkerWasmThreadCount,
+  type RawChordSpan,
+  type RawNoteCandidate,
   type RawTranscriptionResult,
 } from './types';
 
 interface OrtTensorLike {
   data: Float32Array;
   dims: readonly number[];
+  getData?: () => Promise<Float32Array>;
   dispose?: () => void;
 }
 
@@ -83,6 +103,9 @@ export type WorkerRequestMessage =
       totalSamples: number;
       durationSec: number;
       tuningOffsetCents?: number;
+      route: TranscriptionRoute;
+      modelsBaseUrl: string;
+      manifest: TranscribeModelManifest;
     }
   | {
       type: 'pcm-chunk';
@@ -113,89 +136,89 @@ interface TranscribeWorkerScope {
 
 const ctx: TranscribeWorkerScope = self as unknown as TranscribeWorkerScope;
 
+// Cached runtime & reusable sessions across runs in the same worker
 let cachedOrt: OrtModuleLike | null = null;
 let cachedOrtTier: InferenceBackendTier | null = null;
-let cachedBasicPitchBytes: ArrayBuffer | null = null;
-let cachedBeatThisBytes: ArrayBuffer | null = null;
-let basicPitchSession: OrtSessionLike | null = null;
-let basicPitchProvider: InferenceBackendTier = 'wasm';
-let beatThisSession: OrtSessionLike | null = null;
+let cachedGuitabDsp: GuitabDspConstants | null = null;
+let logMelSession: OrtSessionLike | null = null;
+let beatSession: OrtSessionLike | null = null;
+let beatSessionModelId: ModelAssetId | null = null;
+let chordSession: OrtSessionLike | null = null;
 
-// Streaming per-run state (flat memory footprint across long selections)
+// Single active note-model family in RAM at once (evicts previous when switching Guitab <-> Okarina)
+let noteSessionKey: string | null = null;
+let noteSession: OrtSessionLike | null = null;
+let noteSessionBytes: ArrayBuffer | null = null;
+let noteSessionProvider: InferenceBackendTier = 'wasm';
+let cqt156Session: OrtSessionLike | null = null;
+let cqt156Bytes: ArrayBuffer | null = null;
+let cqt156Provider: InferenceBackendTier = 'wasm';
+
+// Per-run state
 let activeRunId = -1;
 let activeStartedAt = 0;
 let activeTotalSamples = 0;
 let activeDurationSec = 0;
-let activeProcessedSamples = 0;
 let activeBackendUsed: InferenceBackendTier = 'wasm';
 let activeTuningOffsetCents = 0;
-let activeCalibrationRate = 1;
-let bpResampler: StreamingPcmResampler | null = null;
-
-// Basic Pitch window carry-over & compact stitched posteriorgram chunks
-let bpPending = new Float32Array(0);
-let bpWindowIndex = 0;
-let bpNoteSegments: Float32Array[] = [];
-let bpOnsetSegments: Float32Array[] = [];
-let bpContourSegments: Float32Array[] = [];
-let bpTotalFrames = 0;
-
-// Beat This compact 128-bin mel segments + seamless STFT carry-over (zero chunk drift)
-let melSegments: Float32Array[] = [];
-let melFrameCounts: number[] = [];
-let melCarry = new Float32Array(0);
-let melBufferStartSample = 0;
-let melNextGlobalFrame = 0;
-let melReceivedSamples = 0;
-let melSeenFirstChunk = false;
+let activeRoute: TranscriptionRoute | null = null;
+let activeManifest: TranscribeModelManifest | null = null;
+let pcmChunks: Float32Array[] = [];
+let pcmTotalReceived = 0;
 
 function resetRunBuffers(): void {
-  bpPending = new Float32Array(0);
-  bpWindowIndex = 0;
-  bpNoteSegments = [];
-  bpOnsetSegments = [];
-  bpContourSegments = [];
-  bpTotalFrames = 0;
-  melSegments = [];
-  melFrameCounts = [];
-  melCarry = new Float32Array(0);
-  melBufferStartSample = 0;
-  melNextGlobalFrame = 0;
-  melReceivedSamples = 0;
-  melSeenFirstChunk = false;
-  activeProcessedSamples = 0;
-  bpResampler = null;
+  pcmChunks = [];
+  pcmTotalReceived = 0;
 }
 
-function toAbsoluteUrl(path: string): string {
-  return new URL(path, ctx.location.origin).href;
+function toAbsoluteLocalUrl(localPath: string): string {
+  return new URL(localPath, ctx.location.origin).href;
 }
 
-async function loadOrtModule(tier: InferenceBackendTier): Promise<OrtModuleLike> {
+function postProgress(percent: number): void {
+  ctx.postMessage({
+    type: 'progress',
+    runId: activeRunId,
+    percent: Math.max(0, Math.min(100, Math.round(percent))),
+  } satisfies WorkerResponseMessage);
+}
+
+async function readTensorFloat32(tensor: OrtTensorLike): Promise<Float32Array> {
+  if (typeof tensor.getData === 'function') {
+    const data = await tensor.getData();
+    return data instanceof Float32Array ? data : new Float32Array(data);
+  }
+  return tensor.data;
+}
+
+async function loadOrtModule(
+  tier: InferenceBackendTier,
+  modelTier: ModelSizeTier,
+  manifest: TranscribeModelManifest,
+  baseUrl: string,
+): Promise<OrtModuleLike> {
   if (cachedOrt && cachedOrtTier === tier) {
     return cachedOrt;
   }
 
-  const mjsUrl = toAbsoluteUrl(tier === 'webgpu' ? ORT_WEBGPU_MJS_URL : ORT_WASM_MJS_URL);
-  const glueUrl = toAbsoluteUrl(tier === 'webgpu' ? ORT_WEBGPU_GLUE_URL : ORT_WASM_GLUE_URL);
-  const wasmUrl = tier === 'webgpu' ? ORT_WEBGPU_BIN_URL : ORT_WASM_BIN_URL;
+  const mjsUrl = toAbsoluteLocalUrl(tier === 'webgpu' ? ORT_WEBGPU_MJS_URL : ORT_WASM_MJS_URL);
+  const glueUrl = toAbsoluteLocalUrl(tier === 'webgpu' ? ORT_WEBGPU_GLUE_URL : ORT_WASM_GLUE_URL);
+  const wasmAssetId: ModelAssetId = tier === 'webgpu' ? 'ort_webgpu_bin' : 'ort_wasm_bin';
+  const wasmRemoteUrl = resolveRemoteAssetUrl(manifest, wasmAssetId, baseUrl);
 
   const ortMod = (await import(/* @vite-ignore */ mjsUrl)) as OrtModuleLike;
-  const wasmBinary = await loadCachedTranscribeBinary(wasmUrl);
+  const wasmBinary = await loadCachedTranscribeBinary(wasmRemoteUrl);
 
-  // Degrade gracefully to single-threaded WASM when self.crossOriginIsolated is false
-  // (keeps Basic Pitch + Beat This single-threaded in Phase 2.2-6 while ready for COOP/COEP threads)
   ortMod.env.wasm.numThreads = resolveWorkerWasmThreadCount({
     crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
     hasSharedArrayBuffer: typeof SharedArrayBuffer !== 'undefined',
-    maxThreads: 1,
+    maxThreads: modelTier === 'mobile' ? 2 : 4,
   });
   ortMod.env.wasm.proxy = false;
   ortMod.env.wasm.simd = true;
   ortMod.env.wasm.wasmBinary = wasmBinary;
   ortMod.env.wasm.wasmPaths = {
     mjs: glueUrl,
-    wasm: toAbsoluteUrl(wasmUrl),
   };
   ortMod.env.logLevel = 'error';
 
@@ -217,7 +240,7 @@ async function createSessionWithFallback(
       });
       return { session, provider: 'webgpu' };
     } catch {
-      // Silent automatic fallback to single-threaded WASM (e.g. INT8 op or WebGPU init error)
+      // Silent automatic fallback to WASM SIMD
     }
   }
 
@@ -228,360 +251,496 @@ async function createSessionWithFallback(
   return { session, provider: 'wasm' };
 }
 
-async function ensureSessionsReady(requestedTier: InferenceBackendTier): Promise<InferenceBackendTier> {
-  if (!cachedBasicPitchBytes) {
-    cachedBasicPitchBytes = await loadCachedTranscribeBinary(BASIC_PITCH_MODEL_URL);
+async function releaseNoteSessions(): Promise<void> {
+  if (noteSession) {
+    try {
+      await noteSession.release();
+    } catch {
+      // Ignore release errors
+    }
+    noteSession = null;
   }
-  if (!cachedBeatThisBytes) {
-    cachedBeatThisBytes = await loadCachedTranscribeBinary(BEAT_THIS_MODEL_URL);
+  noteSessionBytes = null;
+  if (cqt156Session) {
+    try {
+      await cqt156Session.release();
+    } catch {
+      // Ignore release errors
+    }
+    cqt156Session = null;
   }
+  cqt156Bytes = null;
+  noteSessionKey = null;
+}
 
+async function ensureSessionsReady(
+  requestedTier: InferenceBackendTier,
+  route: TranscriptionRoute,
+  manifest: TranscribeModelManifest,
+  baseUrl: string,
+): Promise<InferenceBackendTier> {
   let ort: OrtModuleLike;
   let effectiveTier: InferenceBackendTier = requestedTier;
 
   try {
-    ort = await loadOrtModule(requestedTier);
+    ort = await loadOrtModule(requestedTier, route.modelTier, manifest, baseUrl);
   } catch {
     if (requestedTier === 'webgpu') {
       effectiveTier = 'wasm';
-      ort = await loadOrtModule('wasm');
+      ort = await loadOrtModule('wasm', route.modelTier, manifest, baseUrl);
     } else {
       throw new Error('Failed to initialize transcription runtime');
     }
   }
 
-  if (!basicPitchSession) {
-    const bp = await createSessionWithFallback(ort, cachedBasicPitchBytes, effectiveTier);
-    basicPitchSession = bp.session;
-    basicPitchProvider = bp.provider;
+  // 1. Guitab DSP & Chordonomicon bigram constants (tiny ~73 KB JSON)
+  if (!cachedGuitabDsp) {
+    const dspUrl = resolveRemoteAssetUrl(manifest, 'guitab_dsp', baseUrl);
+    cachedGuitabDsp = await loadCachedTranscribeJson<GuitabDspConstants>(dspUrl);
   }
 
-  if (!beatThisSession) {
-    // Beat This small0 is INT8 dynamically quantized; try preferred tier with silent WASM fallback
-    const bt = await createSessionWithFallback(ort, cachedBeatThisBytes, effectiveTier);
-    beatThisSession = bt.session;
-  }
+  // 2. Primary note model session(s) — keep strictly one model family in RAM
+  const desiredKey = `${route.noteEngine}:${route.noteModelId}`;
+  if (noteSessionKey !== desiredKey || !noteSession) {
+    await releaseNoteSessions();
+    const noteUrl = resolveRemoteAssetUrl(manifest, route.noteModelId, baseUrl);
+    noteSessionBytes = await loadCachedTranscribeBinary(noteUrl);
+    const created = await createSessionWithFallback(ort, noteSessionBytes, effectiveTier);
+    noteSession = created.session;
+    noteSessionProvider = created.provider;
 
-  return basicPitchProvider;
-}
-
-function resolveBasicPitchOutputNames(session: OrtSessionLike): {
-  noteName: string;
-  onsetName: string;
-  contourName: string;
-} {
-  // Verified against Spotify basic-pitch `icassp_2022/nmp.onnx`:
-  // StatefulPartitionedCall:0 -> [1, 172, 264] (contour)
-  // StatefulPartitionedCall:1 -> [1, 172, 88]  (note)
-  // StatefulPartitionedCall:2 -> [1, 172, 88]  (onset)
-  const names = session.outputNames;
-  const contourName =
-    names.find((n) => n === 'StatefulPartitionedCall:0' || /contour/i.test(n)) ?? names[2] ?? names[0];
-  const noteName =
-    names.find((n) => n === 'StatefulPartitionedCall:1' || /note/i.test(n)) ?? names[1] ?? names[0];
-  const onsetName =
-    names.find((n) => n === 'StatefulPartitionedCall:2' || /onset/i.test(n)) ?? names[0];
-  return { noteName, onsetName, contourName };
-}
-
-async function runBasicPitchWindow(
-  windowSamples: Float32Array,
-  isFirstWindow: boolean,
-  isLastWindow: boolean,
-): Promise<void> {
-  if (!cachedOrt || !basicPitchSession) {
-    throw new Error('Basic Pitch session not initialized');
-  }
-
-  const inputName = basicPitchSession.inputNames[0];
-  const inputTensor = new cachedOrt.Tensor('float32', windowSamples, [
-    1,
-    BASIC_PITCH_WINDOW_SAMPLES,
-    1,
-  ]);
-
-  let outputs: Record<string, OrtTensorLike>;
-  try {
-    outputs = await basicPitchSession.run({ [inputName]: inputTensor });
-  } catch (err) {
-    // Silent automatic fallback to WASM if WebGPU device was lost mid-run
-    if (basicPitchProvider === 'webgpu' && cachedBasicPitchBytes) {
-      try {
-        await basicPitchSession.release();
-      } catch {
-        // Ignore release errors
-      }
-      const fallback = await createSessionWithFallback(cachedOrt, cachedBasicPitchBytes, 'wasm');
-      basicPitchSession = fallback.session;
-      basicPitchProvider = 'wasm';
-      activeBackendUsed = 'wasm';
-      outputs = await basicPitchSession.run({ [inputName]: inputTensor });
-    } else {
-      throw err;
+    if (route.noteEngine === 'okarina') {
+      const cqtUrl = resolveRemoteAssetUrl(manifest, 'cqt156', baseUrl);
+      cqt156Bytes = await loadCachedTranscribeBinary(cqtUrl);
+      const cqtCreated = await createSessionWithFallback(ort, cqt156Bytes, effectiveTier);
+      cqt156Session = cqtCreated.session;
+      cqt156Provider = cqtCreated.provider;
     }
-  } finally {
-    inputTensor.dispose?.();
+
+    noteSessionKey = desiredKey;
   }
 
-  const { noteName, onsetName, contourName } = resolveBasicPitchOutputNames(basicPitchSession);
-  const noteData = outputs[noteName].data;
-  const onsetData = outputs[onsetName].data;
-  const contourData = outputs[contourName].data;
-
-  // Trim half-overlap on interior window boundaries (15 frames = 174 ms) matching Basic Pitch
-  const halfOverlap = BASIC_PITCH_OVERLAP_FRAMES >> 1; // 15
-  const startFrame = isFirstWindow ? 0 : halfOverlap;
-  const endFrame = isLastWindow
-    ? BASIC_PITCH_FRAMES_PER_WINDOW
-    : BASIC_PITCH_FRAMES_PER_WINDOW - halfOverlap;
-  const keepFrames = Math.max(0, endFrame - startFrame);
-
-  if (keepFrames > 0) {
-    bpNoteSegments.push(
-      noteData.slice(startFrame * BASIC_PITCH_NUM_NOTES, endFrame * BASIC_PITCH_NUM_NOTES),
-    );
-    bpOnsetSegments.push(
-      onsetData.slice(startFrame * BASIC_PITCH_NUM_NOTES, endFrame * BASIC_PITCH_NUM_NOTES),
-    );
-    bpContourSegments.push(
-      contourData.slice(startFrame * BASIC_PITCH_NUM_CONTOURS, endFrame * BASIC_PITCH_NUM_CONTOURS),
-    );
-    bpTotalFrames += keepFrames;
+  // 3. Beat This! logmel + beat tracker (WASM SIMD for exact float parity & zero INT8 GPU quirks)
+  if (!logMelSession) {
+    const logMelUrl = resolveRemoteAssetUrl(manifest, 'logmel', baseUrl);
+    const bytes = await loadCachedTranscribeBinary(logMelUrl);
+    const created = await createSessionWithFallback(ort, bytes, 'wasm');
+    logMelSession = created.session;
   }
 
-  for (const t of Object.values(outputs)) {
-    t.dispose?.();
+  if (!beatSession || beatSessionModelId !== route.beatModelId) {
+    if (beatSession) {
+      try {
+        await beatSession.release();
+      } catch {
+        // Ignore
+      }
+      beatSession = null;
+    }
+    const beatUrl = resolveRemoteAssetUrl(manifest, route.beatModelId, baseUrl);
+    const bytes = await loadCachedTranscribeBinary(beatUrl);
+    const created = await createSessionWithFallback(ort, bytes, 'wasm');
+    beatSession = created.session;
+    beatSessionModelId = route.beatModelId;
   }
+
+  // 4. Chord model (0.53 MB, WASM SIMD for exact Python/browser parity)
+  if (!chordSession) {
+    const chordUrl = resolveRemoteAssetUrl(manifest, 'chord_model', baseUrl);
+    const bytes = await loadCachedTranscribeBinary(chordUrl);
+    const created = await createSessionWithFallback(ort, bytes, 'wasm');
+    chordSession = created.session;
+  }
+
+  return noteSessionProvider;
 }
 
-function concatSegments(segments: Float32Array[], totalLength: number): Float32Array {
-  const out = new Float32Array(totalLength);
+function concatPcmChunks(): Float32Array {
+  const out = new Float32Array(pcmTotalReceived);
   let offset = 0;
-  for (const seg of segments) {
-    out.set(seg, offset);
-    offset += seg.length;
+  for (const chunk of pcmChunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
   }
   return out;
 }
 
-async function processPcmChunk(samples: Float32Array, isFinal: boolean): Promise<void> {
-  // 1. Compute Beat This 128-bin log-mel frames seamlessly across chunks (zero boundary drift)
-  if (samples.length > 0 || (isFinal && melCarry.length > 0)) {
-    const melBuf = new Float32Array(melCarry.length + samples.length);
-    melBuf.set(melCarry, 0);
-    melBuf.set(samples, melCarry.length);
-    melReceivedSamples += samples.length;
-
-    const mel = computeBeatThisLogMel(melBuf, {
-      bufferStartSample: melBufferStartSample,
-      startFrame: melNextGlobalFrame,
-      isFirst: !melSeenFirstChunk,
-      isLast: isFinal,
-      totalSamples: melReceivedSamples,
-    });
-    melSeenFirstChunk = true;
-    if (mel.numFrames > 0) {
-      melSegments.push(mel.features);
-      melFrameCounts.push(mel.numFrames);
-      melNextGlobalFrame = mel.nextFrame;
-    }
-
-    if (isFinal) {
-      melCarry = new Float32Array(0);
-    } else {
-      const nextNeededGlobalSample = Math.max(
-        melBufferStartSample,
-        melNextGlobalFrame * BEAT_THIS_HOP_LENGTH - (BEAT_THIS_N_FFT >> 1),
-      );
-      const dropLocal = Math.max(
-        0,
-        Math.min(melBuf.length, nextNeededGlobalSample - melBufferStartSample),
-      );
-      melCarry = melBuf.slice(dropLocal);
-      melBufferStartSample += dropLocal;
-    }
+async function runNoteSessionWithFallback(
+  feeds: Record<string, OrtTensorLike>,
+  fallbackFactory: () => Record<string, OrtTensorLike>,
+): Promise<Record<string, OrtTensorLike>> {
+  if (!cachedOrt || !noteSession) {
+    throw new Error('Note transcription session not initialized');
   }
 
-  // 2. Apply streaming A440 pitch calibration (if offset >= 6 cents) strictly to Basic Pitch stream
-  //    while Beat This above remains on untouched real-time PCM
-  const bpSamples = bpResampler ? bpResampler.process(samples, isFinal) : samples;
-
-  // 3. Append to Basic Pitch pending window buffer and execute complete 43,844-sample windows
-  const merged = new Float32Array(bpPending.length + bpSamples.length);
-  merged.set(bpPending, 0);
-  merged.set(bpSamples, bpPending.length);
-
-  let offset = 0;
-  while (offset + BASIC_PITCH_WINDOW_SAMPLES <= merged.length) {
-    const win = merged.slice(offset, offset + BASIC_PITCH_WINDOW_SAMPLES);
-    const willBeLast = isFinal && offset + BASIC_PITCH_HOP_SAMPLES >= merged.length;
-    await runBasicPitchWindow(win, bpWindowIndex === 0, willBeLast);
-    bpWindowIndex += 1;
-    offset += BASIC_PITCH_HOP_SAMPLES;
-    activeProcessedSamples = Math.min(activeTotalSamples, activeProcessedSamples + BASIC_PITCH_HOP_SAMPLES);
-
-    // Reserve 0..80% for streaming Basic Pitch windows, 80..96% for Beat This, 96..100% decode
-    const frac = activeTotalSamples > 0 ? activeProcessedSamples / activeTotalSamples : 1;
-    ctx.postMessage({
-      type: 'progress',
-      runId: activeRunId,
-      percent: Math.min(80, Math.max(5, Math.round(5 + frac * 75))),
-    } satisfies WorkerResponseMessage);
-  }
-
-  bpPending = merged.slice(offset);
-
-  // Flush final zero-padded window on final chunk
-  if (isFinal && (bpPending.length > 0 || bpWindowIndex === 0)) {
-    const padded = new Float32Array(BASIC_PITCH_WINDOW_SAMPLES);
-    padded.set(bpPending.subarray(0, Math.min(bpPending.length, BASIC_PITCH_WINDOW_SAMPLES)), 0);
-    await runBasicPitchWindow(padded, bpWindowIndex === 0, true);
-    bpWindowIndex += 1;
-    bpPending = new Float32Array(0);
+  try {
+    return await noteSession.run(feeds);
+  } catch (err) {
+    if (noteSessionProvider === 'webgpu' && noteSessionBytes) {
+      try {
+        await noteSession.release();
+      } catch {
+        // Ignore
+      }
+      const fb = await createSessionWithFallback(cachedOrt, noteSessionBytes, 'wasm');
+      noteSession = fb.session;
+      noteSessionProvider = 'wasm';
+      activeBackendUsed = 'wasm';
+      const retryFeeds = fallbackFactory();
+      try {
+        return await noteSession.run(retryFeeds);
+      } finally {
+        for (const t of Object.values(retryFeeds)) t.dispose?.();
+      }
+    }
+    throw err;
   }
 }
 
-async function runBeatThisInference(): Promise<{
-  beatLogits: Float32Array;
-  downbeatLogits: Float32Array;
-  validFrames: number;
-}> {
-  if (!cachedOrt || !beatThisSession) {
-    throw new Error('Beat This session not initialized');
+async function runGuitabTranscription(
+  calibratedPcm22050: Float32Array,
+  calibratedDurationSec: number,
+  route: TranscriptionRoute,
+): Promise<RawNoteCandidate[]> {
+  if (!cachedOrt || !noteSession || !cachedGuitabDsp) {
+    throw new Error('Guitab session or DSP constants not initialized');
   }
 
-  const totalMelFrames = melFrameCounts.reduce((a, b) => a + b, 0);
-  if (totalMelFrames <= 0) {
-    return {
-      beatLogits: new Float32Array(0),
-      downbeatLogits: new Float32Array(0),
-      validFrames: 0,
-    };
+  // 5% -> 18%: Browser CQT spectrogram (exact librosa parity)
+  const cqt = computeGuitabCqt(calibratedPcm22050, cachedGuitabDsp, (frac) => {
+    postProgress(5 + frac * 13);
+  });
+  if (cqt.frames <= 0) return [];
+
+  const inputName = noteSession.inputNames[0] ?? 'x';
+  // 18% -> 72%: Overlapping 432-frame windows (strict batch_size = 1)
+  const probs = await predictGuitabWindows(
+    cqt.data,
+    cqt.frames,
+    GUITAB_N_BINS,
+    async (windowFlat) => {
+      const makeFeeds = () => ({
+        [inputName]: new cachedOrt!.Tensor('float32', windowFlat, [
+          1,
+          GUITAB_WINDOW_FRAMES,
+          GUITAB_N_BINS,
+        ]),
+      });
+      const feeds = makeFeeds();
+      let outputs: Record<string, OrtTensorLike>;
+      try {
+        outputs = await runNoteSessionWithFallback(feeds, makeFeeds);
+      } finally {
+        for (const t of Object.values(feeds)) t.dispose?.();
+      }
+      try {
+        const tabTensor = outputs.tab ?? outputs[noteSession!.outputNames[0]];
+        const onsetTensor = outputs.onset ?? outputs[noteSession!.outputNames[1]];
+        const tabData = (await readTensorFloat32(tabTensor)).slice();
+        const onsetData = (await readTensorFloat32(onsetTensor)).slice();
+        return { tab: tabData, onset: onsetData };
+      } finally {
+        for (const t of Object.values(outputs)) t.dispose?.();
+      }
+    },
+    (frac) => {
+      postProgress(18 + frac * 54);
+    },
+  );
+
+  const calibratedOnset =
+    route.noteModelId === 'guitab_e24' ? GUITAB_E24_ONSET_THRESHOLD : GUITAB_E25_ONSET_THRESHOLD;
+
+  return decodeGuitabPosteriors(probs, {
+    calibratedOnsetThreshold: calibratedOnset,
+    maxDurationSec: calibratedDurationSec,
+    minConfidence: 0.15,
+  });
+}
+
+async function runOkarinaTranscription(
+  calibratedPcm22050: Float32Array,
+  calibratedDurationSec: number,
+  route: TranscriptionRoute,
+  manifest: TranscribeModelManifest,
+): Promise<RawNoteCandidate[]> {
+  if (!cachedOrt || !noteSession || !cqt156Session) {
+    throw new Error('Okarina sessions not initialized');
   }
 
-  const fullMel = concatSegments(melSegments, totalMelFrames * BEAT_THIS_N_MELS);
-  const beatOut = new Float32Array(totalMelFrames);
-  const downbeatOut = new Float32Array(totalMelFrames);
+  postProgress(7);
+  const pcm16k = resample22050To16000(calibratedPcm22050);
+  if (pcm16k.length === 0) return [];
 
-  const usableChunk = BEAT_THIS_CHUNK_FRAMES - 2 * BEAT_THIS_BORDER_FRAMES; // 1488 frames (~29.76s)
-  const totalChunks = Math.max(1, Math.ceil(totalMelFrames / usableChunk));
-  const inputName = beatThisSession.inputNames[0];
-  const chunkBuffer = new Float32Array(BEAT_THIS_CHUNK_FRAMES * BEAT_THIS_N_MELS);
+  const totalFrames = Math.ceil(pcm16k.length / OKARINA_HOP);
+  const plans = planOkarinaWindows(totalFrames);
+  if (plans.length === 0) return [];
 
-  for (let c = 0; c < totalChunks; c += 1) {
-    const startF = c * usableChunk;
-    const endF = Math.min(totalMelFrames, startF + usableChunk);
-    const keepF = endF - startF;
+  const targetPart: OkarinaTargetPart = route.okarinaPart ?? 'other';
+  const modelKey = route.noteModelId === 'okarina_m' ? 'okarina_m' : 'okarina_l';
+  const metaThresholds = manifest.okarinaThresholds?.[modelKey]?.off?.[targetPart];
+  const [calibratedThOn, calibratedThSus] =
+    metaThresholds && metaThresholds.length === 2
+      ? metaThresholds
+      : DEFAULT_OKARINA_THRESHOLDS[targetPart];
 
-    chunkBuffer.fill(0);
+  // Permissive onset floor for Stage 3 sensitivity slider while preserving calibrated sustain hysteresis
+  const decodeOnsetFloor = Math.max(0.05, calibratedThOn * 0.45);
+  const decoder = new OkarinaStreamingDecoder(decodeOnsetFloor, calibratedThSus);
+  const decodedFrameNotes: DecodedOkarinaFrameNote[] = [];
 
-    // Copy with border context frames where available inside [0, totalMelFrames)
-    const srcStart = Math.max(0, startF - BEAT_THIS_BORDER_FRAMES);
-    const srcEnd = Math.min(totalMelFrames, endF + BEAT_THIS_BORDER_FRAMES);
-    const dstStart = BEAT_THIS_BORDER_FRAMES - (startF - srcStart);
+  const audioWindow = new Float32Array(OKARINA_WINDOW_SAMPLES);
+  const cqtInputName = cqt156Session.inputNames[0] ?? 'audio';
+  const netInputName = noteSession.inputNames[0] ?? 'cqt_mag';
 
-    const copyFrames = srcEnd - srcStart;
-    if (copyFrames > 0) {
-      chunkBuffer.set(
-        fullMel.subarray(srcStart * BEAT_THIS_N_MELS, srcEnd * BEAT_THIS_N_MELS),
-        dstStart * BEAT_THIS_N_MELS,
+  for (let wIdx = 0; wIdx < plans.length; wIdx += 1) {
+    const plan = plans[wIdx];
+    fillOkarinaAudioWindow(pcm16k, plan.windowStartFrame, audioWindow);
+
+    // 1. Run cqt156.onnx (strict batch_size = 1)
+    let cqtMagData: Float32Array;
+    const cqtTensor = new cachedOrt.Tensor('float32', audioWindow, [1, OKARINA_WINDOW_SAMPLES]);
+    let cqtOutputs: Record<string, OrtTensorLike>;
+    try {
+      try {
+        cqtOutputs = await cqt156Session.run({ [cqtInputName]: cqtTensor });
+      } catch (err) {
+        if (cqt156Provider === 'webgpu' && cqt156Bytes) {
+          try {
+            await cqt156Session.release();
+          } catch {
+            // Ignore
+          }
+          const fb = await createSessionWithFallback(cachedOrt, cqt156Bytes, 'wasm');
+          cqt156Session = fb.session;
+          cqt156Provider = 'wasm';
+          cqtOutputs = await cqt156Session.run({ [cqtInputName]: cqtTensor });
+        } else {
+          throw err;
+        }
+      }
+      const cqtOutTensor = cqtOutputs.cqt_mag ?? cqtOutputs[cqt156Session.outputNames[0]];
+      cqtMagData = (await readTensorFloat32(cqtOutTensor)).slice();
+      for (const t of Object.values(cqtOutputs)) t.dispose?.();
+    } finally {
+      cqtTensor.dispose?.();
+    }
+
+    maskOkarinaCqtOutOfRange(cqtMagData, plan.windowStartFrame, totalFrames);
+
+    // 2. Run okarina_l.onnx / okarina_m.onnx (strict batch_size = 1)
+    const makeNetFeeds = () => ({
+      [netInputName]: new cachedOrt!.Tensor('float32', cqtMagData, [
+        1,
+        OKARINA_CHUNK,
+        OKARINA_N_BINS,
+      ]),
+    });
+    const netFeeds = makeNetFeeds();
+    let netOutputs: Record<string, OrtTensorLike>;
+    try {
+      netOutputs = await runNoteSessionWithFallback(netFeeds, makeNetFeeds);
+    } finally {
+      for (const t of Object.values(netFeeds)) t.dispose?.();
+    }
+
+    try {
+      const onsetTensor = netOutputs.onset ?? netOutputs[noteSession.outputNames[0]];
+      const sustainTensor = netOutputs.sustain ?? netOutputs[noteSession.outputNames[1]];
+      const onsetAll = await readTensorFloat32(onsetTensor);
+      const sustainAll = await readTensorFloat32(sustainTensor);
+
+      // Extract strictly the active head (`bass` or `other`; `vocal` head ignored)
+      const onsetSlice = sliceOkarinaPartFrames(
+        onsetAll,
+        targetPart,
+        plan.localKeepStart,
+        plan.localKeepEnd,
       );
+      const sustainSlice = sliceOkarinaPartFrames(
+        sustainAll,
+        targetPart,
+        plan.localKeepStart,
+        plan.localKeepEnd,
+      );
+      const keepRows = plan.localKeepEnd - plan.localKeepStart;
+      decodedFrameNotes.push(...decoder.push(onsetSlice, sustainSlice, keepRows));
+    } finally {
+      for (const t of Object.values(netOutputs)) t.dispose?.();
     }
 
-    const inputTensor = new cachedOrt.Tensor('float32', chunkBuffer, [
-      1,
-      BEAT_THIS_CHUNK_FRAMES,
-      BEAT_THIS_N_MELS,
-    ]);
-    const outputs = await beatThisSession.run({ [inputName]: inputTensor });
-    inputTensor.dispose?.();
-
-    const beatData = (outputs.beat ?? outputs[beatThisSession.outputNames[0]]).data;
-    const downbeatData = (outputs.downbeat ?? outputs[beatThisSession.outputNames[1]]).data;
-
-    beatOut.set(
-      beatData.subarray(BEAT_THIS_BORDER_FRAMES, BEAT_THIS_BORDER_FRAMES + keepF),
-      startF,
-    );
-    downbeatOut.set(
-      downbeatData.subarray(BEAT_THIS_BORDER_FRAMES, BEAT_THIS_BORDER_FRAMES + keepF),
-      startF,
-    );
-
-    for (const t of Object.values(outputs)) {
-      t.dispose?.();
-    }
-
-    const btPercent = 80 + Math.round(((c + 1) / totalChunks) * 16);
-    ctx.postMessage({
-      type: 'progress',
-      runId: activeRunId,
-      percent: Math.min(96, btPercent),
-    } satisfies WorkerResponseMessage);
+    postProgress(10 + ((wIdx + 1) / plans.length) * 62);
   }
 
-  return { beatLogits: beatOut, downbeatLogits: downbeatOut, validFrames: totalMelFrames };
+  decodedFrameNotes.push(...decoder.finish());
+  return convertOkarinaNotesToCandidates(
+    decodedFrameNotes,
+    calibratedThOn,
+    calibratedDurationSec,
+    0.15,
+  );
+}
+
+async function runBeatThisWithLogMel(untouchedPcm22050: Float32Array, durationSec: number) {
+  if (!cachedOrt || !logMelSession || !beatSession) {
+    throw new Error('Beat tracker sessions not initialized');
+  }
+  if (untouchedPcm22050.length === 0) {
+    return decodeBeatThisLogits(new Float32Array(0), new Float32Array(0), 0, BEAT_THIS_FPS);
+  }
+
+  // 1. Compute 128-bin Slaney log-mel via `logmel.onnx` on untouched real-time 22,050 Hz PCM
+  const padded = padPcmForLogMelOnnx(untouchedPcm22050);
+  const melInputName = logMelSession.inputNames[0] ?? 'audio';
+  const melInput = new cachedOrt.Tensor('float32', padded, [padded.length]);
+  let spectData: Float32Array;
+  let totalMelFrames: number;
+  try {
+    const melOutputs = await logMelSession.run({ [melInputName]: melInput });
+    try {
+      const spectTensor = melOutputs.spect ?? melOutputs[logMelSession.outputNames[0]];
+      totalMelFrames = Number(spectTensor.dims[0] ?? 0);
+      spectData = (await readTensorFloat32(spectTensor)).slice();
+    } finally {
+      for (const t of Object.values(melOutputs)) t.dispose?.();
+    }
+  } finally {
+    melInput.dispose?.();
+  }
+
+  postProgress(78);
+
+  // 2. Run Beat This! final0 / small0 in [1, 1500, 128] chunks (strict batch_size = 1)
+  const beatInputName = beatSession.inputNames[0] ?? 'x';
+  const { beatLogits, downbeatLogits } = await runBeatThisChunkedLogits(
+    spectData,
+    totalMelFrames,
+    async (chunkFlat) => {
+      const tensor = new cachedOrt!.Tensor('float32', chunkFlat, [
+        1,
+        BEAT_THIS_CHUNK_FRAMES,
+        BEAT_THIS_N_MELS,
+      ]);
+      try {
+        const outputs = await beatSession!.run({ [beatInputName]: tensor });
+        try {
+          const bTensor = outputs.beat ?? outputs[beatSession!.outputNames[0]];
+          const dTensor = outputs.downbeat ?? outputs[beatSession!.outputNames[1]];
+          return {
+            beat: (await readTensorFloat32(bTensor)).slice(),
+            downbeat: (await readTensorFloat32(dTensor)).slice(),
+          };
+        } finally {
+          for (const t of Object.values(outputs)) t.dispose?.();
+        }
+      } finally {
+        tensor.dispose?.();
+      }
+    },
+    (frac) => {
+      postProgress(78 + frac * 14);
+    },
+  );
+
+  const exactFrames = Math.min(totalMelFrames, Math.ceil(durationSec * BEAT_THIS_FPS));
+  return decodeBeatThisLogits(beatLogits, downbeatLogits, exactFrames, BEAT_THIS_FPS);
+}
+
+async function runChordDetection(
+  notes: readonly RawNoteCandidate[],
+  beatsSec: readonly number[],
+  downbeatsSec: readonly number[],
+  estimatedBpm: number | null,
+): Promise<RawChordSpan[]> {
+  if (!cachedOrt || !chordSession || notes.length === 0) return [];
+  try {
+    return await suggestChordsFromNotes(
+      notes,
+      beatsSec,
+      downbeatsSec,
+      async ({ pcf, glob, n }) => {
+        const pcfTensor = new cachedOrt!.Tensor('float32', pcf, [1, n, 6, 12]);
+        const globTensor = new cachedOrt!.Tensor('float32', glob, [1, n, 6]);
+        try {
+          const outputs = await chordSession!.run({ pcf: pcfTensor, glob: globTensor });
+          try {
+            const logitsTensor = outputs.logits ?? outputs[chordSession!.outputNames[0]];
+            return (await readTensorFloat32(logitsTensor)).slice();
+          } finally {
+            for (const t of Object.values(outputs)) t.dispose?.();
+          }
+        } finally {
+          pcfTensor.dispose?.();
+          globTensor.dispose?.();
+        }
+      },
+      cachedGuitabDsp?.chord_bigram ?? null,
+      { fallbackBpm: estimatedBpm, capo: 0 },
+    );
+  } catch {
+    // Non-fatal: return empty chords rather than failing note transcription
+    return [];
+  }
 }
 
 async function finalizeRun(): Promise<RawTranscriptionResult> {
-  // Trim Basic Pitch trailing zero-padded frames to exact calibrated selection duration
+  if (!activeRoute || !activeManifest) {
+    throw new Error('Worker run state not initialized');
+  }
+
+  const route = activeRoute;
+  const manifest = activeManifest;
+  const untouchedPcm = concatPcmChunks();
+  resetRunBuffers();
+
+  const calibrationRate = getPitchCalibrationRate(activeTuningOffsetCents);
+  const calibratedPcm =
+    Math.abs(calibrationRate - 1) >= 1e-7
+      ? resamplePcmForPitchCalibration(untouchedPcm, activeTuningOffsetCents)
+      : untouchedPcm;
   const calibratedDurationSec =
-    activeCalibrationRate > 0 ? activeDurationSec / activeCalibrationRate : activeDurationSec;
-  const exactBpFrames = Math.min(
-    bpTotalFrames,
-    Math.ceil(calibratedDurationSec * BASIC_PITCH_ANNOTATIONS_FPS),
-  );
+    calibrationRate > 0 ? activeDurationSec / calibrationRate : activeDurationSec;
 
-  const notesFlat = concatSegments(bpNoteSegments, bpTotalFrames * BASIC_PITCH_NUM_NOTES);
-  const onsetsFlat = concatSegments(bpOnsetSegments, bpTotalFrames * BASIC_PITCH_NUM_NOTES);
-  const contoursFlat = concatSegments(bpContourSegments, bpTotalFrames * BASIC_PITCH_NUM_CONTOURS);
+  // 1. Note transcription (Guitab for clean Standard guitar; Okarina for Bass/Distorted/Alt)
+  const rawCalibratedNotes =
+    route.noteEngine === 'guitab'
+      ? await runGuitabTranscription(calibratedPcm, calibratedDurationSec, route)
+      : await runOkarinaTranscription(calibratedPcm, calibratedDurationSec, route, manifest);
 
-  // Release intermediate segment arrays promptly
-  bpNoteSegments = [];
-  bpOnsetSegments = [];
-  bpContourSegments = [];
-
-  const { beatLogits, downbeatLogits, validFrames } = await runBeatThisInference();
-  melSegments = [];
-  melFrameCounts = [];
-
-  const exactBtFrames = Math.min(validFrames, Math.ceil(activeDurationSec * BEAT_THIS_FPS));
-  const beats = decodeBeatThisLogits(beatLogits, downbeatLogits, exactBtFrames, BEAT_THIS_FPS);
-
-  const decodedNotes = decodeBasicPitchPosteriorgrams(
-    notesFlat,
-    onsetsFlat,
-    contoursFlat,
-    exactBpFrames,
-    {
-      maxDurationSec: calibratedDurationSec,
-      minConfidence: 0.15,
-      includePitchBends: true,
-    },
-  );
   const notes =
-    Math.abs(activeCalibrationRate - 1) >= 1e-7
-      ? scaleNoteTimestampsByRate(decodedNotes, activeCalibrationRate, activeDurationSec)
-      : decodedNotes;
+    Math.abs(calibrationRate - 1) >= 1e-7
+      ? scaleNoteTimestampsByRate(rawCalibratedNotes, calibrationRate, activeDurationSec)
+      : rawCalibratedNotes;
 
-  ctx.postMessage({
-    type: 'progress',
-    runId: activeRunId,
-    percent: 100,
-  } satisfies WorkerResponseMessage);
+  // 2. Beats & Downbeats on untouched real-time 22,050 Hz PCM via logmel.onnx + Beat This!
+  const beats = await runBeatThisWithLogMel(untouchedPcm, activeDurationSec);
+
+  postProgress(94);
+
+  // 3. Chord recognition via chord_model.onnx + Chordonomicon bigram Viterbi
+  const chords = await runChordDetection(
+    notes,
+    beats.beatsSec,
+    beats.downbeatsSec,
+    beats.estimatedBpm,
+  );
+
+  postProgress(100);
 
   return {
-    engineId: 'basic-pitch+beat-this-small0',
+    engineId: `${route.noteModelId}+${route.beatModelId}+chord_model`,
     backendUsed: activeBackendUsed,
     durationSec: activeDurationSec,
     notes,
     beats,
+    ...(chords.length > 0 ? { chords } : {}),
     elapsedMs: Math.max(1, Math.round(performance.now() - activeStartedAt)),
     ...(activeTuningOffsetCents !== 0 ? { tuningOffsetCents: activeTuningOffsetCents } : {}),
+    noteEngine: route.noteEngine,
+    modelTier: route.modelTier,
   };
 }
 
-// Keep serialization sequential so incoming chunks never race
 let messageChain: Promise<void> = Promise.resolve();
 
 ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
@@ -594,24 +753,21 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         activeTotalSamples = Math.max(0, msg.totalSamples);
         activeDurationSec =
           msg.durationSec > 0 ? msg.durationSec : activeTotalSamples / BEAT_THIS_SAMPLE_RATE;
-        resetRunBuffers();
         activeTuningOffsetCents = clampTuningOffsetCents(msg.tuningOffsetCents ?? 0);
-        activeCalibrationRate = getPitchCalibrationRate(activeTuningOffsetCents);
-        bpResampler =
-          Math.abs(activeCalibrationRate - 1) >= 1e-7
-            ? createStreamingPcmResampler(activeCalibrationRate)
-            : null;
+        activeRoute = msg.route;
+        activeManifest = msg.manifest;
+        resetRunBuffers();
 
-        ctx.postMessage({
-          type: 'progress',
-          runId: msg.runId,
-          percent: 3,
-        } satisfies WorkerResponseMessage);
+        postProgress(2);
 
-        activeBackendUsed = await ensureSessionsReady(msg.backendTier);
+        activeBackendUsed = await ensureSessionsReady(
+          msg.backendTier,
+          msg.route,
+          msg.manifest,
+          msg.modelsBaseUrl,
+        );
 
-        // Pre-seed initial half-overlap silence matching Spotify Basic Pitch window framing
-        bpPending = new Float32Array(BASIC_PITCH_OVERLAP_SAMPLES >> 1);
+        postProgress(5);
 
         ctx.postMessage({
           type: 'ready',
@@ -624,7 +780,10 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
 
       if (msg.type === 'pcm-chunk') {
         if (msg.runId !== activeRunId) return;
-        await processPcmChunk(msg.samples, msg.isFinal);
+        if (msg.samples.length > 0) {
+          pcmChunks.push(msg.samples);
+          pcmTotalReceived += msg.samples.length;
+        }
         ctx.postMessage({
           type: 'chunk-ack',
           runId: msg.runId,
@@ -633,7 +792,6 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
 
         if (msg.isFinal) {
           const result = await finalizeRun();
-          resetRunBuffers();
           ctx.postMessage({
             type: 'result',
             runId: msg.runId,

@@ -22,7 +22,7 @@ export function buildDraftTabFromRaw(
   raw: RawTranscriptionResult,
   settings: MusicalTranscribeSettings,
 ): TranscriptionPipelineOutput {
-  const quantized = quantizeRawNotes(raw.notes, raw.beats, raw.durationSec, settings);
+  const quantized = quantizeRawNotes(raw.notes, raw.beats, raw.durationSec, settings, raw.chords);
   const draft = solveFretboard(quantized, settings);
   const scoreNotation = emitAlphaTex(draft);
   const asciiTab = emitAsciiTab(draft);

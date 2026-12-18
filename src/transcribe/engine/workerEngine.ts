@@ -1,6 +1,9 @@
 import transcribeWorkerUrl from './transcribe.worker.ts?worker&url';
 import { TRANSCRIBE_WORKER_FAILED_MESSAGE } from '../messages';
-import type { InferenceBackendTier } from '../modelCache';
+import {
+  getTranscribeModelsBaseUrl,
+  type InferenceBackendTier,
+} from '../modelCache';
 import {
   TranscribeWorkerError,
   selectInferenceBackend,
@@ -11,7 +14,7 @@ import {
 } from './types';
 import type { WorkerRequestMessage, WorkerResponseMessage } from './transcribe.worker';
 
-/** 20 seconds of 22,050 Hz mono Float32 PCM (~1.76 MB per chunk) so worker peak RAM stays flat. */
+/** 20 seconds of 22,050 Hz mono Float32 PCM (~1.76 MB per chunk) transferred zero-copy. */
 export const WORKER_PCM_CHUNK_SAMPLES = 22050 * 20;
 
 export interface WorkerFactory {
@@ -41,15 +44,16 @@ function createAbortError(): Error {
 
 /**
  * Isolated Dedicated Web Worker implementation of `TranscriptionEngine`
- * backed by Spotify Basic Pitch + Beat This small0 INT8.
+ * backed by Engine V2 (`Guitab E25/E24`, `Okarina L/M + cqt156`, `Beat This! final0/small0 + logmel`,
+ * and `chord_model`).
  *
  * - Streams trimmed 22,050 Hz mono PCM chunks via zero-copy Transferables.
  * - Immediately terminates the active worker on `AbortSignal` abort so mobile
  *   CPU and RAM return to idle cleanly.
  * - Resets worker cleanly on unexpected crashes and throws `TranscribeWorkerError`.
  */
-export class BasicPitchBeatThisWorkerEngine implements TranscriptionEngine {
-  readonly id = 'basic-pitch+beat-this-small0';
+export class EngineV2WorkerEngine implements TranscriptionEngine {
+  readonly id = 'whipleash-engine-v2';
   private worker: Worker | null = null;
   private runCounter = 0;
   private readonly factory: WorkerFactory;
@@ -201,6 +205,9 @@ export class BasicPitchBeatThisWorkerEngine implements TranscriptionEngine {
         totalSamples,
         durationSec: input.durationSec,
         tuningOffsetCents: input.tuningOffsetCents ?? 0,
+        route: input.route,
+        modelsBaseUrl: input.modelsBaseUrl ?? getTranscribeModelsBaseUrl(),
+        manifest: input.manifest ?? { version: 2, ortVersion: '1.31.1', files: {} },
       };
       worker.postMessage(initMsg);
     });

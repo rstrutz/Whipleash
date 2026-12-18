@@ -31,8 +31,22 @@ import {
   TRANSCRIBE_WORKER_FAILED_MESSAGE,
   getTranscribeDownloadingMessage,
   getTranscribeOfflineMessage,
-  hasLocalTranscribeCacheQuick,
 } from '../transcribe/messages';
+import {
+  inspectRouteCacheState,
+  resolveTranscriptionRoute,
+} from '../transcribe/modelCache';
+import {
+  readAudioToTabPrefs,
+  writeAudioToTabPrefs,
+  type GuitarToneMode,
+} from '../transcribe/prefs';
+import {
+  getDefaultTuningIdForInstrument,
+  resolveTuningFromSongMetadata,
+  type TranscribeInstrument,
+  type TuningSelectionId,
+} from '../transcribe/tunings';
 import {
   ACCEPTED_AUDIO_INPUT_ACCEPT,
   hasSeenAudioToTabIntro,
@@ -40,7 +54,11 @@ import {
   parseAudioToTabQuery,
   type SelectionWindow,
 } from '../transcribe/trimmerLogic';
-import type { TranscribeProgress } from '../transcribe/engine/types';
+import {
+  selectInferenceBackend,
+  selectModelSizeTier,
+  type TranscribeProgress,
+} from '../transcribe/engine/types';
 import type { RunSelectionTranscriptionResult } from '../transcribe/runTranscription';
 import type {
   LoadedAudioSource,
@@ -83,8 +101,21 @@ function AudioToTabWorkspace() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
+  // Shared Stage 2 / Stage 3 source controls (bidirectionally synced & persisted in prefs)
+  const initialPrefs = useMemo(() => readAudioToTabPrefs(), []);
+  const [sourceInstrument, setSourceInstrument] = useState<TranscribeInstrument>(
+    initialPrefs.instrument,
+  );
+  const [sourceTuningId, setSourceTuningId] = useState<TuningSelectionId>(initialPrefs.tuningId);
+  const [sourceCustomTuning, setSourceCustomTuning] = useState<string[] | undefined>(
+    initialPrefs.customTuning,
+  );
+  const [guitarTone, setGuitarTone] = useState<GuitarToneMode>(initialPrefs.guitarTone);
+
   // Stage 2 / Stage 3 transcription state (retained for instant re-tuning and note cleanup)
   const [transcribeProgress, setTranscribeProgress] = useState<TranscribeProgress | null>(null);
+  const [transcribeInstrumentInFlight, setTranscribeInstrumentInFlight] =
+    useState<TranscribeInstrument>(initialPrefs.instrument);
   const [transcribeNotice, setTranscribeNotice] = useState<{
     kind: 'offline' | 'error';
     message: string;
@@ -127,6 +158,60 @@ function AudioToTabWorkspace() {
     };
   }, []);
 
+  const handleChangeStage2Instrument = useCallback(
+    (nextInstrument: TranscribeInstrument) => {
+      setSourceInstrument(nextInstrument);
+      const nextTuning =
+        nextInstrument === 'bass-4' && sourceTuningId === 'guitar-drop-d'
+          ? 'bass-drop-d'
+          : nextInstrument === 'guitar-6' && sourceTuningId === 'bass-drop-d'
+            ? 'guitar-drop-d'
+            : nextInstrument === 'bass-4' && sourceTuningId === 'guitar-eb-standard'
+              ? 'bass-eb-standard'
+              : nextInstrument === 'guitar-6' && sourceTuningId === 'bass-eb-standard'
+                ? 'guitar-eb-standard'
+                : getDefaultTuningIdForInstrument(nextInstrument);
+      setSourceTuningId(nextTuning);
+      setSourceCustomTuning(undefined);
+      const currentPrefs = readAudioToTabPrefs();
+      writeAudioToTabPrefs({
+        ...currentPrefs,
+        instrument: nextInstrument,
+        tuningId: nextTuning,
+        customTuning: undefined,
+      });
+    },
+    [sourceTuningId],
+  );
+
+  const handleChangeGuitarTone = useCallback((nextTone: GuitarToneMode) => {
+    setGuitarTone(nextTone);
+    const currentPrefs = readAudioToTabPrefs();
+    writeAudioToTabPrefs({
+      ...currentPrefs,
+      guitarTone: nextTone,
+    });
+  }, []);
+
+  const handleSyncSourceFromStage3 = useCallback(
+    (next: {
+      instrument: TranscribeInstrument;
+      tuningId: TuningSelectionId;
+      customTuning?: string[];
+    }) => {
+      setSourceInstrument(next.instrument);
+      setSourceTuningId(next.tuningId);
+      setSourceCustomTuning(next.customTuning);
+    },
+    [],
+  );
+
+  const handleClearedModels = useCallback(() => {
+    void import('../transcribe/runTranscription')
+      .then((mod) => mod.disposeTranscriptionEngine())
+      .catch(() => {});
+  }, []);
+
   const handleCloseIntro = useCallback(() => {
     markAudioToTabIntroSeen();
     setIntroOpen(false);
@@ -164,6 +249,20 @@ function AudioToTabWorkspace() {
           isSampleRiff: options?.isSampleRiff,
           songContext: options?.songContext,
         });
+        if (options?.songContext) {
+          const prefs = readAudioToTabPrefs();
+          const songMeta = resolveTuningFromSongMetadata({
+            tuning: options.songContext.tuning,
+            instrument: options.songContext.instrument,
+            capo: options.songContext.capo,
+            fallbackInstrument: prefs.instrument,
+          });
+          if (songMeta) {
+            setSourceInstrument(songMeta.instrument);
+            setSourceTuningId(songMeta.tuningId);
+            setSourceCustomTuning(songMeta.customTuning);
+          }
+        }
         setBusyLabel(null);
       } catch (err) {
         if (gen !== loadGenRef.current) return;
@@ -185,21 +284,43 @@ function AudioToTabWorkspace() {
       const controller = new AbortController();
       transcribeAbortRef.current = controller;
 
+      const effectiveInstrument = payload.instrument ?? sourceInstrument;
+      const effectiveTuningId = payload.tuningId ?? sourceTuningId;
+      const effectiveCustomTuning = payload.customTuning ?? sourceCustomTuning;
+      const effectiveGuitarTone = payload.guitarTone ?? guitarTone;
+
+      const enrichedPayload: TranscribeSelectionPayload = {
+        ...payload,
+        instrument: effectiveInstrument,
+        tuningId: effectiveTuningId,
+        customTuning: effectiveCustomTuning,
+        guitarTone: effectiveGuitarTone,
+      };
+
+      setTranscribeInstrumentInFlight(effectiveInstrument);
       setTranscribeNotice(null);
 
-      const alreadyCached = await hasLocalTranscribeCacheQuick();
+      const route = resolveTranscriptionRoute({
+        instrument: effectiveInstrument,
+        tuningId: effectiveTuningId,
+        guitarTone: effectiveGuitarTone,
+        modelTier: selectModelSizeTier(),
+      });
+      const backendTier = selectInferenceBackend();
+      const cachePeek = await inspectRouteCacheState({ route, tier: backendTier });
       if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
 
       setTranscribeProgress({
-        phase: alreadyCached ? 'transcribing' : 'downloading',
+        phase: cachePeek.allCached ? 'transcribing' : 'downloading',
         percent: 0,
+        missingBytes: cachePeek.allCached ? 0 : cachePeek.missingBytes,
       });
 
       try {
         const { runSelectionTranscription } = await import('../transcribe/runTranscription');
         if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
 
-        const output = await runSelectionTranscription(payload, {
+        const output = await runSelectionTranscription(enrichedPayload, {
           signal: controller.signal,
           onProgress: (p) => {
             if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
@@ -236,6 +357,14 @@ function AudioToTabWorkspace() {
         transcribeAbortRef.current = null;
         setTranscribeProgress(null);
 
+        if (err instanceof Error && err.name === 'TranscribeStorageSpaceError' && err.message) {
+          setTranscribeNotice({
+            kind: 'error',
+            message: err.message,
+          });
+          return;
+        }
+
         const isOfflineErr =
           (err instanceof Error && err.name === 'TranscribeOfflineError') ||
           (typeof navigator !== 'undefined' && navigator.onLine === false);
@@ -244,7 +373,10 @@ function AudioToTabWorkspace() {
           const offlineMessage =
             err instanceof Error && err.name === 'TranscribeOfflineError' && err.message
               ? err.message
-              : getTranscribeOfflineMessage();
+              : getTranscribeOfflineMessage({
+                  instrument: effectiveInstrument,
+                  missingBytes: cachePeek.missingBytes,
+                });
           setTranscribeNotice({
             kind: 'offline',
             message: offlineMessage,
@@ -257,7 +389,13 @@ function AudioToTabWorkspace() {
         }
       }
     },
-    [cancelActiveTranscription],
+    [
+      cancelActiveTranscription,
+      sourceInstrument,
+      sourceTuningId,
+      sourceCustomTuning,
+      guitarTone,
+    ],
   );
 
   // Lazy song handoff loader: ONLY opens WhipleashDB when ?fromSong=<songId>&block=<blockId> is present
@@ -618,9 +756,13 @@ function AudioToTabWorkspace() {
                         ? query.endSec
                         : null
                   }
+                  instrument={sourceInstrument}
+                  guitarTone={guitarTone}
                   isTranscribing={Boolean(transcribeProgress)}
                   hideSourceStrip={Boolean(stage3Session)}
                   enableSpaceShortcut={!stage3Session || trimmerExpanded}
+                  onChangeInstrument={handleChangeStage2Instrument}
+                  onChangeGuitarTone={handleChangeGuitarTone}
                   onClose={stage3Session ? () => setTrimmerExpanded(false) : undefined}
                   onRequestChangeAudio={handleRequestChangeAudioGuarded}
                   onDropNewFile={handleDropNewFileGuarded}
@@ -644,7 +786,10 @@ function AudioToTabWorkspace() {
                           className="font-medium text-ink-primary"
                         >
                           {transcribeProgress.phase === 'downloading'
-                            ? getTranscribeDownloadingMessage()
+                            ? getTranscribeDownloadingMessage({
+                                instrument: transcribeInstrumentInFlight,
+                                missingBytes: transcribeProgress.missingBytes,
+                              })
                             : TRANSCRIBE_RUNNING_MESSAGE}
                         </span>
                         <span
@@ -710,9 +855,12 @@ function AudioToTabWorkspace() {
                   source={loadedSource}
                   raw={stage3Session.result.raw}
                   initialSettings={stage3Session.result.settings}
+                  guitarTone={guitarTone}
+                  syncedInstrument={sourceInstrument}
                   transcribedSelection={stage3Session.selection}
                   trimmerExpanded={trimmerExpanded}
                   fromSongId={query.fromSongId}
+                  onSyncSourceSettings={handleSyncSourceFromStage3}
                   onExpandTrimmer={() => setTrimmerExpanded(true)}
                   onRequestChangeAudio={handleRequestChangeAudioGuarded}
                   onCleanupStatusChange={setCleanupStatus}
@@ -793,7 +941,11 @@ function AudioToTabWorkspace() {
       </main>
 
       {/* First-Visit Intro Modal (reopenable anytime via ?) */}
-      <AudioToTabIntroModal open={introOpen} onClose={handleCloseIntro} />
+      <AudioToTabIntroModal
+        open={introOpen}
+        onClose={handleCloseIntro}
+        onClearedModels={handleClearedModels}
+      />
 
       {/* Unsaved Cleanup Leave Guard */}
       {pendingLeaveAction && (

@@ -52,8 +52,11 @@ const G20_V21_PLUMBING_REGEX =
 const G20_V21_WEBAPI_PLUMBING_REGEX =
   /\b(?:MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker)\b/i;
 const G20_V22_PLUMBING_REGEX =
-  /\b(?:ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer|COOP|COEP|A440)\b/i;
+  /\b(?:ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer|COOP|COEP|A440|Guitab|Okarina|Harmonica|SCNet|HTDemucs|Demucs|BS-RoFormer|RoFormer|MuScriptor|unblend|STFT|Cloudflare R2)\b/i;
 const G20_TRANSCRIBE_UI_CENTS_REGEX = /\bcents\b/i;
+const G20_R2_BYOC_ALLOWLIST = new Set([
+  'src/components/sync/SelfHostedStoragePanel.tsx',
+]);
 const ALLOWED_COOP_HEADER_PATHS = new Set(['/audio-to-tab', '/audio-to-tab/']);
 const ALLOWED_COEP_HEADER_PATHS = new Set([
   '/audio-to-tab',
@@ -455,7 +458,10 @@ function main() {
             );
           }
           const g20V22Match = visibleLine.match(G20_V22_PLUMBING_REGEX);
-          if (g20V22Match) {
+          if (
+            g20V22Match &&
+            !(G20_R2_BYOC_ALLOWLIST.has(relPath) && /^Cloudflare R2$/i.test(g20V22Match[0]))
+          ) {
             violations.push(
               `${relPath}:${lineNo}: [G20] V2.2 transcription plumbing term "${g20V22Match[0]}" is forbidden in user-visible UI copy.`,
             );

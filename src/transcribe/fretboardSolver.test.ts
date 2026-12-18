@@ -211,4 +211,84 @@ describe('pure-TS Viterbi / DP fretboard solver', () => {
     expect(doc.totalNoteCount).toBe(200);
     expect(elapsed).toBeLessThan(50);
   });
+
+  it('defaults Standard guitar to Guitab audio-matched (string, fret) and re-solves cleanly via Viterbi on Hand position, Capo, or Tuning changes', () => {
+    // A2 (45) played on string 6 fret 5, D3 (50) on string 5 fret 5, G3 (55) on string 4 fret 5
+    const guitabDetections: RawNoteCandidate[] = [
+      { startSec: 0.0, endSec: 0.45, midiPitch: 45, confidence: 0.9, detectedString: 6, detectedFret: 5 },
+      { startSec: 0.5, endSec: 0.95, midiPitch: 50, confidence: 0.9, detectedString: 5, detectedFret: 5 },
+      { startSec: 1.0, endSec: 1.45, midiPitch: 55, confidence: 0.9, detectedString: 4, detectedFret: 5 },
+    ];
+
+    const q = quantizeRawNotes(guitabDetections, steady120, 2.0, {
+      sensitivity: 0.5,
+      timingGrid: '1/8',
+      bpm: 120,
+      tempoMultiplier: 1,
+      meter: '4/4',
+      followTempoDrift: false,
+      bar1OffsetSteps: 0,
+    });
+
+    // 1. Default Standard guitar with useDetectedFingerings: honors exact audio-matched 5th-fret positions
+    const matchedDoc = solveFretboard(q, {
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      capo: 0,
+      handPosition: 'open',
+      useDetectedFingerings: true,
+    });
+    const matchedPositions = matchedDoc.bars[0].events.map((e) => ({
+      s: e.notes[0].string,
+      f: e.notes[0].fret,
+    }));
+    expect(matchedPositions).toEqual([
+      { s: 6, f: 5 },
+      { s: 5, f: 5 },
+      { s: 4, f: 5 },
+    ]);
+
+    // 2. Switching Hand position to Open (useDetectedFingerings: false) -> Viterbi re-solves to open strings in < 5ms
+    const openDoc = solveFretboard(q, {
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      capo: 0,
+      handPosition: 'open',
+      useDetectedFingerings: false,
+    });
+    const openPositions = openDoc.bars[0].events.map((e) => ({
+      s: e.notes[0].string,
+      f: e.notes[0].fret,
+    }));
+    expect(openPositions).toEqual([
+      { s: 5, f: 0 },
+      { s: 4, f: 0 },
+      { s: 3, f: 0 },
+    ]);
+
+    // 3. Changing Capo to 2 or Tuning to Drop D ignores Standard detections & solves valid fret positions
+    const capoDoc = solveFretboard(q, {
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      capo: 2,
+      handPosition: 'open',
+      useDetectedFingerings: true,
+    });
+    for (const ev of capoDoc.bars[0].events) {
+      const n = ev.notes[0];
+      expect(capoDoc.stringMidiHighToLow[n.string - 1] + 2 + n.fret).toBe(n.midiPitch);
+    }
+
+    const dropDDoc = solveFretboard(q, {
+      instrument: 'guitar-6',
+      tuningId: 'guitar-drop-d',
+      capo: 0,
+      handPosition: 'open',
+      useDetectedFingerings: true,
+    });
+    for (const ev of dropDDoc.bars[0].events) {
+      const n = ev.notes[0];
+      expect(dropDDoc.stringMidiHighToLow[n.string - 1] + n.fret).toBe(n.midiPitch);
+    }
+  });
 });

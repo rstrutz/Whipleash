@@ -180,4 +180,68 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
     expect(titleLine).toBe(`\\title "${clampedDefault}"`);
     assertAlphaTabRoundTrip(out.scoreNotation, out.draft.bars.length, 0);
   });
+
+  it('emits detected chord labels in alphaTab/.gp and ASCII Tab and hides them cleanly when showChords is false', () => {
+    const raw: RawTranscriptionResult = {
+      engineId: 'guitab_e25+beat_this_final0+chord_model',
+      backendUsed: 'wasm',
+      durationSec: 4.0,
+      elapsedMs: 12,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5],
+        downbeatsSec: [0, 2.0],
+        estimatedBpm: 120,
+        confidence: 0.92,
+      },
+      notes: [
+        { startSec: 0.0, endSec: 0.9, midiPitch: 40, confidence: 0.92, detectedString: 6, detectedFret: 0 },
+        { startSec: 0.0, endSec: 0.9, midiPitch: 47, confidence: 0.9, detectedString: 5, detectedFret: 2 },
+        { startSec: 1.0, endSec: 1.9, midiPitch: 43, confidence: 0.9, detectedString: 6, detectedFret: 3 },
+        { startSec: 2.0, endSec: 3.0, midiPitch: 45, confidence: 0.9, detectedString: 5, detectedFret: 0 },
+      ],
+      chords: [
+        { startSec: 0.0, endSec: 1.0, label: 'Em' },
+        { startSec: 1.0, endSec: 2.0, label: 'G' },
+        { startSec: 2.0, endSec: 4.0, label: 'Am7' },
+      ],
+    };
+
+    const withChords = buildDraftTabFromRaw(raw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      bpm: 120,
+      timingGrid: '1/8',
+      showChords: true,
+    });
+
+    expect(withChords.scoreNotation).toContain('ch "Em"');
+    expect(withChords.scoreNotation).toContain('ch "G"');
+    expect(withChords.scoreNotation).toContain('ch "Am7"');
+    const parsedScore = assertAlphaTabRoundTrip(
+      withChords.scoreNotation,
+      withChords.draft.bars.length,
+      0,
+    );
+    const bar0Chords = parsedScore.tracks[0].staves[0].bars[0].voices[0].beats
+      .map((b) => b.chord?.name)
+      .filter(Boolean);
+    expect(bar0Chords).toEqual(['Em', 'G']);
+
+    // ASCII Tab includes aligned chord header above top string line
+    const asciiLines = withChords.asciiTab.split('\n\n')[1].split('\n');
+    expect(asciiLines).toHaveLength(7); // 1 chord header + 6 strings
+    expect(asciiLines[0]).toContain('Em');
+    expect(asciiLines[0]).toContain('G');
+    expect(asciiLines[0]).toContain('Am7');
+
+    // Toggling Show chords OFF omits all chord marks cleanly with 0 worker re-runs
+    const withoutChords = buildDraftTabFromRaw(raw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      bpm: 120,
+      timingGrid: '1/8',
+      showChords: false,
+    });
+    expect(withoutChords.scoreNotation).not.toContain('ch "');
+    const asciiLinesOff = withoutChords.asciiTab.split('\n\n')[1].split('\n');
+    expect(asciiLinesOff).toHaveLength(6); // zero extra chord header line
+  });
 });

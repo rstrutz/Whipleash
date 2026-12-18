@@ -68,23 +68,33 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       tuningId: 'bass-drop-d',
       timingGrid: 'triplets',
       letNotesRing: false,
+      guitarTone: 'clean',
+      showChords: true,
     });
     expect(readAudioToTabPrefs(storage)).toEqual(saved);
     expect(storage.getItem(AUDIO_TO_TAB_PREFS_KEY)).not.toContain('perFileMap');
 
-    // Persist letNotesRing: true and verify defensive fallback on corrupted non-boolean values
-    const ringSaved = writeAudioToTabPrefs({ ...saved, letNotesRing: true }, storage);
-    expect(ringSaved.letNotesRing).toBe(true);
-    expect(readAudioToTabPrefs(storage).letNotesRing).toBe(true);
+    // Persist letNotesRing, guitarTone, and showChords; verify defensive fallback on corrupted values
+    const updatedSaved = writeAudioToTabPrefs(
+      { ...saved, letNotesRing: true, guitarTone: 'distorted', showChords: false },
+      storage,
+    );
+    expect(updatedSaved.letNotesRing).toBe(true);
+    expect(updatedSaved.guitarTone).toBe('distorted');
+    expect(updatedSaved.showChords).toBe(false);
+    expect(readAudioToTabPrefs(storage)).toEqual(updatedSaved);
 
-    expect(
-      sanitizeAudioToTabPrefs({
-        instrument: 'guitar-6',
-        tuningId: 'guitar-standard',
-        timingGrid: '1/16',
-        letNotesRing: 'yes' as unknown as boolean,
-      }).letNotesRing,
-    ).toBe(false);
+    const sanitizedBad = sanitizeAudioToTabPrefs({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      timingGrid: '1/16',
+      letNotesRing: 'yes' as unknown as boolean,
+      guitarTone: 'fuzz' as unknown as 'clean',
+      showChords: 'nope' as unknown as boolean,
+    });
+    expect(sanitizedBad.letNotesRing).toBe(false);
+    expect(sanitizedBad.guitarTone).toBe('clean');
+    expect(sanitizedBad.showChords).toBe(true);
   });
 
   it('validates custom tuning length and note tokens, falling back safely on mismatches', () => {
@@ -100,6 +110,8 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       customTuning: ['D2', 'G2', 'C3', 'F3', 'A3', 'D4'],
       timingGrid: '1/8',
       letNotesRing: false,
+      guitarTone: 'clean',
+      showChords: true,
     });
 
     // Wrong string count (4 notes for 6-string guitar) -> falls back to guitar-standard
@@ -114,6 +126,8 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       tuningId: 'guitar-standard',
       timingGrid: '1/16',
       letNotesRing: false,
+      guitarTone: 'clean',
+      showChords: true,
     });
 
     // Instrument/preset mismatch (guitar preset on bass-4) -> falls back to bass-standard
@@ -127,6 +141,8 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       tuningId: 'bass-standard',
       timingGrid: '1/16',
       letNotesRing: false,
+      guitarTone: 'clean',
+      showChords: true,
     });
   });
 });

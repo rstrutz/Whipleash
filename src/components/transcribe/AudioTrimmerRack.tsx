@@ -28,6 +28,8 @@ import {
   updateSelectionStart,
   type SelectionWindow,
 } from '../../transcribe/trimmerLogic';
+import type { GuitarToneMode } from '../../transcribe/prefs';
+import type { TranscribeInstrument } from '../../transcribe/tunings';
 import type { LoadedAudioSource, TranscribeSelectionPayload } from '../../transcribe/types';
 import { AudioTrimmerWaveform } from './AudioTrimmerWaveform';
 
@@ -38,9 +40,13 @@ interface AudioTrimmerRackProps {
   source: LoadedAudioSource;
   initialStartSec?: number | null;
   initialEndSec?: number | null;
+  instrument: TranscribeInstrument;
+  guitarTone: GuitarToneMode;
   isTranscribing?: boolean;
   hideSourceStrip?: boolean;
   enableSpaceShortcut?: boolean;
+  onChangeInstrument: (instrument: TranscribeInstrument) => void;
+  onChangeGuitarTone: (tone: GuitarToneMode) => void;
   onClose?: () => void;
   onRequestChangeAudio: () => void;
   onDropNewFile: (file: File) => void;
@@ -60,9 +66,13 @@ export function AudioTrimmerRack({
   source,
   initialStartSec = null,
   initialEndSec = null,
+  instrument,
+  guitarTone,
   isTranscribing = false,
   hideSourceStrip = false,
   enableSpaceShortcut = true,
+  onChangeInstrument,
+  onChangeGuitarTone,
   onClose,
   onRequestChangeAudio,
   onDropNewFile,
@@ -400,6 +410,8 @@ export function AudioTrimmerRack({
       endSec: selection.endSec,
       durationSec: roundToTenth(selection.endSec - selection.startSec),
       songContext: source.songContext,
+      instrument,
+      guitarTone,
     };
 
     onTranscribe(payload);
@@ -618,6 +630,89 @@ export function AudioTrimmerRack({
                 Longer selections take more time and work best on steady solo recordings.
               </p>
             )}
+          </div>
+        )}
+      </div>
+
+      {/* Compact Hairline-Divided Stage 2 Source Controls Row */}
+      <div
+        data-testid="trimmer-source-controls"
+        className="flex flex-col gap-2.5 border-t border-border-subtle px-4 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5"
+      >
+        <div className="flex items-center justify-between gap-3 sm:justify-start">
+          <span className="shrink-0 text-xs font-medium text-ink-secondary">Instrument</span>
+          <div
+            role="radiogroup"
+            aria-label="Source instrument"
+            className="grid flex-1 grid-cols-2 rounded-lg border border-border-subtle bg-canvas p-0.5 sm:inline-grid sm:flex-none"
+          >
+            {(
+              [
+                { id: 'guitar-6', label: 'Guitar' },
+                { id: 'bass-4', label: 'Bass' },
+              ] as ReadonlyArray<{ id: TranscribeInstrument; label: string }>
+            ).map((opt) => {
+              const active = instrument === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={isTranscribing}
+                  data-testid={`trimmer-instrument-${opt.id}`}
+                  onClick={() => onChangeInstrument(opt.id)}
+                  className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[30px] md:min-w-0 ${
+                    active
+                      ? 'bg-surface-2 text-ink-primary'
+                      : 'text-ink-secondary hover:text-ink-primary'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {instrument === 'guitar-6' && (
+          <div
+            data-testid="trimmer-tone-group"
+            className="flex items-center justify-between gap-3 sm:justify-end"
+          >
+            <span className="shrink-0 text-xs font-medium text-ink-secondary">Tone</span>
+            <div
+              role="radiogroup"
+              aria-label="Guitar tone"
+              className="grid flex-1 grid-cols-2 rounded-lg border border-border-subtle bg-canvas p-0.5 sm:inline-grid sm:flex-none"
+            >
+              {(
+                [
+                  { id: 'clean', label: 'Clean / Acoustic' },
+                  { id: 'distorted', label: 'Distorted' },
+                ] as ReadonlyArray<{ id: GuitarToneMode; label: string }>
+              ).map((opt) => {
+                const active = guitarTone === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={isTranscribing}
+                    data-testid={`trimmer-tone-${opt.id}`}
+                    onClick={() => onChangeGuitarTone(opt.id)}
+                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[30px] md:min-w-0 md:px-3 ${
+                      active
+                        ? 'bg-surface-2 text-ink-primary'
+                        : 'text-ink-secondary hover:text-ink-primary'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

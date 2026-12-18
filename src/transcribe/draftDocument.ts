@@ -26,6 +26,10 @@ export interface MusicalTranscribeSettings {
   customTuning?: string[];
   capo: number;
   handPosition: HandPosition;
+  /** Default `true`: show detected chord names above bars in Tab and Text views. */
+  showChords?: boolean;
+  /** When `true` on Standard 6-string guitar (capo 0), prefer audio-matched `(string, fret)` fingerings. */
+  useDetectedFingerings?: boolean;
   title?: string;
 }
 
@@ -52,12 +56,21 @@ export interface DraftTabEvent {
   notes: DraftTabNote[];
 }
 
+export interface DraftTabChordMark {
+  /** 0-based grid step offset inside this bar (`0 <= step < stepsPerBar`). */
+  step: number;
+  /** Plain musician chord symbol (e.g. `Em`, `G`, `Am7`, `F#m7b5`). */
+  label: string;
+}
+
 export interface DraftTabBar {
   barIndex: number;
   grid: TimingGrid;
   stepsPerBar: number;
   /** Strictly sorted, non-overlapping events within `[0, stepsPerBar)`. */
   events: DraftTabEvent[];
+  /** Optional sorted chord labels anchored to grid steps inside this bar. */
+  chords?: DraftTabChordMark[];
 }
 
 export interface DraftTabDocument {
@@ -79,6 +92,8 @@ export interface DraftTabDocument {
   meter: MeterId;
   timingGrid: TimingGrid;
   usedTempoDrift: boolean;
+  /** Controls chord emission in `emitAlphaTex` and `emitAsciiTab` (default `true`). */
+  showChords?: boolean;
   bars: DraftTabBar[];
   totalNoteCount: number;
 }
@@ -142,4 +157,5 @@ export const DEFAULT_MUSICAL_SETTINGS: Readonly<MusicalTranscribeSettings> = Obj
   tuningId: 'guitar-standard',
   capo: 0,
   handPosition: 'open',
+  showChords: true,
 });

@@ -145,9 +145,9 @@ describe('workbenchLogic instant non-re-inference re-tuning', () => {
     settings = stepCustomTuningString(settings, 0, -2);
     expect(settings.customTuning?.[0]).toBe('C2');
 
-    // Persist to whipleash:audioToTabPrefs (including letNotesRing)
+    // Persist to whipleash:audioToTabPrefs (including letNotesRing, guitarTone, showChords)
     settings = applyLetNotesRingToggle(settings, true);
-    writeAudioToTabPrefs(extractPrefsFromSettings(settings), storage);
+    writeAudioToTabPrefs(extractPrefsFromSettings(settings, 'distorted'), storage);
     const saved = readAudioToTabPrefs(storage);
     expect(saved).toEqual({
       instrument: 'guitar-6',
@@ -155,6 +155,8 @@ describe('workbenchLogic instant non-re-inference re-tuning', () => {
       customTuning: ['C2', 'A2', 'D3', 'G3', 'B3', 'E4'],
       timingGrid: '1/8',
       letNotesRing: true,
+      guitarTone: 'distorted',
+      showChords: true,
     });
 
     // Switch Guitar -> Bass resets capo to 0 and maps equivalent preset cleanly

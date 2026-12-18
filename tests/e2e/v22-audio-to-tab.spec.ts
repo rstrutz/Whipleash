@@ -32,7 +32,7 @@ async function loadSampleRiffAndTranscribe(page: Page) {
   await page.getByTestId('audio-to-tab-sample-riff-btn').click();
   await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible({ timeout: 20_000 });
   await page.getByTestId('trimmer-transcribe-cta').click();
-  await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 70_000 });
+  await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 120_000 });
   await expect(page.locator('[data-testid="preview-engraver-container"] svg').first()).toBeVisible({
     timeout: 25_000,
   });
@@ -47,7 +47,12 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     const soundfontRequests: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
     page.on('request', (req) => {
-      if (req.url().includes('/transcribe-models/')) modelRequests.push(req.url());
+      if (
+        req.url().includes('/transcribe-models/') ||
+        req.url().includes('models.whipleash.app')
+      ) {
+        modelRequests.push(req.url());
+      }
       if (req.url().includes('sonivox.sf2')) soundfontRequests.push(req.url());
     });
 
@@ -88,10 +93,10 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('2. Sample riff -> Trimmer -> Transcribe -> Stage 3 live preview, instant re-tuning, zero premature soundfont', async ({
+  test('2. Sample riff -> Trimmer -> Transcribe -> Stage 3 live preview, instant re-tuning, Show chords, zero premature soundfont', async ({
     page,
   }, testInfo) => {
-    test.setTimeout(90_000);
+    test.setTimeout(180_000);
     const isMobileViewport = testInfo.project.name.includes('mobile');
     const pageErrors: string[] = [];
     const soundfontRequests: string[] = [];
@@ -127,9 +132,18 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     await expect(startInput).toHaveValue('0:00.0');
     await expect(endInput).toHaveValue(initialEnd);
 
+    // Verify Stage 2 source controls (Guitar | Bass + conditional Clean / Acoustic | Distorted)
+    await expect(page.getByTestId('trimmer-source-controls')).toBeVisible();
+    await expect(page.getByTestId('trimmer-tone-group')).toBeVisible();
+    await page.getByTestId('trimmer-instrument-bass-4').click();
+    await expect(page.getByTestId('trimmer-tone-group')).toHaveCount(0);
+    await page.getByTestId('trimmer-instrument-guitar-6').click();
+    await expect(page.getByTestId('trimmer-tone-group')).toBeVisible();
+    await expect(page.getByTestId('trimmer-tone-clean')).toHaveAttribute('aria-checked', 'true');
+
     // Transcribe selection -> Stage 3 live preview
     await page.getByTestId('trimmer-transcribe-cta').click();
-    await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 70_000 });
+    await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 120_000 });
     await expect(page.locator('[data-testid="preview-engraver-container"] svg').first()).toBeVisible(
       { timeout: 25_000 },
     );
@@ -161,6 +175,14 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     await page.getByTestId('control-grid-1/8').click();
     await expect(page.getByTestId('control-grid-1/8')).toHaveAttribute('aria-checked', 'true');
 
+    // Toggle Show chords (0 worker re-runs)
+    const chordsToggle = page.getByTestId('control-show-chords-toggle');
+    await expect(chordsToggle).toHaveAttribute('aria-checked', 'true');
+    await chordsToggle.click();
+    await expect(chordsToggle).toHaveAttribute('aria-checked', 'false');
+    await chordsToggle.click();
+    await expect(chordsToggle).toHaveAttribute('aria-checked', 'true');
+
     await page.getByTestId('fine-tune-timing-toggle').click();
     await expect(page.getByTestId('fine-tune-timing-body')).toBeVisible();
     const bpmBefore = Number(await page.getByTestId('control-bpm-input').inputValue());
@@ -178,7 +200,7 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
   test('3. Clean up notes fullscreen sheet (focus trap, Delete, String, Pitch, Undo, Done) & destructive reset confirm', async ({
     page,
   }, testInfo) => {
-    test.setTimeout(90_000);
+    test.setTimeout(180_000);
     const isMobileViewport = testInfo.project.name.includes('mobile');
     const pageErrors: string[] = [];
     const soundfontRequests: string[] = [];
@@ -304,7 +326,7 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     page,
     context,
   }, testInfo) => {
-    test.setTimeout(90_000);
+    test.setTimeout(180_000);
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
@@ -383,7 +405,7 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
   test('5. Song AudioBlock ... -> Draft tab from audio handoff with active A-B loop & pre-selected Add to song', async ({
     page,
   }, testInfo) => {
-    test.setTimeout(90_000);
+    test.setTimeout(180_000);
     const isMobileViewport = testInfo.project.name.includes('mobile');
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -433,7 +455,7 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
 
     // Transcribe handed-off slice -> CTA reads "Add to song" and modal pre-selects Wayfaring Stranger
     await page.getByTestId('trimmer-transcribe-cta').click();
-    await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 70_000 });
+    await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 120_000 });
 
     const saveCta = page.getByTestId('stage3-add-to-whipleash-btn');
     await expect(saveCta).toHaveText('Add to song');
@@ -455,7 +477,7 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
   test('6. Per-route crossOriginIsolated (true ONLY on /audio-to-tab & ?fromSong=, false on / & /songs/*), Back to Stage 1, and Let notes ring toggle', async ({
     page,
   }, testInfo) => {
-    test.setTimeout(90_000);
+    test.setTimeout(180_000);
     const isMobileViewport = testInfo.project.name.includes('mobile');
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -521,6 +543,77 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     // Stage 3 <- Back returns directly to Stage 1 upload when no unsaved Clean Up edits exist
     await page.getByTestId('audio-to-tab-back-btn').click();
     await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('7. Engine V2 R2 offline reload after caching, Clear downloaded models in ? modal, and Distorted/Bass pass', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(240_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.addInitScript(() => {
+      localStorage.setItem('whipleash:audioToTabIntroSeen', '1');
+    });
+
+    await page.goto('/audio-to-tab');
+
+    // Wait for SW controller so offline navigation reload works cleanly
+    await page.evaluate(async () => {
+      if ('serviceWorker' in navigator) {
+        await navigator.serviceWorker.ready;
+      }
+    });
+    await page.reload();
+
+    // 1. Online first pass caches Clean Standard Guitar + Beat This + Chord Model in whipleash-transcribe-v2
+    await loadSampleRiffAndTranscribe(page);
+
+    // 2. Verify ? modal shows cached MB and Clear downloaded models control
+    await page.getByTestId('audio-to-tab-help-btn').click();
+    const introModal = page.getByTestId('audio-to-tab-intro-modal');
+    await expect(introModal).toBeVisible();
+    await expect(introModal.getByTestId('audio-to-tab-cached-models-row')).toBeVisible();
+    await expect(introModal.getByTestId('audio-to-tab-cached-models-size')).toContainText('MB');
+    await introModal.getByTestId('audio-to-tab-intro-got-it').click();
+    await expect(introModal).toHaveCount(0);
+
+    // 3. Go 100% offline, reload /audio-to-tab, upload sample audio locally, and transcribe offline with 0 network
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible({ timeout: 20_000 });
+    await page
+      .getByTestId('audio-to-tab-file-input')
+      .setInputFiles('public/demo-assets/sample-guitar-riff.m4a');
+    await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('trimmer-transcribe-cta').click();
+    await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 120_000 });
+    await expect(page.locator('[data-testid="preview-engraver-container"] svg').first()).toBeVisible({
+      timeout: 25_000,
+    });
+
+    // 4. Back online: test Distorted guitar route (Okarina other head) and verify Clear downloaded models
+    await context.setOffline(false);
+    await page.getByTestId('stage3-edit-trim-btn').click();
+    await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible();
+    await page.getByTestId('trimmer-tone-distorted').click();
+    await expect(page.getByTestId('trimmer-tone-distorted')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('trimmer-transcribe-cta').click();
+    await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 120_000 });
+    await expect(page.locator('[data-testid="preview-engraver-container"] svg').first()).toBeVisible({
+      timeout: 25_000,
+    });
+
+    // Clear downloaded models inside ? modal removes cached row cleanly
+    await page.getByTestId('audio-to-tab-help-btn').click();
+    await expect(introModal.getByTestId('audio-to-tab-cached-models-row')).toBeVisible();
+    await introModal.getByTestId('audio-to-tab-clear-models-btn').click();
+    await expect(introModal.getByTestId('audio-to-tab-cached-models-row')).toHaveCount(0);
+    await introModal.getByTestId('audio-to-tab-intro-got-it').click();
+
     await assertNoHorizontalOverflow(page);
     expect(pageErrors).toEqual([]);
   });

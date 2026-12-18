@@ -26,6 +26,19 @@ self.addEventListener('message', (event) => {
   }
 });
 
+// Automatically evict legacy v1 transcription cache on SW activation
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((k) => k.startsWith('whipleash-transcribe-v') && k !== 'whipleash-transcribe-v2')
+          .map((k) => caches.delete(k)),
+      ),
+    ),
+  );
+});
+
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
@@ -60,8 +73,33 @@ registerRoute(
   }),
 );
 
-// Upgrade cached dedicated worker scripts with COEP: require-corp if missing from older caches
+// Upgrade cached dedicated worker scripts with COEP: require-corp and strip Vary
+// so same-origin pthread `new Worker()` requests (no Origin) and module `import()`
+// requests (with Origin) always share the same offline Cache Storage entry.
 const ensureWorkerCoepPlugin = {
+  async cacheWillUpdate({
+    request,
+    response,
+  }: {
+    request: Request;
+    response: Response;
+  }): Promise<Response | null> {
+    if (!response || response.status !== 200) return response;
+    const pathname = new URL(request.url).pathname;
+    const isWorkerAsset =
+      /^\/transcribe-models\//i.test(pathname) ||
+      /^\/alphatab\/alphaTab\.worker\.mjs$/i.test(pathname);
+    if (!isWorkerAsset) return response;
+    const headers = new Headers(response.headers);
+    headers.delete('Vary');
+    headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+    headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  },
   async cachedResponseWillBeUsed({
     request,
     cachedResponse,
@@ -76,11 +114,13 @@ const ensureWorkerCoepPlugin = {
       /^\/alphatab\/alphaTab\.worker\.mjs$/i.test(pathname);
     if (
       !isWorkerAsset ||
-      cachedResponse.headers.get('Cross-Origin-Embedder-Policy') === 'require-corp'
+      (cachedResponse.headers.get('Cross-Origin-Embedder-Policy') === 'require-corp' &&
+        !cachedResponse.headers.has('Vary'))
     ) {
       return cachedResponse;
     }
     const headers = new Headers(cachedResponse.headers);
+    headers.delete('Vary');
     headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
     headers.set('Cross-Origin-Resource-Policy', 'same-origin');
     return new Response(cachedResponse.body, {
@@ -96,6 +136,7 @@ registerRoute(
   ({ url }) => /\/pdf\.worker[^/]*\.mjs$/i.test(url.pathname),
   new CacheFirst({
     cacheName: 'whipleash-pdf-worker-v1',
+    matchOptions: { ignoreVary: true },
     plugins: [
       new ExpirationPlugin({
         maxEntries: 4,
@@ -113,6 +154,7 @@ registerRoute(
   ({ url }) => /^\/alphatab\/(?!.*\.sf2$)/i.test(url.pathname),
   new CacheFirst({
     cacheName: 'whipleash-alphatab-engine-v1',
+    matchOptions: { ignoreVary: true },
     plugins: [
       ensureWorkerCoepPlugin,
       new ExpirationPlugin({
@@ -131,6 +173,7 @@ registerRoute(
   ({ url }) => /^\/alphatab\/.*\.sf2$/i.test(url.pathname),
   new CacheFirst({
     cacheName: 'whipleash-soundfont-v1',
+    matchOptions: { ignoreVary: true },
     plugins: [
       new ExpirationPlugin({
         maxEntries: 2,
@@ -143,16 +186,18 @@ registerRoute(
   }),
 );
 
-// Runtime Cache 4: Lazy Audio-to-Tab models, ORT runtime, and worker/engine chunks
-// (strictly fetched on first "Transcribe selection" click; never precached on install)
+// Runtime Cache 4: Lazy Audio-to-Tab ORT JS glue and worker/engine chunks
+// (strictly fetched on first "Transcribe selection" click; never precached on install;
+// R2 .onnx weights & .wasm binaries are fetched/verified directly into whipleash-transcribe-v2)
 registerRoute(
   ({ url }) => /^\/transcribe-models\//i.test(url.pathname),
   new CacheFirst({
-    cacheName: 'whipleash-transcribe-v1',
+    cacheName: 'whipleash-transcribe-v2',
+    matchOptions: { ignoreVary: true },
     plugins: [
       ensureWorkerCoepPlugin,
       new ExpirationPlugin({
-        maxEntries: 32,
+        maxEntries: 64,
         maxAgeSeconds: 60 * 60 * 24 * 365,
       }),
       new CacheableResponsePlugin({

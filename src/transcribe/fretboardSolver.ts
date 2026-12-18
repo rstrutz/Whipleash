@@ -19,6 +19,8 @@ interface NoteAssignment {
   confidence: number;
   tieFromPrev?: boolean;
   tieToNext?: boolean;
+  /** True when this assignment matches Guitab's audio-detected `(string, fret)`. */
+  matchedDetected?: boolean;
 }
 
 interface SlotCandidate {
@@ -65,6 +67,7 @@ function getPlayablePositionsForPitch(
 function scoreCandidate(
   assignments: NoteAssignment[],
   handPosition: HandPosition,
+  preferDetectedFingerings: boolean,
 ): SlotCandidate {
   const { targetFret, openStringBonus, highFretSlope } = getHandPositionTarget(handPosition);
 
@@ -77,16 +80,20 @@ function scoreCandidate(
 
   for (const a of assignments) {
     stringSum += a.string;
+    if (preferDetectedFingerings && a.matchedDetected) {
+      // Strong emission reward locks onto audio-matched (string, fret) while preserving collision safety
+      cost -= 25.0;
+    }
     if (a.fret === 0) {
-      cost += openStringBonus;
+      cost += preferDetectedFingerings ? 0 : openStringBonus;
     } else {
       frettedSum += a.fret;
       frettedCount += 1;
       if (a.fret < minFretted) minFretted = a.fret;
       if (a.fret > maxFretted) maxFretted = a.fret;
-      cost += Math.abs(a.fret - targetFret) * highFretSlope;
+      cost += Math.abs(a.fret - targetFret) * (preferDetectedFingerings ? 0.15 : highFretSlope);
       // Mild ergonomic penalty above 15th fret unless in high position
-      if (a.fret > 15 && handPosition !== 'high') {
+      if (a.fret > 15 && handPosition !== 'high' && !preferDetectedFingerings) {
         cost += (a.fret - 15) * 0.6;
       }
     }
@@ -149,6 +156,7 @@ function buildSlotCandidates(
   tuning: ResolvedTuning,
   handPosition: HandPosition,
   lockedTies: ReadonlyMap<number, { string: number; fret: number }>,
+  preferDetectedFingerings: boolean,
 ): SlotCandidate[] {
   // Filter to playable notes within tuning + capo range
   const playable = notes
@@ -180,7 +188,7 @@ function buildSlotCandidates(
     const dfs = (idx: number) => {
       if (idx === ordered.length) {
         const sortedAssign = [...chosen].sort((a, b) => a.midiPitch - b.midiPitch);
-        results.push(scoreCandidate(sortedAssign, handPosition));
+        results.push(scoreCandidate(sortedAssign, handPosition, preferDetectedFingerings));
         return;
       }
 
@@ -197,6 +205,10 @@ function buildSlotCandidates(
       for (const pos of effectivePositions) {
         if (usedStrings.has(pos.string)) continue;
         usedStrings.add(pos.string);
+        const matchedDetected =
+          preferDetectedFingerings &&
+          item.note.detectedString === pos.string &&
+          item.note.detectedFret === pos.fret;
         chosen.push({
           midiPitch: item.note.midiPitch,
           string: pos.string,
@@ -204,6 +216,7 @@ function buildSlotCandidates(
           confidence: item.note.confidence,
           ...(item.note.tieFromPrev ? { tieFromPrev: true } : {}),
           ...(item.note.tieToNext ? { tieToNext: true } : {}),
+          ...(matchedDetected ? { matchedDetected: true } : {}),
         });
         dfs(idx + 1);
         chosen.pop();
@@ -283,7 +296,14 @@ export function solveFretboard(
   quantized: QuantizationResult,
   settings: Pick<
     MusicalTranscribeSettings,
-    'instrument' | 'tuningId' | 'customTuning' | 'capo' | 'handPosition' | 'title'
+    | 'instrument'
+    | 'tuningId'
+    | 'customTuning'
+    | 'capo'
+    | 'handPosition'
+    | 'title'
+    | 'showChords'
+    | 'useDetectedFingerings'
   >,
 ): DraftTabDocument {
   const tuning = resolveTuning({
@@ -292,6 +312,13 @@ export function solveFretboard(
     customTuning: settings.customTuning,
     capo: settings.capo,
   });
+
+  const preferDetectedFingerings = Boolean(
+    settings.useDetectedFingerings &&
+      tuning.instrument === 'guitar-6' &&
+      tuning.tuningId === 'guitar-standard' &&
+      tuning.capo === 0,
+  );
 
   // Flatten all quantized slots across bars for a global Viterbi pass
   interface FlatSlotRef {
@@ -325,6 +352,7 @@ export function solveFretboard(
       tuning,
       settings.handPosition,
       emptyTieMap,
+      preferDetectedFingerings,
     );
     if (candidates.length > 0) {
       solvedCandidates.push({ ref, candidates });
@@ -444,6 +472,7 @@ export function solveFretboard(
     grid: qb.grid,
     stepsPerBar: qb.stepsPerBar,
     events: eventsByBar.get(qb.barIndex) ?? [],
+    ...(qb.chords && qb.chords.length > 0 ? { chords: qb.chords.map((c) => ({ ...c })) } : {}),
   }));
 
   // Drop all bars if every single note was filtered out as out-of-range, and trim trailing empty bars
@@ -468,6 +497,7 @@ export function solveFretboard(
     meter: quantized.meter,
     timingGrid: quantized.timingGrid,
     usedTempoDrift: quantized.usedTempoDrift,
+    showChords: settings.showChords !== false,
     bars: finalBars,
     totalNoteCount,
   };

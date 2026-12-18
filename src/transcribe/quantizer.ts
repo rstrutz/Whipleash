@@ -1,8 +1,9 @@
-import type { BeatEstimate, RawNoteCandidate } from './engine/types';
+import type { BeatEstimate, RawChordSpan, RawNoteCandidate } from './engine/types';
 import { applyNaturalTempoPrior } from './engine/dsp';
 import {
   getQuartersPerBar,
   getStepsPerBar,
+  type DraftTabChordMark,
   type MeterId,
   type MusicalTranscribeSettings,
 } from './draftDocument';
@@ -26,6 +27,8 @@ export interface QuantizedPitchNote {
   confidence: number;
   tieFromPrev?: boolean;
   tieToNext?: boolean;
+  detectedString?: number;
+  detectedFret?: number;
 }
 
 export interface QuantizedSlot {
@@ -41,6 +44,7 @@ export interface QuantizedBar {
   grid: TimingGrid;
   stepsPerBar: number;
   slots: QuantizedSlot[];
+  chords?: DraftTabChordMark[];
 }
 
 export interface QuantizationResult {
@@ -98,7 +102,13 @@ export function cleanRawNoteCandidates(
       const prev = mergedForPitch[mergedForPitch.length - 1];
       if (prev && cur.startSec - prev.startSec <= SAME_PITCH_STUTTER_IOI_SEC + 1e-6) {
         prev.endSec = Math.max(prev.endSec, cur.endSec);
-        prev.confidence = Math.max(prev.confidence, cur.confidence);
+        if (cur.confidence > prev.confidence) {
+          prev.confidence = cur.confidence;
+          if (cur.detectedString !== undefined && cur.detectedFret !== undefined) {
+            prev.detectedString = cur.detectedString;
+            prev.detectedFret = cur.detectedFret;
+          }
+        }
         continue;
       }
       mergedForPitch.push(cur);
@@ -408,6 +418,69 @@ interface BarNoteSpan {
   rawEndStepFloat?: number;
   tieFromPrevBar: boolean;
   tieToNextBar: boolean;
+  detectedString?: number;
+  detectedFret?: number;
+}
+
+/**
+ * Maps raw detected chord spans onto per-bar grid steps using the active quantizer time map,
+ * deduplicating consecutive identical chords and keeping symbols aligned to beats/grid steps.
+ */
+function attachChordsToQuantizedBars(
+  bars: QuantizedBar[],
+  rawChords: readonly RawChordSpan[] | undefined,
+  timeToQuarter: (sec: number) => number,
+  quartersPerBar: number,
+): void {
+  if (!rawChords || rawChords.length === 0 || bars.length === 0) return;
+
+  const chordsByBar = new Map<number, DraftTabChordMark[]>();
+  let lastGlobalLabel: string | null = null;
+
+  for (const span of rawChords) {
+    const label = span.label?.trim();
+    if (!label || !Number.isFinite(span.startSec)) continue;
+
+    const startQ = Math.max(0, timeToQuarter(span.startSec));
+    const barIdx = Math.floor(startQ / quartersPerBar);
+    if (barIdx < 0 || barIdx >= bars.length) continue;
+
+    const bar = bars[barIdx];
+    const localQ = startQ - barIdx * quartersPerBar;
+    let step = Math.round((localQ / quartersPerBar) * bar.stepsPerBar);
+
+    let targetBarIdx = barIdx;
+    if (step >= bar.stepsPerBar) {
+      if (barIdx + 1 < bars.length) {
+        targetBarIdx = barIdx + 1;
+        step = 0;
+      } else {
+        step = bar.stepsPerBar - 1;
+      }
+    }
+    step = Math.max(0, step);
+
+    // Skip duplicate consecutive chord label unless starting a fresh bar far later
+    if (label === lastGlobalLabel) continue;
+    lastGlobalLabel = label;
+
+    const list = chordsByBar.get(targetBarIdx) ?? [];
+    const existingIdx = list.findIndex((c) => c.step === step);
+    if (existingIdx >= 0) {
+      list[existingIdx] = { step, label };
+    } else {
+      list.push({ step, label });
+    }
+    chordsByBar.set(targetBarIdx, list);
+  }
+
+  for (const bar of bars) {
+    const list = chordsByBar.get(bar.barIndex);
+    if (list && list.length > 0) {
+      list.sort((a, b) => a.step - b.step);
+      bar.chords = list;
+    }
+  }
 }
 
 /**
@@ -432,6 +505,7 @@ export function quantizeRawNotes(
     | 'perBarGridOverrides'
     | 'letNotesRing'
   >,
+  rawChords?: readonly RawChordSpan[],
 ): QuantizationResult {
   const sensitivity = Math.max(0.05, Math.min(0.95, settings.sensitivity));
   const meter = settings.meter;
@@ -485,6 +559,8 @@ export function quantizeRawNotes(
     confidence: number;
     startQ: number;
     endQ: number;
+    detectedString?: number;
+    detectedFret?: number;
   }
 
   const mapped: QuarterNoteEvent[] = [];
@@ -502,6 +578,9 @@ export function quantizeRawNotes(
       confidence: n.confidence,
       startQ,
       endQ,
+      ...(n.detectedString !== undefined && n.detectedFret !== undefined
+        ? { detectedString: n.detectedString, detectedFret: n.detectedFret }
+        : {}),
     });
   }
 
@@ -558,6 +637,9 @@ export function quantizeRawNotes(
             rawEndStepFloat: nextRawEndFloat,
             tieFromPrevBar: false,
             tieToNextBar: false,
+            ...(ev.detectedString !== undefined && ev.detectedFret !== undefined
+              ? { detectedString: ev.detectedString, detectedFret: ev.detectedFret }
+              : {}),
           });
         }
         continue;
@@ -579,6 +661,9 @@ export function quantizeRawNotes(
         rawEndStepFloat,
         tieFromPrevBar,
         tieToNextBar,
+        ...(ev.detectedString !== undefined && ev.detectedFret !== undefined
+          ? { detectedString: ev.detectedString, detectedFret: ev.detectedFret }
+          : {}),
       });
     }
   }
@@ -671,6 +756,9 @@ export function quantizeRawNotes(
           .map((s) => ({
             midiPitch: s.midiPitch,
             confidence: s.confidence,
+            ...(s.detectedString !== undefined && s.detectedFret !== undefined
+              ? { detectedString: s.detectedString, detectedFret: s.detectedFret }
+              : {}),
           }))
           .sort((a, b) => a.midiPitch - b.midiPitch);
 
@@ -757,6 +845,9 @@ export function quantizeRawNotes(
             confidence: s.confidence,
             ...(tieFromPrev ? { tieFromPrev: true } : {}),
             ...(tieToNext ? { tieToNext: true } : {}),
+            ...(s.detectedString !== undefined && s.detectedFret !== undefined
+              ? { detectedString: s.detectedString, detectedFret: s.detectedFret }
+              : {}),
           });
         }
       }
@@ -781,6 +872,8 @@ export function quantizeRawNotes(
       slots,
     });
   }
+
+  attachChordsToQuantizedBars(bars, rawChords, timeToQuarter, quartersPerBar);
 
   return {
     bpm: effectiveBpm,

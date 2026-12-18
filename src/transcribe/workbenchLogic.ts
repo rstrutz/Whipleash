@@ -6,7 +6,7 @@ import {
   type MusicalTranscribeSettings,
   type TempoMultiplier,
 } from './draftDocument';
-import type { AudioToTabPrefs, TimingGrid } from './prefs';
+import type { AudioToTabPrefs, GuitarToneMode, TimingGrid } from './prefs';
 import {
   clampBpm,
   DEFAULT_FALLBACK_BPM,
@@ -111,10 +111,12 @@ export function clampBar1OffsetSteps(
 export function extractPrefsFromSettings(
   settings: Pick<
     MusicalTranscribeSettings,
-    'instrument' | 'tuningId' | 'customTuning' | 'timingGrid' | 'letNotesRing'
+    'instrument' | 'tuningId' | 'customTuning' | 'timingGrid' | 'letNotesRing' | 'showChords'
   >,
+  guitarTone: GuitarToneMode = 'clean',
 ): AudioToTabPrefs {
   const letNotesRing = settings.letNotesRing === true;
+  const showChords = settings.showChords !== false;
   if (settings.tuningId === 'custom') {
     const normalized = normalizeCustomTuning(settings.customTuning, settings.instrument);
     if (normalized) {
@@ -124,6 +126,8 @@ export function extractPrefsFromSettings(
         customTuning: normalized,
         timingGrid: settings.timingGrid,
         letNotesRing,
+        guitarTone,
+        showChords,
       };
     }
   }
@@ -136,6 +140,8 @@ export function extractPrefsFromSettings(
         : settings.tuningId,
     timingGrid: settings.timingGrid,
     letNotesRing,
+    guitarTone,
+    showChords,
   };
 }
 
@@ -162,6 +168,7 @@ export function applyInstrumentChange(
     tuningId: nextTuningId,
     customTuning: undefined,
     capo: nextInstrument === 'bass-4' ? 0 : settings.capo,
+    useDetectedFingerings: false,
   };
 }
 
@@ -176,6 +183,7 @@ export function applyTuningSelection(
         ...settings,
         tuningId: 'custom',
         customTuning: existingValid,
+        useDetectedFingerings: false,
       };
     }
     const resolved = resolveTuning({
@@ -189,6 +197,7 @@ export function applyTuningSelection(
       ...settings,
       tuningId: 'custom',
       customTuning: seededLowToHigh,
+      useDetectedFingerings: false,
     };
   }
 
@@ -198,6 +207,7 @@ export function applyTuningSelection(
       ...settings,
       tuningId: getDefaultTuningIdForInstrument(settings.instrument),
       customTuning: undefined,
+      useDetectedFingerings: false,
     };
   }
 
@@ -205,6 +215,7 @@ export function applyTuningSelection(
     ...settings,
     tuningId: preset.id,
     customTuning: undefined,
+    useDetectedFingerings: false,
   };
 }
 
@@ -245,6 +256,7 @@ export function stepCustomTuningString(
     ...settings,
     tuningId: 'custom',
     customTuning: nextCustom,
+    useDetectedFingerings: false,
   };
 }
 
@@ -255,6 +267,7 @@ export function applyCapoChange(
   return {
     ...settings,
     capo: clampCapoForInstrument(nextCapo, settings.instrument),
+    useDetectedFingerings: false,
   };
 }
 
@@ -265,6 +278,33 @@ export function applyHandPositionChange(
   return {
     ...settings,
     handPosition,
+    useDetectedFingerings: false,
+  };
+}
+
+export function applyRestoreDetectedFingerings(
+  settings: MusicalTranscribeSettings,
+): MusicalTranscribeSettings {
+  if (
+    settings.instrument !== 'guitar-6' ||
+    settings.tuningId !== 'guitar-standard' ||
+    settings.capo !== 0
+  ) {
+    return settings;
+  }
+  return {
+    ...settings,
+    useDetectedFingerings: true,
+  };
+}
+
+export function applyShowChordsToggle(
+  settings: MusicalTranscribeSettings,
+  showChords: boolean,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    showChords,
   };
 }
 

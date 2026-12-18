@@ -22,14 +22,16 @@ import {
 import { emitAsciiTab } from '../../transcribe/emitAsciiTab';
 import type { RawTranscriptionResult } from '../../transcribe/engine/types';
 import { buildDraftTabFromRaw } from '../../transcribe/pipeline';
-import { writeAudioToTabPrefs } from '../../transcribe/prefs';
+import { writeAudioToTabPrefs, type GuitarToneMode } from '../../transcribe/prefs';
 import type { SaveDraftToWhipleashResult } from '../../transcribe/saveToWhipleash';
 import {
   formatShortDuration,
   type SelectionWindow,
 } from '../../transcribe/trimmerLogic';
+import type { TranscribeInstrument, TuningSelectionId } from '../../transcribe/tunings';
 import type { LoadedAudioSource } from '../../transcribe/types';
 import {
+  applyInstrumentChange,
   extractPrefsFromSettings,
   formatAdjustTabSummary,
   formatCollapsedTrimSummary,
@@ -73,9 +75,16 @@ interface AudioToTabWorkbenchProps {
   source: LoadedAudioSource;
   raw: RawTranscriptionResult;
   initialSettings: MusicalTranscribeSettings;
+  guitarTone: GuitarToneMode;
+  syncedInstrument?: TranscribeInstrument;
   transcribedSelection: SelectionWindow;
   trimmerExpanded: boolean;
   fromSongId?: string | null;
+  onSyncSourceSettings?: (next: {
+    instrument: TranscribeInstrument;
+    tuningId: TuningSelectionId;
+    customTuning?: string[];
+  }) => void;
   onExpandTrimmer: () => void;
   onRequestChangeAudio: () => void;
   onCleanupStatusChange?: (status: { editCount: number; hasUnsavedEdits: boolean }) => void;
@@ -83,7 +92,7 @@ interface AudioToTabWorkbenchProps {
 
 interface PendingSettingsConfirm {
   next: MusicalTranscribeSettings;
-  options?: { persistPrefs?: boolean };
+  options?: { persistPrefs?: boolean; nonDestructive?: boolean };
 }
 
 interface SavedDraftToastState {
@@ -101,9 +110,12 @@ export function AudioToTabWorkbench({
   source,
   raw,
   initialSettings,
+  guitarTone,
+  syncedInstrument,
   transcribedSelection,
   trimmerExpanded,
   fromSongId = null,
+  onSyncSourceSettings,
   onExpandTrimmer,
   onRequestChangeAudio,
   onCleanupStatusChange,
@@ -172,6 +184,19 @@ export function AudioToTabWorkbench({
       URL.revokeObjectURL(url);
     };
   }, [source.file]);
+
+  // Keep Stage 3 instrument synced bidirectionally when changed in expanded Stage 2 trimmer
+  useEffect(() => {
+    if (!syncedInstrument) return;
+    setSettings((prev) =>
+      prev.instrument === syncedInstrument ? prev : applyInstrumentChange(prev, syncedInstrument),
+    );
+  }, [syncedInstrument]);
+
+  const hasDetectedFingerings = useMemo(
+    () => raw.notes.some((n) => n.detectedString !== undefined && n.detectedFret !== undefined),
+    [raw.notes],
+  );
 
   // Synchronous pure-TS re-solve (< 5 ms, strictly zero worker re-runs)
   const pipelineOut = useMemo(
@@ -485,23 +510,36 @@ export function AudioToTabWorkbench({
   }, [trimmerExpanded, stopAudition]);
 
   const applySettingsImmediate = useCallback(
-    (next: MusicalTranscribeSettings, options?: { persistPrefs?: boolean }) => {
-      if (isPlayingRef.current) {
-        stopAudition(false);
+    (
+      next: MusicalTranscribeSettings,
+      options?: { persistPrefs?: boolean; nonDestructive?: boolean },
+    ) => {
+      if (!options?.nonDestructive) {
+        if (isPlayingRef.current) {
+          stopAudition(false);
+        }
+        setCommittedCleanup(null);
+        setLastSavedRevision(0);
       }
-      setCommittedCleanup(null);
-      setLastSavedRevision(0);
       setSettings(next);
+      onSyncSourceSettings?.({
+        instrument: next.instrument,
+        tuningId: next.tuningId,
+        customTuning: next.customTuning,
+      });
       if (options?.persistPrefs) {
-        writeAudioToTabPrefs(extractPrefsFromSettings(next));
+        writeAudioToTabPrefs(extractPrefsFromSettings(next, guitarTone));
       }
     },
-    [stopAudition],
+    [stopAudition, onSyncSourceSettings, guitarTone],
   );
 
   const handleChangeSettings = useCallback(
-    (next: MusicalTranscribeSettings, options?: { persistPrefs?: boolean }) => {
-      if (committedEditCount > 0) {
+    (
+      next: MusicalTranscribeSettings,
+      options?: { persistPrefs?: boolean; nonDestructive?: boolean },
+    ) => {
+      if (!options?.nonDestructive && committedEditCount > 0) {
         setPendingSettingsConfirm({ next, options });
         return;
       }
@@ -780,6 +818,7 @@ export function AudioToTabWorkbench({
               settings={settings}
               draft={effectiveDraft}
               detectedBpm={raw.beats.estimatedBpm}
+              hasDetectedFingerings={hasDetectedFingerings}
               onChangeSettings={handleChangeSettings}
             />
           )}
@@ -855,6 +894,7 @@ export function AudioToTabWorkbench({
                   settings={settings}
                   draft={effectiveDraft}
                   detectedBpm={raw.beats.estimatedBpm}
+                  hasDetectedFingerings={hasDetectedFingerings}
                   onChangeSettings={handleChangeSettings}
                 />
               </div>
