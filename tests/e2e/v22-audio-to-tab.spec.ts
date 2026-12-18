@@ -451,4 +451,77 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     await assertNoHorizontalOverflow(page);
     expect(pageErrors).toEqual([]);
   });
+
+  test('6. Per-route crossOriginIsolated (true ONLY on /audio-to-tab & ?fromSong=, false on / & /songs/*), Back to Stage 1, and Let notes ring toggle', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(90_000);
+    const isMobileViewport = testInfo.project.name.includes('mobile');
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.addInitScript(() => {
+      localStorage.setItem('whipleash:guideSeen', '1');
+      localStorage.setItem('whipleash:audioToTabIntroSeen', '1');
+    });
+
+    // 1. Core Whipleash routes stay un-isolated (preserves YouTube embeds & OAuth popups)
+    await page.goto('/');
+    expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(false);
+
+    await page.goto('/songs/sample-song-wayfaring-stranger');
+    expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(false);
+
+    // 2. Full-document navigation via AudioBlock ... -> Draft tab from audio enters crossOriginIsolated === true
+    await expect(page.getByTestId('audio-player-sample-block-ws-audio')).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.getByTestId('block-more-btn-sample-block-ws-audio').click();
+    await page.getByTestId('block-draft-tab-sample-block-ws-audio').click();
+    await expect(page).toHaveURL(/\/audio-to-tab\?fromSong=sample-song-wayfaring-stranger/);
+    expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(true);
+
+    // Reloading with query handoff (under active SW) preserves crossOriginIsolated === true
+    await page.reload();
+    await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible({ timeout: 20_000 });
+    expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(true);
+
+    // Leaving via Back to song exits cross-origin isolation cleanly
+    await page.getByTestId('audio-to-tab-back-to-song').click();
+    await expect(page).toHaveURL(/\/songs\/sample-song-wayfaring-stranger$/);
+    expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(false);
+
+    // 3. Direct /audio-to-tab visit: Stage 1 shows Library, Stage 2/3 shows <- Back returning to Stage 1
+    await page.goto('/audio-to-tab');
+    expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(true);
+    await expect(page.getByTestId('audio-to-tab-library-link')).toBeVisible();
+
+    await page.getByTestId('audio-to-tab-sample-riff-btn').click();
+    await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('audio-to-tab-back-btn')).toBeVisible();
+    await page.getByTestId('audio-to-tab-back-btn').click();
+    await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible();
+    await expect(page.getByTestId('audio-to-tab-library-link')).toBeVisible();
+
+    // 4. Transcribe & toggle Let notes ring inside Fine-tune timing (0 worker re-runs)
+    await loadSampleRiffAndTranscribe(page);
+    if (isMobileViewport) {
+      await page.getByTestId('mobile-adjust-tab-toggle').click();
+      await expect(page.getByTestId('mobile-adjust-tab-body')).toBeVisible();
+    }
+    await page.getByTestId('fine-tune-timing-toggle').click();
+    const ringToggle = page.getByTestId('control-let-notes-ring-toggle');
+    await expect(ringToggle).toHaveAttribute('aria-checked', 'false');
+    await ringToggle.click();
+    await expect(ringToggle).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('transcribe-progress-rack')).toHaveCount(0);
+    await ringToggle.click();
+    await expect(ringToggle).toHaveAttribute('aria-checked', 'false');
+
+    // Stage 3 <- Back returns directly to Stage 1 upload when no unsaved Clean Up edits exist
+    await page.getByTestId('audio-to-tab-back-btn').click();
+    await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    expect(pageErrors).toEqual([]);
+  });
 });

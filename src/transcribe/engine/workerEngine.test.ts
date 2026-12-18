@@ -17,6 +17,7 @@ import {
 import type { WorkerRequestMessage, WorkerResponseMessage } from './transcribe.worker';
 import {
   TranscribeWorkerError,
+  resolveWorkerWasmThreadCount,
   selectInferenceBackend,
   type RawTranscriptionResult,
 } from './types';
@@ -151,6 +152,35 @@ describe('selectInferenceBackend hardware tiering', () => {
         hasWebGpu: false,
       }),
     ).toBe('wasm');
+  });
+
+  it('degrades worker WASM threading gracefully to 1 whenever crossOriginIsolated is false', () => {
+    expect(
+      resolveWorkerWasmThreadCount({
+        crossOriginIsolated: false,
+        hasSharedArrayBuffer: true,
+        hardwareConcurrency: 8,
+        maxThreads: 4,
+      }),
+    ).toBe(1);
+
+    expect(
+      resolveWorkerWasmThreadCount({
+        crossOriginIsolated: true,
+        hasSharedArrayBuffer: false,
+        hardwareConcurrency: 8,
+        maxThreads: 4,
+      }),
+    ).toBe(1);
+
+    expect(
+      resolveWorkerWasmThreadCount({
+        crossOriginIsolated: true,
+        hasSharedArrayBuffer: true,
+        hardwareConcurrency: 8,
+        maxThreads: 4,
+      }),
+    ).toBe(4);
   });
 });
 

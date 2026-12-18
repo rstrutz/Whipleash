@@ -1,4 +1,5 @@
 import type { BeatEstimate, RawNoteCandidate } from './engine/types';
+import { applyNaturalTempoPrior } from './engine/dsp';
 import {
   getQuartersPerBar,
   getStepsPerBar,
@@ -11,6 +12,14 @@ export const BEAT_CONFIDENCE_FLOOR = 0.45;
 export const DEFAULT_FALLBACK_BPM = 120;
 export const MIN_BPM = 30;
 export const MAX_BPM = 300;
+
+export const STRUM_WINDOW_SEC = 0.035;
+export const MIN_NOTE_DURATION_SEC = 0.045;
+export const SAME_PITCH_STUTTER_IOI_SEC = 0.06;
+export const HARMONIC_GHOST_ONSET_WINDOW_SEC = 0.045;
+export const HARMONIC_GHOST_CONFIDENCE_RATIO = 0.82;
+const MICRO_REST_MAX_GAP_SEC = 0.14;
+const MICRO_REST_MIN_COVERAGE_RATIO = 0.55;
 
 export interface QuantizedPitchNote {
   midiPitch: number;
@@ -45,6 +54,141 @@ export interface QuantizationResult {
 export function clampBpm(raw: number): number {
   if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_FALLBACK_BPM;
   return Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(raw)));
+}
+
+/**
+ * Resolves initial detected BPM from beat estimates applying the natural `70-145 BPM`
+ * musical tempo octave prior when beat confidence is ambiguous.
+ */
+export function resolveInitialDetectedBpm(beats: BeatEstimate): number {
+  const normalized = applyNaturalTempoPrior(beats);
+  return normalized.estimatedBpm && normalized.estimatedBpm > 0
+    ? clampBpm(normalized.estimatedBpm)
+    : DEFAULT_FALLBACK_BPM;
+}
+
+/**
+ * Pure-TS pre-quantization note de-cluttering pipeline (`< 2 ms`):
+ * 1. Merge same-pitch rapid re-trigger stutters within `<= 60 ms` IOI
+ *    (preserves deliberate repeated-note 8th/16th riffs).
+ * 2. Strip sub-`45 ms` transient pick-click blips.
+ * 3. Suppress weaker simultaneous harmonic overtone ghosts sitting `+12` or `+19`
+ *    semitones above a stronger surviving fundamental (preserves real struck octaves/chords).
+ * 4. Snap simultaneous chord strums within `<= 35 ms` to a shared chord onset.
+ */
+export function cleanRawNoteCandidates(
+  rawNotes: readonly RawNoteCandidate[],
+): RawNoteCandidate[] {
+  if (rawNotes.length === 0) return [];
+
+  // Step 1: Merge same-pitch rapid re-trigger stutters (inter-onset interval <= 60 ms)
+  const byPitch = new Map<number, RawNoteCandidate[]>();
+  for (const n of rawNotes) {
+    const pitch = Math.round(n.midiPitch);
+    const list = byPitch.get(pitch) ?? [];
+    list.push({ ...n, midiPitch: pitch });
+    byPitch.set(pitch, list);
+  }
+
+  const stutterMerged: RawNoteCandidate[] = [];
+  for (const list of byPitch.values()) {
+    list.sort((a, b) => a.startSec - b.startSec || b.confidence - a.confidence);
+    const mergedForPitch: RawNoteCandidate[] = [];
+    for (const cur of list) {
+      const prev = mergedForPitch[mergedForPitch.length - 1];
+      if (prev && cur.startSec - prev.startSec <= SAME_PITCH_STUTTER_IOI_SEC + 1e-6) {
+        prev.endSec = Math.max(prev.endSec, cur.endSec);
+        prev.confidence = Math.max(prev.confidence, cur.confidence);
+        continue;
+      }
+      mergedForPitch.push(cur);
+    }
+    stutterMerged.push(...mergedForPitch);
+  }
+
+  // Step 2: Strip sub-45 ms transient pick-click blips
+  const nonBlips = stutterMerged.filter(
+    (n) => n.endSec - n.startSec >= MIN_NOTE_DURATION_SEC - 1e-6,
+  );
+  if (nonBlips.length === 0) return [];
+
+  // Step 3: Suppress weaker simultaneous +12 / +19 harmonic overtone ghosts
+  // Process low-to-high pitch so only surviving fundamentals suppress upper harmonics
+  nonBlips.sort(
+    (a, b) => a.midiPitch - b.midiPitch || a.startSec - b.startSec || b.confidence - a.confidence,
+  );
+  const surviving: RawNoteCandidate[] = [];
+  for (const candidate of nonBlips) {
+    let isHarmonicGhost = false;
+    for (let i = 0; i < surviving.length; i += 1) {
+      const fund = surviving[i];
+      const interval = candidate.midiPitch - fund.midiPitch;
+      if (interval !== 12 && interval !== 19) continue;
+      if (Math.abs(candidate.startSec - fund.startSec) > HARMONIC_GHOST_ONSET_WINDOW_SEC + 1e-6) {
+        continue;
+      }
+      if (candidate.confidence < fund.confidence * HARMONIC_GHOST_CONFIDENCE_RATIO) {
+        isHarmonicGhost = true;
+        break;
+      }
+    }
+    if (!isHarmonicGhost) {
+      surviving.push(candidate);
+    }
+  }
+
+  if (surviving.length <= 1) {
+    return surviving;
+  }
+
+  // Step 4: Strum-window chord alignment (<= 35 ms from cluster anchor, distinct pitches)
+  surviving.sort(
+    (a, b) => a.startSec - b.startSec || b.confidence - a.confidence || a.midiPitch - b.midiPitch,
+  );
+
+  const aligned: RawNoteCandidate[] = [];
+  let idx = 0;
+  while (idx < surviving.length) {
+    const first = surviving[idx];
+    const cluster: RawNoteCandidate[] = [first];
+    const clusterPitches = new Set<number>([first.midiPitch]);
+    const anchorStart = first.startSec;
+    idx += 1;
+
+    while (idx < surviving.length) {
+      const next = surviving[idx];
+      if (next.startSec - anchorStart > STRUM_WINDOW_SEC + 1e-6) break;
+      if (clusterPitches.has(next.midiPitch)) break;
+      cluster.push(next);
+      clusterPitches.add(next.midiPitch);
+      idx += 1;
+    }
+
+    if (cluster.length === 1) {
+      aligned.push(cluster[0]);
+      continue;
+    }
+
+    let weightedStartSum = 0;
+    let weightSum = 0;
+    for (const item of cluster) {
+      const w = Math.max(0.1, item.confidence);
+      weightedStartSum += item.startSec * w;
+      weightSum += w;
+    }
+    const sharedStart = weightSum > 0 ? weightedStartSum / weightSum : anchorStart;
+
+    for (const item of cluster) {
+      aligned.push({
+        ...item,
+        startSec: sharedStart,
+        endSec: Math.max(item.endSec, sharedStart + MIN_NOTE_DURATION_SEC),
+      });
+    }
+  }
+
+  aligned.sort((a, b) => a.startSec - b.startSec || a.midiPitch - b.midiPitch);
+  return aligned;
 }
 
 /**
@@ -128,14 +272,19 @@ export function resolveQuantizerTiming(
     'timingGrid' | 'bpm' | 'tempoMultiplier' | 'meter' | 'followTempoDrift' | 'bar1OffsetSteps'
   >,
 ): ResolvedQuantizerTiming {
+  const effectiveBeats =
+    typeof settings.bpm === 'number' && Number.isFinite(settings.bpm) && settings.bpm > 0
+      ? beats
+      : applyNaturalTempoPrior(beats);
+
   const hasConfidentBeats =
-    beats.confidence >= BEAT_CONFIDENCE_FLOOR && beats.beatsSec.length >= 4;
+    effectiveBeats.confidence >= BEAT_CONFIDENCE_FLOOR && effectiveBeats.beatsSec.length >= 4;
 
   const baseBpm =
     typeof settings.bpm === 'number' && Number.isFinite(settings.bpm) && settings.bpm > 0
       ? settings.bpm
-      : beats.estimatedBpm && beats.estimatedBpm > 0
-        ? beats.estimatedBpm
+      : effectiveBeats.estimatedBpm && effectiveBeats.estimatedBpm > 0
+        ? effectiveBeats.estimatedBpm
         : DEFAULT_FALLBACK_BPM;
 
   const effectiveBpm = clampBpm(baseBpm * settings.tempoMultiplier);
@@ -255,6 +404,8 @@ interface BarNoteSpan {
   confidence: number;
   startStep: number;
   endStep: number;
+  /** Unrounded end position in bar-local step coordinates (for Clean Legato micro-rest checks). */
+  rawEndStepFloat?: number;
   tieFromPrevBar: boolean;
   tieToNextBar: boolean;
 }
@@ -279,36 +430,44 @@ export function quantizeRawNotes(
     | 'followTempoDrift'
     | 'bar1OffsetSteps'
     | 'perBarGridOverrides'
+    | 'letNotesRing'
   >,
 ): QuantizationResult {
   const sensitivity = Math.max(0.05, Math.min(0.95, settings.sensitivity));
   const meter = settings.meter;
   const baseGrid = settings.timingGrid;
   const multiplier = settings.tempoMultiplier;
+  const letNotesRing = settings.letNotesRing === true;
+
+  const effectiveBeats =
+    typeof settings.bpm === 'number' && Number.isFinite(settings.bpm) && settings.bpm > 0
+      ? beats
+      : applyNaturalTempoPrior(beats);
 
   const {
     effectiveBpm,
     usedTempoDrift,
     quartersPerBar,
     bar1OffsetQuarters,
-  } = resolveQuantizerTiming(beats, settings);
+  } = resolveQuantizerTiming(effectiveBeats, settings);
 
   const { timeToQuarter, quarterToTime } = buildTimeToQuarterMapper({
-    beats,
+    beats: effectiveBeats,
     effectiveBpm,
     tempoMultiplier: multiplier,
     useBeatWarp: usedTempoDrift,
     bar1OffsetQuarters,
   });
 
-  // 1. Filter by sensitivity threshold (lower sensitivity = lower threshold = more notes)
-  const filtered = rawNotes.filter(
+  // 1. Filter by sensitivity threshold & run pure-TS de-ghosting + <=35 ms strum alignment
+  const sensitivityFiltered = rawNotes.filter(
     (n) =>
       Number.isFinite(n.startSec) &&
       Number.isFinite(n.endSec) &&
       n.endSec > n.startSec &&
       n.confidence >= sensitivity,
   );
+  const filtered = cleanRawNoteCandidates(sensitivityFiltered);
 
   if (filtered.length === 0) {
     return {
@@ -334,7 +493,10 @@ export function quantizeRawNotes(
   for (const n of filtered) {
     const startQ = Math.max(0, timeToQuarter(n.startSec));
     const endQ = Math.max(startQ + 0.05, timeToQuarter(n.endSec));
-    if (endQ > maxEndQ) maxEndQ = endQ;
+    const effectiveEndForBars = letNotesRing
+      ? endQ
+      : Math.min(endQ, (Math.floor(startQ / quartersPerBar) + 1) * quartersPerBar);
+    if (effectiveEndForBars > maxEndQ) maxEndQ = effectiveEndForBars;
     mapped.push({
       midiPitch: Math.round(n.midiPitch),
       confidence: n.confidence,
@@ -344,14 +506,19 @@ export function quantizeRawNotes(
   }
 
   const durationEndQ = durationSec > 0 ? Math.max(0, timeToQuarter(durationSec)) : maxEndQ;
-  const totalBars = Math.max(1, Math.ceil(Math.max(maxEndQ, Math.min(durationEndQ, maxEndQ + quartersPerBar)) / quartersPerBar));
+  const totalBars = Math.max(
+    1,
+    Math.ceil(Math.max(maxEndQ, Math.min(durationEndQ, maxEndQ + quartersPerBar)) / quartersPerBar),
+  );
 
-  // 3. Bucket note spans into per-bar grid coordinates (supporting per-bar grid overrides & barline ties)
+  // 3. Bucket note spans into per-bar grid coordinates
   const spansByBar: BarNoteSpan[][] = Array.from({ length: totalBars }, () => []);
 
   for (const ev of mapped) {
     const firstBar = Math.max(0, Math.floor(ev.startQ / quartersPerBar));
-    const lastBar = Math.min(totalBars - 1, Math.max(firstBar, Math.floor((ev.endQ - 1e-6) / quartersPerBar)));
+    const lastBar = letNotesRing
+      ? Math.min(totalBars - 1, Math.max(firstBar, Math.floor((ev.endQ - 1e-6) / quartersPerBar)))
+      : Math.min(totalBars - 1, firstBar);
 
     for (let barIdx = firstBar; barIdx <= lastBar; barIdx += 1) {
       const grid = settings.perBarGridOverrides?.[barIdx] ?? baseGrid;
@@ -366,21 +533,29 @@ export function quantizeRawNotes(
         barIdx === firstBar
           ? Math.round((localStartQ / quartersPerBar) * stepsPerBar)
           : 0;
+      const rawEndStepFloat = (localEndQ / quartersPerBar) * stepsPerBar;
       let endStep =
         barIdx === lastBar
-          ? Math.round((localEndQ / quartersPerBar) * stepsPerBar)
+          ? Math.round(rawEndStepFloat)
           : stepsPerBar;
 
       // Handle onset rounding onto exact end of bar -> roll cleanly into next bar if available
       if (startStep >= stepsPerBar) {
         if (barIdx + 1 < totalBars) {
-          const nextGrid = settings.perBarGridOverrides?.[barIdx + 1] ?? baseGrid;
+          const nextBarIdx = barIdx + 1;
+          const nextGrid = settings.perBarGridOverrides?.[nextBarIdx] ?? baseGrid;
           const nextSteps = getStepsPerBar(meter, nextGrid);
-          spansByBar[barIdx + 1].push({
+          const nextBarStartQ = nextBarIdx * quartersPerBar;
+          const nextBarEndQ = nextBarStartQ + quartersPerBar;
+          const nextLocalEndQ = Math.min(nextBarEndQ, ev.endQ) - nextBarStartQ;
+          const nextRawEndFloat = Math.max(1, (nextLocalEndQ / quartersPerBar) * nextSteps);
+          const nextEndStep = Math.max(1, Math.min(nextSteps, Math.round(nextRawEndFloat)));
+          spansByBar[nextBarIdx].push({
             midiPitch: ev.midiPitch,
             confidence: ev.confidence,
             startStep: 0,
-            endStep: Math.min(nextSteps, 1),
+            endStep: nextEndStep,
+            rawEndStepFloat: nextRawEndFloat,
             tieFromPrevBar: false,
             tieToNextBar: false,
           });
@@ -391,15 +566,17 @@ export function quantizeRawNotes(
       if (endStep <= startStep) {
         endStep = Math.min(stepsPerBar, startStep + 1);
       }
+      endStep = Math.min(stepsPerBar, endStep);
 
-      const tieFromPrevBar = barIdx > firstBar;
-      const tieToNextBar = barIdx < lastBar && endStep === stepsPerBar;
+      const tieFromPrevBar = letNotesRing && barIdx > firstBar;
+      const tieToNextBar = letNotesRing && barIdx < lastBar && endStep === stepsPerBar;
 
       spansByBar[barIdx].push({
         midiPitch: ev.midiPitch,
         confidence: ev.confidence,
         startStep,
         endStep,
+        rawEndStepFloat,
         tieFromPrevBar,
         tieToNextBar,
       });
@@ -412,8 +589,11 @@ export function quantizeRawNotes(
     activeBarCount -= 1;
   }
 
-  // 5. Within each bar, deduplicate same-pitch overlaps and split into non-overlapping slots
-  //    so polyphonic sustains become clean single-voice tied beats matching alphaTex exactly.
+  // 5. Build clean per-bar quantized slots:
+  //    - Clean Legato (`letNotesRing === false`, default): single-voice onset-trimmed chords,
+  //      truncating overlapping sustain tails cleanly at the next onset or barline with zero
+  //      overlapping `(0)`/`(1)`/`(2)` tie chains and bridging 1-step decay micro-rests.
+  //    - Let notes ring (`letNotesRing === true`): full polyphonic ring-out + barline ties.
   const bars: QuantizedBar[] = [];
 
   for (let barIdx = 0; barIdx < activeBarCount; barIdx += 1) {
@@ -426,7 +606,93 @@ export function quantizeRawNotes(
       continue;
     }
 
-    // Deduplicate same-pitch spans starting on the same step (keep higher confidence / longer)
+    const barStartQ = barIdx * quartersPerBar;
+
+    if (!letNotesRing) {
+      // Group spans by quantized onset step into vertical chords (dedupe same pitch by confidence)
+      const clustersByStep = new Map<number, Map<number, BarNoteSpan>>();
+      for (const s of rawSpans) {
+        let pitchMap = clustersByStep.get(s.startStep);
+        if (!pitchMap) {
+          pitchMap = new Map<number, BarNoteSpan>();
+          clustersByStep.set(s.startStep, pitchMap);
+        }
+        const existing = pitchMap.get(s.midiPitch);
+        if (
+          !existing ||
+          s.confidence > existing.confidence ||
+          (s.confidence === existing.confidence && s.endStep > existing.endStep)
+        ) {
+          pitchMap.set(s.midiPitch, s);
+        }
+      }
+
+      const orderedSteps = Array.from(clustersByStep.keys()).sort((a, b) => a - b);
+      const stepSec = ((quartersPerBar / stepsPerBar) * 60) / effectiveBpm;
+      const slots: QuantizedSlot[] = [];
+
+      for (let k = 0; k < orderedSteps.length; k += 1) {
+        const startStep = orderedSteps[k];
+        const nextStartStep = k + 1 < orderedSteps.length ? orderedSteps[k + 1] : stepsPerBar;
+        const capEnd = Math.min(nextStartStep, stepsPerBar);
+        if (capEnd <= startStep) continue;
+
+        const pitchMap = clustersByStep.get(startStep)!;
+        const clusterSpans = Array.from(pitchMap.values());
+
+        let maxClampedEnd = startStep + 1;
+        let maxRawEndFloat = startStep + 1;
+        for (const s of clusterSpans) {
+          const clamped = Math.min(capEnd, Math.max(startStep + 1, s.endStep));
+          if (clamped > maxClampedEnd) maxClampedEnd = clamped;
+          const rawFloat = s.rawEndStepFloat ?? s.endStep;
+          if (rawFloat > maxRawEndFloat) maxRawEndFloat = rawFloat;
+        }
+
+        let finalEnd = maxClampedEnd;
+
+        // Bridge 1-step decay micro-rest between consecutive onsets when note already covered >= 55% of IOI
+        const hasNextOnset = k + 1 < orderedSteps.length;
+        const gapSteps = capEnd - finalEnd;
+        const ioiSteps = capEnd - startStep;
+        if (
+          hasNextOnset &&
+          gapSteps === 1 &&
+          ioiSteps >= 2 &&
+          (grid === '1/16' || grid === 'triplets' || gapSteps * stepSec <= MICRO_REST_MAX_GAP_SEC)
+        ) {
+          const rawCoverage = (Math.min(capEnd, maxRawEndFloat) - startStep) / ioiSteps;
+          if (rawCoverage >= MICRO_REST_MIN_COVERAGE_RATIO) {
+            finalEnd = capEnd;
+          }
+        }
+
+        const notes: QuantizedPitchNote[] = clusterSpans
+          .map((s) => ({
+            midiPitch: s.midiPitch,
+            confidence: s.confidence,
+          }))
+          .sort((a, b) => a.midiPitch - b.midiPitch);
+
+        const segQ = barStartQ + (startStep / stepsPerBar) * quartersPerBar;
+        slots.push({
+          step: startStep,
+          durationSteps: Math.max(1, finalEnd - startStep),
+          onsetSec: Math.max(0, quarterToTime(segQ)),
+          notes,
+        });
+      }
+
+      bars.push({
+        barIndex: barIdx,
+        grid,
+        stepsPerBar,
+        slots,
+      });
+      continue;
+    }
+
+    // Let notes ring mode: deduplicate same-pitch overlaps and split into non-overlapping tied slots
     const byPitch = new Map<number, BarNoteSpan[]>();
     for (const s of rawSpans) {
       const list = byPitch.get(s.midiPitch) ?? [];
@@ -450,14 +716,12 @@ export function quantizeRawNotes(
           continue;
         }
         if (cur.startStep === prev.startStep) {
-          // Same pitch + same step: keep stronger one, extend end if tie
           if (cur.endStep > prev.endStep) {
             prev.endStep = cur.endStep;
             prev.tieToNextBar = cur.tieToNextBar;
           }
           continue;
         }
-        // Trim previous span before re-attack of same pitch
         if (prev.endStep > cur.startStep) {
           prev.endStep = cur.startStep;
           prev.tieToNextBar = false;
@@ -467,7 +731,6 @@ export function quantizeRawNotes(
       cleanSpans.push(...deduped);
     }
 
-    // Collect every distinct boundary step where any note begins or ends
     const boundarySet = new Set<number>();
     for (const s of cleanSpans) {
       boundarySet.add(s.startStep);
@@ -475,7 +738,6 @@ export function quantizeRawNotes(
     }
     const boundaries = Array.from(boundarySet).sort((a, b) => a - b);
 
-    const barStartQ = barIdx * quartersPerBar;
     const slots: QuantizedSlot[] = [];
 
     for (let i = 0; i < boundaries.length - 1; i += 1) {
@@ -501,7 +763,6 @@ export function quantizeRawNotes(
 
       if (activeNotes.length === 0) continue;
 
-      // Sort low-to-high pitch deterministically
       activeNotes.sort((a, b) => a.midiPitch - b.midiPitch);
 
       const segQ = barStartQ + (segStart / stepsPerBar) * quartersPerBar;

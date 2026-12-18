@@ -56,10 +56,10 @@ export function applyTranscribeEngraverTheme(
       }
     }
 
-    if (isSerifFont(res.titleFont)) {
+    if (res.titleFont) {
       res.titleFont = Font.withFamilyList(
         SANS_FONT_FAMILIES,
-        res.titleFont.size,
+        Math.min(res.titleFont.size, 20),
         res.titleFont.style,
         res.titleFont.weight,
       );

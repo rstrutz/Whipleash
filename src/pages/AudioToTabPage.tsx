@@ -7,7 +7,7 @@ import {
   type ChangeEvent,
   type DragEvent,
 } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { ArrowLeft, HelpCircle, Loader2, Moon, Sun } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { OverlayProvider, useOverlay } from '../context/OverlayContext';
@@ -54,11 +54,6 @@ interface Stage3Session {
   selection: SelectionWindow;
 }
 
-interface AudioToTabLocationState {
-  fromTools?: boolean;
-  returnTo?: string;
-}
-
 /**
  * Lightweight Esc bridge for standalone /audio-to-tab:
  * Routes Esc strictly through OverlayContext (Layer 1 Modal -> Layer 2 Blur Input).
@@ -73,11 +68,9 @@ function StandaloneEscBridge() {
 
 function AudioToTabWorkspace() {
   const location = useLocation();
-  const navigate = useNavigate();
   const isDesktop = useIsDesktop();
   const { theme, toggleTheme } = useTheme();
 
-  const locationState = (location.state ?? null) as AudioToTabLocationState | null;
   const query = useMemo(() => parseAudioToTabQuery(location.search), [location.search]);
   const isSongHandoff = Boolean(query.fromSongId && query.blockId);
 
@@ -406,15 +399,22 @@ function AudioToTabWorkspace() {
     }
   };
 
-  const handleToolsBack = () => {
-    guardUnsavedLeave(() => {
-      if (locationState?.returnTo) {
-        navigate(locationState.returnTo);
-        return;
-      }
-      navigate('/library');
-    });
-  };
+  const resetToStage1Upload = useCallback(() => {
+    loadGenRef.current += 1;
+    cancelActiveTranscription();
+    audioCoordinator.stopAll();
+    setLoadedSource(null);
+    setStage3Session(null);
+    setTranscribeNotice(null);
+    setLoadError(null);
+    setBusyLabel(null);
+    setTrimmerExpanded(true);
+    setCleanupStatus({ editCount: 0, hasUnsavedEdits: false });
+  }, [cancelActiveTranscription]);
+
+  const handleBackToStage1 = useCallback(() => {
+    guardUnsavedLeave(resetToStage1Upload);
+  }, [guardUnsavedLeave, resetToStage1Upload]);
 
   const showEmptyIntro = !loadedSource && !isSongHandoff;
   const resolvedSongTitle = loadedSource?.songContext?.songTitle || songHeaderTitle;
@@ -454,14 +454,16 @@ function AudioToTabWorkspace() {
           {/* Left Navigation */}
           <div className="flex min-w-0 items-center gap-2">
             {isSongHandoff && query.fromSongId ? (
-              <Link
-                to={`/songs/${query.fromSongId}`}
+              <a
+                href={`/songs/${query.fromSongId}`}
                 data-testid="audio-to-tab-back-to-song"
                 onClick={(e) => {
                   if (cleanupStatus.hasUnsavedEdits) {
                     e.preventDefault();
                     const songId = query.fromSongId!;
-                    setPendingLeaveAction(() => () => navigate(`/songs/${songId}`));
+                    setPendingLeaveAction(() => () => {
+                      window.location.assign(`/songs/${songId}`);
+                    });
                   }
                 }}
                 className="inline-flex min-h-[44px] min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
@@ -472,16 +474,18 @@ function AudioToTabWorkspace() {
                 ) : (
                   <span className="whitespace-nowrap">Back to song</span>
                 )}
-              </Link>
+              </a>
             ) : (
               <>
-                <Link
-                  to="/"
+                <a
+                  href="/"
                   aria-label="Whipleash"
                   onClick={(e) => {
                     if (cleanupStatus.hasUnsavedEdits) {
                       e.preventDefault();
-                      setPendingLeaveAction(() => () => navigate('/'));
+                      setPendingLeaveAction(() => () => {
+                        window.location.assign('/');
+                      });
                     }
                   }}
                   className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-xl p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:w-9 md:rounded-lg md:p-0.5"
@@ -489,32 +493,34 @@ function AudioToTabWorkspace() {
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-2">
                     <WhipleashMarkSvg className="h-5 w-5" />
                   </span>
-                </Link>
+                </a>
 
-                {locationState?.fromTools ? (
+                {loadedSource ? (
                   <button
                     type="button"
                     data-testid="audio-to-tab-back-btn"
-                    onClick={handleToolsBack}
+                    onClick={handleBackToStage1}
                     className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px] md:min-w-0"
                   >
                     <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Back</span>
                   </button>
                 ) : (
-                  <Link
-                    to="/library"
+                  <a
+                    href="/library"
                     data-testid="audio-to-tab-library-link"
                     onClick={(e) => {
                       if (cleanupStatus.hasUnsavedEdits) {
                         e.preventDefault();
-                        setPendingLeaveAction(() => () => navigate('/library'));
+                        setPendingLeaveAction(() => () => {
+                          window.location.assign('/library');
+                        });
                       }
                     }}
                     className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px] md:min-w-0"
                   >
                     Library
-                  </Link>
+                  </a>
                 )}
               </>
             )}

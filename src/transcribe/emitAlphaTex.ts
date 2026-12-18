@@ -180,6 +180,51 @@ function formatNotesToken(
   return `(${inner}).${unit.duration}${propSuffix}`;
 }
 
+export const DEFAULT_ALPHATAB_MAX_TITLE_CHARS = 32;
+export const MOBILE_ALPHATAB_MAX_TITLE_CHARS = 26;
+export const DESKTOP_ALPHATAB_MAX_TITLE_CHARS = 42;
+
+export interface EmitAlphaTexOptions {
+  /** Max characters allowed in the emitted alphaTab `\title` header (default `32`). */
+  maxTitleLength?: number;
+}
+
+/**
+ * Clamps long clip filenames before emitting `\title "..."` into alphaTab so titles
+ * never clip off the left/right edges of Desktop or Mobile notation canvases, while
+ * keeping full source filenames intact for downloads and `Create new song` defaults.
+ */
+export function clampAlphaTabTitle(
+  rawTitle: string,
+  maxChars: number = DEFAULT_ALPHATAB_MAX_TITLE_CHARS,
+): string {
+  const clean = rawTitle.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return 'Transcribed Draft';
+  if (!Number.isFinite(maxChars) || maxChars <= 0) return clean;
+  const limit = Math.max(8, Math.trunc(maxChars));
+  if (clean.length <= limit) return clean;
+
+  const budget = Math.max(1, limit - 3);
+  let slice = clean.slice(0, budget);
+
+  // Prefer breaking cleanly on a space/separator inside the final 30% of the budget
+  const minBreak = Math.floor(budget * 0.7);
+  let lastSep = -1;
+  for (let i = slice.length - 1; i >= minBreak; i -= 1) {
+    const ch = slice[i];
+    if (ch === ' ' || ch === '-' || ch === '_') {
+      lastSep = i;
+      break;
+    }
+  }
+  if (lastSep >= minBreak) {
+    slice = slice.slice(0, lastSep);
+  }
+
+  const trimmed = slice.replace(/[\s\-_]+$/g, '').trim() || clean.slice(0, budget).trim();
+  return `${trimmed}...`;
+}
+
 function escapeAlphaTexString(raw: string): string {
   return raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ').trim();
 }
@@ -224,8 +269,15 @@ function emitBarBody(bar: DraftTabBar, meter: MeterId): string {
  * polyphonic chords, dotted values, tuplets, and ties ready for live alphaTab
  * engraving and `Gp7Exporter`.
  */
-export function emitAlphaTex(doc: DraftTabDocument): string {
-  const safeTitle = escapeAlphaTexString(doc.title || 'Transcribed Draft');
+export function emitAlphaTex(
+  doc: DraftTabDocument,
+  options: EmitAlphaTexOptions = {},
+): string {
+  const clampedTitle = clampAlphaTabTitle(
+    doc.title || 'Transcribed Draft',
+    options.maxTitleLength ?? DEFAULT_ALPHATAB_MAX_TITLE_CHARS,
+  );
+  const safeTitle = escapeAlphaTexString(clampedTitle);
   const trackLabel = doc.instrument === 'bass-4' ? 'Bass' : 'Guitar';
   // General MIDI program: 25 = Acoustic Guitar (steel), 33 = Electric Bass (finger)
   const gmInstrument = doc.instrument === 'bass-4' ? 33 : 25;

@@ -30,7 +30,17 @@ import {
   decodeBasicPitchPosteriorgrams,
   decodeBeatThisLogits,
 } from './dsp';
-import type { RawTranscriptionResult } from './types';
+import {
+  clampTuningOffsetCents,
+  createStreamingPcmResampler,
+  getPitchCalibrationRate,
+  scaleNoteTimestampsByRate,
+  type StreamingPcmResampler,
+} from '../tuningCalibration';
+import {
+  resolveWorkerWasmThreadCount,
+  type RawTranscriptionResult,
+} from './types';
 
 interface OrtTensorLike {
   data: Float32Array;
@@ -72,6 +82,7 @@ export type WorkerRequestMessage =
       backendTier: InferenceBackendTier;
       totalSamples: number;
       durationSec: number;
+      tuningOffsetCents?: number;
     }
   | {
       type: 'pcm-chunk';
@@ -82,7 +93,12 @@ export type WorkerRequestMessage =
     };
 
 export type WorkerResponseMessage =
-  | { type: 'ready'; runId: number; backendUsed: InferenceBackendTier }
+  | {
+      type: 'ready';
+      runId: number;
+      backendUsed: InferenceBackendTier;
+      crossOriginIsolated?: boolean;
+    }
   | { type: 'chunk-ack'; runId: number; chunkIndex: number }
   | { type: 'progress'; runId: number; percent: number }
   | { type: 'result'; runId: number; result: RawTranscriptionResult }
@@ -90,6 +106,7 @@ export type WorkerResponseMessage =
 
 interface TranscribeWorkerScope {
   readonly location: { readonly origin: string };
+  readonly crossOriginIsolated?: boolean;
   onmessage: ((event: MessageEvent<WorkerRequestMessage>) => void) | null;
   postMessage(message: WorkerResponseMessage, transfer?: Transferable[]): void;
 }
@@ -111,6 +128,9 @@ let activeTotalSamples = 0;
 let activeDurationSec = 0;
 let activeProcessedSamples = 0;
 let activeBackendUsed: InferenceBackendTier = 'wasm';
+let activeTuningOffsetCents = 0;
+let activeCalibrationRate = 1;
+let bpResampler: StreamingPcmResampler | null = null;
 
 // Basic Pitch window carry-over & compact stitched posteriorgram chunks
 let bpPending = new Float32Array(0);
@@ -144,6 +164,7 @@ function resetRunBuffers(): void {
   melReceivedSamples = 0;
   melSeenFirstChunk = false;
   activeProcessedSamples = 0;
+  bpResampler = null;
 }
 
 function toAbsoluteUrl(path: string): string {
@@ -162,8 +183,13 @@ async function loadOrtModule(tier: InferenceBackendTier): Promise<OrtModuleLike>
   const ortMod = (await import(/* @vite-ignore */ mjsUrl)) as OrtModuleLike;
   const wasmBinary = await loadCachedTranscribeBinary(wasmUrl);
 
-  // Strictly single-threaded, zero SharedArrayBuffer / COOP / COEP dependency
-  ortMod.env.wasm.numThreads = 1;
+  // Degrade gracefully to single-threaded WASM when self.crossOriginIsolated is false
+  // (keeps Basic Pitch + Beat This single-threaded in Phase 2.2-6 while ready for COOP/COEP threads)
+  ortMod.env.wasm.numThreads = resolveWorkerWasmThreadCount({
+    crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
+    hasSharedArrayBuffer: typeof SharedArrayBuffer !== 'undefined',
+    maxThreads: 1,
+  });
   ortMod.env.wasm.proxy = false;
   ortMod.env.wasm.simd = true;
   ortMod.env.wasm.wasmBinary = wasmBinary;
@@ -376,10 +402,14 @@ async function processPcmChunk(samples: Float32Array, isFinal: boolean): Promise
     }
   }
 
-  // 2. Append to Basic Pitch pending window buffer and execute complete 43,844-sample windows
-  const merged = new Float32Array(bpPending.length + samples.length);
+  // 2. Apply streaming A440 pitch calibration (if offset >= 6 cents) strictly to Basic Pitch stream
+  //    while Beat This above remains on untouched real-time PCM
+  const bpSamples = bpResampler ? bpResampler.process(samples, isFinal) : samples;
+
+  // 3. Append to Basic Pitch pending window buffer and execute complete 43,844-sample windows
+  const merged = new Float32Array(bpPending.length + bpSamples.length);
   merged.set(bpPending, 0);
-  merged.set(samples, bpPending.length);
+  merged.set(bpSamples, bpPending.length);
 
   let offset = 0;
   while (offset + BASIC_PITCH_WINDOW_SAMPLES <= merged.length) {
@@ -494,10 +524,12 @@ async function runBeatThisInference(): Promise<{
 }
 
 async function finalizeRun(): Promise<RawTranscriptionResult> {
-  // Trim Basic Pitch trailing zero-padded frames to exact selection duration
+  // Trim Basic Pitch trailing zero-padded frames to exact calibrated selection duration
+  const calibratedDurationSec =
+    activeCalibrationRate > 0 ? activeDurationSec / activeCalibrationRate : activeDurationSec;
   const exactBpFrames = Math.min(
     bpTotalFrames,
-    Math.ceil(activeDurationSec * BASIC_PITCH_ANNOTATIONS_FPS),
+    Math.ceil(calibratedDurationSec * BASIC_PITCH_ANNOTATIONS_FPS),
   );
 
   const notesFlat = concatSegments(bpNoteSegments, bpTotalFrames * BASIC_PITCH_NUM_NOTES);
@@ -516,17 +548,21 @@ async function finalizeRun(): Promise<RawTranscriptionResult> {
   const exactBtFrames = Math.min(validFrames, Math.ceil(activeDurationSec * BEAT_THIS_FPS));
   const beats = decodeBeatThisLogits(beatLogits, downbeatLogits, exactBtFrames, BEAT_THIS_FPS);
 
-  const notes = decodeBasicPitchPosteriorgrams(
+  const decodedNotes = decodeBasicPitchPosteriorgrams(
     notesFlat,
     onsetsFlat,
     contoursFlat,
     exactBpFrames,
     {
-      maxDurationSec: activeDurationSec,
+      maxDurationSec: calibratedDurationSec,
       minConfidence: 0.15,
       includePitchBends: true,
     },
   );
+  const notes =
+    Math.abs(activeCalibrationRate - 1) >= 1e-7
+      ? scaleNoteTimestampsByRate(decodedNotes, activeCalibrationRate, activeDurationSec)
+      : decodedNotes;
 
   ctx.postMessage({
     type: 'progress',
@@ -541,6 +577,7 @@ async function finalizeRun(): Promise<RawTranscriptionResult> {
     notes,
     beats,
     elapsedMs: Math.max(1, Math.round(performance.now() - activeStartedAt)),
+    ...(activeTuningOffsetCents !== 0 ? { tuningOffsetCents: activeTuningOffsetCents } : {}),
   };
 }
 
@@ -558,6 +595,12 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         activeDurationSec =
           msg.durationSec > 0 ? msg.durationSec : activeTotalSamples / BEAT_THIS_SAMPLE_RATE;
         resetRunBuffers();
+        activeTuningOffsetCents = clampTuningOffsetCents(msg.tuningOffsetCents ?? 0);
+        activeCalibrationRate = getPitchCalibrationRate(activeTuningOffsetCents);
+        bpResampler =
+          Math.abs(activeCalibrationRate - 1) >= 1e-7
+            ? createStreamingPcmResampler(activeCalibrationRate)
+            : null;
 
         ctx.postMessage({
           type: 'progress',
@@ -574,6 +617,7 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
           type: 'ready',
           runId: msg.runId,
           backendUsed: activeBackendUsed,
+          crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
         } satisfies WorkerResponseMessage);
         return;
       }

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { ChevronDown, X } from 'lucide-react';
-import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { useIsDesktop, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useShortcuts } from '../../hooks/useShortcuts';
 import {
   buildAuditionTimeline,
@@ -15,7 +14,11 @@ import {
   type CommittedCleanupState,
 } from '../../transcribe/cleanupEngine';
 import type { MusicalTranscribeSettings } from '../../transcribe/draftDocument';
-import { emitAlphaTex } from '../../transcribe/emitAlphaTex';
+import {
+  DESKTOP_ALPHATAB_MAX_TITLE_CHARS,
+  MOBILE_ALPHATAB_MAX_TITLE_CHARS,
+  emitAlphaTex,
+} from '../../transcribe/emitAlphaTex';
 import { emitAsciiTab } from '../../transcribe/emitAsciiTab';
 import type { RawTranscriptionResult } from '../../transcribe/engine/types';
 import { buildDraftTabFromRaw } from '../../transcribe/pipeline';
@@ -105,6 +108,7 @@ export function AudioToTabWorkbench({
   onRequestChangeAudio,
   onCleanupStatusChange,
 }: AudioToTabWorkbenchProps) {
+  const isDesktopViewport = useIsDesktop();
   const isWideDesktop = useMediaQuery('(min-width: 1024px)');
 
   const [settings, setSettings] = useState<MusicalTranscribeSettings>(initialSettings);
@@ -183,6 +187,16 @@ export function AudioToTabWorkbench({
   const effectiveScoreNotation = useMemo(
     () => (committedCleanup ? emitAlphaTex(effectiveDraft) : pipelineOut.scoreNotation),
     [committedCleanup, effectiveDraft, pipelineOut.scoreNotation],
+  );
+
+  const previewScoreNotation = useMemo(
+    () =>
+      emitAlphaTex(effectiveDraft, {
+        maxTitleLength: isDesktopViewport
+          ? DESKTOP_ALPHATAB_MAX_TITLE_CHARS
+          : MOBILE_ALPHATAB_MAX_TITLE_CHARS,
+      }),
+    [effectiveDraft, isDesktopViewport],
   );
 
   const effectiveAsciiTab = useMemo(
@@ -853,7 +867,7 @@ export function AudioToTabWorkbench({
           <LiveTabPreviewCard
             ref={previewRef}
             draft={effectiveDraft}
-            scoreNotation={effectiveScoreNotation}
+            scoreNotation={previewScoreNotation}
             asciiTab={effectiveAsciiTab}
             selectionDurationSec={timeline.selectionDurationSec}
             onBarClick={handleBarClick}
@@ -966,14 +980,14 @@ export function AudioToTabWorkbench({
           <span data-testid="saved-toast-message" className="truncate font-medium">
             Saved to {savedToast.songTitle}
           </span>
-          <Link
-            to={`/songs/${savedToast.songId}`}
+          <a
+            href={`/songs/${savedToast.songId}`}
             data-testid="saved-toast-open-song-link"
             onClick={() => setSavedToast(null)}
             className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-opacity hover:opacity-90 md:min-h-[28px]"
           >
             Open song
-          </Link>
+          </a>
           <button
             type="button"
             aria-label="Dismiss notification"

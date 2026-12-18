@@ -20,6 +20,7 @@ import {
   applyDirectBpmChange,
   applyHandPositionChange,
   applyInstrumentChange,
+  applyLetNotesRingToggle,
   applyMeterChange,
   applySensitivitySlider,
   applyTempoDriftToggle,
@@ -547,6 +548,42 @@ export function Stage3ControlsPanel({
                   <span
                     className={`inline-block h-4 w-4 rounded-full transition-transform ${
                       settings.followTempoDrift
+                        ? 'translate-x-5 bg-canvas'
+                        : 'translate-x-1 bg-ink-secondary'
+                    }`}
+                  />
+                </span>
+              </button>
+            </label>
+
+            {/* Let Notes Ring Toggle (default OFF = Clean Legato) */}
+            <label className="flex min-h-[44px] w-full cursor-pointer select-none items-center justify-between gap-3 md:min-h-[32px]">
+              <span className="text-xs font-medium text-ink-secondary">Let notes ring</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(settings.letNotesRing)}
+                aria-label="Let notes ring"
+                data-testid="control-let-notes-ring-toggle"
+                onClick={() =>
+                  onChangeSettings(
+                    applyLetNotesRingToggle(settings, !settings.letNotesRing),
+                    { persistPrefs: true },
+                  )
+                }
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full border transition-colors ${
+                    settings.letNotesRing
+                      ? 'border-border-strong bg-ink-primary'
+                      : 'border-border-subtle bg-canvas'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                      settings.letNotesRing
                         ? 'translate-x-5 bg-canvas'
                         : 'translate-x-1 bg-ink-secondary'
                     }`}

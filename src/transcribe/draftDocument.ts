@@ -15,6 +15,8 @@ export interface MusicalTranscribeSettings {
   meter: MeterId;
   /** Default `false` = steady BPM; `true` = beat-warped when beat confidence is sufficient. */
   followTempoDrift: boolean;
+  /** Default `false` = Clean Legato overlap trimming; `true` = preserve overlapping sustain ties. */
+  letNotesRing?: boolean;
   /** Integer grid-step shift for Bar 1 alignment (default `0`). */
   bar1OffsetSteps: number;
   /** Optional per-bar (0-based) timing grid override. */
@@ -134,6 +136,7 @@ export const DEFAULT_MUSICAL_SETTINGS: Readonly<MusicalTranscribeSettings> = Obj
   tempoMultiplier: 1,
   meter: '4/4',
   followTempoDrift: false,
+  letNotesRing: false,
   bar1OffsetSteps: 0,
   instrument: 'guitar-6',
   tuningId: 'guitar-standard',

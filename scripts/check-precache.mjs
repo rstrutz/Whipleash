@@ -176,6 +176,29 @@ function collectImportedScripts(swSource) {
   return resolvedFiles;
 }
 
+const ALLOWED_COOP_HEADER_PATHS = new Set(['/audio-to-tab', '/audio-to-tab/']);
+const ALLOWED_COEP_HEADER_PATHS = new Set([
+  '/audio-to-tab',
+  '/audio-to-tab/',
+  '/transcribe-models/*',
+  '/alphatab/alphaTab.worker.mjs',
+]);
+
+function parseCloudflareHeadersSections(raw) {
+  const sections = [];
+  let current = null;
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (!/^\s/.test(rawLine)) {
+      current = { path: trimmed, headers: [] };
+      sections.push(current);
+    } else if (current) {
+      current.headers.push(trimmed);
+    }
+  }
+  return sections;
+}
 function walkFiles(dir) {
   const results = [];
   if (!fs.existsSync(dir)) return results;
@@ -277,12 +300,39 @@ function verifyPublicAssetsAndEdgeConfig(errors) {
     if (!/\/assets\/\*[\s\S]*immutable/i.test(headers)) {
       errors.push('public/_headers must set immutable caching for /assets/*.');
     }
-    if (/Cross-Origin-Opener-Policy\s*:\s*same-origin/i.test(headers)) {
-      errors.push('public/_headers must NOT set Cross-Origin-Opener-Policy: same-origin (breaks OAuth popups).');
+
+    // Strict per-route COOP/COEP verification: required on /audio-to-tab, forbidden on all other app routes
+    const sections = parseCloudflareHeadersSections(headers);
+    let audioToTabHasCoop = false;
+    let audioToTabHasCoep = false;
+    for (const sec of sections) {
+      for (const h of sec.headers) {
+        if (/^Cross-Origin-Opener-Policy\s*:\s*same-origin$/i.test(h)) {
+          if (sec.path === '/audio-to-tab') audioToTabHasCoop = true;
+          if (!ALLOWED_COOP_HEADER_PATHS.has(sec.path)) {
+            errors.push(
+              `public/_headers must NOT set Cross-Origin-Opener-Policy: same-origin on "${sec.path}" (strictly /audio-to-tab only; breaks OAuth popups on core routes).`,
+            );
+          }
+        }
+        if (/^Cross-Origin-Embedder-Policy\s*:/i.test(h)) {
+          if (sec.path === '/audio-to-tab' && /require-corp/i.test(h)) {
+            audioToTabHasCoep = true;
+          }
+          if (!ALLOWED_COEP_HEADER_PATHS.has(sec.path)) {
+            errors.push(
+              `public/_headers must NOT set Cross-Origin-Embedder-Policy on "${sec.path}" (breaks YouTube embeds and third-party resources on core routes).`,
+            );
+          }
+        }
+      }
     }
-    if (/Cross-Origin-Embedder-Policy/i.test(headers)) {
-      errors.push('public/_headers must NOT set Cross-Origin-Embedder-Policy.');
+    if (!audioToTabHasCoop || !audioToTabHasCoep) {
+      errors.push(
+        'public/_headers must set both Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp on /audio-to-tab.',
+      );
     }
+
     if (/Content-Security-Policy[^\n]*script-src/i.test(headers)) {
       errors.push('public/_headers must NOT include an unhashed script-src CSP header.');
     }

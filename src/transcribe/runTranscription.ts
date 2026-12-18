@@ -3,6 +3,7 @@ import {
   DEFAULT_MUSICAL_SETTINGS,
   type MusicalTranscribeSettings,
 } from './draftDocument';
+import { applyNaturalTempoPrior } from './engine/dsp';
 import {
   selectInferenceBackend,
   type RawTranscriptionResult,
@@ -16,7 +17,8 @@ import {
 import { ensureTranscribeAssetsCached } from './modelCache';
 import { buildDraftTabFromRaw, type TranscriptionPipelineOutput } from './pipeline';
 import { readAudioToTabPrefs } from './prefs';
-import { clampBpm, DEFAULT_FALLBACK_BPM, inferDetectedMeter } from './quantizer';
+import { inferDetectedMeter, resolveInitialDetectedBpm } from './quantizer';
+import { estimateTuningOffsetCents } from './tuningCalibration';
 import { resolveTuningFromSongMetadata } from './tunings';
 import type { TranscribeSelectionPayload } from './types';
 
@@ -72,6 +74,7 @@ export function resolveInitialMusicalSettings(
       customTuning: songOverride.customTuning,
       capo: songOverride.capo,
       timingGrid: prefs.timingGrid,
+      letNotesRing: prefs.letNotesRing,
       title: baseTitle,
     };
   }
@@ -83,6 +86,7 @@ export function resolveInitialMusicalSettings(
     customTuning: prefs.customTuning,
     capo: 0,
     timingGrid: prefs.timingGrid,
+    letNotesRing: prefs.letNotesRing,
     title: baseTitle,
   };
 }
@@ -132,12 +136,15 @@ export async function runSelectionTranscription(
     signal,
   );
 
+  const tuningOffsetCents = estimateTuningOffsetCents(sliced.pcm22050Mono, sliced.sampleRate);
+
   const engine = options.engine ?? getSharedEngine();
-  const raw = await engine.transcribe(
+  const rawEngineOut = await engine.transcribe(
     {
       pcm22050Mono: sliced.pcm22050Mono,
       sampleRate: sliced.sampleRate,
       durationSec: sliced.durationSec,
+      tuningOffsetCents,
     },
     {
       signal,
@@ -146,11 +153,15 @@ export async function runSelectionTranscription(
     },
   );
 
+  // Normalize beat octave with the natural 70-145 BPM prior (idempotent if worker already ran it)
+  const normalizedBeats = applyNaturalTempoPrior(rawEngineOut.beats);
+  const raw: RawTranscriptionResult =
+    normalizedBeats === rawEngineOut.beats
+      ? rawEngineOut
+      : { ...rawEngineOut, beats: normalizedBeats };
+
   const baseSettings = resolveInitialMusicalSettings(payload);
-  const detectedBpm =
-    raw.beats.estimatedBpm && raw.beats.estimatedBpm > 0
-      ? clampBpm(raw.beats.estimatedBpm)
-      : DEFAULT_FALLBACK_BPM;
+  const detectedBpm = resolveInitialDetectedBpm(raw.beats);
   const detectedMeter = inferDetectedMeter(raw.beats);
   const settings: MusicalTranscribeSettings = {
     ...baseSettings,

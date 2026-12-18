@@ -165,13 +165,9 @@ export function AppShell({ children }: AppShellProps) {
       label: 'Audio to Tab',
       description: 'Draft a tab from audio',
       icon: <AudioWaveform className="h-3.5 w-3.5 text-ink-secondary" />,
-      onSelect: () =>
-        navigate('/audio-to-tab', {
-          state: {
-            fromTools: true,
-            returnTo: `${location.pathname}${location.search}`,
-          },
-        }),
+      onSelect: () => {
+        window.location.assign('/audio-to-tab');
+      },
       testId: 'desktop-tools-audio-to-tab-btn',
     },
   ];
@@ -741,17 +737,11 @@ export function AppShell({ children }: AppShellProps) {
                   )}
                 </button>
 
-                <button
-                  type="button"
+                <a
+                  href="/audio-to-tab"
                   data-testid="mobile-tools-audio-to-tab-btn"
                   onClick={() => {
                     closeToolsSheet();
-                    navigate('/audio-to-tab', {
-                      state: {
-                        fromTools: true,
-                        returnTo: `${location.pathname}${location.search}`,
-                      },
-                    });
                   }}
                   className="flex min-h-[48px] w-full select-none items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
                 >
@@ -760,7 +750,7 @@ export function AppShell({ children }: AppShellProps) {
                     <p className="text-xs font-semibold text-ink-primary">Audio to Tab</p>
                     <p className="text-[11px] text-ink-secondary">Draft a tab from audio</p>
                   </div>
-                </button>
+                </a>
               </div>
             </div>
 

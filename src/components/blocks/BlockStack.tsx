@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { GripVertical, Layers, Plus, Undo2, X } from 'lucide-react';
@@ -72,7 +71,6 @@ export function BlockStack({
   onClearActionError,
   onRequestAddElement,
 }: BlockStackProps) {
-  const navigate = useNavigate();
   const { disposeChannel, getSnapshot } = useSongAudioPool();
   const { defaultInstrument } = useMusicPrefs();
   const isOnline = useOnlineStatus();
@@ -207,11 +205,11 @@ export function BlockStack({
             params.set('start', String(Math.round(live.loopA * 10) / 10));
             params.set('end', String(Math.round(live.loopB * 10) / 10));
           }
-          navigate(`/audio-to-tab?${params.toString()}`);
+          window.location.assign(`/audio-to-tab?${params.toString()}`);
         },
       };
     },
-    [getSnapshot, navigate, song.id],
+    [getSnapshot, song.id],
   );
 
   const visibleError = localError || actionError;

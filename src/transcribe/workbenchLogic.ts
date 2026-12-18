@@ -109,8 +109,12 @@ export function clampBar1OffsetSteps(
 }
 
 export function extractPrefsFromSettings(
-  settings: Pick<MusicalTranscribeSettings, 'instrument' | 'tuningId' | 'customTuning' | 'timingGrid'>,
+  settings: Pick<
+    MusicalTranscribeSettings,
+    'instrument' | 'tuningId' | 'customTuning' | 'timingGrid' | 'letNotesRing'
+  >,
 ): AudioToTabPrefs {
+  const letNotesRing = settings.letNotesRing === true;
   if (settings.tuningId === 'custom') {
     const normalized = normalizeCustomTuning(settings.customTuning, settings.instrument);
     if (normalized) {
@@ -119,6 +123,7 @@ export function extractPrefsFromSettings(
         tuningId: 'custom',
         customTuning: normalized,
         timingGrid: settings.timingGrid,
+        letNotesRing,
       };
     }
   }
@@ -130,6 +135,7 @@ export function extractPrefsFromSettings(
         ? getDefaultTuningIdForInstrument(settings.instrument)
         : settings.tuningId,
     timingGrid: settings.timingGrid,
+    letNotesRing,
   };
 }
 
@@ -346,6 +352,16 @@ export function applyTempoDriftToggle(
   return {
     ...settings,
     followTempoDrift,
+  };
+}
+
+export function applyLetNotesRingToggle(
+  settings: MusicalTranscribeSettings,
+  letNotesRing: boolean,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    letNotesRing,
   };
 }
 

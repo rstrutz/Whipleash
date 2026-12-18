@@ -200,6 +200,7 @@ export class BasicPitchBeatThisWorkerEngine implements TranscriptionEngine {
         backendTier,
         totalSamples,
         durationSec: input.durationSec,
+        tuningOffsetCents: input.tuningOffsetCents ?? 0,
       };
       worker.postMessage(initMsg);
     });

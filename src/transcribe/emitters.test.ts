@@ -1,8 +1,14 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MUSICAL_SETTINGS } from './draftDocument';
-import { emitAlphaTex } from './emitAlphaTex';
+import {
+  DEFAULT_ALPHATAB_MAX_TITLE_CHARS,
+  MOBILE_ALPHATAB_MAX_TITLE_CHARS,
+  clampAlphaTabTitle,
+  emitAlphaTex,
+} from './emitAlphaTex';
 import { emitAsciiTab } from './emitAsciiTab';
+import { buildDraftExportBaseName, cleanSongTitleFromFileName } from './exportDraft';
 import type { RawTranscriptionResult } from './engine/types';
 import { buildDraftTabFromRaw } from './pipeline';
 
@@ -132,5 +138,46 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
     expect(new Set(bassLines.map((l) => l.length)).size).toBe(1);
     expect(bassLines[0].startsWith('Gb|')).toBe(true);
     expect(bassLines[3].startsWith('Eb|')).toBe(true);
+  });
+
+  it('clamps long alphaTab score titles cleanly while keeping full filenames intact for downloads and Create new song', () => {
+    const longFileName =
+      '2025-11-14_Acoustic_Fingerstyle_Classical_Guitar_Etude_Take_04_Final_Master_Mix.m4a';
+    const rawTitle = longFileName.replace(/\.[^.]+$/, '');
+    expect(rawTitle.length).toBeGreaterThan(70);
+
+    const clampedDefault = clampAlphaTabTitle(rawTitle);
+    const clampedMobile = clampAlphaTabTitle(rawTitle, MOBILE_ALPHATAB_MAX_TITLE_CHARS);
+    expect(clampedDefault.length).toBeLessThanOrEqual(DEFAULT_ALPHATAB_MAX_TITLE_CHARS);
+    expect(clampedDefault.endsWith('...')).toBe(true);
+    expect(clampedMobile.length).toBeLessThanOrEqual(MOBILE_ALPHATAB_MAX_TITLE_CHARS);
+    expect(clampedMobile.endsWith('...')).toBe(true);
+
+    // Full cleaned filename remains intact for downloads and Create new song defaults
+    expect(buildDraftExportBaseName(longFileName)).toBe(
+      '2025-11-14_acoustic_fingerstyle_classical_guitar_etude_take_04_final_master_mix-draft',
+    );
+    expect(cleanSongTitleFromFileName(longFileName)).toBe(
+      '2025 11 14 Acoustic Fingerstyle Classical Guitar Etude Take 04 Final Master Mix',
+    );
+
+    const raw: RawTranscriptionResult = {
+      engineId: 'test',
+      backendUsed: 'wasm',
+      durationSec: 2.0,
+      elapsedMs: 10,
+      beats: { beatsSec: [0, 0.5, 1.0, 1.5], downbeatsSec: [0], estimatedBpm: 120, confidence: 0.9 },
+      notes: [{ startSec: 0.0, endSec: 0.5, midiPitch: 52, confidence: 0.9 }],
+    };
+
+    const out = buildDraftTabFromRaw(raw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      title: rawTitle,
+      bpm: 120,
+    });
+
+    const titleLine = out.scoreNotation.split('\n')[0];
+    expect(titleLine).toBe(`\\title "${clampedDefault}"`);
+    assertAlphaTabRoundTrip(out.scoreNotation, out.draft.bars.length, 0);
   });
 });

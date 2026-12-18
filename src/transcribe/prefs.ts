@@ -15,12 +15,15 @@ export interface AudioToTabPrefs {
   tuningId: TuningSelectionId;
   customTuning?: string[];
   timingGrid: TimingGrid;
+  /** Default `false` = Clean Legato overlap trimming; `true` = preserve overlapping sustain ties. */
+  letNotesRing: boolean;
 }
 
 export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.freeze({
   instrument: 'guitar-6',
   tuningId: 'guitar-standard',
   timingGrid: '1/16',
+  letNotesRing: false,
 });
 
 const VALID_INSTRUMENTS = new Set<TranscribeInstrument>(['guitar-6', 'bass-4']);
@@ -49,6 +52,8 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
       ? (record.timingGrid as TimingGrid)
       : DEFAULT_AUDIO_TO_TAB_PREFS.timingGrid;
 
+  const letNotesRing = record.letNotesRing === true;
+
   const rawTuningId = typeof record.tuningId === 'string' ? record.tuningId.trim() : '';
 
   if (rawTuningId === 'custom') {
@@ -62,12 +67,14 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
         tuningId: 'custom',
         customTuning: normalizedCustom,
         timingGrid,
+        letNotesRing,
       };
     }
     return {
       instrument,
       tuningId: getDefaultTuningIdForInstrument(instrument),
       timingGrid,
+      letNotesRing,
     };
   }
 
@@ -77,6 +84,7 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
       instrument,
       tuningId: preset.id,
       timingGrid,
+      letNotesRing,
     };
   }
 
@@ -84,6 +92,7 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
     instrument,
     tuningId: getDefaultTuningIdForInstrument(instrument),
     timingGrid,
+    letNotesRing,
   };
 }
 

@@ -8,6 +8,7 @@ import {
   BEAT_THIS_HOP_LENGTH,
   BEAT_THIS_N_FFT,
   BEAT_THIS_N_MELS,
+  applyNaturalTempoPrior,
   computeBeatThisLogMel,
   decodeBasicPitchPosteriorgrams,
   decodeBeatThisLogits,
@@ -128,5 +129,35 @@ describe('Beat This! minimal logit postprocessor', () => {
     const res = decodeBeatThisLogits(beatLogits, downbeatLogits, 200, BEAT_THIS_FPS);
     expect(res.estimatedBpm).toBeNull();
     expect(res.confidence).toBe(0);
+  });
+
+  it('folds ambiguous 167 BPM double-time arpeggio beats into ~84 BPM with aligned beatsSec and preserves unambiguous fast beats', () => {
+    // 167 BPM -> 1 pulse every ~18 frames at 50 fps (0.36s), with 8 pulses per downbeat
+    const frames = 400;
+    const beatLogits = new Float32Array(frames).fill(-5);
+    const downbeatLogits = new Float32Array(frames).fill(-5);
+    for (let idx = 0; idx * 18 + 10 < frames; idx += 1) {
+      const f = idx * 18 + 10;
+      beatLogits[f] = 1.5; // moderate confidence (~0.82)
+      if (idx % 8 === 0) {
+        downbeatLogits[f] = 1.6;
+      }
+    }
+
+    const res = decodeBeatThisLogits(beatLogits, downbeatLogits, frames, BEAT_THIS_FPS);
+    expect(res.estimatedBpm).toBeGreaterThanOrEqual(82);
+    expect(res.estimatedBpm).toBeLessThanOrEqual(85);
+    // Decimated beatsSec keeps 4 beats per downbeat bar
+    expect(res.beatsSec.length).toBeGreaterThanOrEqual(10);
+    expect(res.beatsSec.length).toBeLessThanOrEqual(12);
+
+    // Unambiguous high-confidence 165 BPM with crisp 4-beat downbeats stays 165 BPM
+    const unambiguousFast = applyNaturalTempoPrior({
+      beatsSec: Array.from({ length: 12 }, (_, i) => Math.round(i * (60 / 165) * 1000) / 1000),
+      downbeatsSec: [0, Math.round(4 * (60 / 165) * 1000) / 1000, Math.round(8 * (60 / 165) * 1000) / 1000],
+      estimatedBpm: 165,
+      confidence: 0.94,
+    });
+    expect(unambiguousFast.estimatedBpm).toBe(165);
   });
 });

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -14,6 +15,46 @@ function publicUrlMetaPlugin(publicUrl: string): Plugin {
     name: 'whipleash-public-url-meta',
     transformIndexHtml(html) {
       return html.replace(/%PUBLIC_URL%/g, normalized);
+    },
+  };
+}
+
+/**
+ * Per-route cross-origin isolation middleware for Vite dev & preview servers.
+ * Mirrors Cloudflare Pages `public/_headers`:
+ * - Emits `COOP: same-origin` + `COEP: require-corp` STRICTLY on `/audio-to-tab` ONLY.
+ * - Emits `COEP: require-corp` + `CORP: same-origin` on dedicated worker scripts so Chromium
+ *   permits same-origin workers under `require-corp` without isolating core Whipleash routes.
+ */
+function perRouteCrossOriginIsolationPlugin(): Plugin {
+  const applyHeaders = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    next: () => void,
+  ) => {
+    const rawUrl = req.url ?? '/';
+    const pathname = rawUrl.split('?')[0] ?? '/';
+    if (pathname === '/audio-to-tab' || pathname === '/audio-to-tab/') {
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+      res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+    } else if (
+      pathname.startsWith('/transcribe-models/') ||
+      pathname === '/alphatab/alphaTab.worker.mjs' ||
+      pathname === '/src/transcribe/engine/transcribe.worker.ts'
+    ) {
+      res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    }
+    next();
+  };
+
+  return {
+    name: 'whipleash-per-route-coi',
+    configureServer(server) {
+      server.middlewares.use(applyHeaders);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(applyHeaders);
     },
   };
 }
@@ -66,6 +107,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       publicUrlMetaPlugin(publicUrl),
+      perRouteCrossOriginIsolationPlugin(),
       react(),
       tailwindcss(),
       VitePWA({

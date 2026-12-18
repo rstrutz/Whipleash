@@ -29,12 +29,67 @@ self.addEventListener('message', (event) => {
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
-// Preserve SPA navigation fallback while keeping internal handoff paths excluded
+const appShellHandler = createHandlerBoundToURL('/index.html');
+
+// Per-route cross-origin isolation STRICTLY on /audio-to-tab ONLY (online & offline PWA reload,
+// including ?fromSong=&block=&start=&end= query handoffs). Registered before NavigationRoute.
 registerRoute(
-  new NavigationRoute(createHandlerBoundToURL('/index.html'), {
-    denylist: [new RegExp(`^${SHARE_HANDOFF_PREFIX.replace(/\//g, '\\/')}`)],
+  ({ request, url }) =>
+    request.mode === 'navigate' && /^\/audio-to-tab\/?$/.test(url.pathname),
+  async (options) => {
+    const baseResponse = await appShellHandler(options);
+    const headers = new Headers(baseResponse.headers);
+    headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+    headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+    return new Response(baseResponse.body, {
+      status: baseResponse.status,
+      statusText: baseResponse.statusText,
+      headers,
+    });
+  },
+);
+
+// Preserve SPA navigation fallback while keeping internal handoff paths & isolated /audio-to-tab excluded
+// (Note: Workbox NavigationRoute tests denylist against `url.pathname + url.search`)
+registerRoute(
+  new NavigationRoute(appShellHandler, {
+    denylist: [
+      new RegExp(`^${SHARE_HANDOFF_PREFIX.replace(/\//g, '\\/')}`),
+      /^\/audio-to-tab(?:\/|\?|$)/,
+    ],
   }),
 );
+
+// Upgrade cached dedicated worker scripts with COEP: require-corp if missing from older caches
+const ensureWorkerCoepPlugin = {
+  async cachedResponseWillBeUsed({
+    request,
+    cachedResponse,
+  }: {
+    request: Request;
+    cachedResponse?: Response;
+  }): Promise<Response | undefined> {
+    if (!cachedResponse) return cachedResponse;
+    const pathname = new URL(request.url).pathname;
+    const isWorkerAsset =
+      /^\/transcribe-models\//i.test(pathname) ||
+      /^\/alphatab\/alphaTab\.worker\.mjs$/i.test(pathname);
+    if (
+      !isWorkerAsset ||
+      cachedResponse.headers.get('Cross-Origin-Embedder-Policy') === 'require-corp'
+    ) {
+      return cachedResponse;
+    }
+    const headers = new Headers(cachedResponse.headers);
+    headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+    headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+    return new Response(cachedResponse.body, {
+      status: cachedResponse.status,
+      statusText: cachedResponse.statusText,
+      headers,
+    });
+  },
+};
 
 // Runtime Cache 1: Lazy pdf.js worker
 registerRoute(
@@ -59,6 +114,7 @@ registerRoute(
   new CacheFirst({
     cacheName: 'whipleash-alphatab-engine-v1',
     plugins: [
+      ensureWorkerCoepPlugin,
       new ExpirationPlugin({
         maxEntries: 16,
         maxAgeSeconds: 60 * 60 * 24 * 365,
@@ -94,6 +150,7 @@ registerRoute(
   new CacheFirst({
     cacheName: 'whipleash-transcribe-v1',
     plugins: [
+      ensureWorkerCoepPlugin,
       new ExpirationPlugin({
         maxEntries: 32,
         maxAgeSeconds: 60 * 60 * 24 * 365,

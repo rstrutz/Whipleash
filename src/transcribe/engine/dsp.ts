@@ -563,9 +563,174 @@ function sigmoid(x: number): number {
   return z / (1 + z);
 }
 
+export const NATURAL_TEMPO_MIN_BPM = 70;
+export const NATURAL_TEMPO_MAX_BPM = 145;
+export const DOUBLE_TIME_THRESHOLD_BPM = 150;
+export const HALF_TIME_THRESHOLD_BPM = 65;
+export const AMBIGUOUS_BEAT_CONFIDENCE_CEILING = 0.9;
+
+function estimateMedianBeatsPerBar(
+  beatsSec: readonly number[],
+  downbeatsSec: readonly number[],
+): number | null {
+  if (beatsSec.length < 4 || downbeatsSec.length < 2) return null;
+  const counts: number[] = [];
+  for (let i = 0; i < downbeatsSec.length - 1; i += 1) {
+    const startDb = downbeatsSec[i];
+    const endDb = downbeatsSec[i + 1];
+    if (!Number.isFinite(startDb) || !Number.isFinite(endDb) || endDb <= startDb) continue;
+    let count = 0;
+    for (const b of beatsSec) {
+      if (b >= startDb - 0.04 && b < endDb - 0.04) {
+        count += 1;
+      }
+    }
+    if (count >= 1 && count <= 12) {
+      counts.push(count);
+    }
+  }
+  if (counts.length === 0) return null;
+  counts.sort((a, b) => a - b);
+  return counts[counts.length >> 1];
+}
+
+function decimateBeatsHalf(
+  beatsSec: readonly number[],
+  downbeatsSec: readonly number[],
+): { beatsSec: number[]; downbeatsSec: number[] } {
+  if (beatsSec.length < 2) {
+    return { beatsSec: [...beatsSec], downbeatsSec: [...downbeatsSec] };
+  }
+  let anchorIdx = 0;
+  if (downbeatsSec.length > 0) {
+    const firstDb = downbeatsSec[0];
+    let bestDist = Infinity;
+    for (let i = 0; i < beatsSec.length; i += 1) {
+      const d = Math.abs(beatsSec[i] - firstDb);
+      if (d < bestDist) {
+        bestDist = d;
+        anchorIdx = i;
+      }
+    }
+  }
+  const parity = anchorIdx & 1;
+  const nextBeats: number[] = [];
+  for (let i = 0; i < beatsSec.length; i += 1) {
+    if ((i & 1) === parity) {
+      nextBeats.push(beatsSec[i]);
+    }
+  }
+
+  const nextDownbeatsSet = new Set<number>();
+  for (const db of downbeatsSec) {
+    let bestBeat = nextBeats[0];
+    let bestDist = Math.abs(db - bestBeat);
+    for (let i = 1; i < nextBeats.length; i += 1) {
+      const d = Math.abs(db - nextBeats[i]);
+      if (d < bestDist) {
+        bestDist = d;
+        bestBeat = nextBeats[i];
+      }
+    }
+    if (bestDist <= 0.14) {
+      nextDownbeatsSet.add(bestBeat);
+    }
+  }
+
+  return {
+    beatsSec: nextBeats,
+    downbeatsSec: Array.from(nextDownbeatsSet).sort((a, b) => a - b),
+  };
+}
+
+function interpolateBeatsDouble(beatsSec: readonly number[]): number[] {
+  if (beatsSec.length < 2) return [...beatsSec];
+  const out: number[] = [];
+  for (let i = 0; i < beatsSec.length - 1; i += 1) {
+    out.push(beatsSec[i]);
+    out.push(Math.round(0.5 * (beatsSec[i] + beatsSec[i + 1]) * 1000) / 1000);
+  }
+  out.push(beatsSec[beatsSec.length - 1]);
+  return out;
+}
+
+/**
+ * Applies a natural musical tempo octave prior (`70-145 BPM`) to raw beat detections:
+ * folds ambiguous double-time (`> 150 BPM`, e.g. `167 BPM` eighth-note arpeggios -> `84 BPM`)
+ * or half-time (`< 65 BPM`) into `70-145 BPM` while keeping `beatsSec` / `downbeatsSec`
+ * phase-aligned for tempo-drift warping and meter inference.
+ *
+ * Idempotent and preserves unambiguous high-confidence tempos (and never overrides manual
+ * BPM or `÷2`/`×2` adjustments).
+ */
+export function applyNaturalTempoPrior(beats: BeatEstimate): BeatEstimate {
+  if (
+    beats.estimatedBpm === null ||
+    !Number.isFinite(beats.estimatedBpm) ||
+    beats.estimatedBpm <= 0
+  ) {
+    return beats;
+  }
+
+  let bpm = beats.estimatedBpm;
+  let beatsSec = [...beats.beatsSec];
+  let downbeatsSec = [...beats.downbeatsSec];
+  let changed = false;
+
+  const medianBpb = estimateMedianBeatsPerBar(beatsSec, downbeatsSec);
+  const hasCleanDownbeatGrouping =
+    downbeatsSec.length >= 2 && medianBpb !== null && medianBpb >= 3 && medianBpb <= 6;
+  const isUnambiguous =
+    beats.confidence >= AMBIGUOUS_BEAT_CONFIDENCE_CEILING && hasCleanDownbeatGrouping;
+
+  if (bpm > DOUBLE_TIME_THRESHOLD_BPM) {
+    const looksDoubleTimeGrouping = medianBpb !== null && medianBpb >= 7;
+    if (!isUnambiguous || looksDoubleTimeGrouping || bpm > 220) {
+      while (bpm > DOUBLE_TIME_THRESHOLD_BPM && bpm * 0.5 >= NATURAL_TEMPO_MIN_BPM) {
+        const half = bpm * 0.5;
+        if (half <= NATURAL_TEMPO_MAX_BPM || bpm > 220) {
+          bpm = half;
+          const folded = decimateBeatsHalf(beatsSec, downbeatsSec);
+          beatsSec = folded.beatsSec;
+          downbeatsSec = folded.downbeatsSec;
+          changed = true;
+        } else {
+          break;
+        }
+      }
+    }
+  } else if (bpm < HALF_TIME_THRESHOLD_BPM) {
+    const looksHalfTimeGrouping = medianBpb !== null && medianBpb <= 2;
+    if (!isUnambiguous || looksHalfTimeGrouping || bpm < 50) {
+      while (bpm < HALF_TIME_THRESHOLD_BPM && bpm * 2 <= NATURAL_TEMPO_MAX_BPM) {
+        const dbl = bpm * 2;
+        if (dbl >= NATURAL_TEMPO_MIN_BPM || bpm < 50) {
+          bpm = dbl;
+          beatsSec = interpolateBeatsDouble(beatsSec);
+          changed = true;
+        } else {
+          break;
+        }
+      }
+    }
+  }
+
+  if (!changed) {
+    return beats;
+  }
+
+  return {
+    beatsSec,
+    downbeatsSec,
+    estimatedBpm: Math.round(bpm),
+    confidence: beats.confidence,
+  };
+}
+
 /**
  * Decodes Beat This framewise beat & downbeat logits (50 fps) into monotonically increasing
- * beat/downbeat timestamps, median-IBI BPM, and a 0..1 beat-tracking confidence score.
+ * beat/downbeat timestamps, median-IBI BPM (with natural 70-145 BPM octave prior), and a
+ * 0..1 beat-tracking confidence score.
  */
 export function decodeBeatThisLogits(
   beatLogits: Float32Array,
@@ -675,10 +840,8 @@ export function decodeBeatThisLogits(
       ? sortedIbis[mid]
       : 0.5 * (sortedIbis[mid - 1] + sortedIbis[mid]);
 
-  let bpm = 60 / medianIbi;
-  while (bpm < 50) bpm *= 2;
-  while (bpm > 220) bpm *= 0.5;
-  const estimatedBpm = Math.round(bpm);
+  const rawBpm = 60 / medianIbi;
+  const estimatedBpm = Math.round(rawBpm);
 
   // Beat confidence combines mean peak probability, regularity (MAD/median), and beat count
   const meanProb =
@@ -691,10 +854,10 @@ export function decodeBeatThisLogits(
   const countFactor = Math.min(1, beatsSec.length / 4);
   const confidence = Math.round(meanProb * regularity * countFactor * 1000) / 1000;
 
-  return {
+  return applyNaturalTempoPrior({
     beatsSec,
     downbeatsSec,
     estimatedBpm,
     confidence,
-  };
+  });
 }

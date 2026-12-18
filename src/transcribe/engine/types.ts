@@ -27,6 +27,8 @@ export interface RawTranscriptionResult {
   notes: RawNoteCandidate[];
   beats: BeatEstimate;
   elapsedMs: number;
+  /** Estimated global tuning drift from A440 in cents (clamped within +/-45 cents, 0 when in tune). */
+  tuningOffsetCents?: number;
 }
 
 export type TranscribeProgressPhase = 'downloading' | 'transcribing';
@@ -42,6 +44,8 @@ export interface TranscriptionEngineInput {
   pcm22050Mono: Float32Array;
   sampleRate: 22050;
   durationSec: number;
+  /** Optional pre-estimated global A440 tuning offset in cents (clamped +/-45 cents). */
+  tuningOffsetCents?: number;
 }
 
 export interface TranscriptionEngineOptions {
@@ -91,4 +95,45 @@ export function selectInferenceBackend(
       : typeof navigator !== 'undefined' && 'gpu' in navigator && Boolean((navigator as Navigator & { gpu?: unknown }).gpu);
 
   return hasWebGpu ? 'webgpu' : 'wasm';
+}
+
+export interface WorkerWasmThreadingEnv {
+  crossOriginIsolated?: boolean;
+  hasSharedArrayBuffer?: boolean;
+  hardwareConcurrency?: number;
+  /** Max thread cap for the active inference stage (defaults to 1 in Phase 2.2-6). */
+  maxThreads?: number;
+}
+
+/**
+ * Resolves safe ORT WASM thread count inside the transcription worker.
+ * Always degrades gracefully to single-threaded WASM (`1`) whenever
+ * `self.crossOriginIsolated` is `false` or `SharedArrayBuffer` is unavailable.
+ */
+export function resolveWorkerWasmThreadCount(env?: WorkerWasmThreadingEnv): number {
+  const isolated =
+    env?.crossOriginIsolated !== undefined
+      ? env.crossOriginIsolated
+      : typeof self !== 'undefined' && Boolean((self as { crossOriginIsolated?: boolean }).crossOriginIsolated);
+  const hasSab =
+    env?.hasSharedArrayBuffer !== undefined
+      ? env.hasSharedArrayBuffer
+      : typeof SharedArrayBuffer !== 'undefined';
+
+  if (!isolated || !hasSab) {
+    return 1;
+  }
+
+  const maxThreads = Math.max(1, Math.trunc(env?.maxThreads ?? 1));
+  if (maxThreads <= 1) {
+    return 1;
+  }
+
+  const cores =
+    env?.hardwareConcurrency ??
+    (typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency)
+      ? navigator.hardwareConcurrency
+      : 1);
+
+  return Math.max(1, Math.min(maxThreads, Math.trunc(cores)));
 }
