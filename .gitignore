@@ -17,6 +17,7 @@ dist
 dist-ssr
 *.local
 public/alphatab/
+public/transcribe-models/ort/
 
 # Environment variables
 .env

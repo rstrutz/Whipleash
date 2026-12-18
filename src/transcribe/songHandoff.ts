@@ -71,6 +71,8 @@ export async function loadSongAudioHandoff(
       blockId: targetBlock.id,
       songTitle: song.title,
       tuning: song.metadata.tuning,
+      instrument: song.metadata.instrument,
+      capo: song.metadata.capo,
     },
   };
 }

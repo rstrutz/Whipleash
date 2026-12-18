@@ -1,0 +1,142 @@
+import type { TimingGrid } from './prefs';
+import type { TranscribeInstrument, TuningSelectionId } from './tunings';
+
+export type MeterId = '4/4' | '3/4' | '6/8';
+export type TempoMultiplier = 0.5 | 1 | 2;
+export type HandPosition = 'open' | 'low' | 'mid' | 'high';
+
+export interface MusicalTranscribeSettings {
+  /** Confidence threshold (`0.15..0.85`, default `0.50`). Lower admits more/softer notes. */
+  sensitivity: number;
+  timingGrid: TimingGrid;
+  /** Steady/base BPM (`30..300`). When omitted, uses detected BPM (or `120` fallback). */
+  bpm?: number;
+  tempoMultiplier: TempoMultiplier;
+  meter: MeterId;
+  /** Default `false` = steady BPM; `true` = beat-warped when beat confidence is sufficient. */
+  followTempoDrift: boolean;
+  /** Integer grid-step shift for Bar 1 alignment (default `0`). */
+  bar1OffsetSteps: number;
+  /** Optional per-bar (0-based) timing grid override, ready for Phase 2.2-4. */
+  perBarGridOverrides?: Record<number, TimingGrid>;
+  instrument: TranscribeInstrument;
+  tuningId: TuningSelectionId;
+  customTuning?: string[];
+  capo: number;
+  handPosition: HandPosition;
+  title?: string;
+}
+
+export interface DraftTabNote {
+  /** Stable deterministic note ID for Phase 2.2-4 surgical cleanup actions. */
+  id: string;
+  midiPitch: number;
+  /** 1-based string number (`1` = highest-pitched string, `N` = lowest-pitched string). */
+  string: number;
+  /** Playable fret number relative to capo (`0..(24 - capo)`). */
+  fret: number;
+  confidence: number;
+  tieFromPrev?: boolean;
+  tieToNext?: boolean;
+}
+
+export interface DraftTabEvent {
+  id: string;
+  /** 0-based grid step offset inside this bar (`0 <= step < stepsPerBar`). */
+  step: number;
+  /** Duration in grid steps (`>= 1`, `step + durationSteps <= stepsPerBar`). */
+  durationSteps: number;
+  /** Simultaneous non-colliding notes (strictly unique `string` values). */
+  notes: DraftTabNote[];
+}
+
+export interface DraftTabBar {
+  barIndex: number;
+  grid: TimingGrid;
+  stepsPerBar: number;
+  /** Strictly sorted, non-overlapping events within `[0, stepsPerBar)`. */
+  events: DraftTabEvent[];
+}
+
+export interface DraftTabDocument {
+  version: 1;
+  title: string;
+  instrument: TranscribeInstrument;
+  tuningId: TuningSelectionId;
+  tuningLabel: string;
+  shortTuningLowToHigh: string;
+  stringCount: 6 | 4;
+  /** Open-string alphaTex pitch tokens, string 1 (highest) to string N (lowest). */
+  stringNotesHighToLow: readonly string[];
+  /** Open-string MIDI pitches, string 1 (highest) to string N (lowest). */
+  stringMidiHighToLow: readonly number[];
+  /** Short ASCII tab labels, string 1 (highest) to string N (lowest). */
+  asciiLabelsHighToLow: readonly string[];
+  capo: number;
+  bpm: number;
+  meter: MeterId;
+  timingGrid: TimingGrid;
+  usedTempoDrift: boolean;
+  bars: DraftTabBar[];
+  totalNoteCount: number;
+}
+
+export function getMeterParts(meter: MeterId): { numerator: number; denominator: number } {
+  switch (meter) {
+    case '3/4':
+      return { numerator: 3, denominator: 4 };
+    case '6/8':
+      return { numerator: 6, denominator: 8 };
+    case '4/4':
+    default:
+      return { numerator: 4, denominator: 4 };
+  }
+}
+
+/**
+ * Quarter-note length of a single bar in the given time signature.
+ * (`4/4` = 4, `3/4` = 3, `6/8` = 3 quarter-note equivalents = 6 eighth notes).
+ */
+export function getQuartersPerBar(meter: MeterId): number {
+  const { numerator, denominator } = getMeterParts(meter);
+  return (numerator * 4) / denominator;
+}
+
+/**
+ * Exact integer grid steps per bar for a `(meter, timingGrid)` pair.
+ */
+export function getStepsPerBar(meter: MeterId, grid: TimingGrid): number {
+  if (meter === '6/8') {
+    switch (grid) {
+      case '1/8':
+        return 6; // 6 eighth notes
+      case '1/16':
+        return 12; // 12 sixteenth notes
+      case 'triplets':
+        return 18; // 18 sixteenth-note triplets (3 per eighth)
+    }
+  }
+
+  const quarters = getQuartersPerBar(meter); // 4 or 3
+  switch (grid) {
+    case '1/8':
+      return quarters * 2;
+    case '1/16':
+      return quarters * 4;
+    case 'triplets':
+      return quarters * 3; // 3 eighth-note triplets per quarter
+  }
+}
+
+export const DEFAULT_MUSICAL_SETTINGS: Readonly<MusicalTranscribeSettings> = Object.freeze({
+  sensitivity: 0.5,
+  timingGrid: '1/16',
+  tempoMultiplier: 1,
+  meter: '4/4',
+  followTempoDrift: false,
+  bar1OffsetSteps: 0,
+  instrument: 'guitar-6',
+  tuningId: 'guitar-standard',
+  capo: 0,
+  handPosition: 'open',
+});

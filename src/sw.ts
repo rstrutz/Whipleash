@@ -87,6 +87,24 @@ registerRoute(
   }),
 );
 
+// Runtime Cache 4: Lazy Audio-to-Tab models, ORT runtime, and worker/engine chunks
+// (strictly fetched on first "Transcribe selection" click; never precached on install)
+registerRoute(
+  ({ url }) => /^\/transcribe-models\//i.test(url.pathname),
+  new CacheFirst({
+    cacheName: 'whipleash-transcribe-v1',
+    plugins: [
+      new ExpirationPlugin({
+        maxEntries: 32,
+        maxAgeSeconds: 60 * 60 * 24 * 365,
+      }),
+      new CacheableResponsePlugin({
+        statuses: [0, 200],
+      }),
+    ],
+  }),
+);
+
 // Intercept PWA Web Share Target POST (`multipart/form-data`) -> transient Cache API handoff -> 303 redirect
 registerRoute(
   ({ url, request }) =>

@@ -50,6 +50,8 @@ const G20_V21_PLUMBING_REGEX =
   /\b(?:ID3|oEmbed|bookmarklet|SigV4|CORS|injectManifest|share_target|PROPFIND|Zip64)\b/i;
 const G20_V21_WEBAPI_PLUMBING_REGEX =
   /\b(?:MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker)\b/i;
+const G20_V22_PLUMBING_REGEX =
+  /\b(?:ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer)\b/i;
 const G20_JARGON_ALLOWLIST = new Set([
   'src/pages/PrivacyPage.tsx',
   'src/pages/TermsPage.tsx',
@@ -390,6 +392,12 @@ function main() {
           if (g20WebApiMatch) {
             violations.push(
               `${relPath}:${lineNo}: [G20] V2.1 browser API term "${g20WebApiMatch[0]}" is forbidden in user-visible UI copy.`,
+            );
+          }
+          const g20V22Match = visibleLine.match(G20_V22_PLUMBING_REGEX);
+          if (g20V22Match) {
+            violations.push(
+              `${relPath}:${lineNo}: [G20] V2.2 transcription plumbing term "${g20V22Match[0]}" is forbidden in user-visible UI copy.`,
             );
           }
           const g20AcronymMatch = visibleLine.match(G20_JARGON_ACRONYM_REGEX);

@@ -1,8 +1,20 @@
 import { WAVEFORM_DECODE_MAX_BYTES } from '../utils/waveformMath';
+import {
+  MOBILE_SAFARI_MAX_SELECTION_SEC,
+  detectDeviceTier,
+  type DeviceTierEnvironment,
+  type DeviceTierInfo,
+} from './deviceTier';
+
+export {
+  MOBILE_SAFARI_MAX_SELECTION_SEC,
+  detectDeviceTier,
+  type DeviceTierEnvironment,
+  type DeviceTierInfo,
+};
 
 export const AUDIO_TO_TAB_INTRO_SEEN_KEY = 'whipleash:audioToTabIntroSeen';
 export const MAX_AUDIO_FILE_BYTES = WAVEFORM_DECODE_MAX_BYTES; // 25 MB hard decode ceiling
-export const MOBILE_SAFARI_MAX_SELECTION_SEC = 180; // 3:00 cap on Mobile / Safari / iOS WebKit
 export const AUTO_FRAME_TRIGGER_SEC = 45;
 export const AUTO_FRAME_WINDOW_SEC = 30;
 export const LONG_SELECTION_TIP_SEC = 120; // 2:00 calm tip threshold
@@ -14,66 +26,6 @@ export const SAMPLE_RIFF_FILENAME = 'sample-guitar-riff.m4a';
 export const ACCEPTED_AUDIO_EXTENSIONS = ['.mp3', '.wav', '.m4a', '.ogg', '.flac'] as const;
 export const ACCEPTED_AUDIO_INPUT_ACCEPT =
   '.mp3,.wav,.m4a,.ogg,.flac,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/ogg,audio/flac,audio/*';
-
-export interface DeviceTierInfo {
-  isSafariOrWebKit: boolean;
-  isMobileOrTouch: boolean;
-  maxSelectionSec: number | null;
-}
-
-export interface DeviceTierEnvironment {
-  userAgent?: string;
-  platform?: string;
-  maxTouchPoints?: number;
-  viewportWidth?: number;
-  coarsePointer?: boolean;
-}
-
-/**
- * Detects Safari/iOS WebKit and mobile touch devices cleanly (reused by Phase 2.2-2).
- * - Mobile / Safari / iOS WebKit -> 3:00 (180s) max selection cap.
- * - Capable Desktop browsers -> no artificial selection cap (null).
- */
-export function detectDeviceTier(env?: DeviceTierEnvironment): DeviceTierInfo {
-  const ua =
-    env?.userAgent ??
-    (typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
-  const platform =
-    env?.platform ??
-    (typeof navigator !== 'undefined' ? navigator.platform || '' : '');
-  const maxTouchPoints =
-    env?.maxTouchPoints ??
-    (typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0);
-  const viewportWidth =
-    env?.viewportWidth ??
-    (typeof window !== 'undefined' ? window.innerWidth : 1280);
-  const coarsePointer =
-    env?.coarsePointer ??
-    (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(pointer: coarse)').matches
-      : false);
-
-  const isIosDevice =
-    /iPhone|iPad|iPod/i.test(ua) ||
-    (/Macintosh/i.test(ua) && maxTouchPoints > 1) ||
-    (/MacIntel/i.test(platform) && maxTouchPoints > 1);
-
-  const isDesktopSafari =
-    /Safari/i.test(ua) &&
-    !/Chrome|Chromium|CriOS|Edg|EdgiOS|OPR|Opera|Firefox|FxiOS|Android/i.test(ua);
-
-  const isSafariOrWebKit = isIosDevice || isDesktopSafari;
-  const isMobileOrTouch =
-    isIosDevice ||
-    /Android|Mobile|Mobi/i.test(ua) ||
-    (coarsePointer && viewportWidth < 768);
-
-  return {
-    isSafariOrWebKit,
-    isMobileOrTouch,
-    maxSelectionSec: isSafariOrWebKit || isMobileOrTouch ? MOBILE_SAFARI_MAX_SELECTION_SEC : null,
-  };
-}
 
 export function hasSeenAudioToTabIntro(): boolean {
   if (typeof window === 'undefined') return true;

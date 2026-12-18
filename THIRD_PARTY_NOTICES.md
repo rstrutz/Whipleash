@@ -31,6 +31,24 @@ Whipleash is licensed under the **GNU Affero General Public License v3.0 (AGPL-3
 - **License:** Apache License, Version 2.0 (**Apache-2.0**)
 - **Source:** https://github.com/mozilla/pdf.js
 
+### 5. Spotify Basic Pitch (`public/transcribe-models/basic-pitch-nmp.onnx`)
+- **Purpose:** On-device polyphonic note and pitch-bend transcription model (ICASSP 2022 `nmp.onnx`, taking 22,050 Hz mono PCM directly), lazy-downloaded on first Audio-to-Tab use and cached in CacheStorage (`whipleash-transcribe-v1`).
+- **Copyright:** Copyright © 2022 Spotify AB.
+- **License:** Apache License, Version 2.0 (**Apache-2.0**)
+- **Source:** https://github.com/spotify/basic-pitch
+
+### 6. Beat This! `small0` (`public/transcribe-models/beat-this-small0-int8.onnx`)
+- **Purpose:** On-device neural beat and downbeat tracker (`small0` INT8 ONNX export, ISMIR 2024), lazy-downloaded on first Audio-to-Tab use and cached in CacheStorage (`whipleash-transcribe-v1`).
+- **Copyright:** Copyright © 2024 Institute of Computational Perception, Johannes Kepler University Linz (Francesco Foscarin, Jan Schlüter, Gerhard Widmer).
+- **License:** MIT License (**MIT**)
+- **Source:** https://github.com/CPJKU/beat_this
+
+### 7. ONNX Runtime Web (`onnxruntime-web`, `public/transcribe-models/ort/*`)
+- **Purpose:** Client-side single-threaded WASM and optional desktop WebGPU inference runtime for Audio-to-Tab, copied verbatim from upstream `onnxruntime-web` via `scripts/sync-transcribe-assets.mjs`.
+- **Copyright:** Copyright © Microsoft Corporation.
+- **License:** MIT License (**MIT**)
+- **Source:** https://github.com/microsoft/onnxruntime
+
 ---
 
 ## Core Open-Source Runtime Dependencies
@@ -44,6 +62,7 @@ Whipleash is licensed under the **GNU Affero General Public License v3.0 (AGPL-3
 | `react-markdown` / `remark-gfm` | MIT | Safe Markdown rendering for notes and lyrics |
 | `jszip` | MIT / GPL-3.0-or-later | `.zip` backup restore, `.whipleash.zip` bundle import, and `.mxl` parsing |
 | `client-zip` | MIT | Lazy-loaded streaming STORE-mode `.zip` and `.whipleash.zip` export |
+| `onnxruntime-web` | MIT | Lazy-loaded on-device WASM/WebGPU inference runtime for Audio to Tab |
 | `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities` | MIT | Accessible drag-and-drop reordering for song elements and setlists |
 | `lucide-react` | ISC | Monochrome studio UI icons |
 | `tailwindcss` / `@tailwindcss/vite` | MIT | Semantic design-token utility styling |

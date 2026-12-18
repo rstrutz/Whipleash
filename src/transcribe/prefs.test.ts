@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AUDIO_TO_TAB_PREFS_KEY,
+  DEFAULT_AUDIO_TO_TAB_PREFS,
+  readAudioToTabPrefs,
+  sanitizeAudioToTabPrefs,
+  writeAudioToTabPrefs,
+} from './prefs';
+import {
+  ALL_TUNING_PRESETS,
+  resolveTuning,
+  resolveTuningFromSongMetadata,
+} from './tunings';
+
+function createMemoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    clear() {
+      map.clear();
+    },
+    getItem(key: string) {
+      return map.has(key) ? map.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(map.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      map.delete(key);
+    },
+    setItem(key: string, value: string) {
+      map.set(key, value);
+    },
+  };
+}
+
+describe('whipleash:audioToTabPrefs defensive parsing', () => {
+  it('returns defaults on empty, malformed, or oversized storage values', () => {
+    const storage = createMemoryStorage();
+    expect(readAudioToTabPrefs(storage)).toEqual(DEFAULT_AUDIO_TO_TAB_PREFS);
+
+    storage.setItem(AUDIO_TO_TAB_PREFS_KEY, '{not-valid-json');
+    expect(readAudioToTabPrefs(storage)).toEqual(DEFAULT_AUDIO_TO_TAB_PREFS);
+
+    storage.setItem(AUDIO_TO_TAB_PREFS_KEY, '[]');
+    expect(readAudioToTabPrefs(storage)).toEqual(DEFAULT_AUDIO_TO_TAB_PREFS);
+
+    storage.setItem(AUDIO_TO_TAB_PREFS_KEY, JSON.stringify({ junk: 'x'.repeat(3000) }));
+    expect(readAudioToTabPrefs(storage)).toEqual(DEFAULT_AUDIO_TO_TAB_PREFS);
+  });
+
+  it('round-trips valid guitar and bass presets and strips unknown keys', () => {
+    const storage = createMemoryStorage();
+    const saved = writeAudioToTabPrefs(
+      {
+        instrument: 'bass-4',
+        tuningId: 'bass-drop-d',
+        timingGrid: 'triplets',
+        ...({ perFileMap: { foo: 1 } } as object),
+      },
+      storage,
+    );
+
+    expect(saved).toEqual({
+      instrument: 'bass-4',
+      tuningId: 'bass-drop-d',
+      timingGrid: 'triplets',
+    });
+    expect(readAudioToTabPrefs(storage)).toEqual(saved);
+    expect(storage.getItem(AUDIO_TO_TAB_PREFS_KEY)).not.toContain('perFileMap');
+  });
+
+  it('validates custom tuning length and note tokens, falling back safely on mismatches', () => {
+    const validCustom = sanitizeAudioToTabPrefs({
+      instrument: 'guitar-6',
+      tuningId: 'custom',
+      customTuning: ['D', 'G', 'C', 'F', 'A', 'D'],
+      timingGrid: '1/8',
+    });
+    expect(validCustom).toEqual({
+      instrument: 'guitar-6',
+      tuningId: 'custom',
+      customTuning: ['D2', 'G2', 'C3', 'F3', 'A3', 'D4'],
+      timingGrid: '1/8',
+    });
+
+    // Wrong string count (4 notes for 6-string guitar) -> falls back to guitar-standard
+    const badCount = sanitizeAudioToTabPrefs({
+      instrument: 'guitar-6',
+      tuningId: 'custom',
+      customTuning: ['E1', 'A1', 'D2', 'G2'],
+      timingGrid: '1/16',
+    });
+    expect(badCount).toEqual({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      timingGrid: '1/16',
+    });
+
+    // Instrument/preset mismatch (guitar preset on bass-4) -> falls back to bass-standard
+    const mismatched = sanitizeAudioToTabPrefs({
+      instrument: 'bass-4',
+      tuningId: 'guitar-dadgad',
+      timingGrid: 'invalid-grid',
+    });
+    expect(mismatched).toEqual({
+      instrument: 'bass-4',
+      tuningId: 'bass-standard',
+      timingGrid: '1/16',
+    });
+  });
+});
+
+describe('tunings presets and song handoff resolution', () => {
+  it('resolves all locked guitar and bass presets with exact string counts and MIDI ordering', () => {
+    expect(ALL_TUNING_PRESETS).toHaveLength(8);
+    for (const preset of ALL_TUNING_PRESETS) {
+      const resolved = resolveTuning({
+        instrument: preset.instrument,
+        tuningId: preset.id,
+        capo: preset.instrument === 'guitar-6' ? 3 : 5,
+      });
+      expect(resolved.stringCount).toBe(preset.instrument === 'bass-4' ? 4 : 6);
+      expect(resolved.midiHighToLow).toHaveLength(resolved.stringCount);
+      expect(resolved.capo).toBe(preset.instrument === 'bass-4' ? 0 : 3);
+    }
+  });
+
+  it('resolves Whipleash song metadata tuning, instrument, and capo cleanly', () => {
+    expect(
+      resolveTuningFromSongMetadata({ tuning: 'Drop D', instrument: 'Electric Guitar', capo: 2 }),
+    ).toEqual({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-drop-d',
+      capo: 2,
+    });
+
+    expect(resolveTuningFromSongMetadata({ tuning: 'DADGAD' })).toEqual({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-dadgad',
+      capo: 0,
+    });
+
+    expect(
+      resolveTuningFromSongMetadata({ tuning: 'Drop D', instrument: 'Bass', capo: 4 }),
+    ).toEqual({
+      instrument: 'bass-4',
+      tuningId: 'bass-drop-d',
+      capo: 0,
+    });
+
+    expect(resolveTuningFromSongMetadata({ tuning: 'D G C F A D' })).toEqual({
+      instrument: 'guitar-6',
+      tuningId: 'custom',
+      customTuning: ['D2', 'G2', 'C3', 'F3', 'A3', 'D4'],
+      capo: 0,
+    });
+  });
+});

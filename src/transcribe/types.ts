@@ -3,6 +3,8 @@ export interface SongHandoffContext {
   blockId: string;
   songTitle: string;
   tuning?: string;
+  instrument?: string;
+  capo?: number;
 }
 
 export interface LoadedAudioSource {

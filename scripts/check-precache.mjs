@@ -12,17 +12,23 @@ const REQUIRED_RUNTIME_CACHES = [
   'whipleash-pdf-worker-v1',
   'whipleash-alphatab-engine-v1',
   'whipleash-soundfont-v1',
+  'whipleash-transcribe-v1',
 ];
 
 const MAX_DEMO_ASSETS_BYTES = 250 * 1024; // 250 KB
 const MAX_DEMO_COVER_BYTES = 30 * 1024; // 30 KB Safari-safe cover budget
 const MAX_OG_BANNER_BYTES = 150 * 1024; // 150 KB
+const MAX_CLOUDFLARE_STATIC_FILE_BYTES = 25 * 1024 * 1024; // 25 MiB Cloudflare Pages cap
 
 const FORBIDDEN_PATTERNS = [
   { label: 'alphatab/', regex: /(?:^|\/)alphatab\//i },
   { label: 'demo-assets/', regex: /(?:^|\/)demo-assets\//i },
   { label: 'og-banner.png', regex: /(?:^|\/)og-banner\.png$/i },
   { label: 'pdf.worker', regex: /pdf\.worker/i },
+  { label: 'transcribe-models/', regex: /(?:^|\/)transcribe-models\//i },
+  { label: '.onnx', regex: /\.onnx$/i },
+  { label: 'ort-wasm', regex: /ort-wasm/i },
+  { label: 'onnxruntime-web', regex: /onnxruntime-web/i },
 ];
 
 /**
@@ -281,6 +287,35 @@ function verifyPublicAssetsAndEdgeConfig(errors) {
       errors.push('public/_headers must NOT include an unhashed script-src CSP header.');
     }
   }
+
+  // 6. Self-hosted Audio-to-Tab model & ORT runtime hygiene (< 25 MiB Cloudflare Pages limit)
+  const transcribeDir = path.join(PUBLIC_DIR, 'transcribe-models');
+  const transcribeFiles = walkFiles(transcribeDir);
+  if (transcribeFiles.length === 0) {
+    errors.push('Missing public/transcribe-models/* assets (run npm run sync:transcribe).');
+  } else {
+    const requiredRelative = [
+      'manifest.json',
+      'basic-pitch-nmp.onnx',
+      'beat-this-small0-int8.onnx',
+      path.join('ort', 'ort.wasm.min.mjs'),
+      path.join('ort', 'ort-wasm-simd-threaded.wasm'),
+    ];
+    for (const rel of requiredRelative) {
+      if (!fs.existsSync(path.join(transcribeDir, rel))) {
+        errors.push(`Missing required transcription asset public/transcribe-models/${rel.replace(/\\/g, '/')}.`);
+      }
+    }
+    for (const file of transcribeFiles) {
+      const stat = fs.statSync(file);
+      if (stat.size >= MAX_CLOUDFLARE_STATIC_FILE_BYTES) {
+        const rel = path.relative(PUBLIC_DIR, file).replace(/\\/g, '/');
+        errors.push(
+          `public/${rel} (${stat.size} bytes) exceeds Cloudflare Pages 25 MiB per-file limit.`,
+        );
+      }
+    }
+  }
 }
 
 function main() {
@@ -353,6 +388,42 @@ function main() {
       }
     } catch {
       errors.push('dist/manifest.webmanifest is not valid JSON.');
+    }
+  }
+
+  // Verify index.html & core route chunks never eagerly preload or import /transcribe-models/*
+  const distIndexHtml = path.join(DIST_DIR, 'index.html');
+  if (fs.existsSync(distIndexHtml)) {
+    const html = fs.readFileSync(distIndexHtml, 'utf8');
+    if (/transcribe-models|transcribe-engine/i.test(html)) {
+      errors.push(
+        'dist/index.html must NOT preload or reference transcribe-models/* on initial app load.',
+      );
+    }
+  }
+  const distAssetsDir = path.join(DIST_DIR, 'assets');
+  for (const file of walkFiles(distAssetsDir)) {
+    const base = path.basename(file);
+    if (/transcribe\.worker/i.test(base)) {
+      errors.push(`Transcription worker asset must NOT be emitted under dist/assets/: ${base}`);
+      continue;
+    }
+    if (!base.endsWith('.js') && !base.endsWith('.mjs')) continue;
+    const content = fs.readFileSync(file, 'utf8');
+    // Static `from "...transcribe-models/..."` is strictly forbidden in ALL assets (including AudioToTabPage)
+    // so mounting /audio-to-tab triggers 0 fetches to /transcribe-models/* before clicking Transcribe selection.
+    if (/\bfrom\s*["'][^"']*transcribe-models\//i.test(content)) {
+      errors.push(
+        `Chunk dist/assets/${base} must NOT statically import transcribe-models/* (must load lazily on click).`,
+      );
+    }
+    if (
+      !base.startsWith('AudioToTabPage-') &&
+      /import\s*\(\s*["'][^"']*transcribe-models\//i.test(content)
+    ) {
+      errors.push(
+        `Core route chunk dist/assets/${base} must NOT dynamically import transcribe-models/* (0 KB bloat on regular routes).`,
+      );
     }
   }
 

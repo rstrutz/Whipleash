@@ -26,6 +26,16 @@ export default defineConfig(({ mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
     },
+    worker: {
+      format: 'es',
+      rollupOptions: {
+        output: {
+          entryFileNames: 'transcribe-models/[name]-[hash].js',
+          chunkFileNames: 'transcribe-models/[name]-[hash].js',
+          assetFileNames: 'transcribe-models/[name]-[hash][extname]',
+        },
+      },
+    },
     build: {
       rollupOptions: {
         output: {
@@ -38,6 +48,9 @@ export default defineConfig(({ mode }) => {
           chunkFileNames(chunkInfo) {
             if (chunkInfo.name === 'alphatab') {
               return 'alphatab/alphatab-[hash].js';
+            }
+            if (chunkInfo.name === 'runTranscription') {
+              return 'transcribe-models/transcribe-engine-[hash].js';
             }
             return 'assets/[name]-[hash].js';
           },
@@ -144,6 +157,9 @@ export default defineConfig(({ mode }) => {
             'demo-assets/**',
             'og-banner.png',
             '**/pdf.worker*.mjs',
+            'transcribe-models/**',
+            '**/*.onnx',
+            '**/ort-wasm*',
           ],
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         },

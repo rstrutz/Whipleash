@@ -38,6 +38,7 @@ interface AudioTrimmerRackProps {
   source: LoadedAudioSource;
   initialStartSec?: number | null;
   initialEndSec?: number | null;
+  isTranscribing?: boolean;
   onRequestChangeAudio: () => void;
   onDropNewFile: (file: File) => void;
   onTranscribe?: (payload: TranscribeSelectionPayload) => void;
@@ -56,6 +57,7 @@ export function AudioTrimmerRack({
   source,
   initialStartSec = null,
   initialEndSec = null,
+  isTranscribing = false,
   onRequestChangeAudio,
   onDropNewFile,
   onTranscribe,
@@ -389,6 +391,9 @@ export function AudioTrimmerRack({
   };
 
   const handleTranscribeClick = () => {
+    if (isTranscribing) return;
+    stopPlayback();
+
     const payload: TranscribeSelectionPayload = {
       file: source.file,
       fileName: source.fileName,
@@ -667,8 +672,9 @@ export function AudioTrimmerRack({
         <button
           type="button"
           data-testid="trimmer-transcribe-cta"
+          disabled={isTranscribing}
           onClick={handleTranscribeClick}
-          className="inline-flex min-h-[44px] w-full select-none items-center justify-center rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-inset md:min-h-[36px] md:w-auto"
+          className="inline-flex min-h-[44px] w-full select-none items-center justify-center rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-inset disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px] md:w-auto"
         >
           Transcribe selection
         </button>
