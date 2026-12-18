@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { GripVertical, Layers, Plus, Undo2, X } from 'lucide-react';
@@ -71,7 +72,8 @@ export function BlockStack({
   onClearActionError,
   onRequestAddElement,
 }: BlockStackProps) {
-  const { disposeChannel } = useSongAudioPool();
+  const navigate = useNavigate();
+  const { disposeChannel, getSnapshot } = useSongAudioPool();
   const { defaultInstrument } = useMusicPrefs();
   const isOnline = useOnlineStatus();
   const { getHeight, previewHeight, commitHeight, resetHeight } = useCardHeights();
@@ -180,6 +182,37 @@ export function BlockStack({
       disposeChannel(snap.block.id);
     }
   };
+
+  const getAudioDraftTabState = useCallback(
+    (blockId: string) => {
+      const snap = getSnapshot(blockId);
+      const isRemoteOnly =
+        snap?.mediaMeta?.syncStatus === 'remote-only' ||
+        (snap?.blobExists === false && snap?.loading === false);
+
+      return {
+        disabled: isRemoteOnly,
+        disabledHint: isRemoteOnly ? 'Download audio first' : undefined,
+        onSelect: () => {
+          const live = getSnapshot(blockId);
+          const params = new URLSearchParams();
+          params.set('fromSong', song.id);
+          params.set('block', blockId);
+          if (
+            live?.loopEnabled &&
+            live.loopA !== null &&
+            live.loopB !== null &&
+            live.loopB > live.loopA
+          ) {
+            params.set('start', String(Math.round(live.loopA * 10) / 10));
+            params.set('end', String(Math.round(live.loopB * 10) / 10));
+          }
+          navigate(`/audio-to-tab?${params.toString()}`);
+        },
+      };
+    },
+    [getSnapshot, navigate, song.id],
+  );
 
   const visibleError = localError || actionError;
   const findOnlineLinks = useMemo(() => {
@@ -316,6 +349,7 @@ export function BlockStack({
                     onFocusPoppedOut={onFocusPoppedOut}
                     onDockBlock={onDockBlock}
                     onInteract={onInteractBlock}
+                    getAudioDraftTabState={getAudioDraftTabState}
                     renderBody={(headerSlotEl, customHeightActive) => (
                       <ElementRenderer
                         song={song}

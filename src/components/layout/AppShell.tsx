@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore, type ChangeEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AudioWaveform,
   ChevronDown,
   FolderPlus,
   Gauge,
@@ -159,6 +160,20 @@ export function AppShell({ children }: AppShellProps) {
       onSelect: openMetronomeTool,
       testId: 'desktop-tools-metronome-btn',
     },
+    {
+      id: 'tools-audio-to-tab',
+      label: 'Audio to Tab',
+      description: 'Draft a tab from audio',
+      icon: <AudioWaveform className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () =>
+        navigate('/audio-to-tab', {
+          state: {
+            fromTools: true,
+            returnTo: `${location.pathname}${location.search}`,
+          },
+        }),
+      testId: 'desktop-tools-audio-to-tab-btn',
+    },
   ];
 
   const plusDropdownItems: DropdownMenuItem[] = [
@@ -312,7 +327,7 @@ export function AppShell({ children }: AppShellProps) {
                     data-testid="desktop-tools-btn"
                     onClick={toggle}
                     aria-label="Practice tools"
-                    title="Practice Tools (Tuner & Metronome)"
+                    title="Practice Tools (Tuner, Metronome & Audio to Tab)"
                     {...ariaProps}
                     className={`inline-flex h-9 select-none items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 text-xs font-medium transition-colors lg:px-2.5 ${
                       standaloneMetronomePlaying || open
@@ -724,6 +739,27 @@ export function AppShell({ children }: AppShellProps) {
                       Active
                     </span>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="mobile-tools-audio-to-tab-btn"
+                  onClick={() => {
+                    closeToolsSheet();
+                    navigate('/audio-to-tab', {
+                      state: {
+                        fromTools: true,
+                        returnTo: `${location.pathname}${location.search}`,
+                      },
+                    });
+                  }}
+                  className="flex min-h-[48px] w-full select-none items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2"
+                >
+                  <AudioWaveform className="h-4 w-4 shrink-0 text-ink-secondary" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-ink-primary">Audio to Tab</p>
+                    <p className="text-[11px] text-ink-secondary">Draft a tab from audio</p>
+                  </div>
                 </button>
               </div>
             </div>

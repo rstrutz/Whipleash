@@ -1,0 +1,25 @@
+export interface SongHandoffContext {
+  songId: string;
+  blockId: string;
+  songTitle: string;
+  tuning?: string;
+}
+
+export interface LoadedAudioSource {
+  file: File;
+  fileName: string;
+  sizeBytes: number;
+  durationSec: number;
+  peaks: Uint8Array;
+  isSampleRiff?: boolean;
+  songContext?: SongHandoffContext;
+}
+
+export interface TranscribeSelectionPayload {
+  file: File;
+  fileName: string;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  songContext?: SongHandoffContext;
+}

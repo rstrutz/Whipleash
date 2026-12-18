@@ -10,6 +10,7 @@ const ROOT_DIR = process.cwd();
 const OUT_DIR = path.join(ROOT_DIR, 'public', 'demo-assets');
 const MAX_TOTAL_BYTES = 250 * 1024; // 250 KB hard budget
 const MAX_COVER_BYTES = 15 * 1024; // <= 15 KB matte thumbnail target (strictly <= 30 KB Safari cap)
+const MAX_SAMPLE_RIFF_BYTES = 80 * 1024; // <= 80 KB solo guitar sample riff cap
 const FIXED_DATE = new Date('2026-01-15T12:00:00.000Z');
 
 const LEGACY_DEMO_FILES = [
@@ -200,6 +201,182 @@ function generateWayfaringM4a(outPath) {
         'title=Wayfaring Stranger (Backing Loop)',
         '-metadata',
         'artist=Traditional',
+        outPath,
+      ],
+      { stdio: 'inherit' },
+    );
+  } finally {
+    if (fs.existsSync(tmpWav)) {
+      fs.unlinkSync(tmpWav);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 1b. Clean Solo Plucked Guitar Sample Riff (4-Bar E-Minor Motif @ 108 BPM, ~8.89s)
+//     Deterministic Karplus-Strong plucked string synthesis -> .m4a (<= 80 KB)
+// ---------------------------------------------------------------------------
+
+function midiToFreq(midi) {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+function buildSampleGuitarRiffWav() {
+  const sampleRate = 44100;
+  const bpm = 108;
+  const beatSec = 60 / bpm;
+  const durationSec = 16 * beatSec; // 4 bars of 4/4 (~8.89s)
+  const numSamples = Math.floor(sampleRate * durationSec);
+  const mix = new Float32Array(numSamples);
+
+  // Deterministic PRNG for realistic plucked string excitation (reproducible builds)
+  let seed = 0x51a7c3d1;
+  const nextRand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed / 0xffffffff) * 2 - 1;
+  };
+
+  // Clean E-standard solo guitar riff (MIDI notes: E2=40, G2=43, A2=45, B2=47, D3=50, E3=52, G3=55, A3=57, B3=59, D4=62, E4=64)
+  // Format: [beatStart, durBeats, midi, velocity]
+  const notes = [
+    // Bar 1: E minor low-position riff
+    [0.0, 0.9, 40, 0.95], // E2
+    [1.0, 0.48, 43, 0.82], // G2
+    [1.5, 0.48, 45, 0.85], // A2
+    [2.0, 0.95, 47, 0.9], // B2
+    [3.0, 0.48, 50, 0.82], // D3
+    [3.5, 0.48, 52, 0.88], // E3
+
+    // Bar 2: Ascending response
+    [4.0, 0.95, 55, 0.9], // G3
+    [5.0, 0.48, 52, 0.82], // E3
+    [5.5, 0.48, 50, 0.82], // D3
+    [6.0, 1.45, 52, 0.92], // E3 (held)
+    [7.5, 0.48, 47, 0.78], // B2
+
+    // Bar 3: A minor -> G turnaround arpeggio
+    [8.0, 0.9, 45, 0.95], // A2
+    [9.0, 0.48, 52, 0.84], // E3
+    [9.5, 0.48, 55, 0.86], // G3
+    [10.0, 0.9, 57, 0.9], // A3
+    [11.0, 0.48, 55, 0.82], // G3
+    [11.5, 0.48, 52, 0.84], // E3
+
+    // Bar 4: Descending resolution to E2/E3
+    [12.0, 0.48, 50, 0.86], // D3
+    [12.5, 0.48, 47, 0.84], // B2
+    [13.0, 0.48, 45, 0.82], // A2
+    [13.5, 0.48, 43, 0.82], // G2
+    [14.0, 1.9, 40, 0.96], // E2
+    [14.02, 1.88, 52, 0.62], // E3 octave ring
+  ];
+
+  // Synthesize each note with Karplus-Strong plucked string + subtle body warmth
+  for (const [beatStart, durBeats, midi, vel] of notes) {
+    const startIdx = Math.floor(beatStart * beatSec * sampleRate);
+    const lenSamples = Math.floor((durBeats * beatSec + 0.16) * sampleRate);
+    const freq = midiToFreq(midi);
+    const delayLen = Math.max(24, Math.round(sampleRate / freq));
+    const ring = new Float32Array(delayLen);
+
+    // Filtered noise + harmonic pluck burst
+    let prev = 0;
+    for (let k = 0; k < delayLen; k += 1) {
+      const n = nextRand() * 0.55 + Math.sin((2 * Math.PI * k) / delayLen) * 0.45;
+      prev = 0.5 * prev + 0.5 * n;
+      ring[k] = prev;
+    }
+
+    const damping = midi < 48 ? 0.9965 : 0.995;
+    let ptr = 0;
+
+    for (let s = 0; s < lenSamples; s += 1) {
+      const idx = startIdx + s;
+      if (idx >= numSamples) break;
+      const nextPtr = (ptr + 1) % delayLen;
+      const avg = 0.5 * (ring[ptr] + ring[nextPtr]) * damping;
+      ring[ptr] = avg;
+      ptr = nextPtr;
+
+      // Soft pick attack & clean release tail
+      const attack = s < 140 ? s / 140 : 1;
+      const remaining = lenSamples - s;
+      const release = remaining < 1800 ? remaining / 1800 : 1;
+      mix[idx] += avg * vel * 0.78 * attack * release;
+    }
+  }
+
+  // Normalize cleanly to -1.5 dBFS peak
+  let peak = 0;
+  for (let i = 0; i < numSamples; i += 1) {
+    const a = Math.abs(mix[i]);
+    if (a > peak) peak = a;
+  }
+  const scale = peak > 1e-4 ? 0.84 / peak : 1;
+
+  const dataSize = numSamples * 2;
+  const buffer = Buffer.alloc(44 + dataSize);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  buffer.write('WAVE', 8);
+  buffer.write('fmt ', 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20); // PCM
+  buffer.writeUInt16LE(1, 22); // Mono
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(dataSize, 40);
+
+  for (let i = 0; i < numSamples; i += 1) {
+    const t = i / sampleRate;
+    const masterEnv =
+      Math.min(1, t / 0.015) * Math.min(1, Math.max(0, (durationSec - t) / 0.04));
+    const sample = Math.tanh(mix[i] * scale) * masterEnv;
+    buffer.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(sample * 32767))), 44 + i * 2);
+  }
+
+  return buffer;
+}
+
+function generateSampleGuitarRiffM4a(outPath) {
+  const ffmpeg = resolveFfmpegPath();
+  if (!ffmpeg) {
+    throw new Error(
+      'ffmpeg is required to encode public/demo-assets/sample-guitar-riff.m4a. Install ffmpeg or set FFMPEG_PATH.',
+    );
+  }
+
+  const tmpWav = path.join(os.tmpdir(), `whipleash-sample-riff-${process.pid}.wav`);
+  try {
+    fs.writeFileSync(tmpWav, buildSampleGuitarRiffWav());
+    execFileSync(
+      ffmpeg,
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        tmpWav,
+        '-c:a',
+        'aac',
+        '-b:a',
+        '56k',
+        '-ar',
+        '44100',
+        '-ac',
+        '1',
+        '-movflags',
+        '+faststart',
+        '-fflags',
+        '+bitexact',
+        '-metadata',
+        'title=Sample Guitar Riff (E Minor)',
+        '-metadata',
+        'artist=Whipleash Sample',
         outPath,
       ],
       { stdio: 'inherit' },
@@ -842,12 +1019,14 @@ async function main() {
   }
 
   const m4aPath = path.join(OUT_DIR, 'wayfaring-stranger-loop.m4a');
+  const sampleRiffPath = path.join(OUT_DIR, 'sample-guitar-riff.m4a');
   const pdfPath = path.join(OUT_DIR, 'wayfaring-stranger-lead-sheet.pdf');
   const wayfaringCoverPath = path.join(OUT_DIR, 'wayfaring-stranger-cover.png');
   const mxlPath = path.join(OUT_DIR, 'cello-suite-prelude.mxl');
   const bachCoverPath = path.join(OUT_DIR, 'cello-suite-prelude-cover.png');
 
   generateWayfaringM4a(m4aPath);
+  generateSampleGuitarRiffM4a(sampleRiffPath);
   fs.writeFileSync(pdfPath, buildWayfaringPdfBuffer());
   fs.writeFileSync(wayfaringCoverPath, buildWayfaringCover());
   fs.writeFileSync(mxlPath, await buildBachCelloSuiteMxlBuffer());
@@ -864,6 +1043,9 @@ async function main() {
     );
     if (name.endsWith('-cover.png') && stat.size > MAX_COVER_BYTES) {
       throw new Error(`Cover ${name} exceeds 15 KB matte thumbnail budget (${stat.size} bytes)`);
+    }
+    if (name === 'sample-guitar-riff.m4a' && stat.size > MAX_SAMPLE_RIFF_BYTES) {
+      throw new Error(`Sample riff ${name} exceeds 80 KB budget (${stat.size} bytes)`);
     }
   }
 
