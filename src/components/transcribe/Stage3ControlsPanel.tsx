@@ -62,7 +62,8 @@ interface Stage3ControlsPanelProps {
   ) => void;
 }
 
-const NEUTRAL_ACTIVE_CLASS = 'bg-surface-2 text-ink-primary ring-1 ring-border-strong';
+const SEGMENT_ACTIVE_CLASS = 'bg-surface-2 text-ink-primary';
+const CAPO_ACTIVE_CLASS = 'bg-surface-2 text-ink-primary ring-1 ring-border-strong';
 const NEUTRAL_IDLE_CLASS = 'text-ink-secondary hover:text-ink-primary';
 
 /**
@@ -157,7 +158,7 @@ export function Stage3ControlsPanel({
                   })
                 }
                 className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] ${
-                  active ? NEUTRAL_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
+                  active ? SEGMENT_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
                 }`}
               >
                 {opt.label}
@@ -196,7 +197,7 @@ export function Stage3ControlsPanel({
           <div
             data-testid="control-custom-tuning-grid"
             className={`mt-2.5 grid gap-1.5 ${
-              settings.instrument === 'bass-4' ? 'grid-cols-2' : 'grid-cols-3'
+              settings.instrument === 'bass-4' ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'
             }`}
           >
             {customStringsLowToHigh.map((noteToken, idx) => {
@@ -205,9 +206,9 @@ export function Stage3ControlsPanel({
                 <div
                   key={`${settings.instrument}-str-${stringNumber}`}
                   data-testid={`custom-string-${stringNumber}`}
-                  className="flex flex-col rounded-lg border border-border-subtle bg-canvas p-1"
+                  className="flex flex-col rounded-lg border border-border-subtle bg-canvas p-0.5"
                 >
-                  <span className="text-center text-[11px] text-ink-muted tabular-nums">
+                  <span className="pt-0.5 text-center text-[11px] text-ink-muted tabular-nums">
                     Str {stringNumber}
                   </span>
                   <div className="mt-0.5 flex items-center justify-between gap-0.5">
@@ -220,7 +221,7 @@ export function Stage3ControlsPanel({
                           persistPrefs: true,
                         })
                       }
-                      className="inline-flex min-h-[44px] min-w-[28px] select-none items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[26px] md:min-w-[24px]"
+                      className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[26px] md:min-w-[24px]"
                     >
                       <Minus className="h-3 w-3" />
                     </button>
@@ -239,7 +240,7 @@ export function Stage3ControlsPanel({
                           persistPrefs: true,
                         })
                       }
-                      className="inline-flex min-h-[44px] min-w-[28px] select-none items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[26px] md:min-w-[24px]"
+                      className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[26px] md:min-w-[24px]"
                     >
                       <Plus className="h-3 w-3" />
                     </button>
@@ -263,7 +264,7 @@ export function Stage3ControlsPanel({
               onClick={() => onChangeSettings(applyCapoChange(settings, 0))}
               className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[26px] md:min-w-[36px] md:px-2 ${
                 settings.capo === 0
-                  ? NEUTRAL_ACTIVE_CLASS
+                  ? CAPO_ACTIVE_CLASS
                   : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
               }`}
             >
@@ -283,7 +284,7 @@ export function Stage3ControlsPanel({
                   onClick={() => onChangeSettings(applyCapoChange(settings, fret))}
                   className={`inline-flex min-h-[44px] w-full select-none items-center justify-center rounded-md text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] ${
                     active
-                      ? NEUTRAL_ACTIVE_CLASS
+                      ? CAPO_ACTIVE_CLASS
                       : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
                   }`}
                 >
@@ -314,7 +315,7 @@ export function Stage3ControlsPanel({
                 data-testid={`control-hand-${pos.id}`}
                 onClick={() => onChangeSettings(applyHandPositionChange(settings, pos.id))}
                 className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] ${
-                  active ? NEUTRAL_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
+                  active ? SEGMENT_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
                 }`}
               >
                 {pos.label}
@@ -350,7 +351,7 @@ export function Stage3ControlsPanel({
             onChangeSettings(applySensitivitySlider(settings, Number(e.target.value)))
           }
           style={{ '--slider-fill': `${sliderVal}%` } as CSSProperties}
-          className="studio-mix-slider my-1 h-6 w-full cursor-pointer md:h-4"
+          className="studio-mix-slider h-11 w-full cursor-pointer md:my-1 md:h-4"
         />
 
         <div className="flex items-center justify-between text-[11px] text-ink-muted">
@@ -381,8 +382,8 @@ export function Stage3ControlsPanel({
                     persistPrefs: true,
                   })
                 }
-                className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] ${
-                  active ? NEUTRAL_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
+                className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-1.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] md:min-w-0 ${
+                  active ? SEGMENT_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
                 }`}
               >
                 {grid.label}
@@ -511,7 +512,7 @@ export function Stage3ControlsPanel({
                       data-testid={`control-meter-${meter.replace('/', '-')}`}
                       onClick={() => onChangeSettings(applyMeterChange(settings, meter))}
                       className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] ${
-                        active ? NEUTRAL_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
+                        active ? SEGMENT_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
                       }`}
                     >
                       {meter}
@@ -522,7 +523,7 @@ export function Stage3ControlsPanel({
             </div>
 
             {/* Follow Tempo Drift Toggle */}
-            <div className="flex min-h-[44px] items-center justify-between gap-3 md:min-h-[32px]">
+            <label className="flex min-h-[44px] w-full cursor-pointer select-none items-center justify-between gap-3 md:min-h-[32px]">
               <span className="text-xs font-medium text-ink-secondary">Follow tempo drift</span>
               <button
                 type="button"
@@ -533,21 +534,26 @@ export function Stage3ControlsPanel({
                 onClick={() =>
                   onChangeSettings(applyTempoDriftToggle(settings, !settings.followTempoDrift))
                 }
-                className={`relative inline-flex h-6 w-11 shrink-0 select-none items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                  settings.followTempoDrift
-                    ? 'border-border-strong bg-ink-primary'
-                    : 'border-border-subtle bg-canvas'
-                }`}
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
               >
                 <span
-                  className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                  aria-hidden="true"
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full border transition-colors ${
                     settings.followTempoDrift
-                      ? 'translate-x-5 bg-canvas'
-                      : 'translate-x-1 bg-ink-secondary'
+                      ? 'border-border-strong bg-ink-primary'
+                      : 'border-border-subtle bg-canvas'
                   }`}
-                />
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                      settings.followTempoDrift
+                        ? 'translate-x-5 bg-canvas'
+                        : 'translate-x-1 bg-ink-secondary'
+                    }`}
+                  />
+                </span>
               </button>
-            </div>
+            </label>
 
             {/* Shift Bar 1 Row */}
             <div>
@@ -558,7 +564,7 @@ export function Stage3ControlsPanel({
                     type="button"
                     data-testid="control-bar1-reset"
                     onClick={() => onChangeSettings(resetBar1Offset(settings))}
-                    className="inline-flex min-h-[32px] select-none items-center rounded-md px-1.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px] md:min-w-0 md:px-1.5"
                   >
                     Reset
                   </button>

@@ -1,13 +1,59 @@
-// Director-approved plain-musician copy for Audio to Tab (Stage 2)
+import { detectDeviceTier, type DeviceTierEnvironment } from './deviceTier';
+
+// Plain-musician copy for Audio to Tab.
 // Zero plumbing jargon, zero em-dashes, zero exclamation confirmations.
 
-export const TRANSCRIBE_DOWNLOADING_MESSAGE =
-  'Downloading transcription files (about 5 MB, one time only)...';
+export interface DownloadSizeEnvironment extends DeviceTierEnvironment {
+  hasWebGpu?: boolean;
+}
+
+export function getTranscribeDownloadSizeLabel(
+  env?: DownloadSizeEnvironment,
+): 'about 5 MB' | 'about 8 MB' {
+  const tier = detectDeviceTier(env);
+  if (tier.isSafariOrWebKit || tier.isMobileOrTouch) {
+    return 'about 5 MB';
+  }
+
+  const hasWebGpu =
+    env?.hasWebGpu !== undefined
+      ? env.hasWebGpu
+      : typeof navigator !== 'undefined' &&
+        'gpu' in navigator &&
+        Boolean((navigator as Navigator & { gpu?: unknown }).gpu);
+
+  return hasWebGpu ? 'about 8 MB' : 'about 5 MB';
+}
+
+export function getTranscribeDownloadingMessage(
+  tierOrEnv?: 'wasm' | 'webgpu' | DownloadSizeEnvironment,
+): string {
+  const sizeLabel =
+    tierOrEnv === 'webgpu'
+      ? 'about 8 MB'
+      : tierOrEnv === 'wasm'
+        ? 'about 5 MB'
+        : getTranscribeDownloadSizeLabel(tierOrEnv);
+  return `Downloading transcription files (${sizeLabel}, one time only)...`;
+}
+
+export function getTranscribeOfflineMessage(
+  tierOrEnv?: 'wasm' | 'webgpu' | DownloadSizeEnvironment,
+): string {
+  const sizeLabel =
+    tierOrEnv === 'webgpu'
+      ? 'about 8 MB'
+      : tierOrEnv === 'wasm'
+        ? 'about 5 MB'
+        : getTranscribeDownloadSizeLabel(tierOrEnv);
+  return `Audio to Tab needs a quick one-time download (${sizeLabel}) before it can work offline. Connect once to enable it on this device.`;
+}
+
+export const TRANSCRIBE_DOWNLOADING_MESSAGE = getTranscribeDownloadingMessage('wasm');
 
 export const TRANSCRIBE_RUNNING_MESSAGE = 'Transcribing selection...';
 
-export const TRANSCRIBE_OFFLINE_MESSAGE =
-  'Audio to Tab needs a quick one-time download (about 5 MB) before it can work offline. Connect once to enable it on this device.';
+export const TRANSCRIBE_OFFLINE_MESSAGE = getTranscribeOfflineMessage('wasm');
 
 export const TRANSCRIBE_NO_NOTES_MESSAGE =
   'No clear guitar or bass notes were found in this selection. Try lowering note sensitivity or choosing a louder section.';

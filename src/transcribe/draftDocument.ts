@@ -17,7 +17,7 @@ export interface MusicalTranscribeSettings {
   followTempoDrift: boolean;
   /** Integer grid-step shift for Bar 1 alignment (default `0`). */
   bar1OffsetSteps: number;
-  /** Optional per-bar (0-based) timing grid override, ready for Phase 2.2-4. */
+  /** Optional per-bar (0-based) timing grid override. */
   perBarGridOverrides?: Record<number, TimingGrid>;
   instrument: TranscribeInstrument;
   tuningId: TuningSelectionId;
@@ -28,7 +28,7 @@ export interface MusicalTranscribeSettings {
 }
 
 export interface DraftTabNote {
-  /** Stable deterministic note ID for Phase 2.2-4 surgical cleanup actions. */
+  /** Stable deterministic note ID for note cleanup actions. */
   id: string;
   midiPitch: number;
   /** 1-based string number (`1` = highest-pitched string, `N` = lowest-pitched string). */

@@ -27,10 +27,10 @@ import {
 } from '../transcribe/audioDecode';
 import { loadSongAudioHandoff } from '../transcribe/songHandoff';
 import {
-  TRANSCRIBE_DOWNLOADING_MESSAGE,
-  TRANSCRIBE_OFFLINE_MESSAGE,
   TRANSCRIBE_RUNNING_MESSAGE,
   TRANSCRIBE_WORKER_FAILED_MESSAGE,
+  getTranscribeDownloadingMessage,
+  getTranscribeOfflineMessage,
   hasLocalTranscribeCacheQuick,
 } from '../transcribe/messages';
 import {
@@ -85,12 +85,12 @@ function AudioToTabWorkspace() {
   const [loadedSource, setLoadedSource] = useState<LoadedAudioSource | null>(null);
   const [songHeaderTitle, setSongHeaderTitle] = useState<string | null>(null);
   const [busyLabel, setBusyLabel] = useState<string | null>(() =>
-    isSongHandoff ? 'Loading song audio…' : null,
+    isSongHandoff ? 'Loading song audio...' : null,
   );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
-  // Stage 2 / Stage 3 transcription state (cleanly retained for instant re-tuning & Phase 2.2-4)
+  // Stage 2 / Stage 3 transcription state (retained for instant re-tuning and note cleanup)
   const [transcribeProgress, setTranscribeProgress] = useState<TranscribeProgress | null>(null);
   const [transcribeNotice, setTranscribeNotice] = useState<{
     kind: 'offline' | 'error';
@@ -156,7 +156,7 @@ function AudioToTabWorkspace() {
       setCleanupStatus({ editCount: 0, hasUnsavedEdits: false });
       setTrimmerExpanded(true);
       setLoadError(null);
-      setBusyLabel('Reading audio…');
+      setBusyLabel('Reading audio...');
 
       try {
         const decoded = await decodeAudioForTrimmer(file);
@@ -248,9 +248,13 @@ function AudioToTabWorkspace() {
           (typeof navigator !== 'undefined' && navigator.onLine === false);
 
         if (isOfflineErr) {
+          const offlineMessage =
+            err instanceof Error && err.name === 'TranscribeOfflineError' && err.message
+              ? err.message
+              : getTranscribeOfflineMessage();
           setTranscribeNotice({
             kind: 'offline',
-            message: TRANSCRIBE_OFFLINE_MESSAGE,
+            message: offlineMessage,
           });
         } else {
           setTranscribeNotice({
@@ -270,7 +274,7 @@ function AudioToTabWorkspace() {
     const gen = ++loadGenRef.current;
     let cancelled = false;
     setLoadError(null);
-    setBusyLabel('Loading song audio…');
+    setBusyLabel('Loading song audio...');
 
     void loadSongAudioHandoff(query.fromSongId, query.blockId)
       .then(async (result) => {
@@ -362,7 +366,7 @@ function AudioToTabWorkspace() {
     if (busyLabel) return;
     const gen = ++loadGenRef.current;
     setLoadError(null);
-    setBusyLabel('Loading sample riff…');
+    setBusyLabel('Loading sample riff...');
 
     try {
       const sampleFile = await fetchSampleRiffFile();
@@ -480,9 +484,9 @@ function AudioToTabWorkspace() {
                       setPendingLeaveAction(() => () => navigate('/'));
                     }
                   }}
-                  className="inline-flex shrink-0 items-center rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-xl p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:w-9 md:rounded-lg md:p-0.5"
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-2">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-2">
                     <WhipleashMarkSvg className="h-5 w-5" />
                   </span>
                 </Link>
@@ -492,7 +496,7 @@ function AudioToTabWorkspace() {
                     type="button"
                     data-testid="audio-to-tab-back-btn"
                     onClick={handleToolsBack}
-                    className="inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px] md:min-w-0"
                   >
                     <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Back</span>
@@ -507,7 +511,7 @@ function AudioToTabWorkspace() {
                         setPendingLeaveAction(() => () => navigate('/library'));
                       }
                     }}
-                    className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px] md:min-w-0"
                   >
                     Library
                   </Link>
@@ -524,7 +528,7 @@ function AudioToTabWorkspace() {
               onClick={() => setIntroOpen(true)}
               aria-label="About Audio to Tab"
               title="About Audio to Tab"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:w-9"
+              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:w-9"
             >
               <HelpCircle className="h-4 w-4" />
             </button>
@@ -539,10 +543,10 @@ function AudioToTabWorkspace() {
               aria-label={
                 theme === 'dark' ? 'Switch to Outdoor Light theme' : 'Switch to Dark Studio theme'
               }
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:w-9"
+              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:w-9"
             >
               {theme === 'dark' ? (
-                <Sun className="h-4 w-4 text-accent" />
+                <Sun className="h-4 w-4 text-ink-primary" />
               ) : (
                 <Moon className="h-4 w-4 text-ink-primary" />
               )}
@@ -634,7 +638,7 @@ function AudioToTabWorkspace() {
                           className="font-medium text-ink-primary"
                         >
                           {transcribeProgress.phase === 'downloading'
-                            ? TRANSCRIBE_DOWNLOADING_MESSAGE
+                            ? getTranscribeDownloadingMessage()
                             : TRANSCRIBE_RUNNING_MESSAGE}
                         </span>
                         <span
@@ -770,7 +774,7 @@ function AudioToTabWorkspace() {
                   {busyLabel && busyLabel.includes('sample') ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Loading sample riff…</span>
+                      <span>Loading sample riff...</span>
                     </>
                   ) : (
                     <span>Or try a sample riff</span>
@@ -785,7 +789,7 @@ function AudioToTabWorkspace() {
       {/* First-Visit Intro Modal (reopenable anytime via ?) */}
       <AudioToTabIntroModal open={introOpen} onClose={handleCloseIntro} />
 
-      {/* Unsaved Cleanup Leave Guard (A2 + 5D) */}
+      {/* Unsaved Cleanup Leave Guard */}
       {pendingLeaveAction && (
         <Modal
           open
@@ -825,7 +829,7 @@ function AudioToTabWorkspace() {
         </Modal>
       )}
 
-      {/* Re-Transcribe Selection Guard when Manual Cleanup Edits Exist (4D1) */}
+      {/* Re-Transcribe Selection Guard when Manual Cleanup Edits Exist */}
       {pendingRetranscribePayload && (
         <Modal
           open

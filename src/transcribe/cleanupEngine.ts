@@ -747,7 +747,7 @@ export function stepNoteLengthInBar(
 }
 
 // ---------------------------------------------------------------------------
-// Per-Bar Raw Re-Quantize (`4C1`) & Session History (Undo / Redo / Reset Bar)
+// Per-Bar Raw Re-Quantize & Session History (Undo / Redo / Reset Bar)
 // ---------------------------------------------------------------------------
 
 /**

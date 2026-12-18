@@ -4,6 +4,15 @@ All notable changes to Whipleash are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-18
+
+### Added
+- **Audio to Tab (`whipleash.app/audio-to-tab`):** Turn solo guitar or bass recordings into editable draft tabs directly on your device, with zero uploads. Works standalone or from the Tools menu and any song's Audio element menu.
+- **Visual and Numeric Audio Trimmer:** Frame any riff or section on the waveform or with Start and End time fields, mark edges while listening with Set start and Set end, or try a built-in sample riff.
+- **Live Tab Preview and Instant Tuning:** Preview engraved tablature, Tab + Staff, or plain Text Tab and adjust instrument (6-string guitar or 4-string bass), tuning, capo, hand position, note sensitivity, timing grid, tempo, meter, and bar-1 alignment immediately. Check drafts by ear with Tab, Original, or Both playback at 0.5x, 0.75x, or 1x.
+- **Focused Note Cleanup:** Fix stray notes and timing inside a dedicated Clean Up sheet with four focused tools (Delete, Move String, Shift Pitch, and per-bar Beat/Length/Grid edits) plus Undo and Reset bar.
+- **Export or Save to Your Songbook:** Download `.gp` or `.txt`, copy plain-text tab, or save Interactive Tab (`.gp`) and Editable Text Tab blocks straight into a new or existing Whipleash song.
+
 ## [2.1.0] - 2026-12-13
 
 ### Added

@@ -15,7 +15,7 @@ import {
   updateSelectionStart,
 } from './trimmerLogic';
 
-describe('trimmerLogic — time formatting & forgiving parsing', () => {
+describe('trimmerLogic: time formatting & forgiving parsing', () => {
   it('formats seconds in m:ss.d and compact m:ss cleanly', () => {
     expect(formatTrimmerTime(0)).toBe('0:00.0');
     expect(formatTrimmerTime(12)).toBe('0:12.0');
@@ -57,7 +57,7 @@ describe('trimmerLogic — time formatting & forgiving parsing', () => {
   });
 });
 
-describe('trimmerLogic — device tier & Safari/WebKit detection', () => {
+describe('trimmerLogic: device tier & Safari/WebKit detection', () => {
   it('caps iOS Safari, iPadOS desktop-class UA, desktop Safari, and mobile Android at 3:00 (180s)', () => {
     const ios = detectDeviceTier({
       userAgent:
@@ -133,7 +133,7 @@ describe('trimmerLogic — device tier & Safari/WebKit detection', () => {
   });
 });
 
-describe('trimmerLogic — smart framing, clamping, sliding, and A-B precedence', () => {
+describe('trimmerLogic: smart framing, clamping, sliding, and A-B precedence', () => {
   it('frames full track for <= 45s files without auto-frame flag', () => {
     const res = computeInitialSelection({ durationSec: 32.4, maxCapSec: 180 });
     expect(res).toEqual({
@@ -227,7 +227,7 @@ describe('trimmerLogic — smart framing, clamping, sliding, and A-B precedence'
   });
 });
 
-describe('trimmerLogic — query parsing & URL builder', () => {
+describe('trimmerLogic: query parsing & URL builder', () => {
   it('parses fromSong, block, start, and end cleanly', () => {
     expect(
       parseAudioToTabQuery('?fromSong=song-123&block=blk-9&start=12.4&end=45.6'),

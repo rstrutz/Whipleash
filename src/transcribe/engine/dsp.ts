@@ -20,7 +20,7 @@ export const BASIC_PITCH_NUM_CONTOURS =
   BASIC_PITCH_NUM_NOTES * BASIC_PITCH_CONTOUR_BINS_PER_SEMITONE; // 264
 
 // ---------------------------------------------------------------------------
-// Beat This! Constants (`CPJKU/beat_this` `small0`, 50 fps, fixed 1500 frames)
+// Beat This Constants (`CPJKU/beat_this` `small0`, 50 fps, fixed 1500 frames)
 // ---------------------------------------------------------------------------
 
 export const BEAT_THIS_SAMPLE_RATE = 22050;
@@ -240,7 +240,7 @@ export interface StreamingLogMelOptions {
 }
 
 /**
- * Computes Beat This!'s exact 128-band Slaney log-mel spectrogram at 50 fps:
+ * Computes Beat This's exact 128-band Slaney log-mel spectrogram at 50 fps:
  * - sampleRate = 22050, n_fft = 1024, hop_length = 441
  * - center = True (reflect pad n_fft / 2 = 512 on both ends of the selection)
  * - power = 1, normalized = "frame_length" (1 / sqrt(n_fft))
@@ -551,7 +551,7 @@ export function decodeBasicPitchPosteriorgrams(
 }
 
 // ---------------------------------------------------------------------------
-// Beat This! Minimal Postprocessor (`postp_minimal` port + BPM / confidence)
+// Beat This Minimal Postprocessor (`postp_minimal` port + BPM / confidence)
 // ---------------------------------------------------------------------------
 
 function sigmoid(x: number): number {
@@ -564,7 +564,7 @@ function sigmoid(x: number): number {
 }
 
 /**
- * Decodes Beat This! framewise beat & downbeat logits (50 fps) into monotonically increasing
+ * Decodes Beat This framewise beat & downbeat logits (50 fps) into monotonically increasing
  * beat/downbeat timestamps, median-IBI BPM, and a 0..1 beat-tracking confidence score.
  */
 export function decodeBeatThisLogits(
@@ -621,7 +621,7 @@ export function decodeBeatThisLogits(
 
   const beatsSec = beatPeaks.map((p) => Math.round(p.timeSec * 1000) / 1000);
 
-  // Snap each downbeat to the nearest detected beat (matching Beat This! minimal postprocessor)
+  // Snap each downbeat to the nearest detected beat (matching Beat This minimal postprocessor)
   const downbeatSet = new Set<number>();
   if (beatsSec.length > 0) {
     for (const db of downbeatPeaks) {

@@ -41,7 +41,7 @@ function createAbortError(): Error {
 
 /**
  * Isolated Dedicated Web Worker implementation of `TranscriptionEngine`
- * backed by Spotify Basic Pitch + Beat This! small0 INT8.
+ * backed by Spotify Basic Pitch + Beat This small0 INT8.
  *
  * - Streams trimmed 22,050 Hz mono PCM chunks via zero-copy Transferables.
  * - Immediately terminates the active worker on `AbortSignal` abort so mobile

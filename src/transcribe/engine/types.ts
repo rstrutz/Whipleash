@@ -71,7 +71,7 @@ export interface BackendSelectionEnvironment extends DeviceTierEnvironment {
 }
 
 /**
- * Hardware tiering rule (reusing Phase 2.2-1's Safari/WebKit detector):
+ * Hardware tiering rule (reusing the shared Safari/WebKit detector):
  * - Safari / iOS WebKit: unconditionally force plain single-threaded WASM (never Safari WebGPU).
  * - Mobile touch devices: force single-threaded WASM for flat predictable peak RAM.
  * - Capable Desktop with `navigator.gpu`: attempt WebGPU first (with silent automatic fallback

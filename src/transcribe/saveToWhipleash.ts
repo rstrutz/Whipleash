@@ -187,12 +187,12 @@ async function precheckQuotaIfAvailable(requiredBytes: number, fileName: string)
       const remaining = Math.max(0, estimate.quota - estimate.usage);
       if (requiredBytes > remaining) {
         throw new Error(
-          `Not enough device storage space to save "${fileName}". Free up space and try again.`,
+          `Not enough space left on this device to save "${fileName}". Free up space and try again.`,
         );
       }
     }
   } catch (err) {
-    if (err instanceof Error && err.message.includes('Not enough device storage space')) {
+    if (err instanceof Error && err.message.includes('Not enough space left on this device')) {
       throw err;
     }
   }

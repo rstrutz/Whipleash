@@ -21,7 +21,7 @@ interface Stage3ExportBarProps {
 }
 
 /**
- * Static Bottom Export Bar (`E2` + `5A2`):
+ * Static Bottom Export Bar:
  * - Sits statically below `LiveTabPreviewCard` (zero sticky bottom dock)
  * - Compact 2-button layout: neutral `Export ▾` (Desktop upward popover / Mobile bottom sheet)
  *   + viewport's single solid amber CTA (`Add to Whipleash` / `Add to song`)
@@ -154,6 +154,7 @@ export function Stage3ExportBar({
   ] as const;
 
   return (
+    <>
     <section
       aria-label="Export and save draft tab"
       data-testid="stage3-export-bar"
@@ -213,7 +214,7 @@ export function Stage3ExportBar({
                     role="menuitem"
                     data-testid={item.testId}
                     onClick={item.onClick}
-                    className="flex min-h-[36px] w-full items-center justify-between gap-2.5 px-3 py-1.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
+                    className="flex min-h-[36px] w-full select-none items-center justify-between gap-2.5 px-3 py-1.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{item.label}</span>
@@ -243,6 +244,7 @@ export function Stage3ExportBar({
           </button>
         </div>
       </div>
+    </section>
 
       {/* Mobile (< 768px) Bottom Sheet for Export Options */}
       {!isDesktop && menuOpen && (
@@ -255,7 +257,7 @@ export function Stage3ExportBar({
           modalId="stage3-export-mobile-sheet"
           testId="stage3-export-mobile-sheet"
         >
-          <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-canvas">
+          <div className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-canvas">
             {exportMenuItems.map((item) => (
               <button
                 key={item.id}
@@ -274,6 +276,6 @@ export function Stage3ExportBar({
           </div>
         </Modal>
       )}
-    </section>
+    </>
   );
 }

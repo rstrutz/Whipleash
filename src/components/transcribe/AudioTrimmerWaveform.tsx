@@ -401,7 +401,7 @@ export function AudioTrimmerWaveform({
               className="group absolute -inset-y-1 z-20 flex w-4 -translate-x-1/2 cursor-ew-resize flex-col items-center focus:outline-none"
             >
               <span
-                className={`h-3 w-3 rounded-sm bg-accent-bg ring-2 ring-canvas transition-transform group-hover:scale-110 group-focus-visible:ring-accent ${
+                className={`h-3 w-3 rounded-full bg-accent-bg ring-2 ring-canvas transition-transform group-hover:scale-110 group-focus-visible:ring-accent ${
                   activeHandle === 'start' ? 'scale-110' : ''
                 }`}
               />
@@ -426,7 +426,7 @@ export function AudioTrimmerWaveform({
               className="group absolute -inset-y-1 z-20 flex w-4 -translate-x-1/2 cursor-ew-resize flex-col items-center focus:outline-none"
             >
               <span
-                className={`h-3 w-3 rounded-sm bg-accent-bg ring-2 ring-canvas transition-transform group-hover:scale-110 group-focus-visible:ring-accent ${
+                className={`h-3 w-3 rounded-full bg-accent-bg ring-2 ring-canvas transition-transform group-hover:scale-110 group-focus-visible:ring-accent ${
                   activeHandle === 'end' ? 'scale-110' : ''
                 }`}
               />

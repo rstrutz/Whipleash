@@ -1,4 +1,4 @@
-import { TRANSCRIBE_OFFLINE_MESSAGE } from './messages';
+import { getTranscribeOfflineMessage } from './messages';
 
 export const TRANSCRIBE_CACHE_NAME = 'whipleash-transcribe-v1';
 export const TRANSCRIBE_CACHE_PREFIX = 'whipleash-transcribe-v';
@@ -20,7 +20,7 @@ export const ORT_WEBGPU_BIN_URL = `${TRANSCRIBE_MODELS_BASE}/ort/ort-wasm-simd-t
 export type InferenceBackendTier = 'wasm' | 'webgpu';
 
 export class TranscribeOfflineError extends Error {
-  constructor(message = TRANSCRIBE_OFFLINE_MESSAGE) {
+  constructor(message = getTranscribeOfflineMessage()) {
     super(message);
     this.name = 'TranscribeOfflineError';
   }
@@ -271,7 +271,7 @@ export async function ensureTranscribeAssetsCached(options: {
   }
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    throw new TranscribeOfflineError();
+    throw new TranscribeOfflineError(getTranscribeOfflineMessage(tier));
   }
 
   const requiredUrls = getRequiredAssetUrlsForTier(tier, extraRuntimeUrls);
@@ -361,10 +361,10 @@ export async function ensureTranscribeAssetsCached(options: {
       throw err;
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      throw new TranscribeOfflineError();
+      throw new TranscribeOfflineError(getTranscribeOfflineMessage(tier));
     }
     // Network fetch failure while trying to populate cache -> surface offline download note
-    throw new TranscribeOfflineError();
+    throw new TranscribeOfflineError(getTranscribeOfflineMessage(tier));
   }
 }
 

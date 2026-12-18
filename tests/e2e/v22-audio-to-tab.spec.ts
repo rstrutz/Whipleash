@@ -1,0 +1,454 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function assertNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(() => {
+    const doc = document.documentElement;
+    return doc.scrollWidth - window.innerWidth;
+  });
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function instrumentMainThreadIndexedDb(page: Page) {
+  await page.addInitScript(() => {
+    const calls: string[] = [];
+    (window as Window & { __idbOpenCalls?: string[] }).__idbOpenCalls = calls;
+    if (typeof indexedDB !== 'undefined' && typeof indexedDB.open === 'function') {
+      const origOpen = indexedDB.open.bind(indexedDB);
+      indexedDB.open = function (name: string, version?: number) {
+        calls.push(String(name));
+        return version === undefined ? origOpen(name) : origOpen(name, version);
+      };
+    }
+  });
+}
+
+async function getMainThreadIdbCalls(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    return (window as Window & { __idbOpenCalls?: string[] }).__idbOpenCalls ?? [];
+  });
+}
+
+async function loadSampleRiffAndTranscribe(page: Page) {
+  await page.getByTestId('audio-to-tab-sample-riff-btn').click();
+  await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId('trimmer-transcribe-cta').click();
+  await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 70_000 });
+  await expect(page.locator('[data-testid="preview-engraver-container"] svg').first()).toBeVisible({
+    timeout: 25_000,
+  });
+}
+
+test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
+  test('1. Cold /audio-to-tab visit: zero Dexie open, zero WelcomeModal, Intro Modal Esc & ? reopen', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    const modelRequests: string[] = [];
+    const soundfontRequests: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('request', (req) => {
+      if (req.url().includes('/transcribe-models/')) modelRequests.push(req.url());
+      if (req.url().includes('sonivox.sf2')) soundfontRequests.push(req.url());
+    });
+
+    await instrumentMainThreadIndexedDb(page);
+    await page.goto('/audio-to-tab');
+
+    // First visit opens Intro Modal with zero WelcomeModal and zero main-thread indexedDB.open
+    const introModal = page.getByTestId('audio-to-tab-intro-modal');
+    await expect(introModal).toBeVisible();
+    await expect(page.getByTestId('welcome-modal')).toHaveCount(0);
+    expect(await getMainThreadIdbCalls(page)).toEqual([]);
+    expect(modelRequests).toEqual([]);
+    expect(soundfontRequests).toEqual([]);
+    await assertNoHorizontalOverflow(page);
+
+    // Esc Layer 1 dismisses Intro Modal and persists whipleash:audioToTabIntroSeen
+    await page.keyboard.press('Escape');
+    await expect(introModal).toHaveCount(0);
+    const introSeen = await page.evaluate(() =>
+      localStorage.getItem('whipleash:audioToTabIntroSeen'),
+    );
+    expect(introSeen).toBe('1');
+    await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    // Reload never re-opens Intro Modal and still never opens Dexie
+    await page.reload();
+    await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible();
+    await expect(introModal).toHaveCount(0);
+    expect(await getMainThreadIdbCalls(page)).toEqual([]);
+
+    // ? header button reopens Intro Modal; Got it closes it cleanly
+    await page.getByTestId('audio-to-tab-help-btn').click();
+    await expect(introModal).toBeVisible();
+    await page.getByTestId('audio-to-tab-intro-got-it').click();
+    await expect(introModal).toHaveCount(0);
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('2. Sample riff -> Trimmer -> Transcribe -> Stage 3 live preview, instant re-tuning, zero premature soundfont', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(90_000);
+    const isMobileViewport = testInfo.project.name.includes('mobile');
+    const pageErrors: string[] = [];
+    const soundfontRequests: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('request', (req) => {
+      if (req.url().includes('sonivox.sf2')) soundfontRequests.push(req.url());
+    });
+
+    await page.addInitScript(() => {
+      localStorage.setItem('whipleash:audioToTabIntroSeen', '1');
+    });
+
+    await page.goto('/audio-to-tab');
+    await page.getByTestId('audio-to-tab-sample-riff-btn').click();
+    await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible({ timeout: 20_000 });
+    await assertNoHorizontalOverflow(page);
+
+    // Exercise Start / End inputs, Set start / Set end, and Reset
+    const startInput = page.getByTestId('trimmer-start-input');
+    const endInput = page.getByTestId('trimmer-end-input');
+    const initialEnd = await endInput.inputValue();
+    await startInput.fill('0:01.0');
+    await startInput.press('Enter');
+    await expect(startInput).toHaveValue('0:01.0');
+
+    await endInput.fill('0:05.0');
+    await endInput.press('Enter');
+    await expect(endInput).toHaveValue('0:05.0');
+
+    await page.getByTestId('trimmer-set-start-btn').click();
+    await page.getByTestId('trimmer-set-end-btn').click();
+    await page.getByTestId('trimmer-reset-btn').click();
+    await expect(startInput).toHaveValue('0:00.0');
+    await expect(endInput).toHaveValue(initialEnd);
+
+    // Transcribe selection -> Stage 3 live preview
+    await page.getByTestId('trimmer-transcribe-cta').click();
+    await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 70_000 });
+    await expect(page.locator('[data-testid="preview-engraver-container"] svg').first()).toBeVisible(
+      { timeout: 25_000 },
+    );
+
+    const previewCard = page.getByTestId('live-tab-preview-card');
+    await expect(previewCard).toHaveAttribute('data-display-mode', 'tab');
+
+    // Switch Tab -> Tab + Staff -> Text -> Tab
+    await page.getByTestId('preview-mode-tab-staff').click();
+    await expect(previewCard).toHaveAttribute('data-display-mode', 'tab-staff');
+
+    await page.getByTestId('preview-mode-text').click();
+    await expect(previewCard).toHaveAttribute('data-display-mode', 'text');
+    await expect(page.getByTestId('preview-ascii-tab')).toContainText('|');
+
+    await page.getByTestId('preview-mode-tab').click();
+    await expect(previewCard).toHaveAttribute('data-display-mode', 'tab');
+    await expect(page.locator('[data-testid="preview-engraver-container"] svg').first()).toBeVisible();
+
+    // Instant zero-worker re-tuning: Tuning, Timing grid, and Fine-tune timing
+    if (isMobileViewport) {
+      await page.getByTestId('mobile-adjust-tab-toggle').click();
+      await expect(page.getByTestId('mobile-adjust-tab-body')).toBeVisible();
+    }
+
+    await page.getByTestId('control-tuning-select').selectOption('guitar-drop-d');
+    await expect(page.getByTestId('control-tuning-select')).toHaveValue('guitar-drop-d');
+
+    await page.getByTestId('control-grid-1/8').click();
+    await expect(page.getByTestId('control-grid-1/8')).toHaveAttribute('aria-checked', 'true');
+
+    await page.getByTestId('fine-tune-timing-toggle').click();
+    await expect(page.getByTestId('fine-tune-timing-body')).toBeVisible();
+    const bpmBefore = Number(await page.getByTestId('control-bpm-input').inputValue());
+    await page.getByTestId('control-bpm-up').click();
+    await expect(page.getByTestId('control-bpm-input')).toHaveValue(String(bpmBefore + 1));
+    await expect(page.getByTestId('preview-meta-summary')).toContainText(`${bpmBefore + 1} BPM`);
+
+    // Zero worker re-run & zero premature sonivox.sf2 fetches
+    await expect(page.getByTestId('transcribe-progress-rack')).toHaveCount(0);
+    expect(soundfontRequests).toEqual([]);
+    await assertNoHorizontalOverflow(page);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('3. Clean up notes fullscreen sheet (focus trap, Delete, String, Pitch, Undo, Done) & destructive reset confirm', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(90_000);
+    const isMobileViewport = testInfo.project.name.includes('mobile');
+    const pageErrors: string[] = [];
+    const soundfontRequests: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('request', (req) => {
+      if (req.url().includes('sonivox.sf2')) soundfontRequests.push(req.url());
+    });
+
+    await page.addInitScript(() => {
+      localStorage.setItem('whipleash:audioToTabIntroSeen', '1');
+    });
+
+    await page.goto('/audio-to-tab');
+    await loadSampleRiffAndTranscribe(page);
+
+    // Open Clean up notes fullscreen sheet
+    const cleanUpBtn = page.getByTestId('audition-cleanup-btn').locator('visible=true');
+    await cleanUpBtn.click();
+    const sheet = page.getByTestId('cleanup-notes-sheet');
+    await expect(sheet).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    // Verify Tab / Shift+Tab focus trap stays strictly inside CleanUpNotesSheet
+    await sheet.focus();
+    await page.keyboard.press('Tab');
+    const firstInside = await page.evaluate(() => {
+      const dlg = document.querySelector('[data-testid="cleanup-notes-sheet"]');
+      return Boolean(dlg && document.activeElement && dlg.contains(document.activeElement));
+    });
+    expect(firstInside).toBe(true);
+
+    await page.keyboard.press('Shift+Tab');
+    const wrappedInside = await page.evaluate(() => {
+      const dlg = document.querySelector('[data-testid="cleanup-notes-sheet"]');
+      return Boolean(dlg && document.activeElement && dlg.contains(document.activeElement));
+    });
+    expect(wrappedInside).toBe(true);
+
+    // Ensure active bar has at least one note
+    const noteLocator = sheet.locator('[data-testid^="cleanup-note-"]');
+    for (let step = 0; step < 8; step += 1) {
+      if ((await noteLocator.count()) > 0) break;
+      const nextBtn = sheet.getByTestId('cleanup-next-bar-btn');
+      if (await nextBtn.isDisabled()) break;
+      await nextBtn.click();
+    }
+    const initialBarNotes = await noteLocator.count();
+    expect(initialBarNotes).toBeGreaterThan(0);
+
+    // Select first note and verify readout
+    await noteLocator.first().click();
+    await expect(sheet.getByTestId('cleanup-selection-hint')).toContainText('String');
+
+    // Pitch shift (+1 or -1)
+    const pitchUpBtn = sheet.getByTestId(
+      isMobileViewport ? 'cleanup-mobile-pitch-up1' : 'cleanup-action-pitch-up1',
+    );
+    const pitchDownBtn = sheet.getByTestId(
+      isMobileViewport ? 'cleanup-mobile-pitch-down1' : 'cleanup-action-pitch-down1',
+    );
+    if (await pitchUpBtn.isEnabled()) {
+      await pitchUpBtn.click();
+    } else {
+      await pitchDownBtn.click();
+    }
+    await expect(sheet.getByTestId('cleanup-undo-btn')).toBeEnabled();
+
+    // String move (up or down if playable on current note)
+    const strUpBtn = sheet.getByTestId(
+      isMobileViewport ? 'cleanup-mobile-string-up' : 'cleanup-action-string-up',
+    );
+    const strDownBtn = sheet.getByTestId(
+      isMobileViewport ? 'cleanup-mobile-string-down' : 'cleanup-action-string-down',
+    );
+    if (await strUpBtn.isEnabled()) {
+      await strUpBtn.click();
+    } else if (await strDownBtn.isEnabled()) {
+      await strDownBtn.click();
+    }
+
+    // Delete selected note, then Undo to confirm non-destructive history
+    const deleteBtn = sheet.getByTestId(
+      isMobileViewport ? 'cleanup-mobile-delete' : 'cleanup-action-delete',
+    );
+    await expect(deleteBtn).toBeEnabled();
+    await deleteBtn.click();
+    await expect(noteLocator).toHaveCount(initialBarNotes - 1);
+
+    await sheet.getByTestId('cleanup-undo-btn').click();
+    await expect(noteLocator).toHaveCount(initialBarNotes);
+
+    // Commit edits via Done -> Clean up notes · N edit(s)
+    await sheet.getByTestId('cleanup-done-btn').click();
+    await expect(sheet).toHaveCount(0);
+    await expect(cleanUpBtn).toContainText(/Clean up notes · \d+ edit/);
+    await assertNoHorizontalOverflow(page);
+
+    // Destructive global setting change opens confirmation modal
+    if (isMobileViewport) {
+      const toggle = page.getByTestId('mobile-adjust-tab-toggle');
+      if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+        await toggle.click();
+      }
+    }
+    await page.getByTestId('control-grid-1/8').click();
+    const confirmModal = page.getByTestId('stage3-reset-edits-modal');
+    await expect(confirmModal).toBeVisible();
+    await confirmModal.getByTestId('stage3-reset-edits-cancel').click();
+    await expect(confirmModal).toHaveCount(0);
+    await expect(cleanUpBtn).toContainText(/Clean up notes · \d+ edit/);
+
+    await page.getByTestId('control-grid-1/8').click();
+    await expect(confirmModal).toBeVisible();
+    await confirmModal.getByTestId('stage3-reset-edits-continue').click();
+    await expect(confirmModal).toHaveCount(0);
+    await expect(cleanUpBtn).toHaveText('Clean up notes');
+
+    expect(soundfontRequests).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('4. Export (Copy, .gp, .txt) with zero Dexie open + lazy-Dexie Add to Whipleash -> /songs/<id>', async ({
+    page,
+    context,
+  }, testInfo) => {
+    test.setTimeout(90_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    if (testInfo.project.name.startsWith('chromium')) {
+      await context.grantPermissions(['clipboard-write']).catch(() => {});
+    }
+
+    await instrumentMainThreadIndexedDb(page);
+    await page.addInitScript(() => {
+      localStorage.setItem('whipleash:audioToTabIntroSeen', '1');
+      localStorage.setItem('whipleash:guideSeen', '1');
+    });
+
+    await page.goto('/audio-to-tab');
+    await loadSampleRiffAndTranscribe(page);
+
+    // Copy text tab -> Copied (zero exclamation mark)
+    await page.getByTestId('stage3-export-btn').click();
+    await page.getByTestId('export-copy-text-btn').click();
+    await expect(page.getByTestId('export-copied-status')).toHaveText('Copied');
+
+    // Download .txt
+    await page.getByTestId('stage3-export-btn').click();
+    const [txtDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-download-txt-btn').click(),
+    ]);
+    expect(txtDownload.suggestedFilename()).toMatch(/-draft\.txt$/);
+
+    // Download .gp
+    await page.getByTestId('stage3-export-btn').click();
+    const [gpDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-download-gp-btn').click(),
+    ]);
+    expect(gpDownload.suggestedFilename()).toMatch(/-draft\.gp$/);
+
+    // Still ZERO main-thread indexedDB.open calls before clicking Add to Whipleash
+    expect(await getMainThreadIdbCalls(page)).toEqual([]);
+
+    // Open Add to Whipleash (lazily opens Dexie on empty cold DB -> Create new song default)
+    await page.getByTestId('stage3-add-to-whipleash-btn').click();
+    const saveModal = page.getByTestId('add-to-whipleash-modal');
+    await expect(saveModal).toBeVisible();
+    await expect(saveModal.getByTestId('save-panel-new')).toBeVisible();
+    await expect(page.getByTestId('welcome-modal')).toHaveCount(0);
+
+    await saveModal.getByTestId('save-new-title-input').fill('Sample Riff Draft');
+    await expect(saveModal.getByTestId('save-format-gp-checkbox')).toBeChecked();
+    await saveModal.getByTestId('save-format-text-checkbox').check();
+    await expect(saveModal.getByTestId('save-format-text-checkbox')).toBeChecked();
+    await saveModal.getByTestId('save-modal-submit-btn').click();
+    await expect(saveModal).toHaveCount(0);
+
+    // Stay-on-draft toast links to canonical /songs/<id>
+    const toast = page.getByTestId('saved-to-whipleash-toast');
+    await expect(toast).toBeVisible();
+    await expect(toast.getByTestId('saved-toast-message')).toContainText('Saved to Sample Riff Draft');
+    const openLink = toast.getByTestId('saved-toast-open-song-link');
+    const href = await openLink.getAttribute('href');
+    expect(href).toMatch(/^\/songs\/.+/);
+
+    await openLink.click();
+    await expect(page).toHaveURL(/\/songs\/.+/);
+
+    // Both playable ScoreBlock (.gp) and Editable TabBlock render on SongPage
+    await expect(page.locator('[data-testid="score-alphatab-mount"] svg').first()).toBeVisible({
+      timeout: 25_000,
+    });
+    await expect(page.locator('input[aria-label="Element title"][value="Draft Tab"]')).toBeVisible();
+    await expect(page.getByText(/e\|---/).first()).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('5. Song AudioBlock ... -> Draft tab from audio handoff with active A-B loop & pre-selected Add to song', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(90_000);
+    const isMobileViewport = testInfo.project.name.includes('mobile');
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.addInitScript(() => {
+      localStorage.setItem('whipleash:guideSeen', '1');
+      localStorage.setItem('whipleash:audioToTabIntroSeen', '1');
+    });
+
+    await page.goto('/songs/sample-song-wayfaring-stranger');
+    await expect(page.getByTestId('audio-player-sample-block-ws-audio')).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // Activate saved A-B loop ("Verse Groove")
+    const loopChip = page.getByTestId('audio-loop-chip-sample-loop-ws-1');
+    await expect(loopChip).toBeVisible();
+    await loopChip.click();
+    await expect(page.getByTestId('audio-ab-toggle-sample-block-ws-audio')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    // Trigger AudioBlock ... -> Draft tab from audio
+    await page.getByTestId('block-more-btn-sample-block-ws-audio').click();
+    await page.getByTestId('block-draft-tab-sample-block-ws-audio').click();
+
+    await expect(page).toHaveURL(
+      /\/audio-to-tab\?fromSong=sample-song-wayfaring-stranger&block=sample-block-ws-audio&start=[\d.]+&end=[\d.]+/,
+    );
+    await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible({ timeout: 20_000 });
+
+    // Header back link reflects desktop full title vs mobile compact label
+    const backLink = page.getByTestId('audio-to-tab-back-to-song');
+    await expect(backLink).toBeVisible();
+    if (isMobileViewport) {
+      await expect(backLink).toHaveText('Back to song');
+    } else {
+      await expect(backLink).toContainText('Back to Wayfaring Stranger');
+    }
+
+    // Active A-B loop pre-filled the trimmer Start/End inputs
+    const startVal = await page.getByTestId('trimmer-start-input').inputValue();
+    const endVal = await page.getByTestId('trimmer-end-input').inputValue();
+    expect(startVal).not.toBe(endVal);
+    await assertNoHorizontalOverflow(page);
+
+    // Transcribe handed-off slice -> CTA reads "Add to song" and modal pre-selects Wayfaring Stranger
+    await page.getByTestId('trimmer-transcribe-cta').click();
+    await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 70_000 });
+
+    const saveCta = page.getByTestId('stage3-add-to-whipleash-btn');
+    await expect(saveCta).toHaveText('Add to song');
+    await saveCta.click();
+
+    const saveModal = page.getByTestId('add-to-whipleash-modal');
+    await expect(saveModal).toBeVisible();
+    await expect(saveModal.getByTestId('save-tab-existing')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(
+      saveModal.getByTestId('save-song-option-sample-song-wayfaring-stranger'),
+    ).toHaveAttribute('aria-selected', 'true');
+    await assertNoHorizontalOverflow(page);
+    expect(pageErrors).toEqual([]);
+  });
+});

@@ -255,6 +255,12 @@ function main() {
           `CHANGELOG.md:${lineNo}: [G20] Internal acronym "${clCs[0]}" is forbidden in musician-facing release notes.`,
         );
       }
+      const g20V22 = line.match(G20_V22_PLUMBING_REGEX);
+      if (g20V22) {
+        violations.push(
+          `CHANGELOG.md:${lineNo}: [G20] V2.2 transcription plumbing term "${g20V22[0]}" is forbidden in musician-facing release notes.`,
+        );
+      }
       const g21 = line.match(G21_COPY_SLOP_REGEX);
       if (g21) {
         violations.push(

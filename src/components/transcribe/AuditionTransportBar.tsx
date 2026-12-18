@@ -28,7 +28,7 @@ interface AuditionTransportBarProps {
   cleanUpEditCount?: number;
 }
 
-const ACTIVE_SEGMENT = 'bg-surface-2 text-ink-primary ring-1 ring-border-strong';
+const ACTIVE_SEGMENT = 'bg-surface-2 text-ink-primary';
 const IDLE_SEGMENT = 'text-ink-secondary hover:text-ink-primary';
 
 /**
@@ -89,7 +89,7 @@ export function AuditionTransportBar({
             aria-checked={active}
             data-testid={`audition-mode-${item.id}`}
             onClick={() => onChangeMode(item.id)}
-            className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:px-2.5 ${
+            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-0 md:px-2.5 ${
               active ? ACTIVE_SEGMENT : IDLE_SEGMENT
             }`}
           >
@@ -116,7 +116,7 @@ export function AuditionTransportBar({
             aria-checked={active}
             data-testid={`audition-speed-${opt}`}
             onClick={() => onChangeSpeed(opt)}
-            className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:px-2 ${
+            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-0 ${
               active ? ACTIVE_SEGMENT : IDLE_SEGMENT
             }`}
           >
@@ -137,7 +137,7 @@ export function AuditionTransportBar({
       type="button"
       data-testid="audition-cleanup-btn"
       disabled={!onOpenCleanUp}
-      title={onOpenCleanUp ? cleanUpLabel : 'Note cleanup is coming next'}
+      title={onOpenCleanUp ? cleanUpLabel : 'No notes to clean up yet'}
       onClick={onOpenCleanUp}
       className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center whitespace-nowrap rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-55 disabled:hover:bg-surface-2 md:min-h-[32px] md:px-3"
     >
@@ -168,24 +168,24 @@ export function AuditionTransportBar({
         {cleanUpButton}
       </div>
 
-      {/* Mobile: Two >= 44px Rows */}
+      {/* Mobile: Two >= 44px Rows (Row 1: Play + Mode + Readout | Row 2: Speed + Clean up notes) */}
       <div className="divide-y divide-border-subtle md:hidden">
         <div className="flex min-h-[44px] items-center justify-between gap-1.5 px-2.5 py-1.5">
           <div className="flex min-w-0 items-center gap-1.5">
             {playButton}
             {modeSwitch}
           </div>
-          {cleanUpButton}
-        </div>
-
-        <div className="flex min-h-[44px] items-center justify-between gap-2 px-2.5 py-1.5">
-          {speedSwitch}
           <span
             data-testid="audition-readout-mobile"
             className="whitespace-nowrap font-mono text-xs font-medium text-ink-secondary tabular-nums"
           >
             {readout}
           </span>
+        </div>
+
+        <div className="flex min-h-[44px] items-center justify-between gap-2 px-2.5 py-1.5">
+          {speedSwitch}
+          {cleanUpButton}
         </div>
       </div>
 

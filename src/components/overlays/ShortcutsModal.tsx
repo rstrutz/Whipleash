@@ -209,12 +209,25 @@ export function ShortcutsModal() {
               </div>
               <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
-                  3. Tuner, Metronome, Setlists &amp; Stage Mode
+                  3. Practice Tools: Tuner, Metronome &amp; Audio to Tab
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                   Open the <strong className="text-ink-primary">Tools</strong> menu (or press{' '}
-                  <kbd className="font-mono text-accent">T</kbd>) for the Chromatic Tuner and
-                  standalone Metronome. Build setlists with wall-clock stage times and{' '}
+                  <kbd className="font-mono text-accent">T</kbd>) for the Chromatic Tuner,
+                  standalone Metronome, and <strong className="text-ink-primary">Audio to Tab</strong>.
+                  Draft editable guitar or bass tabs directly on your device from the{' '}
+                  <strong className="text-ink-primary">Tools</strong> menu, any song&apos;s Audio
+                  element <code className="text-ink-primary">⋯</code> →{' '}
+                  <strong className="text-ink-primary">Draft tab from audio</strong>, or directly at{' '}
+                  <code className="text-ink-primary">/audio-to-tab</code>.
+                </p>
+              </div>
+              <div className="px-3.5 py-2.5">
+                <h3 className="text-xs font-semibold text-ink-primary">
+                  4. Setlists, Stage Mode &amp; Print
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                  Build setlists with wall-clock stage times and{' '}
                   <strong className="text-ink-primary">Group by tuning</strong>, tap{' '}
                   <kbd className="font-mono text-accent">G</kbd> for Stage Mode with
                   keep-screen-awake and foot-pedal paging, or print Stage Floor and Compact Band
@@ -223,7 +236,7 @@ export function ShortcutsModal() {
               </div>
               <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
-                  4. Share, Cloud Sync &amp; Backups
+                  5. Share, Cloud Sync &amp; Backups
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                   Share songs, folders, or setlists as portable{' '}

@@ -222,7 +222,7 @@ function emitBarBody(bar: DraftTabBar, meter: MeterId): string {
  * Deterministic `@coderline/alphatab@1.9.0`-valid alphaTex emitter.
  * Produces valid tuning, capo, tempo, time signature, measures, rests,
  * polyphonic chords, dotted values, tuplets, and ties ready for live alphaTab
- * engraving (Phase 2.2-3) and `Gp7Exporter` (Phase 2.2-4).
+ * engraving and `Gp7Exporter`.
  */
 export function emitAlphaTex(doc: DraftTabDocument): string {
   const safeTitle = escapeAlphaTexString(doc.title || 'Transcribed Draft');

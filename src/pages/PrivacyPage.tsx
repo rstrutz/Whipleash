@@ -55,6 +55,11 @@ export function PrivacyPage() {
               <code className="text-ink-primary">sessionStorage</code>). Your library never passes
               through any Whipleash-operated server.
             </p>
+            <p data-testid="privacy-audio-to-tab-disclosure">
+              On-device tools like <strong className="font-medium text-ink-primary">Audio to Tab</strong>{' '}
+              download a one-time local file set (about 5 to 8 MB) on first use so they can process
+              audio privately on your device with zero uploads and continue working offline.
+            </p>
           </section>
 
           <section className="space-y-2">

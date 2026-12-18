@@ -7,7 +7,7 @@ import { quantizeRawNotes } from './quantizer';
 
 export interface TranscriptionPipelineOutput {
   draft: DraftTabDocument;
-  /** Valid alphaTab 1.9 score notation text (for Phase 2.2-3 live engraving & Phase 2.2-4 GP7 export). */
+  /** Valid alphaTab 1.9 score notation text for live engraving and GP7 export. */
   scoreNotation: string;
   /** Cleanly aligned plain-text ASCII Tab (for live preview and Whipleash Tab blocks). */
   asciiTab: string;

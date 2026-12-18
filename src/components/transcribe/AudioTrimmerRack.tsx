@@ -105,7 +105,6 @@ export function AudioTrimmerRack({
   const [currentTime, setCurrentTime] = useState<number>(initialFrame.startSec);
   const [loopEnabled, setLoopEnabled] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [preEngineNotice, setPreEngineNotice] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -122,7 +121,6 @@ export function AudioTrimmerRack({
     setEndDraft(formatTrimmerTime(initialFrame.endSec));
     setCurrentTime(initialFrame.startSec);
     setIsPlaying(false);
-    setPreEngineNotice(null);
   }, [source, initialFrame]);
 
   // Keep numeric drafts synchronized with selection state
@@ -327,7 +325,6 @@ export function AudioTrimmerRack({
 
   const handleSelectionChange = useCallback((next: SelectionWindow) => {
     setSelection(next);
-    setPreEngineNotice(null);
   }, []);
 
   const commitStartDraft = () => {
@@ -340,7 +337,6 @@ export function AudioTrimmerRack({
     setSelection(next);
     setStartDraft(formatTrimmerTime(next.startSec));
     setEndDraft(formatTrimmerTime(next.endSec));
-    setPreEngineNotice(null);
   };
 
   const commitEndDraft = () => {
@@ -353,7 +349,6 @@ export function AudioTrimmerRack({
     setSelection(next);
     setStartDraft(formatTrimmerTime(next.startSec));
     setEndDraft(formatTrimmerTime(next.endSec));
-    setPreEngineNotice(null);
   };
 
   const handleInputKeyDown = (which: 'start' | 'end', e: KeyboardEvent<HTMLInputElement>) => {
@@ -374,7 +369,6 @@ export function AudioTrimmerRack({
       'commit',
     );
     setSelection(next);
-    setPreEngineNotice(null);
   };
 
   const handleSetEndFromPlayhead = () => {
@@ -386,19 +380,17 @@ export function AudioTrimmerRack({
       'commit',
     );
     setSelection(next);
-    setPreEngineNotice(null);
   };
 
   const handleReset = () => {
     const next = resetSelectionWindow(source.durationSec, maxCapSec);
     setSelection(next);
     setShowAutoFrameNote(false);
-    setPreEngineNotice(null);
     handleSeek(next.startSec);
   };
 
   const handleTranscribeClick = () => {
-    if (isTranscribing) return;
+    if (isTranscribing || !onTranscribe) return;
     stopPlayback();
 
     const payload: TranscribeSelectionPayload = {
@@ -410,12 +402,7 @@ export function AudioTrimmerRack({
       songContext: source.songContext,
     };
 
-    if (onTranscribe) {
-      onTranscribe(payload);
-      return;
-    }
-
-    setPreEngineNotice('Transcription is coming next. Your selected window is ready.');
+    onTranscribe(payload);
   };
 
   const handleRackDragOver = (e: DragEvent<HTMLDivElement>) => {
@@ -576,7 +563,7 @@ export function AudioTrimmerRack({
               type="button"
               data-testid="trimmer-reset-btn"
               onClick={handleReset}
-              className="inline-flex min-h-[44px] select-none items-center rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:min-w-0"
             >
               Reset
             </button>
@@ -705,16 +692,6 @@ export function AudioTrimmerRack({
           </button>
         </div>
       </div>
-
-      {preEngineNotice && (
-        <div
-          role="status"
-          data-testid="trimmer-pre-engine-notice"
-          className="border-t border-border-subtle bg-canvas px-4 py-2.5 text-xs text-ink-secondary sm:px-5"
-        >
-          {preEngineNotice}
-        </div>
-      )}
     </section>
   );
 }

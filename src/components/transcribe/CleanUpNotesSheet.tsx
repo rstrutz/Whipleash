@@ -63,6 +63,7 @@ import type {
   MusicalTranscribeSettings,
 } from '../../transcribe/draftDocument';
 import { emitAlphaTex } from '../../transcribe/emitAlphaTex';
+import { applyTranscribeEngraverTheme } from '../../transcribe/engraverTheme';
 import type { RawTranscriptionResult } from '../../transcribe/engine/types';
 import { NotePluckSynth } from '../../transcribe/notePluckSynth';
 import type { TimingGrid } from '../../transcribe/prefs';
@@ -99,8 +100,29 @@ const BAR_GRID_OPTIONS: ReadonlyArray<{ id: TimingGrid; label: string }> = [
   { id: 'triplets', label: 'Triplets' },
 ];
 
-const ACTIVE_SEG = 'bg-surface-2 text-ink-primary ring-1 ring-border-strong';
+const ACTIVE_SEG = 'bg-surface-2 text-ink-primary';
 const IDLE_SEG = 'text-ink-secondary hover:text-ink-primary';
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'textarea:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  const nodes = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+  return nodes.filter((el) => {
+    if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false;
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+    }
+    return true;
+  });
+}
 
 function PluckSpeakerIcon({ muted }: { muted: boolean }) {
   return (
@@ -135,30 +157,6 @@ function getEngraverAudioContext(api: AlphaTabTypes.AlphaTabApi | null): AudioCo
     | (AlphaTabTypes.synth.ISynthOutput & { context?: AudioContext | null })
     | undefined;
   return output?.context ?? null;
-}
-
-function applyEngraverTheme(
-  engine: AlphaTabModule,
-  settings: AlphaTabTypes.Settings,
-  theme: 'dark' | 'light',
-): void {
-  const Color = engine.model.Color;
-  const res = settings.display.resources;
-  if (theme === 'dark') {
-    res.mainGlyphColor = Color.fromJson('#F4F4F5') ?? res.mainGlyphColor;
-    res.secondaryGlyphColor = Color.fromJson('#A1A1AA') ?? res.secondaryGlyphColor;
-    res.staffLineColor = Color.fromJson('#52525B') ?? res.staffLineColor;
-    res.barSeparatorColor = Color.fromJson('#71717A') ?? res.barSeparatorColor;
-    res.scoreInfoColor = Color.fromJson('#F4F4F5') ?? res.scoreInfoColor;
-    res.barNumberColor = Color.fromJson('#F59E0B') ?? res.barNumberColor;
-  } else {
-    res.mainGlyphColor = Color.fromJson('#09090B') ?? res.mainGlyphColor;
-    res.secondaryGlyphColor = Color.fromJson('#3F3F46') ?? res.secondaryGlyphColor;
-    res.staffLineColor = Color.fromJson('#A1A1AA') ?? res.staffLineColor;
-    res.barSeparatorColor = Color.fromJson('#52525B') ?? res.barSeparatorColor;
-    res.scoreInfoColor = Color.fromJson('#09090B') ?? res.scoreInfoColor;
-    res.barNumberColor = Color.fromJson('#B45309') ?? res.barNumberColor;
-  }
 }
 
 function getBeatRulerLabels(meter: MeterId, grid: TimingGrid, stepsPerBar: number): {
@@ -524,7 +522,7 @@ export function CleanUpNotesSheet({
       atSettings.player.scrollMode = engine.ScrollMode.Off;
       atSettings.player.enableSeekToClick = false;
       atSettings.player.enablePlaybackRangeSelection = false;
-      applyEngraverTheme(engine, atSettings, themeRef.current);
+      applyTranscribeEngraverTheme(engine, atSettings, themeRef.current);
 
       const api = new engine.AlphaTabApi(mountEl, atSettings);
       apiRef.current = api;
@@ -665,7 +663,7 @@ export function CleanUpNotesSheet({
     const api = apiRef.current;
     const engine = engineRef.current;
     if (!api || !engine || !isWideDesktop) return;
-    applyEngraverTheme(engine, api.settings, theme);
+    applyTranscribeEngraverTheme(engine, api.settings, theme);
     api.updateSettings();
     api.render();
   }, [theme, isWideDesktop]);
@@ -811,7 +809,7 @@ export function CleanUpNotesSheet({
       ensurePlaybackAudioSession();
       audioCoordinator.notifyPlay(CLEANUP_PLAYER_ID);
 
-      // Original-only loop: strictly ZERO soundfont fetch!
+      // Original-only loop: strictly ZERO soundfont fetch
       if (mode === 'original') {
         if (apiRef.current && soundbankReadyRef.current) {
           try {
@@ -1101,13 +1099,39 @@ export function CleanUpNotesSheet({
     onCommit(nextCommitted);
   }, [session, committedCleanup, onCommit, stopBarPlayback]);
 
-  // Register fullscreen sheet on OverlayContext Layer 1 (zero standalone Escape listeners!)
+  // Register fullscreen sheet on OverlayContext Layer 1 (zero standalone Escape listeners)
   useRegisterBlockingModal('audio-to-tab-cleanup-sheet', open, handleRequestCancel);
 
-  // Scoped Desktop keyboard shortcuts inside the sheet (no Escape handler here)
+  // Scoped keyboard focus trap (Tab / Shift+Tab) and Desktop shortcuts inside the sheet
   const handleSheetKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>) => {
       if (confirmDiscardOpen || pendingGridChange !== null) return;
+
+      if (e.key === 'Tab') {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const focusables = getFocusableElements(panel);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          panel.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+
+        if (e.shiftKey) {
+          if (!active || active === first || active === panel || !panel.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (!active || active === last || active === panel || !panel.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+
       if (isTypingTarget(e.target) || isTypingTarget(document.activeElement)) return;
 
       const mod = e.metaKey || e.ctrlKey;
@@ -1367,7 +1391,7 @@ export function CleanUpNotesSheet({
           aria-label="Select bar"
           onScroll={handleBarStripScroll}
           style={barStripMaskStyle}
-          className="no-scrollbar flex items-center gap-1 overflow-x-auto px-3 py-1.5 sm:px-4"
+          className="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex items-center gap-1 overflow-x-auto px-3 py-1.5 sm:px-4"
         >
           {snapshot.bars.map((bar, idx) => {
             const active = idx === clampedBarIndex;
@@ -1443,7 +1467,7 @@ export function CleanUpNotesSheet({
                       aria-checked={active}
                       data-testid={`cleanup-audio-mode-${opt.id}`}
                       onClick={() => handleChangeBarAuditionMode(opt.id)}
-                      className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] ${
+                      className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-0 ${
                         active ? ACTIVE_SEG : IDLE_SEG
                       }`}
                     >
@@ -1488,7 +1512,7 @@ export function CleanUpNotesSheet({
                     aria-checked={active}
                     data-testid={`cleanup-bar-grid-${opt.id}`}
                     onClick={() => handleRequestPerBarGrid(opt.id)}
-                    className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] ${
+                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-0 ${
                       active ? ACTIVE_SEG : IDLE_SEG
                     }`}
                   >
@@ -1550,7 +1574,7 @@ export function CleanUpNotesSheet({
                 <div
                   className="grid w-max min-w-full"
                   style={{
-                    gridTemplateColumns: `44px repeat(${activeBar.stepsPerBar}, minmax(44px, 1fr))`,
+                    gridTemplateColumns: `44px repeat(${activeBar.stepsPerBar}, minmax(45px, 1fr))`,
                   }}
                 >
                   {/* Top Beat Ruler Header */}

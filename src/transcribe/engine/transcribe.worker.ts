@@ -120,7 +120,7 @@ let bpOnsetSegments: Float32Array[] = [];
 let bpContourSegments: Float32Array[] = [];
 let bpTotalFrames = 0;
 
-// Beat This! compact 128-bin mel segments + seamless STFT carry-over (zero chunk drift)
+// Beat This compact 128-bin mel segments + seamless STFT carry-over (zero chunk drift)
 let melSegments: Float32Array[] = [];
 let melFrameCounts: number[] = [];
 let melCarry = new Float32Array(0);
@@ -231,7 +231,7 @@ async function ensureSessionsReady(requestedTier: InferenceBackendTier): Promise
   }
 
   if (!beatThisSession) {
-    // Beat This! small0 is INT8 dynamically quantized; try preferred tier with silent WASM fallback
+    // Beat This small0 is INT8 dynamically quantized; try preferred tier with silent WASM fallback
     const bt = await createSessionWithFallback(ort, cachedBeatThisBytes, effectiveTier);
     beatThisSession = bt.session;
   }
@@ -339,7 +339,7 @@ function concatSegments(segments: Float32Array[], totalLength: number): Float32A
 }
 
 async function processPcmChunk(samples: Float32Array, isFinal: boolean): Promise<void> {
-  // 1. Compute Beat This! 128-bin log-mel frames seamlessly across chunks (zero boundary drift)
+  // 1. Compute Beat This 128-bin log-mel frames seamlessly across chunks (zero boundary drift)
   if (samples.length > 0 || (isFinal && melCarry.length > 0)) {
     const melBuf = new Float32Array(melCarry.length + samples.length);
     melBuf.set(melCarry, 0);
@@ -390,7 +390,7 @@ async function processPcmChunk(samples: Float32Array, isFinal: boolean): Promise
     offset += BASIC_PITCH_HOP_SAMPLES;
     activeProcessedSamples = Math.min(activeTotalSamples, activeProcessedSamples + BASIC_PITCH_HOP_SAMPLES);
 
-    // Reserve 0..80% for streaming Basic Pitch windows, 80..96% for Beat This!, 96..100% decode
+    // Reserve 0..80% for streaming Basic Pitch windows, 80..96% for Beat This, 96..100% decode
     const frac = activeTotalSamples > 0 ? activeProcessedSamples / activeTotalSamples : 1;
     ctx.postMessage({
       type: 'progress',

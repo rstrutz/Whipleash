@@ -89,7 +89,7 @@ interface SavedDraftToastState {
 }
 
 /**
- * Stage 3 Adaptive Audio to Tab Workbench (`B2` Layout):
+ * Stage 3 Adaptive Audio to Tab Workbench:
  * - Desktop (>= 1024px): Sticky 300px Left Rail (Source + Edit trim + instant controls) + Right Main Canvas (Transport + Live Preview)
  * - Tablet/Mobile (< 1024px): Single-column vertical stack (Source + Edit trim -> Transport -> collapsible `Adjust tab` tray -> Live Preview)
  * - Instant zero-worker re-tuning + synced `Tab | Original | Both` audio audition
@@ -315,7 +315,7 @@ export function AudioToTabWorkbench({
       ensurePlaybackAudioSession();
       audioCoordinator.notifyPlay(AUDITION_PLAYER_ID);
 
-      // Mode: Original only — strictly ZERO soundfont fetch!
+      // Mode: Original only (strictly ZERO soundfont fetch)
       if (mode === 'original') {
         previewRef.current?.stop();
         const audio = originalAudioRef.current;
@@ -912,7 +912,7 @@ export function AudioToTabWorkbench({
         />
       )}
 
-      {/* Destructive Global Setting Re-Run Guard (4D1) */}
+      {/* Destructive Global Setting Re-Run Guard */}
       {pendingSettingsConfirm && (
         <Modal
           open
@@ -967,10 +967,10 @@ export function AudioToTabWorkbench({
             Saved to {savedToast.songTitle}
           </span>
           <Link
-            to={`/song/${savedToast.songId}`}
+            to={`/songs/${savedToast.songId}`}
             data-testid="saved-toast-open-song-link"
             onClick={() => setSavedToast(null)}
-            className="inline-flex min-h-[36px] shrink-0 select-none items-center rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-opacity hover:opacity-90 md:min-h-[28px]"
+            className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-opacity hover:opacity-90 md:min-h-[28px]"
           >
             Open song
           </Link>
@@ -978,7 +978,7 @@ export function AudioToTabWorkbench({
             type="button"
             aria-label="Dismiss notification"
             onClick={() => setSavedToast(null)}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:h-6 md:w-6"
+            className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:h-6 md:w-6"
           >
             <X className="h-3.5 w-3.5" />
           </button>

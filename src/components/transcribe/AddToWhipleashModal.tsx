@@ -24,11 +24,11 @@ interface AddToWhipleashModalProps {
   onSaved: (result: SaveDraftToWhipleashResult) => void;
 }
 
-const ACTIVE_TAB_CLASS = 'bg-surface-2 text-ink-primary ring-1 ring-border-strong';
+const ACTIVE_TAB_CLASS = 'bg-surface-2 text-ink-primary';
 const IDLE_TAB_CLASS = 'text-ink-secondary hover:text-ink-primary';
 
 /**
- * Unified 2-Tab Lazy-Dexie Save Modal (`5B1`):
+ * Unified 2-Tab Lazy-Dexie Save Modal:
  * - Conditionally mounted ONLY when open (sole trigger that lazily opens WhipleashDB on cold visits)
  * - Never mounts WelcomeModal, never seeds demo songs, holds zero live queries when closed
  * - Smart default tab: `Add to existing song` (pre-selected when `?fromSong=` or when songs exist)
@@ -93,7 +93,7 @@ export function AddToWhipleashModal({
       })
       .catch(() => {
         if (!active) return;
-        setLoadError('Could not read your local songbook. Check browser storage settings and try again.');
+        setLoadError('Could not open your songbook on this device. Try reloading the page.');
         setLoadingTargets(false);
       });
 
@@ -294,7 +294,7 @@ export function AddToWhipleashModal({
                           aria-selected={selected}
                           data-testid={`save-song-option-${song.id}`}
                           onClick={() => setSelectedSongId(song.id)}
-                          className={`flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent md:min-h-[38px] ${
+                          className={`flex min-h-[44px] w-full select-none items-center justify-between gap-2 px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent md:min-h-[38px] ${
                             selected ? 'bg-surface-2' : 'hover:bg-surface-2/60'
                           }`}
                         >
@@ -373,7 +373,7 @@ export function AddToWhipleashModal({
                 data-testid="save-format-gp-checkbox"
                 checked={includeGp}
                 onChange={(e) => setIncludeGp(e.target.checked)}
-                className="h-4 w-4 rounded border-border-strong accent-[var(--accent-bg)]"
+                className="h-4 w-4 shrink-0 accent-[var(--accent-bg)]"
               />
               <span className="min-w-0 flex-1 text-xs font-medium text-ink-primary">
                 Interactive tab (.gp)
@@ -386,7 +386,7 @@ export function AddToWhipleashModal({
                 data-testid="save-format-text-checkbox"
                 checked={includeText}
                 onChange={(e) => setIncludeText(e.target.checked)}
-                className="h-4 w-4 rounded border-border-strong accent-[var(--accent-bg)]"
+                className="h-4 w-4 shrink-0 accent-[var(--accent-bg)]"
               />
               <span className="min-w-0 flex-1 text-xs font-medium text-ink-primary">
                 Editable text tab

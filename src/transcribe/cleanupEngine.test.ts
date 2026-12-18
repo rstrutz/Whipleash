@@ -169,7 +169,7 @@ describe('cleanupEngine surgical operations', () => {
 
     // Capo bound check: Capo 5 -> max playable fret = 19.
     // MIDI 66 on String 4 (open 50 + capo 5 = 55 -> fret 11). Moving down to String 5 (open 45 + 5 = 50 -> fret 16 ok),
-    // Moving down to String 6 (open 40 + 5 = 45 -> fret 21 > 19, forbidden!)
+    // Moving down to String 6 (open 40 + 5 = 45 -> fret 21 > 19, forbidden)
     const tuningCapo5 = { ...tuningNoCapo, capo: 5 };
     const highCapoBar: DraftTabBar = {
       barIndex: 0,
