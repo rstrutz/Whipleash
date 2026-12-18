@@ -18,6 +18,7 @@ import { WhipleashMarkSvg } from '../components/WhipleashMarkSvg';
 import { AudioToTabIntroModal } from '../components/transcribe/AudioToTabIntroModal';
 import { AudioToTabWorkbench } from '../components/transcribe/AudioToTabWorkbench';
 import { AudioTrimmerRack } from '../components/transcribe/AudioTrimmerRack';
+import { Modal } from '../components/ui/Modal';
 import {
   AUDIO_DECODE_ERROR_MESSAGE,
   AudioLoadError,
@@ -97,6 +98,13 @@ function AudioToTabWorkspace() {
   } | null>(null);
   const [stage3Session, setStage3Session] = useState<Stage3Session | null>(null);
   const [trimmerExpanded, setTrimmerExpanded] = useState<boolean>(true);
+  const [cleanupStatus, setCleanupStatus] = useState<{
+    editCount: number;
+    hasUnsavedEdits: boolean;
+  }>({ editCount: 0, hasUnsavedEdits: false });
+  const [pendingLeaveAction, setPendingLeaveAction] = useState<(() => void) | null>(null);
+  const [pendingRetranscribePayload, setPendingRetranscribePayload] =
+    useState<TranscribeSelectionPayload | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const loadGenRef = useRef(0);
@@ -145,6 +153,7 @@ function AudioToTabWorkspace() {
       audioCoordinator.stopAll();
       setTranscribeNotice(null);
       setStage3Session(null);
+      setCleanupStatus({ editCount: 0, hasUnsavedEdits: false });
       setTrimmerExpanded(true);
       setLoadError(null);
       setBusyLabel('Reading audio…');
@@ -303,9 +312,44 @@ function AudioToTabWorkspace() {
     };
   }, [query.fromSongId, query.blockId, decodeAndSetFile]);
 
-  const handleOpenFilePicker = () => {
+  const guardUnsavedLeave = useCallback(
+    (action: () => void) => {
+      if (cleanupStatus.hasUnsavedEdits) {
+        setPendingLeaveAction(() => action);
+        return;
+      }
+      action();
+    },
+    [cleanupStatus.hasUnsavedEdits],
+  );
+
+  const handleOpenFilePicker = useCallback(() => {
     fileInputRef.current?.click();
-  };
+  }, []);
+
+  const handleRequestChangeAudioGuarded = useCallback(() => {
+    guardUnsavedLeave(handleOpenFilePicker);
+  }, [guardUnsavedLeave, handleOpenFilePicker]);
+
+  const handleDropNewFileGuarded = useCallback(
+    (file: File) => {
+      guardUnsavedLeave(() => {
+        void decodeAndSetFile(file);
+      });
+    },
+    [guardUnsavedLeave, decodeAndSetFile],
+  );
+
+  const handleTranscribeFromTrimmer = useCallback(
+    (payload: TranscribeSelectionPayload) => {
+      if (stage3Session && cleanupStatus.editCount > 0) {
+        setPendingRetranscribePayload(payload);
+        return;
+      }
+      void handleTranscribeSelection(payload);
+    },
+    [stage3Session, cleanupStatus.editCount, handleTranscribeSelection],
+  );
 
   const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -359,11 +403,13 @@ function AudioToTabWorkspace() {
   };
 
   const handleToolsBack = () => {
-    if (locationState?.returnTo) {
-      navigate(locationState.returnTo);
-      return;
-    }
-    navigate('/library');
+    guardUnsavedLeave(() => {
+      if (locationState?.returnTo) {
+        navigate(locationState.returnTo);
+        return;
+      }
+      navigate('/library');
+    });
   };
 
   const showEmptyIntro = !loadedSource && !isSongHandoff;
@@ -407,6 +453,13 @@ function AudioToTabWorkspace() {
               <Link
                 to={`/songs/${query.fromSongId}`}
                 data-testid="audio-to-tab-back-to-song"
+                onClick={(e) => {
+                  if (cleanupStatus.hasUnsavedEdits) {
+                    e.preventDefault();
+                    const songId = query.fromSongId!;
+                    setPendingLeaveAction(() => () => navigate(`/songs/${songId}`));
+                  }
+                }}
                 className="inline-flex min-h-[44px] min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
               >
                 <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -421,6 +474,12 @@ function AudioToTabWorkspace() {
                 <Link
                   to="/"
                   aria-label="Whipleash"
+                  onClick={(e) => {
+                    if (cleanupStatus.hasUnsavedEdits) {
+                      e.preventDefault();
+                      setPendingLeaveAction(() => () => navigate('/'));
+                    }
+                  }}
                   className="inline-flex shrink-0 items-center rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-2">
@@ -442,6 +501,12 @@ function AudioToTabWorkspace() {
                   <Link
                     to="/library"
                     data-testid="audio-to-tab-library-link"
+                    onClick={(e) => {
+                      if (cleanupStatus.hasUnsavedEdits) {
+                        e.preventDefault();
+                        setPendingLeaveAction(() => () => navigate('/library'));
+                      }
+                    }}
                     className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
                   >
                     Library
@@ -547,9 +612,9 @@ function AudioToTabWorkspace() {
                   hideSourceStrip={Boolean(stage3Session)}
                   enableSpaceShortcut={!stage3Session || trimmerExpanded}
                   onClose={stage3Session ? () => setTrimmerExpanded(false) : undefined}
-                  onRequestChangeAudio={handleOpenFilePicker}
-                  onDropNewFile={(file) => void decodeAndSetFile(file)}
-                  onTranscribe={(payload) => void handleTranscribeSelection(payload)}
+                  onRequestChangeAudio={handleRequestChangeAudioGuarded}
+                  onDropNewFile={handleDropNewFileGuarded}
+                  onTranscribe={handleTranscribeFromTrimmer}
                 />
               )}
 
@@ -637,8 +702,10 @@ function AudioToTabWorkspace() {
                   initialSettings={stage3Session.result.settings}
                   transcribedSelection={stage3Session.selection}
                   trimmerExpanded={trimmerExpanded}
+                  fromSongId={query.fromSongId}
                   onExpandTrimmer={() => setTrimmerExpanded(true)}
-                  onRequestChangeAudio={handleOpenFilePicker}
+                  onRequestChangeAudio={handleRequestChangeAudioGuarded}
+                  onCleanupStatusChange={setCleanupStatus}
                 />
               )}
             </div>
@@ -717,6 +784,87 @@ function AudioToTabWorkspace() {
 
       {/* First-Visit Intro Modal (reopenable anytime via ?) */}
       <AudioToTabIntroModal open={introOpen} onClose={handleCloseIntro} />
+
+      {/* Unsaved Cleanup Leave Guard (A2 + 5D) */}
+      {pendingLeaveAction && (
+        <Modal
+          open
+          onClose={() => setPendingLeaveAction(null)}
+          title="Leave without saving?"
+          size="sm"
+          modalId="audio-to-tab-leave-guard"
+          testId="audio-to-tab-leave-guard-modal"
+          footer={
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                data-testid="leave-guard-stay-btn"
+                onClick={() => setPendingLeaveAction(null)}
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[34px]"
+              >
+                Stay
+              </button>
+              <button
+                type="button"
+                data-testid="leave-guard-leave-btn"
+                onClick={() => {
+                  const action = pendingLeaveAction;
+                  setPendingLeaveAction(null);
+                  action();
+                }}
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-danger-border bg-danger-soft px-3.5 text-xs font-semibold text-danger transition-colors hover:opacity-90 md:min-h-[34px]"
+              >
+                Leave
+              </button>
+            </div>
+          }
+        >
+          <p className="text-xs leading-relaxed text-ink-secondary">
+            Leave without saving your draft tab?
+          </p>
+        </Modal>
+      )}
+
+      {/* Re-Transcribe Selection Guard when Manual Cleanup Edits Exist (4D1) */}
+      {pendingRetranscribePayload && (
+        <Modal
+          open
+          onClose={() => setPendingRetranscribePayload(null)}
+          title="Reset manual note edits?"
+          size="sm"
+          modalId="audio-to-tab-retranscribe-guard"
+          testId="audio-to-tab-retranscribe-guard-modal"
+          footer={
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                data-testid="retranscribe-guard-cancel-btn"
+                onClick={() => setPendingRetranscribePayload(null)}
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[34px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="retranscribe-guard-continue-btn"
+                onClick={() => {
+                  const payload = pendingRetranscribePayload;
+                  setPendingRetranscribePayload(null);
+                  void handleTranscribeSelection(payload);
+                }}
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg bg-accent-bg px-3.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
+              >
+                Continue
+              </button>
+            </div>
+          }
+        >
+          <p className="text-xs leading-relaxed text-ink-secondary">
+            Changing this will reset your {cleanupStatus.editCount} manual note{' '}
+            {cleanupStatus.editCount === 1 ? 'edit' : 'edits'}. Continue?
+          </p>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -1,0 +1,421 @@
+import * as alphaTab from '@coderline/alphatab';
+import { describe, expect, it } from 'vitest';
+import {
+  applyBarEditToSession,
+  applyCommittedCleanupToDraft,
+  applyPerBarGridToSession,
+  buildCommittedCleanupState,
+  canRedoCleanup,
+  canUndoCleanup,
+  createCleanupSession,
+  deleteNoteInBar,
+  extractBarNoteSpans,
+  getCurrentCleanupSnapshot,
+  getEditedBarIndices,
+  getNoteActionAvailability,
+  getTuningContextFromDraft,
+  hasVisitEdits,
+  moveNoteStringInBar,
+  nudgeNoteBeatInBar,
+  redoCleanupSession,
+  resetBarInSession,
+  shiftNotePitchInBar,
+  stepNoteLengthInBar,
+  sumEditCounts,
+  undoCleanupSession,
+} from './cleanupEngine';
+import { DEFAULT_MUSICAL_SETTINGS, type DraftTabBar } from './draftDocument';
+import { emitAlphaTex } from './emitAlphaTex';
+import { emitAsciiTab } from './emitAsciiTab';
+import type { RawTranscriptionResult } from './engine/types';
+import {
+  buildDraftExportBaseName,
+  cleanSongTitleFromFileName,
+  exportNotationToGp7Binary,
+} from './exportDraft';
+import { buildDraftTabFromRaw } from './pipeline';
+
+function makeTwoBarRaw(): RawTranscriptionResult {
+  return {
+    engineId: 'test',
+    backendUsed: 'wasm',
+    durationSec: 4.0,
+    elapsedMs: 12,
+    beats: {
+      beatsSec: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5],
+      downbeatsSec: [0, 2.0],
+      estimatedBpm: 120,
+      confidence: 0.92,
+    },
+    notes: [
+      // Bar 1: A2 (45), E3 (52), A3 (57)
+      { startSec: 0.0, endSec: 0.25, midiPitch: 45, confidence: 0.95 },
+      { startSec: 0.5, endSec: 0.75, midiPitch: 52, confidence: 0.92 },
+      { startSec: 1.0, endSec: 1.5, midiPitch: 57, confidence: 0.91 },
+      // Bar 2: C3 (48), G3 (55)
+      { startSec: 2.0, endSec: 2.5, midiPitch: 48, confidence: 0.94 },
+      { startSec: 3.0, endSec: 3.5, midiPitch: 55, confidence: 0.93 },
+    ],
+  };
+}
+
+describe('cleanupEngine surgical operations', () => {
+  it('supports Delete cleanly including multi-segment intra-bar tied notes', () => {
+    const bar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'b0-e0',
+          step: 0,
+          durationSteps: 2,
+          notes: [{ id: 'n-bass', midiPitch: 45, string: 5, fret: 0, confidence: 0.9, tieToNext: true }],
+        },
+        {
+          id: 'b0-e1',
+          step: 2,
+          durationSteps: 2,
+          notes: [
+            { id: 'n-bass-t', midiPitch: 45, string: 5, fret: 0, confidence: 0.9, tieFromPrev: true },
+            { id: 'n-high', midiPitch: 55, string: 3, fret: 0, confidence: 0.9 },
+          ],
+        },
+      ],
+    };
+
+    const spans = extractBarNoteSpans(bar);
+    expect(spans).toHaveLength(2);
+    expect(spans[0].id).toBe('n-bass');
+    expect(spans[0].durationSteps).toBe(4);
+
+    const afterDelete = deleteNoteInBar(bar, 'n-bass')!;
+    const remaining = extractBarNoteSpans(afterDelete);
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].id).toBe('n-high');
+    expect(remaining[0].startStep).toBe(2);
+    // Zero orphaned tieFromPrev notes left behind
+    for (const ev of afterDelete.events) {
+      for (const n of ev.notes) {
+        expect(n.tieFromPrev).toBeUndefined();
+      }
+    }
+  });
+
+  it('moves String ↑ / ↓ keeping exact MIDI pitch and enforces 0..24, capo, and collision bounds', () => {
+    const tuningNoCapo = {
+      stringCount: 6 as const,
+      stringMidiHighToLow: [64, 59, 55, 50, 45, 40],
+      capo: 0,
+    };
+
+    // Note on String 5 fret 5 (D3 = MIDI 50) -> String ↑ = String 4 fret 0; String ↓ = String 6 fret 10
+    const bar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'e0',
+          step: 0,
+          durationSteps: 4,
+          notes: [{ id: 'n1', midiPitch: 50, string: 5, fret: 5, confidence: 0.9 }],
+        },
+      ],
+    };
+
+    const up = moveNoteStringInBar(bar, 'n1', 'up', tuningNoCapo)!;
+    const upSpan = extractBarNoteSpans(up)[0];
+    expect(upSpan.string).toBe(4);
+    expect(upSpan.fret).toBe(0);
+    expect(upSpan.midiPitch).toBe(50);
+
+    const down = moveNoteStringInBar(bar, 'n1', 'down', tuningNoCapo)!;
+    const downSpan = extractBarNoteSpans(down)[0];
+    expect(downSpan.string).toBe(6);
+    expect(downSpan.fret).toBe(10);
+    expect(downSpan.midiPitch).toBe(50);
+
+    // Moving further up from String 4 fret 0 (MIDI 50) to String 3 (open 55) is unplayable (< 0)
+    const availAtOpenD = getNoteActionAvailability(up, 'n1', '4/4', tuningNoCapo);
+    expect(availAtOpenD.canMoveStringUp).toBe(false);
+    expect(availAtOpenD.canMoveStringDown).toBe(true);
+
+    // Collision check: add a note on String 4 at step 2 overlapping [0, 4)
+    const collidingBar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'e0',
+          step: 0,
+          durationSteps: 2,
+          notes: [{ id: 'n1', midiPitch: 50, string: 5, fret: 5, confidence: 0.9, tieToNext: true }],
+        },
+        {
+          id: 'e1',
+          step: 2,
+          durationSteps: 2,
+          notes: [
+            { id: 'n1-t', midiPitch: 50, string: 5, fret: 5, confidence: 0.9, tieFromPrev: true },
+            { id: 'n2', midiPitch: 52, string: 4, fret: 2, confidence: 0.9 },
+          ],
+        },
+      ],
+    };
+    const availCollision = getNoteActionAvailability(collidingBar, 'n1', '4/4', tuningNoCapo);
+    expect(availCollision.canMoveStringUp).toBe(false);
+
+    // Capo bound check: Capo 5 -> max playable fret = 19.
+    // MIDI 66 on String 4 (open 50 + capo 5 = 55 -> fret 11). Moving down to String 5 (open 45 + 5 = 50 -> fret 16 ok),
+    // Moving down to String 6 (open 40 + 5 = 45 -> fret 21 > 19, forbidden!)
+    const tuningCapo5 = { ...tuningNoCapo, capo: 5 };
+    const highCapoBar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'e0',
+          step: 0,
+          durationSteps: 2,
+          notes: [{ id: 'nh', midiPitch: 66, string: 5, fret: 16, confidence: 0.9 }],
+        },
+      ],
+    };
+    const capoAvail = getNoteActionAvailability(highCapoBar, 'nh', '4/4', tuningCapo5);
+    expect(capoAvail.canMoveStringDown).toBe(false);
+    expect(capoAvail.canMoveStringUp).toBe(true);
+  });
+
+  it('shifts Pitch ±1 / ±8va cleanly within playable bounds and disables out-of-range shifts', () => {
+    const tuning = {
+      stringCount: 6 as const,
+      stringMidiHighToLow: [64, 59, 55, 50, 45, 40],
+      capo: 0,
+    };
+
+    const bar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'e0',
+          step: 0,
+          durationSteps: 2,
+          notes: [{ id: 'n1', midiPitch: 45, string: 5, fret: 0, confidence: 0.9 }],
+        },
+      ],
+    };
+
+    // +1 semitone stays on String 5 fret 1
+    const up1 = shiftNotePitchInBar(bar, 'n1', 1, tuning)!;
+    expect(up1.nextMidiPitch).toBe(46);
+    expect(extractBarNoteSpans(up1.bar)[0]).toMatchObject({ string: 5, fret: 1, midiPitch: 46 });
+
+    // -1 semitone from open A2 (45) drops to String 6 fret 4 (Ab2 = 44)
+    const down1 = shiftNotePitchInBar(bar, 'n1', -1, tuning)!;
+    expect(down1.nextMidiPitch).toBe(44);
+    expect(extractBarNoteSpans(down1.bar)[0]).toMatchObject({ string: 6, fret: 4, midiPitch: 44 });
+
+    // +8va from A2 (45, fret 0) moves to comfortable low-fret position (String 3 fret 2, A3 = 57)
+    const up8 = shiftNotePitchInBar(bar, 'n1', 12, tuning)!;
+    expect(up8.nextMidiPitch).toBe(57);
+    const up8Span = extractBarNoteSpans(up8.bar)[0];
+    expect(up8Span.midiPitch).toBe(57);
+    expect(up8Span.fret).toBeLessThanOrEqual(7);
+
+    // -8va from A2 (45 -> MIDI 33, below E2 = 40) is unplayable -> disabled
+    const avail = getNoteActionAvailability(bar, 'n1', '4/4', tuning);
+    expect(avail.canPitchDownOctave).toBe(false);
+    expect(shiftNotePitchInBar(bar, 'n1', -12, tuning)).toBeNull();
+  });
+
+  it('nudges Beat ‹ / › strictly clamped inside the bar with zero same-string collisions', () => {
+    const bar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'e0',
+          step: 0,
+          durationSteps: 2,
+          notes: [{ id: 'first', midiPitch: 45, string: 5, fret: 0, confidence: 0.9 }],
+        },
+        {
+          id: 'e1',
+          step: 3,
+          durationSteps: 2,
+          notes: [{ id: 'second', midiPitch: 47, string: 5, fret: 2, confidence: 0.9 }],
+        },
+        {
+          id: 'e2',
+          step: 15,
+          durationSteps: 1,
+          notes: [{ id: 'last', midiPitch: 48, string: 5, fret: 3, confidence: 0.9 }],
+        },
+      ],
+    };
+
+    // Cannot nudge step 0 left or step 15 right
+    expect(nudgeNoteBeatInBar(bar, 'first', -1)).toBeNull();
+    expect(nudgeNoteBeatInBar(bar, 'last', 1)).toBeNull();
+
+    // Nudge `first` right to step 1 -> ok, and right again to step 2 -> duration clamps to 1 before `second` at step 3
+    const r1 = nudgeNoteBeatInBar(bar, 'first', 1)!;
+    expect(extractBarNoteSpans(r1).find((s) => s.id === 'first')).toMatchObject({
+      startStep: 1,
+      durationSteps: 2,
+    });
+    const r2 = nudgeNoteBeatInBar(r1, 'first', 1)!;
+    expect(extractBarNoteSpans(r2).find((s) => s.id === 'first')).toMatchObject({
+      startStep: 2,
+      durationSteps: 1,
+    });
+    // Nudging into step 3 collides with `second` -> blocked
+    expect(nudgeNoteBeatInBar(r2, 'first', 1)).toBeNull();
+  });
+
+  it('steps Length − / + through the full musical duration ladder and clamps cleanly', () => {
+    // Unobstructed note at step 0 in 4/4 1/16: 1 -> 2 -> 3 -> 4 -> 6 -> 8 -> 16
+    let bar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'e0',
+          step: 0,
+          durationSteps: 1,
+          notes: [{ id: 'n1', midiPitch: 40, string: 6, fret: 0, confidence: 0.9 }],
+        },
+      ],
+    };
+
+    const stepsForward: number[] = [1];
+    while (true) {
+      const next = stepNoteLengthInBar(bar, 'n1', 'longer', '4/4');
+      if (!next) break;
+      bar = next;
+      stepsForward.push(extractBarNoteSpans(bar)[0].durationSteps);
+    }
+    expect(stepsForward).toEqual([1, 2, 3, 4, 6, 8, 16]);
+
+    // Step all the way back down
+    const stepsBack: number[] = [];
+    while (true) {
+      const prev = stepNoteLengthInBar(bar, 'n1', 'shorter', '4/4');
+      if (!prev) break;
+      bar = prev;
+      stepsBack.push(extractBarNoteSpans(bar)[0].durationSteps);
+    }
+    expect(stepsBack).toEqual([8, 6, 4, 3, 2, 1]);
+
+    // Clamped to next note on the same string (at step 5 -> max duration = 5)
+    let clampedBar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'e0',
+          step: 0,
+          durationSteps: 2,
+          notes: [{ id: 'n1', midiPitch: 40, string: 6, fret: 0, confidence: 0.9 }],
+        },
+        {
+          id: 'e1',
+          step: 5,
+          durationSteps: 2,
+          notes: [{ id: 'n2', midiPitch: 42, string: 6, fret: 2, confidence: 0.9 }],
+        },
+      ],
+    };
+    clampedBar = stepNoteLengthInBar(clampedBar, 'n1', 'longer', '4/4')!; // 3
+    clampedBar = stepNoteLengthInBar(clampedBar, 'n1', 'longer', '4/4')!; // 4
+    clampedBar = stepNoteLengthInBar(clampedBar, 'n1', 'longer', '4/4')!; // clamped to 5
+    expect(extractBarNoteSpans(clampedBar).find((s) => s.id === 'n1')?.durationSteps).toBe(5);
+    expect(stepNoteLengthInBar(clampedBar, 'n1', 'longer', '4/4')).toBeNull();
+  });
+
+  it('supports per-bar raw re-quantize isolating untouched bars, Reset bar, Undo/Redo, and valid GP7 export', async () => {
+    const raw = makeTwoBarRaw();
+    const settings = {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      title: 'Cleanup Test Riff',
+      bpm: 120,
+      meter: '4/4' as const,
+      timingGrid: '1/16' as const,
+    };
+    const baseline = buildDraftTabFromRaw(raw, settings);
+    expect(baseline.draft.bars.length).toBe(2);
+
+    let session = createCleanupSession(baseline.draft, null);
+    expect(hasVisitEdits(session)).toBe(false);
+    expect(canUndoCleanup(session)).toBe(false);
+
+    // 1. Edit Bar 1 (pitch +1 on first note)
+    const bar0 = getCurrentCleanupSnapshot(session).bars[0];
+    const firstNote = extractBarNoteSpans(bar0)[0];
+    const tuning = getTuningContextFromDraft(baseline.draft);
+    const shifted = shiftNotePitchInBar(bar0, firstNote.id, 1, tuning)!;
+    session = applyBarEditToSession(session, 0, shifted.bar, firstNote.id);
+
+    expect(hasVisitEdits(session)).toBe(true);
+    expect(canUndoCleanup(session)).toBe(true);
+    expect(getEditedBarIndices(session).has(0)).toBe(true);
+    expect(getEditedBarIndices(session).has(1)).toBe(false);
+    expect(sumEditCounts(getCurrentCleanupSnapshot(session).barEditCounts)).toBe(1);
+
+    const editedBar0Json = JSON.stringify(getCurrentCleanupSnapshot(session).bars[0]);
+
+    // 2. Per-bar re-quantize Bar 2 to `triplets` -> MUST NOT touch Bar 1's manual edit
+    session = applyPerBarGridToSession(session, raw, settings, 1, 'triplets');
+    const afterGridSnap = getCurrentCleanupSnapshot(session);
+    expect(afterGridSnap.bars[1].grid).toBe('triplets');
+    expect(afterGridSnap.bars[1].stepsPerBar).toBe(12);
+    expect(JSON.stringify(afterGridSnap.bars[0])).toBe(editedBar0Json);
+    expect(afterGridSnap.perBarGridOverrides[1]).toBe('triplets');
+
+    // 3. Undo & Redo
+    session = undoCleanupSession(session);
+    expect(getCurrentCleanupSnapshot(session).bars[1].grid).toBe('1/16');
+    expect(canRedoCleanup(session)).toBe(true);
+
+    session = redoCleanupSession(session);
+    expect(getCurrentCleanupSnapshot(session).bars[1].grid).toBe('triplets');
+
+    // 4. Reset Bar 1 only (Bar 2 stays triplets), then Undo restores Bar 1 edit
+    session = resetBarInSession(session, 0);
+    expect(getEditedBarIndices(session).has(0)).toBe(false);
+    expect(getCurrentCleanupSnapshot(session).bars[1].grid).toBe('triplets');
+
+    session = undoCleanupSession(session);
+    expect(getEditedBarIndices(session).has(0)).toBe(true);
+
+    // 5. Commit & verify alphaTex + ASCII + real Gp7Exporter binary round-trip
+    const committed = buildCommittedCleanupState(session, 0)!;
+    expect(committed.editCount).toBeGreaterThanOrEqual(2);
+    const finalDraft = applyCommittedCleanupToDraft(baseline.draft, committed);
+    const finalNotation = emitAlphaTex(finalDraft);
+    const finalAscii = emitAsciiTab(finalDraft);
+
+    expect(finalAscii).toContain('Guitar | Standard');
+    const gp7 = await exportNotationToGp7Binary(finalNotation, alphaTab);
+    expect(gp7.bytes.byteLength).toBeGreaterThan(500);
+    expect(gp7.buffer.byteLength).toBe(gp7.bytes.byteLength);
+    // GP7 (.gp) is a ZIP archive starting with 'PK' (0x50, 0x4B)
+    expect(gp7.bytes[0]).toBe(0x50);
+    expect(gp7.bytes[1]).toBe(0x4b);
+  });
+
+  it('sanitizes export filenames and default song titles cleanly', () => {
+    expect(buildDraftExportBaseName('riff-demo.m4a')).toBe('riff-demo-draft');
+    expect(buildDraftExportBaseName('My Solo Track!.WAV')).toBe('my-solo-track!-draft');
+    expect(cleanSongTitleFromFileName('sample-guitar-riff.m4a')).toBe('Sample Guitar Riff');
+    expect(cleanSongTitleFromFileName('Blues_Riff_in_E.mp3')).toBe('Blues Riff in E');
+  });
+});

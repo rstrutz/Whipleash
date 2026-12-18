@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ChevronDown, X } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useShortcuts } from '../../hooks/useShortcuts';
 import {
@@ -9,10 +10,17 @@ import {
   type AuditionMode,
   type AuditionSpeed,
 } from '../../transcribe/auditionSync';
+import {
+  applyCommittedCleanupToDraft,
+  type CommittedCleanupState,
+} from '../../transcribe/cleanupEngine';
 import type { MusicalTranscribeSettings } from '../../transcribe/draftDocument';
+import { emitAlphaTex } from '../../transcribe/emitAlphaTex';
+import { emitAsciiTab } from '../../transcribe/emitAsciiTab';
 import type { RawTranscriptionResult } from '../../transcribe/engine/types';
 import { buildDraftTabFromRaw } from '../../transcribe/pipeline';
 import { writeAudioToTabPrefs } from '../../transcribe/prefs';
+import type { SaveDraftToWhipleashResult } from '../../transcribe/saveToWhipleash';
 import {
   formatShortDuration,
   type SelectionWindow,
@@ -27,12 +35,16 @@ import {
   audioCoordinator,
   ensurePlaybackAudioSession,
 } from '../../utils/audioCoordinator';
+import { Modal } from '../ui/Modal';
+import { AddToWhipleashModal } from './AddToWhipleashModal';
 import { AuditionTransportBar } from './AuditionTransportBar';
+import { CleanUpNotesSheet } from './CleanUpNotesSheet';
 import {
   LiveTabPreviewCard,
   type LiveTabPreviewHandle,
 } from './LiveTabPreviewCard';
 import { Stage3ControlsPanel } from './Stage3ControlsPanel';
+import { Stage3ExportBar } from './Stage3ExportBar';
 
 const AUDITION_PLAYER_ID = 'audio-to-tab-audition';
 const RAF_UI_INTERVAL_MS = 50;
@@ -60,9 +72,20 @@ interface AudioToTabWorkbenchProps {
   initialSettings: MusicalTranscribeSettings;
   transcribedSelection: SelectionWindow;
   trimmerExpanded: boolean;
+  fromSongId?: string | null;
   onExpandTrimmer: () => void;
   onRequestChangeAudio: () => void;
-  onOpenCleanUp?: () => void;
+  onCleanupStatusChange?: (status: { editCount: number; hasUnsavedEdits: boolean }) => void;
+}
+
+interface PendingSettingsConfirm {
+  next: MusicalTranscribeSettings;
+  options?: { persistPrefs?: boolean };
+}
+
+interface SavedDraftToastState {
+  songId: string;
+  songTitle: string;
 }
 
 /**
@@ -77,13 +100,21 @@ export function AudioToTabWorkbench({
   initialSettings,
   transcribedSelection,
   trimmerExpanded,
+  fromSongId = null,
   onExpandTrimmer,
   onRequestChangeAudio,
-  onOpenCleanUp,
+  onCleanupStatusChange,
 }: AudioToTabWorkbenchProps) {
   const isWideDesktop = useMediaQuery('(min-width: 1024px)');
 
   const [settings, setSettings] = useState<MusicalTranscribeSettings>(initialSettings);
+  const [committedCleanup, setCommittedCleanup] = useState<CommittedCleanupState | null>(null);
+  const [lastSavedRevision, setLastSavedRevision] = useState<number>(0);
+  const [cleanUpOpen, setCleanUpOpen] = useState(false);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [pendingSettingsConfirm, setPendingSettingsConfirm] =
+    useState<PendingSettingsConfirm | null>(null);
+  const [savedToast, setSavedToast] = useState<SavedDraftToastState | null>(null);
   const [auditionMode, setAuditionMode] = useState<AuditionMode>('tab');
   const [auditionSpeed, setAuditionSpeed] = useState<AuditionSpeed>(1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -93,14 +124,41 @@ export function AudioToTabWorkbench({
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [mobileAdjustOpen, setMobileAdjustOpen] = useState(false);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  // Sync settings cleanly whenever a fresh transcription finishes
+  // Sync settings & reset cleanup edits cleanly whenever a fresh transcription finishes
   useEffect(() => {
     setSettings(initialSettings);
+    setCommittedCleanup(null);
+    setLastSavedRevision(0);
+    setCleanUpOpen(false);
+    setPendingSettingsConfirm(null);
     setCurrentBar(1);
     setCurrentTimeSec(0);
     setStatusNotice(null);
   }, [raw, initialSettings]);
+
+  const committedEditCount = committedCleanup?.editCount ?? 0;
+  const hasUnsavedEdits = Boolean(
+    committedCleanup &&
+      committedCleanup.editCount > 0 &&
+      committedCleanup.revision !== lastSavedRevision,
+  );
+
+  useEffect(() => {
+    onCleanupStatusChange?.({
+      editCount: committedEditCount,
+      hasUnsavedEdits,
+    });
+  }, [committedEditCount, hasUnsavedEdits, onCleanupStatusChange]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Scoped Object URL for Original slice audition
   useEffect(() => {
@@ -117,15 +175,30 @@ export function AudioToTabWorkbench({
     [raw, settings],
   );
 
+  const effectiveDraft = useMemo(
+    () => applyCommittedCleanupToDraft(pipelineOut.draft, committedCleanup),
+    [pipelineOut.draft, committedCleanup],
+  );
+
+  const effectiveScoreNotation = useMemo(
+    () => (committedCleanup ? emitAlphaTex(effectiveDraft) : pipelineOut.scoreNotation),
+    [committedCleanup, effectiveDraft, pipelineOut.scoreNotation],
+  );
+
+  const effectiveAsciiTab = useMemo(
+    () => (committedCleanup ? emitAsciiTab(effectiveDraft) : pipelineOut.asciiTab),
+    [committedCleanup, effectiveDraft, pipelineOut.asciiTab],
+  );
+
   const timeline = useMemo(
     () =>
       buildAuditionTimeline({
         raw,
         settings,
-        draft: pipelineOut.draft,
+        draft: effectiveDraft,
         selection: transcribedSelection,
       }),
-    [raw, settings, pipelineOut.draft, transcribedSelection],
+    [raw, settings, effectiveDraft, transcribedSelection],
   );
 
   const previewRef = useRef<LiveTabPreviewHandle | null>(null);
@@ -144,8 +217,8 @@ export function AudioToTabWorkbench({
   currentTabSecRef.current = currentTimeSec;
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
-  const draftNoteCountRef = useRef(pipelineOut.draft.totalNoteCount);
-  draftNoteCountRef.current = pipelineOut.draft.totalNoteCount;
+  const draftNoteCountRef = useRef(effectiveDraft.totalNoteCount);
+  draftNoteCountRef.current = effectiveDraft.totalNoteCount;
   const trimmerExpandedRef = useRef(trimmerExpanded);
   trimmerExpandedRef.current = trimmerExpanded;
 
@@ -397,11 +470,13 @@ export function AudioToTabWorkbench({
     }
   }, [trimmerExpanded, stopAudition]);
 
-  const handleChangeSettings = useCallback(
+  const applySettingsImmediate = useCallback(
     (next: MusicalTranscribeSettings, options?: { persistPrefs?: boolean }) => {
       if (isPlayingRef.current) {
         stopAudition(false);
       }
+      setCommittedCleanup(null);
+      setLastSavedRevision(0);
       setSettings(next);
       if (options?.persistPrefs) {
         writeAudioToTabPrefs(extractPrefsFromSettings(next));
@@ -410,15 +485,67 @@ export function AudioToTabWorkbench({
     [stopAudition],
   );
 
+  const handleChangeSettings = useCallback(
+    (next: MusicalTranscribeSettings, options?: { persistPrefs?: boolean }) => {
+      if (committedEditCount > 0) {
+        setPendingSettingsConfirm({ next, options });
+        return;
+      }
+      applySettingsImmediate(next, options);
+    },
+    [committedEditCount, applySettingsImmediate],
+  );
+
+  const handleOpenCleanUpSheet = useCallback(() => {
+    if (isPlayingRef.current) {
+      stopAudition(false);
+    }
+    setCleanUpOpen(true);
+  }, [stopAudition]);
+
+  const handleOpenSaveModal = useCallback(() => {
+    if (isPlayingRef.current) {
+      stopAudition(false);
+    }
+    setSaveModalOpen(true);
+  }, [stopAudition]);
+
+  const handleExportCompleted = useCallback(() => {
+    if (committedCleanup) {
+      setLastSavedRevision(committedCleanup.revision);
+    }
+  }, [committedCleanup]);
+
+  const handleSavedToWhipleash = useCallback(
+    (result: SaveDraftToWhipleashResult) => {
+      setSaveModalOpen(false);
+      if (committedCleanup) {
+        setLastSavedRevision(committedCleanup.revision);
+      }
+      setSavedToast({
+        songId: result.songId,
+        songTitle: result.songTitle,
+      });
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        toastTimerRef.current = null;
+        setSavedToast(null);
+      }, 6500);
+    },
+    [committedCleanup],
+  );
+
   // Clamp bar readout when re-tuning reduces bar count
   useEffect(() => {
-    const maxBar = Math.max(1, pipelineOut.draft.bars.length);
+    const maxBar = Math.max(1, effectiveDraft.bars.length);
     if (currentBar > maxBar) {
       setCurrentBar(1);
       setCurrentTimeSec(0);
       currentTabSecRef.current = 0;
     }
-  }, [pipelineOut.draft.bars.length, currentBar]);
+  }, [effectiveDraft.bars.length, currentBar]);
 
   const handleChangeMode = useCallback(
     (nextMode: AuditionMode) => {
@@ -528,7 +655,8 @@ export function AudioToTabWorkbench({
     transcribedSelection.startSec,
     transcribedSelection.endSec,
   );
-  const adjustTabSummary = formatAdjustTabSummary(pipelineOut.draft);
+  const adjustTabSummary = formatAdjustTabSummary(effectiveDraft);
+  const isSongHandoff = Boolean(source.songContext || fromSongId);
 
   const sourceAndTrimHeader = (
     <div className="divide-y divide-border-subtle">
@@ -636,7 +764,7 @@ export function AudioToTabWorkbench({
           {isWideDesktop && (
             <Stage3ControlsPanel
               settings={settings}
-              draft={pipelineOut.draft}
+              draft={effectiveDraft}
               detectedBpm={raw.beats.estimatedBpm}
               onChangeSettings={handleChangeSettings}
             />
@@ -655,12 +783,15 @@ export function AudioToTabWorkbench({
             isLoadingAudio={isLoadingAudio}
             currentBar={currentBar}
             currentTimeSec={currentTimeSec}
-            canPlayTab={pipelineOut.draft.totalNoteCount > 0}
+            canPlayTab={effectiveDraft.totalNoteCount > 0}
             statusNotice={statusNotice}
             onTogglePlay={handleTogglePlay}
             onChangeMode={handleChangeMode}
             onChangeSpeed={handleChangeSpeed}
-            onOpenCleanUp={onOpenCleanUp}
+            onOpenCleanUp={
+              effectiveDraft.bars.length > 0 ? handleOpenCleanUpSheet : undefined
+            }
+            cleanUpEditCount={committedEditCount}
           />
         </div>
 
@@ -708,7 +839,7 @@ export function AudioToTabWorkbench({
               >
                 <Stage3ControlsPanel
                   settings={settings}
-                  draft={pipelineOut.draft}
+                  draft={effectiveDraft}
                   detectedBpm={raw.beats.estimatedBpm}
                   onChangeSettings={handleChangeSettings}
                 />
@@ -721,9 +852,9 @@ export function AudioToTabWorkbench({
         <div className="order-4 lg:order-none">
           <LiveTabPreviewCard
             ref={previewRef}
-            draft={pipelineOut.draft}
-            scoreNotation={pipelineOut.scoreNotation}
-            asciiTab={pipelineOut.asciiTab}
+            draft={effectiveDraft}
+            scoreNotation={effectiveScoreNotation}
+            asciiTab={effectiveAsciiTab}
             selectionDurationSec={timeline.selectionDurationSec}
             onBarClick={handleBarClick}
             onTabPositionChanged={handleTabPositionChanged}
@@ -733,7 +864,126 @@ export function AudioToTabWorkbench({
             onAudioNotice={setStatusNotice}
           />
         </div>
+
+        {/* Static Bottom Export Bar (below preview card; zero sticky bottom dock) */}
+        <div className="order-5 lg:order-none">
+          <Stage3ExportBar
+            disabled={effectiveDraft.totalNoteCount === 0}
+            isSongHandoff={isSongHandoff}
+            sourceFileName={source.fileName}
+            scoreNotation={effectiveScoreNotation}
+            asciiTab={effectiveAsciiTab}
+            onOpenSaveModal={handleOpenSaveModal}
+            onExportCompleted={handleExportCompleted}
+          />
+        </div>
       </div>
+
+      {/* Dedicated Fullscreen 4-Action Surgical Clean Up Sheet (mounted only when open) */}
+      {cleanUpOpen && (
+        <CleanUpNotesSheet
+          open
+          baselineDraft={pipelineOut.draft}
+          committedCleanup={committedCleanup}
+          raw={raw}
+          settings={settings}
+          timeline={timeline}
+          selection={transcribedSelection}
+          audioObjectUrl={objectUrl}
+          initialBarIndex={Math.max(0, currentBar - 1)}
+          onCancel={() => setCleanUpOpen(false)}
+          onCommit={(nextCommitted) => {
+            setCommittedCleanup(nextCommitted);
+            setCleanUpOpen(false);
+          }}
+        />
+      )}
+
+      {/* Unified 2-Tab Lazy-Dexie Save Modal (mounted ONLY when open -> zero cold-boot DB open) */}
+      {saveModalOpen && (
+        <AddToWhipleashModal
+          draft={effectiveDraft}
+          scoreNotation={effectiveScoreNotation}
+          asciiTab={effectiveAsciiTab}
+          sourceFileName={source.fileName}
+          fromSongId={source.songContext?.songId ?? fromSongId}
+          onClose={() => setSaveModalOpen(false)}
+          onSaved={handleSavedToWhipleash}
+        />
+      )}
+
+      {/* Destructive Global Setting Re-Run Guard (4D1) */}
+      {pendingSettingsConfirm && (
+        <Modal
+          open
+          onClose={() => setPendingSettingsConfirm(null)}
+          title="Reset manual note edits?"
+          size="sm"
+          modalId="stage3-reset-edits-confirm"
+          testId="stage3-reset-edits-modal"
+          footer={
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                data-testid="stage3-reset-edits-cancel"
+                onClick={() => setPendingSettingsConfirm(null)}
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[34px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="stage3-reset-edits-continue"
+                onClick={() => {
+                  const pending = pendingSettingsConfirm;
+                  setPendingSettingsConfirm(null);
+                  applySettingsImmediate(pending.next, pending.options);
+                }}
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg bg-accent-bg px-3.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
+              >
+                Continue
+              </button>
+            </div>
+          }
+        >
+          <p className="text-xs leading-relaxed text-ink-secondary">
+            Changing this will reset your {committedEditCount} manual note{' '}
+            {committedEditCount === 1 ? 'edit' : 'edits'}. Continue?
+          </p>
+        </Modal>
+      )}
+
+      {/* Quiet Post-Save Stay-on-Draft Bottom Toast (z-40 strictly below z-50 modals) */}
+      {savedToast && (
+        <div
+          role="status"
+          data-testid="saved-to-whipleash-toast"
+          className="fixed left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-lg border border-border-strong bg-surface-1 px-3.5 py-2 text-xs text-ink-primary shadow-xl"
+          style={{
+            bottom: 'max(1rem, env(safe-area-inset-bottom))',
+          }}
+        >
+          <span data-testid="saved-toast-message" className="truncate font-medium">
+            Saved to {savedToast.songTitle}
+          </span>
+          <Link
+            to={`/song/${savedToast.songId}`}
+            data-testid="saved-toast-open-song-link"
+            onClick={() => setSavedToast(null)}
+            className="inline-flex min-h-[36px] shrink-0 select-none items-center rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-opacity hover:opacity-90 md:min-h-[28px]"
+          >
+            Open song
+          </Link>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setSavedToast(null)}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:h-6 md:w-6"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

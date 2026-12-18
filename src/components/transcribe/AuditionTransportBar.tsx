@@ -25,6 +25,7 @@ interface AuditionTransportBarProps {
   onChangeMode: (mode: AuditionMode) => void;
   onChangeSpeed: (speed: AuditionSpeed) => void;
   onOpenCleanUp?: () => void;
+  cleanUpEditCount?: number;
 }
 
 const ACTIVE_SEGMENT = 'bg-surface-2 text-ink-primary ring-1 ring-border-strong';
@@ -48,6 +49,7 @@ export function AuditionTransportBar({
   onChangeMode,
   onChangeSpeed,
   onOpenCleanUp,
+  cleanUpEditCount = 0,
 }: AuditionTransportBarProps) {
   const playDisabled = isLoadingAudio || (mode === 'tab' && !canPlayTab);
   const readout = formatAuditionReadout(currentBar, currentTimeSec);
@@ -125,16 +127,21 @@ export function AuditionTransportBar({
     </div>
   );
 
+  const cleanUpLabel =
+    cleanUpEditCount > 0
+      ? `Clean up notes · ${cleanUpEditCount} ${cleanUpEditCount === 1 ? 'edit' : 'edits'}`
+      : 'Clean up notes';
+
   const cleanUpButton = (
     <button
       type="button"
       data-testid="audition-cleanup-btn"
       disabled={!onOpenCleanUp}
-      title={onOpenCleanUp ? 'Clean up notes' : 'Note cleanup is coming next'}
+      title={onOpenCleanUp ? cleanUpLabel : 'Note cleanup is coming next'}
       onClick={onOpenCleanUp}
-      className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center whitespace-nowrap rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-55 disabled:hover:bg-surface-2 md:min-h-[32px] md:px-3"
+      className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center whitespace-nowrap rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-55 disabled:hover:bg-surface-2 md:min-h-[32px] md:px-3"
     >
-      Clean up notes
+      {cleanUpLabel}
     </button>
   );
 

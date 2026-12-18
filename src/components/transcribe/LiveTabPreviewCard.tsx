@@ -754,7 +754,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
           <div
             ref={scrollContainerRef}
             data-testid="preview-engraver-container"
-            className={`alphatab-surface relative min-h-[220px] max-h-[68vh] select-none overflow-y-auto overflow-x-hidden px-2 py-3 sm:px-4 ${
+            className={`alphatab-surface relative min-h-[220px] select-none overflow-x-hidden px-2 py-3 sm:px-4 md:max-h-[68vh] md:overflow-y-auto ${
               showVisualEngraver ? 'block' : 'hidden'
             }`}
           >
