@@ -28,7 +28,8 @@ import {
   updateSelectionStart,
   type SelectionWindow,
 } from '../../transcribe/trimmerLogic';
-import type { GuitarToneMode } from '../../transcribe/prefs';
+import { FULL_MIX_DESKTOP_ONLY_NOTE } from '../../transcribe/messages';
+import type { GuitarToneMode, RecordingMode } from '../../transcribe/prefs';
 import type { TranscribeInstrument } from '../../transcribe/tunings';
 import type { LoadedAudioSource, TranscribeSelectionPayload } from '../../transcribe/types';
 import { AudioTrimmerWaveform } from './AudioTrimmerWaveform';
@@ -42,11 +43,14 @@ interface AudioTrimmerRackProps {
   initialEndSec?: number | null;
   instrument: TranscribeInstrument;
   guitarTone: GuitarToneMode;
+  recordingMode: RecordingMode;
+  fullMixSupported: boolean;
   isTranscribing?: boolean;
   hideSourceStrip?: boolean;
   enableSpaceShortcut?: boolean;
   onChangeInstrument: (instrument: TranscribeInstrument) => void;
   onChangeGuitarTone: (tone: GuitarToneMode) => void;
+  onChangeRecordingMode: (mode: RecordingMode) => void;
   onClose?: () => void;
   onRequestChangeAudio: () => void;
   onDropNewFile: (file: File) => void;
@@ -68,11 +72,14 @@ export function AudioTrimmerRack({
   initialEndSec = null,
   instrument,
   guitarTone,
+  recordingMode,
+  fullMixSupported,
   isTranscribing = false,
   hideSourceStrip = false,
   enableSpaceShortcut = true,
   onChangeInstrument,
   onChangeGuitarTone,
+  onChangeRecordingMode,
   onClose,
   onRequestChangeAudio,
   onDropNewFile,
@@ -412,6 +419,7 @@ export function AudioTrimmerRack({
       songContext: source.songContext,
       instrument,
       guitarTone,
+      recordingMode: fullMixSupported ? recordingMode : 'solo',
     };
 
     onTranscribe(payload);
@@ -637,62 +645,23 @@ export function AudioTrimmerRack({
       {/* Compact Hairline-Divided Stage 2 Source Controls Row */}
       <div
         data-testid="trimmer-source-controls"
-        className="flex flex-col gap-2.5 border-t border-border-subtle px-4 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5"
+        className="space-y-2 border-t border-border-subtle px-4 py-2.5 sm:px-5"
       >
-        <div className="flex items-center justify-between gap-3 sm:justify-start">
-          <span className="shrink-0 text-xs font-medium text-ink-secondary">Instrument</span>
-          <div
-            role="radiogroup"
-            aria-label="Source instrument"
-            className="grid flex-1 grid-cols-2 rounded-lg border border-border-subtle bg-canvas p-0.5 sm:inline-grid sm:flex-none"
-          >
-            {(
-              [
-                { id: 'guitar-6', label: 'Guitar' },
-                { id: 'bass-4', label: 'Bass' },
-              ] as ReadonlyArray<{ id: TranscribeInstrument; label: string }>
-            ).map((opt) => {
-              const active = instrument === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  disabled={isTranscribing}
-                  data-testid={`trimmer-instrument-${opt.id}`}
-                  onClick={() => onChangeInstrument(opt.id)}
-                  className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[30px] md:min-w-0 ${
-                    active
-                      ? 'bg-surface-2 text-ink-primary'
-                      : 'text-ink-secondary hover:text-ink-primary'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {instrument === 'guitar-6' && (
-          <div
-            data-testid="trimmer-tone-group"
-            className="flex items-center justify-between gap-3 sm:justify-end"
-          >
-            <span className="shrink-0 text-xs font-medium text-ink-secondary">Tone</span>
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4 sm:gap-y-2">
+          <div className="flex items-center justify-between gap-3 sm:justify-start">
+            <span className="w-20 shrink-0 text-xs font-medium text-ink-secondary sm:w-auto">Instrument</span>
             <div
               role="radiogroup"
-              aria-label="Guitar tone"
+              aria-label="Source instrument"
               className="grid flex-1 grid-cols-2 rounded-lg border border-border-subtle bg-canvas p-0.5 sm:inline-grid sm:flex-none"
             >
               {(
                 [
-                  { id: 'clean', label: 'Clean / Acoustic' },
-                  { id: 'distorted', label: 'Distorted' },
-                ] as ReadonlyArray<{ id: GuitarToneMode; label: string }>
+                  { id: 'guitar-6', label: 'Guitar' },
+                  { id: 'bass-4', label: 'Bass' },
+                ] as ReadonlyArray<{ id: TranscribeInstrument; label: string }>
               ).map((opt) => {
-                const active = guitarTone === opt.id;
+                const active = instrument === opt.id;
                 return (
                   <button
                     key={opt.id}
@@ -700,9 +669,9 @@ export function AudioTrimmerRack({
                     role="radio"
                     aria-checked={active}
                     disabled={isTranscribing}
-                    data-testid={`trimmer-tone-${opt.id}`}
-                    onClick={() => onChangeGuitarTone(opt.id)}
-                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[30px] md:min-w-0 md:px-3 ${
+                    data-testid={`trimmer-instrument-${opt.id}`}
+                    onClick={() => onChangeInstrument(opt.id)}
+                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[30px] md:min-w-0 ${
                       active
                         ? 'bg-surface-2 text-ink-primary'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -714,6 +683,102 @@ export function AudioTrimmerRack({
               })}
             </div>
           </div>
+
+          <div
+            data-testid="trimmer-recording-group"
+            className="flex items-center justify-between gap-3 sm:justify-start"
+          >
+            <span className="w-20 shrink-0 text-xs font-medium text-ink-secondary sm:w-auto">Recording</span>
+            <div
+              role="radiogroup"
+              aria-label="Recording type"
+              className="grid flex-1 grid-cols-2 rounded-lg border border-border-subtle bg-canvas p-0.5 sm:inline-grid sm:flex-none"
+            >
+              {(
+                [
+                  { id: 'solo', label: 'Solo' },
+                  { id: 'full-mix', label: 'Full mix' },
+                ] as ReadonlyArray<{ id: RecordingMode; label: string }>
+              ).map((opt) => {
+                const effectiveMode: RecordingMode = fullMixSupported ? recordingMode : 'solo';
+                const active = effectiveMode === opt.id;
+                const optionDisabled = isTranscribing || (opt.id === 'full-mix' && !fullMixSupported);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    aria-disabled={optionDisabled || undefined}
+                    disabled={optionDisabled}
+                    data-testid={`trimmer-recording-${opt.id}`}
+                    onClick={() => {
+                      if (!optionDisabled) {
+                        onChangeRecordingMode(opt.id);
+                      }
+                    }}
+                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[30px] md:min-w-0 md:px-3 ${
+                      active
+                        ? 'bg-surface-2 text-ink-primary'
+                        : 'text-ink-secondary hover:text-ink-primary'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {instrument === 'guitar-6' && (
+            <div
+              data-testid="trimmer-tone-group"
+              className="flex items-center justify-between gap-3 sm:justify-end"
+            >
+              <span className="w-20 shrink-0 text-xs font-medium text-ink-secondary sm:w-auto">Tone</span>
+              <div
+                role="radiogroup"
+                aria-label="Guitar tone"
+                className="grid flex-1 grid-cols-2 rounded-lg border border-border-subtle bg-canvas p-0.5 sm:inline-grid sm:flex-none"
+              >
+                {(
+                  [
+                    { id: 'clean', label: 'Clean / Acoustic' },
+                    { id: 'distorted', label: 'Distorted' },
+                  ] as ReadonlyArray<{ id: GuitarToneMode; label: string }>
+                ).map((opt) => {
+                  const active = guitarTone === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={isTranscribing}
+                      data-testid={`trimmer-tone-${opt.id}`}
+                      onClick={() => onChangeGuitarTone(opt.id)}
+                      className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[30px] md:min-w-0 md:px-3 ${
+                        active
+                          ? 'bg-surface-2 text-ink-primary'
+                          : 'text-ink-secondary hover:text-ink-primary'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {!fullMixSupported && (
+          <p
+            data-testid="trimmer-full-mix-note"
+            className="text-xs leading-relaxed text-ink-secondary"
+          >
+            {FULL_MIX_DESKTOP_ONLY_NOTE}
+          </p>
         )}
       </div>
 

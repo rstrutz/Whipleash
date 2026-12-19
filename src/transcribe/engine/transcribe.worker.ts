@@ -9,15 +9,22 @@ import {
   type InferenceBackendTier,
   type ModelAssetId,
   type ModelSizeTier,
+  type StemModelAssetId,
   type TranscribeModelManifest,
   type TranscriptionRoute,
 } from '../modelCache';
 import {
   clampTuningOffsetCents,
+  estimateTuningOffsetCents,
   getPitchCalibrationRate,
   resamplePcmForPitchCalibration,
   scaleNoteTimestampsByRate,
 } from '../tuningCalibration';
+import {
+  downmixStereo44100ToMono22050,
+  encodeStereoPcmToWavBytes,
+} from './stemDsp';
+import { createStemSeparator } from './stemSeparator';
 import {
   BEAT_THIS_CHUNK_FRAMES,
   BEAT_THIS_FPS,
@@ -106,12 +113,21 @@ export type WorkerRequestMessage =
       route: TranscriptionRoute;
       modelsBaseUrl: string;
       manifest: TranscribeModelManifest;
+      hasStereoInput?: boolean;
     }
   | {
       type: 'pcm-chunk';
       runId: number;
       chunkIndex: number;
       samples: Float32Array;
+      isFinal: boolean;
+    }
+  | {
+      type: 'stereo-chunk';
+      runId: number;
+      chunkIndex: number;
+      left: Float32Array;
+      right: Float32Array;
       isFinal: boolean;
     };
 
@@ -123,8 +139,18 @@ export type WorkerResponseMessage =
       crossOriginIsolated?: boolean;
     }
   | { type: 'chunk-ack'; runId: number; chunkIndex: number }
-  | { type: 'progress'; runId: number; percent: number }
-  | { type: 'result'; runId: number; result: RawTranscriptionResult }
+  | {
+      type: 'progress';
+      runId: number;
+      percent: number;
+      phase?: 'separating' | 'transcribing';
+    }
+  | {
+      type: 'result';
+      runId: number;
+      result: RawTranscriptionResult;
+      isolatedStemWav?: ArrayBuffer;
+    }
   | { type: 'error'; runId: number; message: string };
 
 interface TranscribeWorkerScope {
@@ -159,26 +185,35 @@ let activeRunId = -1;
 let activeStartedAt = 0;
 let activeTotalSamples = 0;
 let activeDurationSec = 0;
+let activeRequestedTier: InferenceBackendTier = 'wasm';
 let activeBackendUsed: InferenceBackendTier = 'wasm';
 let activeTuningOffsetCents = 0;
 let activeRoute: TranscriptionRoute | null = null;
 let activeManifest: TranscribeModelManifest | null = null;
+let activeModelsBaseUrl = '';
 let pcmChunks: Float32Array[] = [];
 let pcmTotalReceived = 0;
+let stereoLeftChunks: Float32Array[] = [];
+let stereoRightChunks: Float32Array[] = [];
+let stereoTotalReceived = 0;
 
 function resetRunBuffers(): void {
   pcmChunks = [];
   pcmTotalReceived = 0;
+  stereoLeftChunks = [];
+  stereoRightChunks = [];
+  stereoTotalReceived = 0;
 }
 
 function toAbsoluteLocalUrl(localPath: string): string {
   return new URL(localPath, ctx.location.origin).href;
 }
 
-function postProgress(percent: number): void {
+function postProgress(percent: number, phase: 'separating' | 'transcribing' = 'transcribing'): void {
   ctx.postMessage({
     type: 'progress',
     runId: activeRunId,
+    phase,
     percent: Math.max(0, Math.min(100, Math.round(percent))),
   } satisfies WorkerResponseMessage);
 }
@@ -212,7 +247,7 @@ async function loadOrtModule(
   ortMod.env.wasm.numThreads = resolveWorkerWasmThreadCount({
     crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
     hasSharedArrayBuffer: typeof SharedArrayBuffer !== 'undefined',
-    maxThreads: modelTier === 'mobile' ? 2 : 4,
+    maxThreads: modelTier === 'mobile' ? 2 : 8,
   });
   ortMod.env.wasm.proxy = false;
   ortMod.env.wasm.simd = true;
@@ -271,6 +306,39 @@ async function releaseNoteSessions(): Promise<void> {
   }
   cqt156Bytes = null;
   noteSessionKey = null;
+}
+
+/**
+ * Releases every cached note/beat/chord ORT session before running heavy stem separation
+ * so peak WASM heap and GPU VRAM stay strictly bounded across sequential stages.
+ */
+async function releaseAllTranscriptionSessions(): Promise<void> {
+  await releaseNoteSessions();
+  if (logMelSession) {
+    try {
+      await logMelSession.release();
+    } catch {
+      // Ignore
+    }
+    logMelSession = null;
+  }
+  if (beatSession) {
+    try {
+      await beatSession.release();
+    } catch {
+      // Ignore
+    }
+    beatSession = null;
+    beatSessionModelId = null;
+  }
+  if (chordSession) {
+    try {
+      await chordSession.release();
+    } catch {
+      // Ignore
+    }
+    chordSession = null;
+  }
 }
 
 async function ensureSessionsReady(
@@ -363,6 +431,20 @@ function concatPcmChunks(): Float32Array {
     offset += chunk.length;
   }
   return out;
+}
+
+function concatStereoChunks(): { left: Float32Array; right: Float32Array } {
+  const left = new Float32Array(stereoTotalReceived);
+  const right = new Float32Array(stereoTotalReceived);
+  let offset = 0;
+  for (let i = 0; i < stereoLeftChunks.length; i += 1) {
+    const lc = stereoLeftChunks[i];
+    const rc = stereoRightChunks[i];
+    left.set(lc, offset);
+    right.set(rc, offset);
+    offset += lc.length;
+  }
+  return { left, right };
 }
 
 async function runNoteSessionWithFallback(
@@ -683,15 +765,20 @@ async function runChordDetection(
   }
 }
 
-async function finalizeRun(): Promise<RawTranscriptionResult> {
+async function finalizeFromMonoPcm(
+  untouchedPcm: Float32Array,
+  stemMeta?: {
+    stemModelId: StemModelAssetId;
+    stemBackendUsed: InferenceBackendTier;
+    stemElapsedMs: number;
+  },
+): Promise<RawTranscriptionResult> {
   if (!activeRoute || !activeManifest) {
     throw new Error('Worker run state not initialized');
   }
 
   const route = activeRoute;
   const manifest = activeManifest;
-  const untouchedPcm = concatPcmChunks();
-  resetRunBuffers();
 
   const calibrationRate = getPitchCalibrationRate(activeTuningOffsetCents);
   const calibratedPcm =
@@ -715,7 +802,7 @@ async function finalizeRun(): Promise<RawTranscriptionResult> {
   // 2. Beats & Downbeats on untouched real-time 22,050 Hz PCM via logmel.onnx + Beat This!
   const beats = await runBeatThisWithLogMel(untouchedPcm, activeDurationSec);
 
-  postProgress(94);
+  postProgress(94, 'transcribing');
 
   // 3. Chord recognition via chord_model.onnx + Chordonomicon bigram Viterbi
   const chords = await runChordDetection(
@@ -725,10 +812,12 @@ async function finalizeRun(): Promise<RawTranscriptionResult> {
     beats.estimatedBpm,
   );
 
-  postProgress(100);
+  postProgress(100, 'transcribing');
 
   return {
-    engineId: `${route.noteModelId}+${route.beatModelId}+chord_model`,
+    engineId: stemMeta
+      ? `${stemMeta.stemModelId}+${route.noteModelId}+${route.beatModelId}+chord_model`
+      : `${route.noteModelId}+${route.beatModelId}+chord_model`,
     backendUsed: activeBackendUsed,
     durationSec: activeDurationSec,
     notes,
@@ -738,7 +827,89 @@ async function finalizeRun(): Promise<RawTranscriptionResult> {
     ...(activeTuningOffsetCents !== 0 ? { tuningOffsetCents: activeTuningOffsetCents } : {}),
     noteEngine: route.noteEngine,
     modelTier: route.modelTier,
+    ...(stemMeta
+      ? {
+          stemModelId: stemMeta.stemModelId,
+          stemBackendUsed: stemMeta.stemBackendUsed,
+          stemElapsedMs: stemMeta.stemElapsedMs,
+        }
+      : {}),
   };
+}
+
+async function finalizeRun(): Promise<RawTranscriptionResult> {
+  const untouchedPcm = concatPcmChunks();
+  resetRunBuffers();
+  return finalizeFromMonoPcm(untouchedPcm);
+}
+
+async function finalizeStereoFullMixRun(): Promise<{
+  result: RawTranscriptionResult;
+  isolatedStemWav: ArrayBuffer;
+}> {
+  if (!activeRoute || !activeManifest || !activeRoute.stemModelId) {
+    throw new Error('Full-mix stem separation route not initialized');
+  }
+
+  const route = activeRoute;
+  const manifest = activeManifest;
+  const stemModelId = activeRoute.stemModelId;
+  const { left: mixLeft, right: mixRight } = concatStereoChunks();
+  resetRunBuffers();
+
+  // Stage 1: Stereo 44.1 kHz stem separation (with all note/beat sessions released first)
+  await releaseAllTranscriptionSessions();
+  postProgress(2, 'separating');
+
+  const ort = await loadOrtModule(
+    activeRequestedTier,
+    route.modelTier,
+    manifest,
+    activeModelsBaseUrl,
+  );
+  const stemUrl = resolveRemoteAssetUrl(manifest, stemModelId, activeModelsBaseUrl);
+  let stemBytes: ArrayBuffer | null = await loadCachedTranscribeBinary(stemUrl);
+  const separator = createStemSeparator(stemModelId, ort, stemBytes, activeRequestedTier);
+
+  const sepT0 = performance.now();
+  let sepResult: { left: Float32Array; right: Float32Array; backendUsed: InferenceBackendTier };
+  try {
+    sepResult = await separator.separate(mixLeft, mixRight, (frac) => {
+      postProgress(2 + frac * 98, 'separating');
+    });
+  } finally {
+    // Strictly release stem InferenceSession & drop model bytes BEFORE instantiating note/beat sessions
+    await separator.dispose();
+    stemBytes = null;
+  }
+  const stemElapsedMs = Math.max(1, Math.round(performance.now() - sepT0));
+
+  // Encode compact 16-bit stereo WAV for Stage 3 Isolated stem audition
+  const isolatedStemWav = encodeStereoPcmToWavBytes(sepResult.left, sepResult.right, 44100);
+
+  // Downmix isolated stem to 22,050 Hz mono strictly AFTER separation
+  const isolatedMono22050 = downmixStereo44100ToMono22050(sepResult.left, sepResult.right);
+  activeTuningOffsetCents = clampTuningOffsetCents(
+    estimateTuningOffsetCents(isolatedMono22050, BEAT_THIS_SAMPLE_RATE),
+  );
+
+  // Stage 2: Instantiate note + beat + chord sessions cleanly now that stem RAM is freed
+  postProgress(2, 'transcribing');
+  activeBackendUsed = await ensureSessionsReady(
+    activeRequestedTier,
+    route,
+    manifest,
+    activeModelsBaseUrl,
+  );
+  postProgress(5, 'transcribing');
+
+  const result = await finalizeFromMonoPcm(isolatedMono22050, {
+    stemModelId,
+    stemBackendUsed: sepResult.backendUsed,
+    stemElapsedMs,
+  });
+
+  return { result, isolatedStemWav };
 }
 
 let messageChain: Promise<void> = Promise.resolve();
@@ -753,12 +924,39 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         activeTotalSamples = Math.max(0, msg.totalSamples);
         activeDurationSec =
           msg.durationSec > 0 ? msg.durationSec : activeTotalSamples / BEAT_THIS_SAMPLE_RATE;
+        activeRequestedTier = msg.backendTier;
         activeTuningOffsetCents = clampTuningOffsetCents(msg.tuningOffsetCents ?? 0);
         activeRoute = msg.route;
         activeManifest = msg.manifest;
+        activeModelsBaseUrl = msg.modelsBaseUrl;
         resetRunBuffers();
 
-        postProgress(2);
+        if (msg.hasStereoInput && msg.route.stemModelId) {
+          postProgress(0, 'separating');
+          await releaseAllTranscriptionSessions();
+          try {
+            await loadOrtModule(msg.backendTier, msg.route.modelTier, msg.manifest, msg.modelsBaseUrl);
+            activeBackendUsed = msg.backendTier;
+          } catch {
+            if (msg.backendTier === 'webgpu') {
+              await loadOrtModule('wasm', msg.route.modelTier, msg.manifest, msg.modelsBaseUrl);
+              activeRequestedTier = 'wasm';
+              activeBackendUsed = 'wasm';
+            } else {
+              throw new Error('Failed to initialize transcription runtime');
+            }
+          }
+
+          ctx.postMessage({
+            type: 'ready',
+            runId: msg.runId,
+            backendUsed: activeBackendUsed,
+            crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
+          } satisfies WorkerResponseMessage);
+          return;
+        }
+
+        postProgress(2, 'transcribing');
 
         activeBackendUsed = await ensureSessionsReady(
           msg.backendTier,
@@ -767,7 +965,7 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
           msg.modelsBaseUrl,
         );
 
-        postProgress(5);
+        postProgress(5, 'transcribing');
 
         ctx.postMessage({
           type: 'ready',
@@ -797,6 +995,35 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
             runId: msg.runId,
             result,
           } satisfies WorkerResponseMessage);
+        }
+        return;
+      }
+
+      if (msg.type === 'stereo-chunk') {
+        if (msg.runId !== activeRunId) return;
+        if (msg.left.length > 0 && msg.right.length > 0) {
+          const len = Math.min(msg.left.length, msg.right.length);
+          stereoLeftChunks.push(msg.left.length === len ? msg.left : msg.left.subarray(0, len));
+          stereoRightChunks.push(msg.right.length === len ? msg.right : msg.right.subarray(0, len));
+          stereoTotalReceived += len;
+        }
+        ctx.postMessage({
+          type: 'chunk-ack',
+          runId: msg.runId,
+          chunkIndex: msg.chunkIndex,
+        } satisfies WorkerResponseMessage);
+
+        if (msg.isFinal) {
+          const { result, isolatedStemWav } = await finalizeStereoFullMixRun();
+          ctx.postMessage(
+            {
+              type: 'result',
+              runId: msg.runId,
+              result,
+              isolatedStemWav,
+            } satisfies WorkerResponseMessage,
+            [isolatedStemWav],
+          );
         }
       }
     })

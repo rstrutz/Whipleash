@@ -25,10 +25,12 @@ import {
   decodeAudioForTrimmer,
   fetchSampleRiffFile,
 } from '../transcribe/audioDecode';
+import { detectFullMixCapability } from '../transcribe/deviceTier';
 import { loadSongAudioHandoff } from '../transcribe/songHandoff';
 import {
   TRANSCRIBE_RUNNING_MESSAGE,
   TRANSCRIBE_WORKER_FAILED_MESSAGE,
+  getStemSeparatingMessage,
   getTranscribeDownloadingMessage,
   getTranscribeOfflineMessage,
 } from '../transcribe/messages';
@@ -40,6 +42,7 @@ import {
   readAudioToTabPrefs,
   writeAudioToTabPrefs,
   type GuitarToneMode,
+  type RecordingMode,
 } from '../transcribe/prefs';
 import {
   getDefaultTuningIdForInstrument,
@@ -102,7 +105,16 @@ function AudioToTabWorkspace() {
   const [isDragOver, setIsDragOver] = useState(false);
 
   // Shared Stage 2 / Stage 3 source controls (bidirectionally synced & persisted in prefs)
-  const initialPrefs = useMemo(() => readAudioToTabPrefs(), []);
+  const fullMixCapability = useMemo(
+    () => detectFullMixCapability({ viewportWidth: isDesktop ? 1280 : 375 }),
+    [isDesktop],
+  );
+  const fullMixSupported = fullMixCapability.supported;
+
+  const initialPrefs = useMemo(
+    () => readAudioToTabPrefs(undefined, { allowFullMix: fullMixSupported }),
+    [fullMixSupported],
+  );
   const [sourceInstrument, setSourceInstrument] = useState<TranscribeInstrument>(
     initialPrefs.instrument,
   );
@@ -111,6 +123,13 @@ function AudioToTabWorkspace() {
     initialPrefs.customTuning,
   );
   const [guitarTone, setGuitarTone] = useState<GuitarToneMode>(initialPrefs.guitarTone);
+  const [recordingMode, setRecordingMode] = useState<RecordingMode>(initialPrefs.recordingMode);
+
+  useEffect(() => {
+    if (!fullMixSupported && recordingMode !== 'solo') {
+      setRecordingMode('solo');
+    }
+  }, [fullMixSupported, recordingMode]);
 
   // Stage 2 / Stage 3 transcription state (retained for instant re-tuning and note cleanup)
   const [transcribeProgress, setTranscribeProgress] = useState<TranscribeProgress | null>(null);
@@ -192,6 +211,19 @@ function AudioToTabWorkspace() {
       guitarTone: nextTone,
     });
   }, []);
+
+  const handleChangeRecordingMode = useCallback(
+    (nextMode: RecordingMode) => {
+      const safeMode: RecordingMode = fullMixSupported ? nextMode : 'solo';
+      setRecordingMode(safeMode);
+      const currentPrefs = readAudioToTabPrefs();
+      writeAudioToTabPrefs({
+        ...currentPrefs,
+        recordingMode: safeMode,
+      });
+    },
+    [fullMixSupported],
+  );
 
   const handleSyncSourceFromStage3 = useCallback(
     (next: {
@@ -288,6 +320,9 @@ function AudioToTabWorkspace() {
       const effectiveTuningId = payload.tuningId ?? sourceTuningId;
       const effectiveCustomTuning = payload.customTuning ?? sourceCustomTuning;
       const effectiveGuitarTone = payload.guitarTone ?? guitarTone;
+      const effectiveRecordingMode: RecordingMode = fullMixSupported
+        ? (payload.recordingMode ?? recordingMode)
+        : 'solo';
 
       const enrichedPayload: TranscribeSelectionPayload = {
         ...payload,
@@ -295,6 +330,7 @@ function AudioToTabWorkspace() {
         tuningId: effectiveTuningId,
         customTuning: effectiveCustomTuning,
         guitarTone: effectiveGuitarTone,
+        recordingMode: effectiveRecordingMode,
       };
 
       setTranscribeInstrumentInFlight(effectiveInstrument);
@@ -305,15 +341,21 @@ function AudioToTabWorkspace() {
         tuningId: effectiveTuningId,
         guitarTone: effectiveGuitarTone,
         modelTier: selectModelSizeTier(),
+        recordingMode: effectiveRecordingMode,
       });
       const backendTier = selectInferenceBackend();
       const cachePeek = await inspectRouteCacheState({ route, tier: backendTier });
       if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
 
       setTranscribeProgress({
-        phase: cachePeek.allCached ? 'transcribing' : 'downloading',
+        phase: cachePeek.allCached
+          ? route.recordingMode === 'full-mix'
+            ? 'separating'
+            : 'transcribing'
+          : 'downloading',
         percent: 0,
         missingBytes: cachePeek.allCached ? 0 : cachePeek.missingBytes,
+        hasUncachedStem: cachePeek.allCached ? false : cachePeek.hasUncachedStem,
       });
 
       try {
@@ -376,6 +418,7 @@ function AudioToTabWorkspace() {
               : getTranscribeOfflineMessage({
                   instrument: effectiveInstrument,
                   missingBytes: cachePeek.missingBytes,
+                  hasUncachedStem: cachePeek.hasUncachedStem,
                 });
           setTranscribeNotice({
             kind: 'offline',
@@ -391,10 +434,12 @@ function AudioToTabWorkspace() {
     },
     [
       cancelActiveTranscription,
+      fullMixSupported,
       sourceInstrument,
       sourceTuningId,
       sourceCustomTuning,
       guitarTone,
+      recordingMode,
     ],
   );
 
@@ -758,11 +803,14 @@ function AudioToTabWorkspace() {
                   }
                   instrument={sourceInstrument}
                   guitarTone={guitarTone}
+                  recordingMode={recordingMode}
+                  fullMixSupported={fullMixSupported}
                   isTranscribing={Boolean(transcribeProgress)}
                   hideSourceStrip={Boolean(stage3Session)}
                   enableSpaceShortcut={!stage3Session || trimmerExpanded}
                   onChangeInstrument={handleChangeStage2Instrument}
                   onChangeGuitarTone={handleChangeGuitarTone}
+                  onChangeRecordingMode={handleChangeRecordingMode}
                   onClose={stage3Session ? () => setTrimmerExpanded(false) : undefined}
                   onRequestChangeAudio={handleRequestChangeAudioGuarded}
                   onDropNewFile={handleDropNewFileGuarded}
@@ -789,8 +837,11 @@ function AudioToTabWorkspace() {
                             ? getTranscribeDownloadingMessage({
                                 instrument: transcribeInstrumentInFlight,
                                 missingBytes: transcribeProgress.missingBytes,
+                                hasUncachedStem: transcribeProgress.hasUncachedStem,
                               })
-                            : TRANSCRIBE_RUNNING_MESSAGE}
+                            : transcribeProgress.phase === 'separating'
+                              ? getStemSeparatingMessage(transcribeInstrumentInFlight)
+                              : TRANSCRIBE_RUNNING_MESSAGE}
                         </span>
                         <span
                           data-testid="transcribe-progress-percent"
@@ -856,6 +907,8 @@ function AudioToTabWorkspace() {
                   raw={stage3Session.result.raw}
                   initialSettings={stage3Session.result.settings}
                   guitarTone={guitarTone}
+                  recordingMode={recordingMode}
+                  isolatedStem={stage3Session.result.isolatedStem ?? null}
                   syncedInstrument={sourceInstrument}
                   transcribedSelection={stage3Session.selection}
                   trimmerExpanded={trimmerExpanded}

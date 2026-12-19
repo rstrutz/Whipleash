@@ -10,6 +10,7 @@ export const AUDIO_TO_TAB_PREFS_KEY = 'whipleash:audioToTabPrefs';
 
 export type TimingGrid = '1/8' | '1/16' | 'triplets';
 export type GuitarToneMode = 'clean' | 'distorted';
+export type RecordingMode = 'solo' | 'full-mix';
 
 export interface AudioToTabPrefs {
   instrument: TranscribeInstrument;
@@ -20,6 +21,8 @@ export interface AudioToTabPrefs {
   letNotesRing: boolean;
   /** Default `'clean'` = clean/acoustic guitar routing; `'distorted'` routes to distorted guitar model. */
   guitarTone: GuitarToneMode;
+  /** Default `'solo'` = direct solo recording; `'full-mix'` runs desktop stereo stem separation first. */
+  recordingMode: RecordingMode;
   /** Default `true` = show detected chord names above bars in Tab and Text views. */
   showChords: boolean;
 }
@@ -30,18 +33,29 @@ export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.free
   timingGrid: '1/16',
   letNotesRing: false,
   guitarTone: 'clean',
+  recordingMode: 'solo',
   showChords: true,
 });
 
 const VALID_INSTRUMENTS = new Set<TranscribeInstrument>(['guitar-6', 'bass-4']);
 const VALID_TIMING_GRIDS = new Set<TimingGrid>(['1/8', '1/16', 'triplets']);
 const VALID_GUITAR_TONES = new Set<GuitarToneMode>(['clean', 'distorted']);
+const VALID_RECORDING_MODES = new Set<RecordingMode>(['solo', 'full-mix']);
+
+export interface SanitizeAudioToTabPrefsOptions {
+  /** When `false` (e.g. mobile / iOS WebKit / non-isolated), forces `recordingMode` safely to `'solo'`. */
+  allowFullMix?: boolean;
+}
 
 /**
  * Defensively validates any parsed JSON value into a strict, bounded `AudioToTabPrefs` shape.
  * Strips unknown keys and falls back cleanly on corrupted, partial, or mismatched values.
  */
-export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
+export function sanitizeAudioToTabPrefs(
+  raw: unknown,
+  options?: SanitizeAudioToTabPrefsOptions,
+): AudioToTabPrefs {
+  const allowFullMix = options?.allowFullMix !== false;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ...DEFAULT_AUDIO_TO_TAB_PREFS };
   }
@@ -68,6 +82,13 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
       ? (record.guitarTone as GuitarToneMode)
       : DEFAULT_AUDIO_TO_TAB_PREFS.guitarTone;
 
+  const parsedRecordingMode: RecordingMode =
+    typeof record.recordingMode === 'string' &&
+    VALID_RECORDING_MODES.has(record.recordingMode as RecordingMode)
+      ? (record.recordingMode as RecordingMode)
+      : DEFAULT_AUDIO_TO_TAB_PREFS.recordingMode;
+  const recordingMode: RecordingMode = allowFullMix ? parsedRecordingMode : 'solo';
+
   const showChords = typeof record.showChords === 'boolean' ? record.showChords : true;
 
   const rawTuningId = typeof record.tuningId === 'string' ? record.tuningId.trim() : '';
@@ -85,6 +106,7 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
         timingGrid,
         letNotesRing,
         guitarTone,
+        recordingMode,
         showChords,
       };
     }
@@ -94,6 +116,7 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
       timingGrid,
       letNotesRing,
       guitarTone,
+      recordingMode,
       showChords,
     };
   }
@@ -106,6 +129,7 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
       timingGrid,
       letNotesRing,
       guitarTone,
+      recordingMode,
       showChords,
     };
   }
@@ -116,11 +140,15 @@ export function sanitizeAudioToTabPrefs(raw: unknown): AudioToTabPrefs {
     timingGrid,
     letNotesRing,
     guitarTone,
+    recordingMode,
     showChords,
   };
 }
 
-export function readAudioToTabPrefs(storage?: Storage | null): AudioToTabPrefs {
+export function readAudioToTabPrefs(
+  storage?: Storage | null,
+  options?: SanitizeAudioToTabPrefsOptions,
+): AudioToTabPrefs {
   const target =
     storage !== undefined
       ? storage
@@ -138,7 +166,7 @@ export function readAudioToTabPrefs(storage?: Storage | null): AudioToTabPrefs {
       return { ...DEFAULT_AUDIO_TO_TAB_PREFS };
     }
     const parsed: unknown = JSON.parse(raw);
-    return sanitizeAudioToTabPrefs(parsed);
+    return sanitizeAudioToTabPrefs(parsed, options);
   } catch {
     return { ...DEFAULT_AUDIO_TO_TAB_PREFS };
   }

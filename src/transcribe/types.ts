@@ -1,4 +1,4 @@
-import type { GuitarToneMode } from './prefs';
+import type { GuitarToneMode, RecordingMode } from './prefs';
 import type { TranscribeInstrument, TuningSelectionId } from './tunings';
 
 export interface SongHandoffContext {
@@ -20,6 +20,13 @@ export interface LoadedAudioSource {
   songContext?: SongHandoffContext;
 }
 
+export interface IsolatedStemAudio {
+  wavBlob: Blob;
+  sampleRate: 44100;
+  durationSec: number;
+  targetStem: 'guitar' | 'bass';
+}
+
 export interface TranscribeSelectionPayload {
   file: File;
   fileName: string;
@@ -31,4 +38,5 @@ export interface TranscribeSelectionPayload {
   tuningId?: TuningSelectionId;
   customTuning?: string[];
   guitarTone?: GuitarToneMode;
+  recordingMode?: RecordingMode;
 }

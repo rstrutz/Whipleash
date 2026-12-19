@@ -3,6 +3,7 @@ import { detectDeviceTier, type DeviceTierEnvironment } from '../deviceTier';
 import type {
   InferenceBackendTier,
   ModelSizeTier,
+  StemModelAssetId,
   TranscribeModelManifest,
   TranscriptionRoute,
 } from '../modelCache';
@@ -45,9 +46,14 @@ export interface RawTranscriptionResult {
   tuningOffsetCents?: number;
   noteEngine?: 'guitab' | 'okarina';
   modelTier?: ModelSizeTier;
+  stemModelId?: StemModelAssetId;
+  stemBackendUsed?: InferenceBackendTier;
+  stemElapsedMs?: number;
+  /** Transient 16-bit stereo WAV buffer transferred from worker; stripped before storing `raw`. */
+  isolatedStemWavBuffer?: ArrayBuffer;
 }
 
-export type TranscribeProgressPhase = 'downloading' | 'transcribing';
+export type TranscribeProgressPhase = 'downloading' | 'separating' | 'transcribing';
 
 export interface TranscribeProgress {
   phase: TranscribeProgressPhase;
@@ -55,10 +61,16 @@ export interface TranscribeProgress {
   loadedBytes?: number;
   totalBytes?: number;
   missingBytes?: number;
+  hasUncachedStem?: boolean;
 }
 
 export interface TranscriptionEngineInput {
   pcm22050Mono: Float32Array;
+  /** 44.1 kHz stereo slice supplied strictly for Desktop `Full mix` stem separation. */
+  stereo44100?: {
+    left: Float32Array;
+    right: Float32Array;
+  };
   sampleRate: 22050;
   durationSec: number;
   route: TranscriptionRoute;

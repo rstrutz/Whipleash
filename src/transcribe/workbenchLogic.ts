@@ -6,7 +6,7 @@ import {
   type MusicalTranscribeSettings,
   type TempoMultiplier,
 } from './draftDocument';
-import type { AudioToTabPrefs, GuitarToneMode, TimingGrid } from './prefs';
+import type { AudioToTabPrefs, GuitarToneMode, RecordingMode, TimingGrid } from './prefs';
 import {
   clampBpm,
   DEFAULT_FALLBACK_BPM,
@@ -114,6 +114,7 @@ export function extractPrefsFromSettings(
     'instrument' | 'tuningId' | 'customTuning' | 'timingGrid' | 'letNotesRing' | 'showChords'
   >,
   guitarTone: GuitarToneMode = 'clean',
+  recordingMode: RecordingMode = 'solo',
 ): AudioToTabPrefs {
   const letNotesRing = settings.letNotesRing === true;
   const showChords = settings.showChords !== false;
@@ -127,6 +128,7 @@ export function extractPrefsFromSettings(
         timingGrid: settings.timingGrid,
         letNotesRing,
         guitarTone,
+        recordingMode,
         showChords,
       };
     }
@@ -141,6 +143,7 @@ export function extractPrefsFromSettings(
     timingGrid: settings.timingGrid,
     letNotesRing,
     guitarTone,
+    recordingMode,
     showChords,
   };
 }

@@ -10,6 +10,7 @@ import {
   formatTransportClock,
   getAuditionMixLevels,
   isValidAuditionSpeed,
+  resolveAuditionAudioWindow,
 } from './auditionSync';
 
 function makeRawSample(anchorOffsetSec = 0): RawTranscriptionResult {
@@ -106,5 +107,22 @@ describe('auditionSync Tab | Original | Both timeline & speed math', () => {
     expect(getAuditionMixLevels('tab')).toEqual({ tabVolume: 1, originalVolume: 0 });
     expect(getAuditionMixLevels('original')).toEqual({ tabVolume: 0, originalVolume: 1 });
     expect(getAuditionMixLevels('both')).toEqual({ tabVolume: 0.85, originalVolume: 0.72 });
+  });
+
+  it('aligns Isolated stem to 0-based slice duration and Original mix to [startSec, endSec]', () => {
+    const selection = { startSec: 15.5, endSec: 30.5 };
+    expect(resolveAuditionAudioWindow(selection, 'isolated-stem', true)).toEqual({
+      startSec: 0,
+      endSec: 15,
+    });
+    expect(resolveAuditionAudioWindow(selection, 'original-mix', true)).toEqual({
+      startSec: 15.5,
+      endSec: 30.5,
+    });
+    // Falls back cleanly to original mix bounds when no isolated stem is present
+    expect(resolveAuditionAudioWindow(selection, 'isolated-stem', false)).toEqual({
+      startSec: 15.5,
+      endSec: 30.5,
+    });
   });
 });

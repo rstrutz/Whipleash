@@ -145,9 +145,9 @@ describe('workbenchLogic instant non-re-inference re-tuning', () => {
     settings = stepCustomTuningString(settings, 0, -2);
     expect(settings.customTuning?.[0]).toBe('C2');
 
-    // Persist to whipleash:audioToTabPrefs (including letNotesRing, guitarTone, showChords)
+    // Persist to whipleash:audioToTabPrefs (including letNotesRing, guitarTone, recordingMode, showChords)
     settings = applyLetNotesRingToggle(settings, true);
-    writeAudioToTabPrefs(extractPrefsFromSettings(settings, 'distorted'), storage);
+    writeAudioToTabPrefs(extractPrefsFromSettings(settings, 'distorted', 'full-mix'), storage);
     const saved = readAudioToTabPrefs(storage);
     expect(saved).toEqual({
       instrument: 'guitar-6',
@@ -156,6 +156,7 @@ describe('workbenchLogic instant non-re-inference re-tuning', () => {
       timingGrid: '1/8',
       letNotesRing: true,
       guitarTone: 'distorted',
+      recordingMode: 'full-mix',
       showChords: true,
     });
 

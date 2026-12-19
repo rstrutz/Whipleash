@@ -6,7 +6,11 @@ import type { TranscribeInstrument } from './tunings';
 export interface TranscribeCopyParams {
   instrument?: TranscribeInstrument;
   missingBytes?: number;
+  hasUncachedStem?: boolean;
 }
+
+export const FULL_MIX_DESKTOP_ONLY_NOTE =
+  'Full-mix separation works on desktop browsers. Use a solo recording here or open on desktop.';
 
 export function formatRoundedDownloadMb(bytes: number): number {
   if (!Number.isFinite(bytes) || bytes <= 0) return 1;
@@ -14,7 +18,11 @@ export function formatRoundedDownloadMb(bytes: number): number {
 }
 
 export function getTranscribeDownloadingMessage(params?: TranscribeCopyParams): string {
-  const modelWord = params?.instrument === 'bass-4' ? 'bass model' : 'guitar model';
+  const modelWord = params?.hasUncachedStem
+    ? 'track separator'
+    : params?.instrument === 'bass-4'
+      ? 'bass model'
+      : 'guitar model';
   if (typeof params?.missingBytes === 'number' && params.missingBytes > 0) {
     const mb = formatRoundedDownloadMb(params.missingBytes);
     return `Downloading ${modelWord} (about ${mb} MB, one time only)...`;
@@ -22,7 +30,18 @@ export function getTranscribeDownloadingMessage(params?: TranscribeCopyParams): 
   return `Downloading ${modelWord} (one time only)...`;
 }
 
+export function getStemSeparatingMessage(instrument?: TranscribeInstrument): string {
+  return instrument === 'bass-4' ? 'Isolating bass track...' : 'Isolating guitar track...';
+}
+
 export function getTranscribeOfflineMessage(params?: TranscribeCopyParams): string {
+  if (params?.hasUncachedStem) {
+    if (typeof params.missingBytes === 'number' && params.missingBytes > 0) {
+      const mb = formatRoundedDownloadMb(params.missingBytes);
+      return `Audio to Tab needs a one-time track separator download (about ${mb} MB) before full-mix mode can work offline. Connect once to enable it on this device.`;
+    }
+    return 'Audio to Tab needs a one-time track separator download before full-mix mode can work offline. Connect once to enable it on this device.';
+  }
   const modelWord = params?.instrument === 'bass-4' ? 'bass' : 'guitar';
   if (typeof params?.missingBytes === 'number' && params.missingBytes > 0) {
     const mb = formatRoundedDownloadMb(params.missingBytes);

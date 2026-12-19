@@ -16,6 +16,8 @@ import type { WorkerRequestMessage, WorkerResponseMessage } from './transcribe.w
 
 /** 20 seconds of 22,050 Hz mono Float32 PCM (~1.76 MB per chunk) transferred zero-copy. */
 export const WORKER_PCM_CHUNK_SAMPLES = 22050 * 20;
+/** 15 seconds of 44,100 Hz stereo Float32 PCM (~5.29 MB per chunk) transferred zero-copy. */
+export const WORKER_STEREO_CHUNK_SAMPLES = 44100 * 15;
 
 export interface WorkerFactory {
   create(): Worker;
@@ -97,11 +99,16 @@ export class EngineV2WorkerEngine implements TranscriptionEngine {
     const runId = ++this.runCounter;
     const worker = this.ensureWorker();
 
+    const isStereo = Boolean(input.stereo44100 && input.route.stemModelId);
+
     return new Promise<RawTranscriptionResult>((resolve, reject) => {
       let settled = false;
       let nextChunkIndex = 0;
-      const totalSamples = input.pcm22050Mono.length;
-      const totalChunks = Math.max(1, Math.ceil(totalSamples / WORKER_PCM_CHUNK_SAMPLES));
+      const totalSamples = isStereo
+        ? Math.min(input.stereo44100!.left.length, input.stereo44100!.right.length)
+        : input.pcm22050Mono.length;
+      const chunkSpan = isStereo ? WORKER_STEREO_CHUNK_SAMPLES : WORKER_PCM_CHUNK_SAMPLES;
+      const totalChunks = Math.max(1, Math.ceil(totalSamples / chunkSpan));
 
       const cleanup = () => {
         worker.onmessage = null;
@@ -136,11 +143,26 @@ export class EngineV2WorkerEngine implements TranscriptionEngine {
 
         const chunkIdx = nextChunkIndex;
         nextChunkIndex += 1;
-        const start = chunkIdx * WORKER_PCM_CHUNK_SAMPLES;
-        const end = Math.min(totalSamples, start + WORKER_PCM_CHUNK_SAMPLES);
-        const slice = input.pcm22050Mono.slice(start, end);
+        const start = chunkIdx * chunkSpan;
+        const end = Math.min(totalSamples, start + chunkSpan);
         const isFinal = chunkIdx === totalChunks - 1;
 
+        if (isStereo && input.stereo44100) {
+          const leftSlice = input.stereo44100.left.slice(start, end);
+          const rightSlice = input.stereo44100.right.slice(start, end);
+          const msg: WorkerRequestMessage = {
+            type: 'stereo-chunk',
+            runId,
+            chunkIndex: chunkIdx,
+            left: leftSlice,
+            right: rightSlice,
+            isFinal,
+          };
+          worker.postMessage(msg, [leftSlice.buffer, rightSlice.buffer]);
+          return;
+        }
+
+        const slice = input.pcm22050Mono.slice(start, end);
         const msg: WorkerRequestMessage = {
           type: 'pcm-chunk',
           runId,
@@ -181,14 +203,17 @@ export class EngineV2WorkerEngine implements TranscriptionEngine {
         }
 
         if (msg.type === 'progress') {
-          onProgress?.({ phase: 'transcribing', percent: msg.percent });
+          onProgress?.({ phase: msg.phase ?? 'transcribing', percent: msg.percent });
           return;
         }
 
         if (msg.type === 'result') {
           settled = true;
           cleanup();
-          resolve(msg.result);
+          const finalResult: RawTranscriptionResult = msg.isolatedStemWav
+            ? { ...msg.result, isolatedStemWavBuffer: msg.isolatedStemWav }
+            : msg.result;
+          resolve(finalResult);
           return;
         }
 
@@ -197,7 +222,7 @@ export class EngineV2WorkerEngine implements TranscriptionEngine {
         }
       };
 
-      onProgress?.({ phase: 'transcribing', percent: 0 });
+      onProgress?.({ phase: isStereo ? 'separating' : 'transcribing', percent: 0 });
       const initMsg: WorkerRequestMessage = {
         type: 'init',
         runId,
@@ -208,6 +233,7 @@ export class EngineV2WorkerEngine implements TranscriptionEngine {
         route: input.route,
         modelsBaseUrl: input.modelsBaseUrl ?? getTranscribeModelsBaseUrl(),
         manifest: input.manifest ?? { version: 2, ortVersion: '1.31.1', files: {} },
+        ...(isStereo ? { hasStereoInput: true } : {}),
       };
       worker.postMessage(initMsg);
     });

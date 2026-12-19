@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { detectFullMixCapability } from '../deviceTier';
 import { TRANSCRIBE_WORKER_FAILED_MESSAGE } from '../messages';
 import {
   TRANSCRIBE_CACHE_NAME,
@@ -213,6 +214,93 @@ describe('Engine V2 hardware tiering & model routing matrix', () => {
     expect(bassRoute.noteEngine).toBe('okarina');
     expect(bassRoute.noteModelId).toBe('okarina_l');
     expect(bassRoute.okarinaPart).toBe('bass');
+    expect(bassRoute.recordingMode).toBe('solo');
+    expect(bassRoute.stemModelId).toBeUndefined();
+
+    // Desktop Full-Mix routes Guitar -> htdemucs_6s and Bass -> scnet_base; Mobile coerces to solo
+    const fullMixGuitar = resolveTranscriptionRoute({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+    });
+    expect(fullMixGuitar.recordingMode).toBe('full-mix');
+    expect(fullMixGuitar.stemModelId).toBe('stem_htdemucs_6s');
+    expect(fullMixGuitar.stemTarget).toBe('guitar');
+    expect(getRequiredModelAssetIds(fullMixGuitar, 'webgpu')).toContain('stem_htdemucs_6s');
+    expect(getRequiredModelAssetIds(fullMixGuitar, 'webgpu')).not.toContain('ort_wasm_bin');
+
+    const fullMixBass = resolveTranscriptionRoute({
+      instrument: 'bass-4',
+      tuningId: 'bass-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+    });
+    expect(fullMixBass.recordingMode).toBe('full-mix');
+    expect(fullMixBass.stemModelId).toBe('stem_scnet_base');
+    expect(fullMixBass.stemTarget).toBe('bass');
+    expect(getRequiredModelAssetIds(fullMixBass, 'wasm')).toContain('stem_scnet_base');
+
+    const mobileFullMixCoerced = resolveTranscriptionRoute({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'mobile',
+      recordingMode: 'full-mix',
+    });
+    expect(mobileFullMixCoerced.recordingMode).toBe('solo');
+    expect(mobileFullMixCoerced.stemModelId).toBeUndefined();
+  });
+
+  it('gates Full mix strictly to capable isolated desktops (blocking mobile, iOS WebKit, non-isolated, and < 4 GB RAM)', () => {
+    const desktopChrome = {
+      userAgent:
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      viewportWidth: 1440,
+      maxTouchPoints: 0,
+      coarsePointer: false,
+      crossOriginIsolated: true,
+      hasSharedArrayBuffer: true,
+      deviceMemoryGb: 8,
+    };
+    expect(detectFullMixCapability(desktopChrome)).toEqual({
+      supported: true,
+      reason: 'supported',
+    });
+
+    // macOS Desktop Safari with COOP/COEP isolation stays enabled
+    expect(
+      detectFullMixCapability({
+        ...desktopChrome,
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+        deviceMemoryGb: null,
+      }),
+    ).toEqual({ supported: true, reason: 'supported' });
+
+    // iOS WebKit / iPhone / iPad
+    expect(
+      detectFullMixCapability({
+        ...desktopChrome,
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+        viewportWidth: 390,
+        maxTouchPoints: 5,
+        coarsePointer: true,
+      }),
+    ).toEqual({ supported: false, reason: 'mobile-or-webkit' });
+
+    // Non-isolated browser
+    expect(
+      detectFullMixCapability({ ...desktopChrome, crossOriginIsolated: false }),
+    ).toEqual({ supported: false, reason: 'not-isolated' });
+
+    // Low-RAM desktop (< 4 GB)
+    expect(
+      detectFullMixCapability({ ...desktopChrome, deviceMemoryGb: 2 }),
+    ).toEqual({ supported: false, reason: 'low-memory' });
   });
 });
 
@@ -375,6 +463,87 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
     await evictStaleTranscribeCaches(storage, baseUrl);
     expect(buckets.has(TRANSCRIBE_CACHE_NAME)).toBe(false);
   });
+
+  it('refreshes a cached 12-asset manifest automatically when Full mix requires a newly added stem checkpoint', async () => {
+    const { storage } = createFakeCacheStorage();
+    const { manifest: oldManifest, payloads } = await buildTestManifestAndPayloads();
+
+    // Seed old cached manifest lacking stem_scnet_base
+    const cache = await storage.open(TRANSCRIBE_CACHE_NAME);
+    await cache.put(
+      getTranscribeManifestUrl(baseUrl),
+      new Response(JSON.stringify(oldManifest), { status: 200 }),
+    );
+
+    const stemBytes = new Uint8Array([10, 20, 30, 40, 50, 60, 70, 80]);
+    const stemSha = await computeBufferSha256Hex(stemBytes);
+    const extraIds: ModelAssetId[] = ['okarina_l', 'cqt156', 'beat_this_final0'];
+    const upgradedFiles: TranscribeModelManifest['files'] = {
+      ...oldManifest.files,
+      stem_scnet_base: {
+        path: 'models/v2/scnet_base_fp16.onnx',
+        sizeBytes: stemBytes.byteLength,
+        sha256: stemSha,
+        license: 'MIT',
+      },
+    };
+    payloads.set(`${baseUrl}/models/v2/scnet_base_fp16.onnx`, stemBytes);
+    for (const id of extraIds) {
+      const b = new Uint8Array([1, 2, 3, id.length]);
+      upgradedFiles[id] = {
+        path: `models/v2/${id}.onnx`,
+        sizeBytes: b.byteLength,
+        sha256: await computeBufferSha256Hex(b),
+        license: 'MIT',
+      };
+      payloads.set(`${baseUrl}/models/v2/${id}.onnx`, b);
+    }
+    const upgradedManifest: TranscribeModelManifest = {
+      version: 2,
+      ortVersion: '1.31.1',
+      files: upgradedFiles,
+    };
+
+    const fullMixBassRoute = resolveTranscriptionRoute({
+      instrument: 'bass-4',
+      tuningId: 'bass-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+    });
+
+    const peekBefore = await inspectRouteCacheState({
+      route: fullMixBassRoute,
+      tier: 'wasm',
+      baseUrl,
+      cacheStorage: storage,
+    });
+    expect(peekBefore.allCached).toBe(false);
+    expect(peekBefore.hasUncachedStem).toBe(true);
+
+    let manifestFetches = 0;
+    const res = await ensureTranscribeAssetsCached({
+      route: fullMixBassRoute,
+      tier: 'wasm',
+      baseUrl,
+      cacheStorage: storage,
+      estimateStorage: async () => ({ quota: 2_000_000_000, usage: 0 }),
+      fetchImpl: async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url === getTranscribeManifestUrl(baseUrl)) {
+          manifestFetches += 1;
+          return new Response(JSON.stringify(upgradedManifest), { status: 200 });
+        }
+        const remote = payloads.get(url);
+        if (remote) return new Response(remote.buffer as ArrayBuffer, { status: 200 });
+        return new Response('export default {};', { status: 200 });
+      },
+    });
+
+    expect(manifestFetches).toBe(1);
+    expect(res.downloaded).toBe(true);
+    expect(res.manifest.files.stem_scnet_base?.sha256).toBe(stemSha);
+  });
 });
 
 describe('EngineV2WorkerEngine chunking, AbortSignal, and crash recovery', () => {
@@ -515,5 +684,89 @@ describe('EngineV2WorkerEngine chunking, AbortSignal, and crash recovery', () =>
     const recovered = await engine.transcribe(input, { backendTier: 'wasm' });
     expect(workers).toHaveLength(3);
     expect(recovered.durationSec).toBe(1);
+  });
+
+  it('streams stereo 44.1 kHz chunks in Full mix mode, emits separating -> transcribing phases, and returns isolated WAV buffer', async () => {
+    const workers: MockWorker[] = [];
+    const wavBytes = new Uint8Array(64).fill(7).buffer;
+    const fullMixRoute = resolveTranscriptionRoute({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+    });
+
+    const factory: WorkerFactory = {
+      create() {
+        const w = new MockWorker((msg, selfWorker) => {
+          queueMicrotask(() => {
+            if (msg.type === 'init') {
+              expect(msg.hasStereoInput).toBe(true);
+              selfWorker.emit({ type: 'ready', runId: msg.runId, backendUsed: 'wasm' });
+            } else if (msg.type === 'stereo-chunk') {
+              selfWorker.emit({
+                type: 'progress',
+                runId: msg.runId,
+                phase: 'separating',
+                percent: 50,
+              });
+              selfWorker.emit({ type: 'chunk-ack', runId: msg.runId, chunkIndex: msg.chunkIndex });
+              if (msg.isFinal) {
+                selfWorker.emit({
+                  type: 'progress',
+                  runId: msg.runId,
+                  phase: 'transcribing',
+                  percent: 100,
+                });
+                selfWorker.emit({
+                  type: 'result',
+                  runId: msg.runId,
+                  isolatedStemWav: wavBytes,
+                  result: {
+                    engineId: 'stem_htdemucs_6s+guitab_e25+beat_this_final0+chord_model',
+                    backendUsed: 'wasm',
+                    durationSec: 2,
+                    notes: [],
+                    beats: { beatsSec: [], downbeatsSec: [], estimatedBpm: 120, confidence: 0.9 },
+                    elapsedMs: 42,
+                    stemModelId: 'stem_htdemucs_6s',
+                    stemBackendUsed: 'wasm',
+                    stemElapsedMs: 25,
+                  },
+                });
+              }
+            }
+          });
+        });
+        workers.push(w);
+        return w as unknown as Worker;
+      },
+    };
+
+    const engine = new EngineV2WorkerEngine(factory);
+    const phases: string[] = [];
+    const res = await engine.transcribe(
+      {
+        pcm22050Mono: new Float32Array(0),
+        stereo44100: {
+          left: new Float32Array(44100),
+          right: new Float32Array(44100),
+        },
+        sampleRate: 22050,
+        durationSec: 1,
+        route: fullMixRoute,
+      },
+      {
+        backendTier: 'wasm',
+        onProgress: (p) => phases.push(p.phase),
+      },
+    );
+
+    expect(phases).toContain('separating');
+    expect(phases).toContain('transcribing');
+    expect(res.stemModelId).toBe('stem_htdemucs_6s');
+    expect(res.isolatedStemWavBuffer?.byteLength).toBe(64);
+    expect(workers[0].received.some((m) => m.type === 'stereo-chunk')).toBe(true);
   });
 });

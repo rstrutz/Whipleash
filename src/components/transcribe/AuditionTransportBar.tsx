@@ -2,6 +2,7 @@ import { Loader2, Play, Square } from 'lucide-react';
 import {
   AUDITION_SPEEDS,
   formatAuditionReadout,
+  type AuditionAudioSource,
   type AuditionMode,
   type AuditionSpeed,
 } from '../../transcribe/auditionSync';
@@ -12,6 +13,11 @@ const AUDITION_MODES: ReadonlyArray<{ id: AuditionMode; label: string }> = [
   { id: 'both', label: 'Both' },
 ];
 
+const AUDITION_AUDIO_SOURCES: ReadonlyArray<{ id: AuditionAudioSource; label: string }> = [
+  { id: 'isolated-stem', label: 'Isolated stem' },
+  { id: 'original-mix', label: 'Original mix' },
+];
+
 interface AuditionTransportBarProps {
   mode: AuditionMode;
   speed: AuditionSpeed;
@@ -20,10 +26,13 @@ interface AuditionTransportBarProps {
   currentBar: number;
   currentTimeSec: number;
   canPlayTab: boolean;
+  hasIsolatedStem?: boolean;
+  audioSource?: AuditionAudioSource;
   statusNotice?: string | null;
   onTogglePlay: () => void;
   onChangeMode: (mode: AuditionMode) => void;
   onChangeSpeed: (speed: AuditionSpeed) => void;
+  onChangeAudioSource?: (source: AuditionAudioSource) => void;
   onOpenCleanUp?: () => void;
   cleanUpEditCount?: number;
 }
@@ -44,10 +53,13 @@ export function AuditionTransportBar({
   currentBar,
   currentTimeSec,
   canPlayTab,
+  hasIsolatedStem = false,
+  audioSource = 'isolated-stem',
   statusNotice,
   onTogglePlay,
   onChangeMode,
   onChangeSpeed,
+  onChangeAudioSource,
   onOpenCleanUp,
   cleanUpEditCount = 0,
 }: AuditionTransportBarProps) {
@@ -188,6 +200,40 @@ export function AuditionTransportBar({
           {cleanUpButton}
         </div>
       </div>
+
+      {/* Quiet Hairline Isolated Stem vs Original Mix Switch (Full-Mix Sessions Only) */}
+      {hasIsolatedStem && onChangeAudioSource && (
+        <div
+          data-testid="audition-source-strip"
+          className="flex items-center justify-between gap-3 border-t border-border-subtle px-2.5 py-1.5 md:px-3.5"
+        >
+          <span className="shrink-0 text-xs font-medium text-ink-secondary">Original audio</span>
+          <div
+            role="radiogroup"
+            aria-label="Original audio source"
+            className="inline-flex shrink-0 items-center rounded-lg border border-border-subtle bg-canvas p-0.5"
+          >
+            {AUDITION_AUDIO_SOURCES.map((opt) => {
+              const active = audioSource === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-testid={`audition-source-${opt.id}`}
+                  onClick={() => onChangeAudioSource(opt.id)}
+                  className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[26px] md:min-w-0 ${
+                    active ? ACTIVE_SEGMENT : IDLE_SEGMENT
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Calm Offline / Audio Status Line (zero amber banners) */}
       {statusNotice && (

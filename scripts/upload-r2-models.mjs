@@ -13,7 +13,7 @@ const ORT_PKG_PATH = path.join(ROOT_DIR, 'node_modules', 'onnxruntime-web', 'pac
 
 const MANIFEST_VERSION = 2;
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
-const MANIFEST_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=86400';
+const MANIFEST_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=3600';
 
 const ortVersion = JSON.parse(fs.readFileSync(ORT_PKG_PATH, 'utf8')).version;
 
@@ -143,6 +143,35 @@ const UPSTREAM_MODELS = [
     check: {
       inputs: { audio: [22050] },
       outputs: { spect: [48, 128] },
+    },
+  },
+  {
+    id: 'stem_htdemucs_6s',
+    r2Key: 'models/v2/htdemucs_6s_fp16weights.onnx',
+    localName: 'htdemucs_6s_fp16weights.onnx',
+    url: 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s_fp16weights.onnx',
+    license: 'MIT',
+    source: 'StemSplitio/htdemucs-6s-onnx',
+    contentType: 'application/octet-stream',
+    check: {
+      inputs: { mix: [1, 2, 343980] },
+      outputs: { stems: [1, 6, 2, 343980] },
+      isHtdemucs6s: true,
+      graphOptimizationLevel: 'disabled',
+    },
+  },
+  {
+    id: 'stem_scnet_base',
+    r2Key: 'models/v2/scnet_base_fp16.onnx',
+    localName: 'scnet_base_fp16.onnx',
+    url: 'https://huggingface.co/elicwhite/scnet-browser-onnx/resolve/main/scnet_base_fp16.onnx',
+    license: 'MIT',
+    source: 'elicwhite/scnet-browser-onnx (ZFTurbo/SCNet)',
+    contentType: 'application/octet-stream',
+    check: {
+      inputs: { spectrogram: [1, 4, 2049, 476] },
+      outputs: { separated: [1, 4, 4, 2049, 476] },
+      isScnet: true,
     },
   },
 ];
@@ -338,6 +367,127 @@ function sameDims(got, want) {
   return true;
 }
 
+function radix2FftInPlace(re, im) {
+  const n = re.length;
+  let j = 0;
+  for (let i = 0; i < n - 1; i += 1) {
+    if (i < j) {
+      let tmp = re[i];
+      re[i] = re[j];
+      re[j] = tmp;
+      tmp = im[i];
+      im[i] = im[j];
+      im[j] = tmp;
+    }
+    let m = n >> 1;
+    while (m >= 1 && j >= m) {
+      j -= m;
+      m >>= 1;
+    }
+    j += m;
+  }
+  for (let size = 2; size <= n; size <<= 1) {
+    const half = size >> 1;
+    const step = (-2 * Math.PI) / size;
+    for (let i = 0; i < n; i += size) {
+      for (let k = 0; k < half; k += 1) {
+        const angle = step * k;
+        const wr = Math.cos(angle);
+        const wi = Math.sin(angle);
+        const i1 = i + k;
+        const i2 = i1 + half;
+        const tr = wr * re[i2] - wi * im[i2];
+        const ti = wr * im[i2] + wi * re[i2];
+        re[i2] = re[i1] - tr;
+        im[i2] = im[i1] - ti;
+        re[i1] += tr;
+        im[i1] += ti;
+      }
+    }
+  }
+}
+
+function reflectIdx(i, len) {
+  if (len <= 1) return 0;
+  const period = 2 * (len - 1);
+  const m = ((i % period) + period) % period;
+  return m >= len ? period - m : m;
+}
+
+/** Exact upstream scnet.py centered rectangular normalized STFT on a 485100-sample channel. */
+function scnetCenteredStft(channel485100) {
+  const nFft = 4096;
+  const hop = 1024;
+  const paddedLen = 486400; // 485100 + 1300 trailing zeros -> 476 even frames
+  const centerPad = nFft / 2;
+  const totalLen = paddedLen + 2 * centerPad;
+  const nFreqs = nFft / 2 + 1;
+  const nFrames = 476;
+  const scale = 1 / Math.sqrt(nFft);
+
+  const padded = new Float32Array(paddedLen);
+  padded.set(channel485100);
+  const centered = new Float32Array(totalLen);
+  for (let i = 0; i < totalLen; i += 1) {
+    centered[i] = padded[reflectIdx(i - centerPad, paddedLen)];
+  }
+
+  const real = new Float32Array(nFreqs * nFrames);
+  const imag = new Float32Array(nFreqs * nFrames);
+  const re = new Float32Array(nFft);
+  const im = new Float32Array(nFft);
+
+  for (let t = 0; t < nFrames; t += 1) {
+    const off = t * hop;
+    re.set(centered.subarray(off, off + nFft));
+    im.fill(0);
+    radix2FftInPlace(re, im);
+    for (let k = 0; k < nFreqs; k += 1) {
+      real[k * nFrames + t] = re[k] * scale;
+      imag[k * nFrames + t] = im[k] * scale;
+    }
+  }
+  return { real, imag };
+}
+
+/** Exact upstream scnet.py centered rectangular normalized iSTFT trimmed to 485100 samples. */
+function scnetCenteredIstft(real, imag) {
+  const nFft = 4096;
+  const hop = 1024;
+  const nFreqs = nFft / 2 + 1;
+  const nFrames = 476;
+  const centerPad = nFft / 2;
+  const fullLen = (nFrames - 1) * hop + nFft;
+  const out = new Float32Array(fullLen);
+  const winSum = new Float32Array(fullLen);
+  const re = new Float32Array(nFft);
+  const im = new Float32Array(nFft);
+  const scale = Math.sqrt(nFft) / nFft; // (1/N from IFFT) * sqrt(N)
+
+  for (let t = 0; t < nFrames; t += 1) {
+    const off = t * hop;
+    for (let k = 0; k < nFreqs; k += 1) {
+      re[k] = real[k * nFrames + t];
+      im[k] = -imag[k * nFrames + t]; // conjugate for IFFT via forward FFT
+    }
+    for (let k = 1; k < nFreqs - 1; k += 1) {
+      re[nFft - k] = re[k];
+      im[nFft - k] = -im[k];
+    }
+    radix2FftInPlace(re, im);
+    for (let n = 0; n < nFft; n += 1) {
+      out[off + n] += re[n] * scale;
+      winSum[off + n] += 1;
+    }
+  }
+  const trimmed = new Float32Array(485100);
+  for (let i = 0; i < 485100; i += 1) {
+    const idx = centerPad + i;
+    trimmed[i] = winSum[idx] > 0 ? out[idx] / winSum[idx] : 0;
+  }
+  return trimmed;
+}
+
 async function verifyOnnxModel(modelDef, buf) {
   const props = parseOnnxMetadataProps(buf);
 
@@ -357,24 +507,77 @@ async function verifyOnnxModel(modelDef, buf) {
   const t0 = Date.now();
   const session = await ort.InferenceSession.create(new Uint8Array(buf), {
     executionProviders: ['wasm'],
-    graphOptimizationLevel: 'all',
+    graphOptimizationLevel: modelDef.check.graphOptimizationLevel ?? 'all',
   });
 
   try {
     const feeds = {};
-    for (const [inputName, dims] of Object.entries(modelDef.check.inputs)) {
-      if (!session.inputNames.includes(inputName)) {
-        throw new Error(
-          `${modelDef.localName}: missing expected input "${inputName}" (found: ${session.inputNames.join(', ')})`,
-        );
+    if (modelDef.check.isScnet) {
+      // Synthetic 44.1 kHz stereo mix (100 Hz bass + 1200 Hz high tone) to verify STFT/iSTFT parity
+      const sr = 44100;
+      const len = 485100;
+      const left = new Float32Array(len);
+      const right = new Float32Array(len);
+      for (let i = 0; i < len; i += 1) {
+        const t = i / sr;
+        const bass = 0.25 * Math.sin(2 * Math.PI * 100 * t);
+        const hi = 0.15 * Math.sin(2 * Math.PI * 1200 * t);
+        left[i] = bass + hi;
+        right[i] = bass - hi * 0.5;
       }
-      const total = dims.reduce((a, b) => a * b, 1);
-      const data = new Float32Array(total);
-      // Fill with deterministic low-amplitude sine/ramp so activation values are non-trivial
-      for (let i = 0; i < total; i += 1) {
-        data[i] = 0.05 * Math.sin(i * 0.017);
+      const stftL = scnetCenteredStft(left);
+      const stftR = scnetCenteredStft(right);
+      const roundtrip = scnetCenteredIstft(stftL.real, stftL.imag);
+      let maxRtErr = 0;
+      for (let i = 0; i < len; i += 257) {
+        maxRtErr = Math.max(maxRtErr, Math.abs(roundtrip[i] - left[i]));
       }
-      feeds[inputName] = new ort.Tensor('float32', data, dims);
+      if (maxRtErr > 1e-4) {
+        throw new Error(`${modelDef.localName}: STFT/iSTFT roundtrip error too high (${maxRtErr})`);
+      }
+      const plane = 2049 * 476;
+      const specData = new Float32Array(4 * plane);
+      specData.set(stftL.real, 0);
+      specData.set(stftL.imag, plane);
+      specData.set(stftR.real, 2 * plane);
+      specData.set(stftR.imag, 3 * plane);
+      feeds.spectrogram = new ort.Tensor('float32', specData, [1, 4, 2049, 476]);
+    } else if (modelDef.check.isHtdemucs6s) {
+      // Plucked harmonic guitar-like stereo chord + bass note at 44.1 kHz
+      const sr = 44100;
+      const len = 343980;
+      const data = new Float32Array(2 * len);
+      for (let i = 0; i < len; i += 1) {
+        const t = i / sr;
+        const beatPos = t % 0.5;
+        const env = Math.exp(-beatPos * 5.5);
+        const f0 = 196; // G3
+        const gtr =
+          env *
+          (0.18 * Math.sin(2 * Math.PI * f0 * t) +
+            0.12 * Math.sin(2 * Math.PI * f0 * 2 * t) +
+            0.08 * Math.sin(2 * Math.PI * f0 * 3 * t) +
+            0.05 * Math.sin(2 * Math.PI * f0 * 4 * t));
+        const bass = 0.14 * Math.sin(2 * Math.PI * 82.41 * t);
+        data[i] = gtr * 0.9 + bass;
+        data[len + i] = gtr * 0.55 + bass;
+      }
+      feeds.mix = new ort.Tensor('float32', data, [1, 2, len]);
+    } else {
+      for (const [inputName, dims] of Object.entries(modelDef.check.inputs)) {
+        if (!session.inputNames.includes(inputName)) {
+          throw new Error(
+            `${modelDef.localName}: missing expected input "${inputName}" (found: ${session.inputNames.join(', ')})`,
+          );
+        }
+        const total = dims.reduce((a, b) => a * b, 1);
+        const data = new Float32Array(total);
+        // Fill with deterministic low-amplitude sine/ramp so activation values are non-trivial
+        for (let i = 0; i < total; i += 1) {
+          data[i] = 0.05 * Math.sin(i * 0.017);
+        }
+        feeds[inputName] = new ort.Tensor('float32', data, dims);
+      }
     }
 
     const outputs = await session.run(feeds);
@@ -392,10 +595,54 @@ async function verifyOnnxModel(modelDef, buf) {
         );
       }
       const arr = tensor.data;
-      for (let i = 0; i < Math.min(arr.length, 4096); i += 1) {
+      let maxAbs = 0;
+      const step = arr.length > 65536 ? Math.floor(arr.length / 8192) : 1;
+      for (let i = 0; i < arr.length; i += step) {
         if (!Number.isFinite(arr[i])) {
           throw new Error(`${modelDef.localName}: output "${outName}" contains non-finite value at index ${i}`);
         }
+        const a = Math.abs(arr[i]);
+        if (a > maxAbs) maxAbs = a;
+      }
+      if (modelDef.check.isHtdemucs6s) {
+        // Verify guitar stem (index 4 in [drums, bass, other, vocals, guitar, piano]) is finite & non-zero
+        const guitarOffset = 4 * 2 * 343980;
+        let guitarPeak = 0;
+        for (let i = 0; i < 2 * 343980; i += 128) {
+          const v = arr[guitarOffset + i];
+          if (!Number.isFinite(v)) {
+            throw new Error(`${modelDef.localName}: guitar stem contains non-finite value`);
+          }
+          if (Math.abs(v) > guitarPeak) guitarPeak = Math.abs(v);
+        }
+        if (guitarPeak < 1e-4) {
+          throw new Error(`${modelDef.localName}: guitar stem peak unexpectedly near zero (${guitarPeak})`);
+        }
+        console.log(`[r2:verify]   htdemucs_6s guitar stem peak=${guitarPeak.toFixed(4)}`);
+      }
+      if (modelDef.check.isScnet) {
+        // Verify bass stem (index 1 in [drums, bass, other, vocals]) iSTFT is finite & non-zero
+        const plane = 2049 * 476;
+        const bassBase = 1 * 4 * plane;
+        const bassL = scnetCenteredIstft(
+          arr.subarray(bassBase, bassBase + plane),
+          arr.subarray(bassBase + plane, bassBase + 2 * plane),
+        );
+        let bassRms = 0;
+        for (let i = 0; i < bassL.length; i += 1) {
+          if (!Number.isFinite(bassL[i])) {
+            throw new Error(`${modelDef.localName}: bass stem iSTFT contains non-finite value`);
+          }
+          bassRms += bassL[i] * bassL[i];
+        }
+        bassRms = Math.sqrt(bassRms / bassL.length);
+        if (bassRms < 1e-3) {
+          throw new Error(`${modelDef.localName}: bass stem RMS unexpectedly low (${bassRms})`);
+        }
+        console.log(`[r2:verify]   scnet_base bass stem RMS=${bassRms.toFixed(4)}`);
+      }
+      if (maxAbs === 0) {
+        throw new Error(`${modelDef.localName}: output "${outName}" is identically zero`);
       }
       tensor.dispose?.();
     }
@@ -627,7 +874,10 @@ async function main() {
   const manifestBuf = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   fs.writeFileSync(path.join(CACHE_DIR, 'manifest.json'), manifestBuf);
 
-  console.log('\n[r2:verify] Verified all 9 ONNX models + guitab-dsp.json + 2 ORT WASM binaries.');
+  const expectedAssetCount = uploadQueue.length;
+  console.log(
+    `\n[r2:verify] Verified all ${UPSTREAM_MODELS.length} ONNX models + guitab-dsp.json + ${ORT_WASM_ASSETS.length} ORT WASM binaries (${expectedAssetCount} total).`,
+  );
   console.log('[r2:verify] Extracted Okarina metadata thresholds:', JSON.stringify(okarinaThresholds));
 
   if (dryRun) {
@@ -647,15 +897,30 @@ async function main() {
     skipExisting: false,
   });
 
-  // 5. Verify live CDN manifest + CORS & CORP headers
+  // 5. Verify live CDN manifest + new stem ONNX CORS, CORP & Cache-Control headers
   const liveUrl = `${publicBaseUrl}/manifest.json`;
   for (const origin of ['https://whipleash.app', 'http://127.0.0.1:4173']) {
-    const liveRes = await fetch(liveUrl, {
+    let liveRes = await fetch(liveUrl, {
       headers: { Origin: origin },
       cache: 'no-store',
     });
     if (!liveRes.ok) {
       throw new Error(`Live CDN check failed for ${liveUrl}: HTTP ${liveRes.status}`);
+    }
+    let liveJson = await liveRes.json();
+    // If edge POP is still serving the prior 5-minute SWR manifest right after upload, verify origin via cache-bust
+    if (
+      liveJson.version !== MANIFEST_VERSION ||
+      Object.keys(liveJson.files || {}).length !== expectedAssetCount
+    ) {
+      liveRes = await fetch(`${liveUrl}?v=${Date.now()}`, {
+        headers: { Origin: origin },
+        cache: 'no-store',
+      });
+      if (!liveRes.ok) {
+        throw new Error(`Live CDN origin check failed for ${liveUrl}: HTTP ${liveRes.status}`);
+      }
+      liveJson = await liveRes.json();
     }
     const acao = liveRes.headers.get('access-control-allow-origin');
     const corp = liveRes.headers.get('cross-origin-resource-policy');
@@ -666,14 +931,39 @@ async function main() {
     if (corp !== 'cross-origin') {
       throw new Error(`Expected Cross-Origin-Resource-Policy: cross-origin, got "${corp}"`);
     }
-    const liveJson = await liveRes.json();
-    if (liveJson.version !== MANIFEST_VERSION || Object.keys(liveJson.files || {}).length !== 12) {
-      throw new Error(`Unexpected live manifest payload at ${liveUrl}`);
+    if (
+      liveJson.version !== MANIFEST_VERSION ||
+      Object.keys(liveJson.files || {}).length !== expectedAssetCount
+    ) {
+      throw new Error(
+        `Unexpected live manifest payload at ${liveUrl} (got ${Object.keys(liveJson.files || {}).length} files, expected ${expectedAssetCount})`,
+      );
     }
     console.log(`[r2:live] OK ${liveUrl} (Origin=${origin} -> ACAO=${acao}, CORP=${corp}, CC=${cc})`);
   }
 
-  console.log('\n[r2:upload] COMPLETE: 12 immutable assets + manifest.json live on R2.');
+  for (const stemId of ['stem_htdemucs_6s', 'stem_scnet_base']) {
+    const entry = manifestFiles[stemId];
+    if (!entry) continue;
+    const assetUrl = `${publicBaseUrl}/${entry.path}`;
+    const headRes = await fetch(assetUrl, {
+      method: 'HEAD',
+      headers: { Origin: 'https://whipleash.app' },
+      cache: 'no-store',
+    });
+    if (!headRes.ok) {
+      throw new Error(`Live CDN HEAD check failed for ${assetUrl}: HTTP ${headRes.status}`);
+    }
+    const acao = headRes.headers.get('access-control-allow-origin');
+    const corp = headRes.headers.get('cross-origin-resource-policy');
+    const cc = headRes.headers.get('cache-control');
+    if (!acao || corp !== 'cross-origin') {
+      throw new Error(`Missing CORS/CORP on ${assetUrl}: ACAO=${acao}, CORP=${corp}`);
+    }
+    console.log(`[r2:live] OK HEAD ${assetUrl} (ACAO=${acao}, CORP=${corp}, CC=${cc}, Len=${headRes.headers.get('content-length')})`);
+  }
+
+  console.log(`\n[r2:upload] COMPLETE: ${expectedAssetCount} immutable assets + manifest.json live on R2.`);
 }
 
 main().catch((err) => {

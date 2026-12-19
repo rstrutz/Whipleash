@@ -7,6 +7,7 @@ import {
 import type { SelectionWindow } from './trimmerLogic';
 
 export type AuditionMode = 'tab' | 'original' | 'both';
+export type AuditionAudioSource = 'isolated-stem' | 'original-mix';
 export type AuditionSpeed = 0.5 | 0.75 | 1;
 
 export const AUDITION_SPEEDS: readonly AuditionSpeed[] = [0.5, 0.75, 1] as const;
@@ -176,4 +177,28 @@ export function getAuditionMixLevels(mode: AuditionMode): {
 
 export function isValidAuditionSpeed(speed: number): speed is AuditionSpeed {
   return speed === 0.5 || speed === 0.75 || speed === 1;
+}
+
+/**
+ * Resolves the `<audio>` playback window for Stage 3 `Original` / `Both` audition:
+ * - `Isolated stem` plays the extracted 0-based stereo WAV `[0, selectionDuration]`.
+ * - `Original mix` plays `[selection.startSec, selection.endSec]` of the full source file.
+ */
+export function resolveAuditionAudioWindow(
+  selection: SelectionWindow,
+  audioSource: AuditionAudioSource,
+  hasIsolatedStem: boolean,
+): SelectionWindow {
+  const start = Math.max(0, Number.isFinite(selection.startSec) ? selection.startSec : 0);
+  const end = Math.max(start, Number.isFinite(selection.endSec) ? selection.endSec : start);
+  if (hasIsolatedStem && audioSource === 'isolated-stem') {
+    return {
+      startSec: 0,
+      endSec: Math.max(0, end - start),
+    };
+  }
+  return {
+    startSec: start,
+    endSec: end,
+  };
 }

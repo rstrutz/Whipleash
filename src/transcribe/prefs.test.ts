@@ -69,20 +69,30 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       timingGrid: 'triplets',
       letNotesRing: false,
       guitarTone: 'clean',
+      recordingMode: 'solo',
       showChords: true,
     });
     expect(readAudioToTabPrefs(storage)).toEqual(saved);
     expect(storage.getItem(AUDIO_TO_TAB_PREFS_KEY)).not.toContain('perFileMap');
 
-    // Persist letNotesRing, guitarTone, and showChords; verify defensive fallback on corrupted values
+    // Persist letNotesRing, guitarTone, recordingMode, and showChords; verify defensive fallback
     const updatedSaved = writeAudioToTabPrefs(
-      { ...saved, letNotesRing: true, guitarTone: 'distorted', showChords: false },
+      {
+        ...saved,
+        letNotesRing: true,
+        guitarTone: 'distorted',
+        recordingMode: 'full-mix',
+        showChords: false,
+      },
       storage,
     );
     expect(updatedSaved.letNotesRing).toBe(true);
     expect(updatedSaved.guitarTone).toBe('distorted');
+    expect(updatedSaved.recordingMode).toBe('full-mix');
     expect(updatedSaved.showChords).toBe(false);
     expect(readAudioToTabPrefs(storage)).toEqual(updatedSaved);
+    // Mobile / unsupported environment safely coerces full-mix -> solo on read
+    expect(readAudioToTabPrefs(storage, { allowFullMix: false }).recordingMode).toBe('solo');
 
     const sanitizedBad = sanitizeAudioToTabPrefs({
       instrument: 'guitar-6',
@@ -90,10 +100,12 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       timingGrid: '1/16',
       letNotesRing: 'yes' as unknown as boolean,
       guitarTone: 'fuzz' as unknown as 'clean',
+      recordingMode: 'live-band' as unknown as 'solo',
       showChords: 'nope' as unknown as boolean,
     });
     expect(sanitizedBad.letNotesRing).toBe(false);
     expect(sanitizedBad.guitarTone).toBe('clean');
+    expect(sanitizedBad.recordingMode).toBe('solo');
     expect(sanitizedBad.showChords).toBe(true);
   });
 
@@ -111,6 +123,7 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       timingGrid: '1/8',
       letNotesRing: false,
       guitarTone: 'clean',
+      recordingMode: 'solo',
       showChords: true,
     });
 
@@ -127,6 +140,7 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       timingGrid: '1/16',
       letNotesRing: false,
       guitarTone: 'clean',
+      recordingMode: 'solo',
       showChords: true,
     });
 
@@ -142,6 +156,7 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       timingGrid: '1/16',
       letNotesRing: false,
       guitarTone: 'clean',
+      recordingMode: 'solo',
       showChords: true,
     });
   });

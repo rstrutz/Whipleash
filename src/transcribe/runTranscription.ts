@@ -1,4 +1,8 @@
-import { sliceAudioFileToMono22050 } from './audioSlice';
+import {
+  sliceAudioFileToMono22050,
+  sliceAudioFileToStereo44100,
+} from './audioSlice';
+import { detectFullMixCapability } from './deviceTier';
 import {
   DEFAULT_MUSICAL_SETTINGS,
   type MusicalTranscribeSettings,
@@ -21,7 +25,11 @@ import {
   resolveTranscriptionRoute,
 } from './modelCache';
 import { buildDraftTabFromRaw, type TranscriptionPipelineOutput } from './pipeline';
-import { readAudioToTabPrefs, type GuitarToneMode } from './prefs';
+import {
+  readAudioToTabPrefs,
+  type GuitarToneMode,
+  type RecordingMode,
+} from './prefs';
 import { inferDetectedMeter, resolveInitialDetectedBpm } from './quantizer';
 import { estimateTuningOffsetCents } from './tuningCalibration';
 import {
@@ -30,11 +38,12 @@ import {
   type TranscribeInstrument,
   type TuningSelectionId,
 } from './tunings';
-import type { TranscribeSelectionPayload } from './types';
+import type { IsolatedStemAudio, TranscribeSelectionPayload } from './types';
 
 export interface RunSelectionTranscriptionResult extends TranscriptionPipelineOutput {
   raw: RawTranscriptionResult;
   settings: MusicalTranscribeSettings;
+  isolatedStem?: IsolatedStemAudio;
 }
 
 let sharedWorkerEngine: EngineV2WorkerEngine | null = null;
@@ -132,15 +141,20 @@ export async function runSelectionTranscription(
   const { signal, onProgress } = options;
   const backendTier = selectInferenceBackend();
   const modelTier = selectModelSizeTier();
+  const fullMixCapability = detectFullMixCapability();
   const baseSettings = resolveInitialMusicalSettings(payload);
-  const prefs = readAudioToTabPrefs();
+  const prefs = readAudioToTabPrefs(undefined, { allowFullMix: fullMixCapability.supported });
   const guitarTone: GuitarToneMode = payload.guitarTone ?? prefs.guitarTone;
+  const requestedRecordingMode: RecordingMode = payload.recordingMode ?? prefs.recordingMode;
+  const recordingMode: RecordingMode =
+    fullMixCapability.supported && requestedRecordingMode === 'full-mix' ? 'full-mix' : 'solo';
 
   const route = resolveTranscriptionRoute({
     instrument: baseSettings.instrument,
     tuningId: baseSettings.tuningId,
     guitarTone,
     modelTier,
+    recordingMode,
   });
 
   const modelsBaseUrl = getTranscribeModelsBaseUrl();
@@ -159,44 +173,88 @@ export async function runSelectionTranscription(
         loadedBytes: p.loadedBytes,
         totalBytes: p.totalBytes,
         missingBytes: p.missingBytes,
+        hasUncachedStem: p.hasUncachedStem,
       });
     },
   });
 
-  onProgress?.({ phase: 'transcribing', percent: 0 });
-
-  const sliced = await sliceAudioFileToMono22050(
-    payload.file,
-    payload.startSec,
-    payload.endSec,
-    signal,
-  );
-
-  const tuningOffsetCents = estimateTuningOffsetCents(sliced.pcm22050Mono, sliced.sampleRate);
-
   const engine = options.engine ?? getSharedEngine();
-  const rawEngineOut = await engine.transcribe(
-    {
-      pcm22050Mono: sliced.pcm22050Mono,
-      sampleRate: sliced.sampleRate,
-      durationSec: sliced.durationSec,
-      tuningOffsetCents,
-      route,
-      modelsBaseUrl,
-      manifest,
-    },
-    {
-      signal,
-      backendTier,
-      onProgress,
-    },
-  );
+  let rawEngineOut: RawTranscriptionResult;
+  let isolatedStem: IsolatedStemAudio | undefined;
 
-  const normalizedBeats = applyNaturalTempoPrior(rawEngineOut.beats);
+  if (route.recordingMode === 'full-mix' && route.stemModelId) {
+    onProgress?.({ phase: 'separating', percent: 0 });
+    const stereo = await sliceAudioFileToStereo44100(
+      payload.file,
+      payload.startSec,
+      payload.endSec,
+      signal,
+    );
+
+    rawEngineOut = await engine.transcribe(
+      {
+        pcm22050Mono: new Float32Array(0),
+        stereo44100: { left: stereo.left, right: stereo.right },
+        sampleRate: 22050,
+        durationSec: stereo.durationSec,
+        route,
+        modelsBaseUrl,
+        manifest,
+      },
+      {
+        signal,
+        backendTier,
+        onProgress,
+      },
+    );
+
+    if (rawEngineOut.isolatedStemWavBuffer && rawEngineOut.isolatedStemWavBuffer.byteLength > 44) {
+      isolatedStem = {
+        wavBlob: new Blob([rawEngineOut.isolatedStemWavBuffer], { type: 'audio/wav' }),
+        sampleRate: 44100,
+        durationSec: stereo.durationSec,
+        targetStem: route.stemTarget ?? (baseSettings.instrument === 'bass-4' ? 'bass' : 'guitar'),
+      };
+    }
+  } else {
+    onProgress?.({ phase: 'transcribing', percent: 0 });
+
+    const sliced = await sliceAudioFileToMono22050(
+      payload.file,
+      payload.startSec,
+      payload.endSec,
+      signal,
+    );
+
+    const tuningOffsetCents = estimateTuningOffsetCents(sliced.pcm22050Mono, sliced.sampleRate);
+
+    rawEngineOut = await engine.transcribe(
+      {
+        pcm22050Mono: sliced.pcm22050Mono,
+        sampleRate: sliced.sampleRate,
+        durationSec: sliced.durationSec,
+        tuningOffsetCents,
+        route,
+        modelsBaseUrl,
+        manifest,
+      },
+      {
+        signal,
+        backendTier,
+        onProgress,
+      },
+    );
+  }
+
+  // Strip transient WAV transfer buffer from `raw` so Stage 3 raw state remains lightweight
+  const { isolatedStemWavBuffer: _droppedWav, ...cleanRawBase } = rawEngineOut;
+  void _droppedWav;
+
+  const normalizedBeats = applyNaturalTempoPrior(cleanRawBase.beats);
   const raw: RawTranscriptionResult =
-    normalizedBeats === rawEngineOut.beats
-      ? rawEngineOut
-      : { ...rawEngineOut, beats: normalizedBeats };
+    normalizedBeats === cleanRawBase.beats
+      ? cleanRawBase
+      : { ...cleanRawBase, beats: normalizedBeats };
 
   const detectedBpm = resolveInitialDetectedBpm(raw.beats);
   const detectedMeter = inferDetectedMeter(raw.beats);
@@ -217,6 +275,7 @@ export async function runSelectionTranscription(
   return {
     raw,
     settings,
+    ...(isolatedStem ? { isolatedStem } : {}),
     ...pipelineOut,
   };
 }

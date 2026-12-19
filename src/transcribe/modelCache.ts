@@ -2,7 +2,7 @@ import {
   getTranscribeOfflineMessage,
   getTranscribeStorageSpaceMessage,
 } from './messages';
-import type { GuitarToneMode } from './prefs';
+import type { GuitarToneMode, RecordingMode } from './prefs';
 import type { TranscribeInstrument, TuningSelectionId } from './tunings';
 
 export const TRANSCRIBE_CACHE_NAME = 'whipleash-transcribe-v2';
@@ -20,6 +20,8 @@ export const ORT_WEBGPU_GLUE_URL = `${TRANSCRIBE_LOCAL_BASE}/ort/ort-wasm-simd-t
 export type InferenceBackendTier = 'wasm' | 'webgpu';
 export type ModelSizeTier = 'desktop' | 'mobile';
 
+export type StemModelAssetId = 'stem_htdemucs_6s' | 'stem_scnet_base';
+
 export type ModelAssetId =
   | 'guitab_e25'
   | 'guitab_e24'
@@ -32,7 +34,8 @@ export type ModelAssetId =
   | 'okarina_m'
   | 'logmel'
   | 'ort_wasm_bin'
-  | 'ort_webgpu_bin';
+  | 'ort_webgpu_bin'
+  | StemModelAssetId;
 
 /** Accurate byte-size fallbacks used strictly when offline before manifest.json is cached. */
 export const FALLBACK_ASSET_SIZES_BYTES: Readonly<Record<ModelAssetId, number>> = Object.freeze({
@@ -48,6 +51,8 @@ export const FALLBACK_ASSET_SIZES_BYTES: Readonly<Record<ModelAssetId, number>> 
   logmel: 4_467_499,
   ort_wasm_bin: 14_848_852,
   ort_webgpu_bin: 29_520_971,
+  stem_htdemucs_6s: 136_428_532,
+  stem_scnet_base: 22_608_133,
 });
 
 const STORAGE_QUOTA_HEADROOM_BYTES = 20 * 1024 * 1024; // 20 MiB safety margin
@@ -85,6 +90,7 @@ export interface TranscriptionRouteInput {
   tuningId: TuningSelectionId;
   guitarTone: GuitarToneMode;
   modelTier: ModelSizeTier;
+  recordingMode?: RecordingMode;
 }
 
 export interface TranscriptionRoute {
@@ -96,6 +102,9 @@ export interface TranscriptionRoute {
   instrument: TranscribeInstrument;
   guitarTone: GuitarToneMode;
   tuningId: TuningSelectionId;
+  recordingMode: RecordingMode;
+  stemModelId?: StemModelAssetId;
+  stemTarget?: 'guitar' | 'bass';
 }
 
 export interface CacheDownloadProgress {
@@ -103,6 +112,7 @@ export interface CacheDownloadProgress {
   totalBytes: number;
   percent: number;
   missingBytes: number;
+  hasUncachedStem?: boolean;
 }
 
 export interface CachedModelsStorageStats {
@@ -183,6 +193,16 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
   const beatModelId: 'beat_this_final0' | 'beat_this_small0' =
     input.modelTier === 'desktop' ? 'beat_this_final0' : 'beat_this_small0';
 
+  const recordingMode: RecordingMode =
+    input.modelTier === 'desktop' && input.recordingMode === 'full-mix' ? 'full-mix' : 'solo';
+
+  const stemFields: Pick<TranscriptionRoute, 'stemModelId' | 'stemTarget'> =
+    recordingMode === 'full-mix'
+      ? input.instrument === 'bass-4'
+        ? { stemModelId: 'stem_scnet_base', stemTarget: 'bass' }
+        : { stemModelId: 'stem_htdemucs_6s', stemTarget: 'guitar' }
+      : {};
+
   if (isCleanStandardGuitar) {
     return {
       noteEngine: 'guitab',
@@ -192,6 +212,8 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       instrument: input.instrument,
       guitarTone: input.guitarTone,
       tuningId: input.tuningId,
+      recordingMode,
+      ...stemFields,
     };
   }
 
@@ -204,26 +226,32 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
     instrument: input.instrument,
     guitarTone: input.guitarTone,
     tuningId: input.tuningId,
+    recordingMode,
+    ...stemFields,
   };
 }
 
 /**
  * Exact set of R2 asset IDs required for one `(route, backendTier)` transcription run.
  * Guarantees each device downloads strictly ONE ORT WASM binary (never both) and ONLY
- * the note/beat weights needed for the active instrument, tone, tuning, and device tier.
+ * the note/beat/stem weights needed for the active instrument, tone, tuning, recording mode, and tier.
  */
 export function getRequiredModelAssetIds(
   route: TranscriptionRoute,
   tier: InferenceBackendTier,
 ): ModelAssetId[] {
-  const ids: ModelAssetId[] = [
+  const ids: ModelAssetId[] = [];
+  if (route.stemModelId) {
+    ids.push(route.stemModelId);
+  }
+  ids.push(
     tier === 'webgpu' ? 'ort_webgpu_bin' : 'ort_wasm_bin',
     'logmel',
     route.beatModelId,
     route.noteModelId,
     'chord_model',
     'guitab_dsp',
-  ];
+  );
   if (route.noteEngine === 'okarina') {
     ids.push('cqt156');
   }
@@ -380,6 +408,7 @@ export async function inspectRouteCacheState(options: {
   missingAssetIds: ModelAssetId[];
   missingLocalUrls: string[];
   missingBytes: number;
+  hasUncachedStem: boolean;
   manifest: TranscribeModelManifest | null;
 }> {
   const { route, tier, extraRuntimeUrls = [] } = options;
@@ -396,6 +425,7 @@ export async function inspectRouteCacheState(options: {
     (sum, id) => sum + (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0),
     0,
   );
+  const routeHasStem = Boolean(route.stemModelId);
 
   if (!cacheStorage) {
     return {
@@ -403,6 +433,7 @@ export async function inspectRouteCacheState(options: {
       missingAssetIds: requiredIds,
       missingLocalUrls: requiredLocalUrls,
       missingBytes: fallbackTotalBytes,
+      hasUncachedStem: routeHasStem,
       manifest: null,
     };
   }
@@ -425,6 +456,7 @@ export async function inspectRouteCacheState(options: {
         missingAssetIds: requiredIds,
         missingLocalUrls,
         missingBytes: fallbackTotalBytes,
+        hasUncachedStem: routeHasStem,
         manifest: null,
       };
     }
@@ -451,6 +483,7 @@ export async function inspectRouteCacheState(options: {
       missingAssetIds,
       missingLocalUrls,
       missingBytes,
+      hasUncachedStem: Boolean(route.stemModelId && missingAssetIds.includes(route.stemModelId)),
       manifest,
     };
   } catch {
@@ -459,6 +492,7 @@ export async function inspectRouteCacheState(options: {
       missingAssetIds: requiredIds,
       missingLocalUrls: requiredLocalUrls,
       missingBytes: fallbackTotalBytes,
+      hasUncachedStem: routeHasStem,
       manifest: null,
     };
   }
@@ -602,6 +636,7 @@ export async function ensureTranscribeAssetsCached(options: {
       getTranscribeOfflineMessage({
         instrument: route.instrument,
         missingBytes: initial.missingBytes,
+        hasUncachedStem: initial.hasUncachedStem,
       }),
       initial.missingBytes,
     );
@@ -609,11 +644,15 @@ export async function ensureTranscribeAssetsCached(options: {
 
   const cache = cacheStorage ? await cacheStorage.open(TRANSCRIBE_CACHE_NAME) : null;
   const manifestUrl = getTranscribeManifestUrl(baseUrl);
+  const requiredIds = getRequiredModelAssetIds(route, tier);
+  const cachedManifestCoversAll = Boolean(
+    initial.manifest && requiredIds.every((id) => Boolean(initial.manifest?.files[id])),
+  );
 
   let manifest: TranscribeModelManifest;
   let fetchedFreshManifest = false;
 
-  if (initial.manifest) {
+  if (initial.manifest && cachedManifestCoversAll) {
     manifest = initial.manifest;
   } else {
     let manifestRes: Response;
@@ -622,7 +661,7 @@ export async function ensureTranscribeAssetsCached(options: {
         mode: 'cors',
         credentials: 'omit',
         signal,
-        cache: 'default',
+        cache: initial.manifest ? 'no-cache' : 'default',
       });
     } catch (err) {
       if (isAbortError(err)) throw err;
@@ -630,6 +669,7 @@ export async function ensureTranscribeAssetsCached(options: {
         getTranscribeOfflineMessage({
           instrument: route.instrument,
           missingBytes: initial.missingBytes,
+          hasUncachedStem: initial.hasUncachedStem,
         }),
         initial.missingBytes,
       );
@@ -640,6 +680,7 @@ export async function ensureTranscribeAssetsCached(options: {
         getTranscribeOfflineMessage({
           instrument: route.instrument,
           missingBytes: initial.missingBytes,
+          hasUncachedStem: initial.hasUncachedStem,
         }),
         initial.missingBytes,
       );
@@ -654,7 +695,6 @@ export async function ensureTranscribeAssetsCached(options: {
   }
 
   // Re-evaluate exact missing R2 assets and exact byte total from the verified manifest
-  const requiredIds = getRequiredModelAssetIds(route, tier);
   const missingR2Ids: ModelAssetId[] = [];
   let missingBytes = 0;
 
@@ -671,6 +711,8 @@ export async function ensureTranscribeAssetsCached(options: {
     }
   }
 
+  const hasUncachedStem = Boolean(route.stemModelId && missingR2Ids.includes(route.stemModelId));
+
   // Pre-check available browser storage quota before downloading large weights
   await checkStorageQuotaForDownload(missingBytes, estimateStorage);
 
@@ -682,6 +724,7 @@ export async function ensureTranscribeAssetsCached(options: {
     totalBytes: totalExpectedBytes,
     percent: 0,
     missingBytes,
+    hasUncachedStem,
   });
 
   try {
@@ -701,7 +744,7 @@ export async function ensureTranscribeAssetsCached(options: {
           loadedBytes += delta;
           const denom = Math.max(loadedBytes, totalExpectedBytes, 1);
           const percent = Math.min(99, Math.round((loadedBytes / denom) * 100));
-          onProgress?.({ loadedBytes, totalBytes: denom, percent, missingBytes });
+          onProgress?.({ loadedBytes, totalBytes: denom, percent, missingBytes, hasUncachedStem });
         },
       });
 
@@ -746,7 +789,7 @@ export async function ensureTranscribeAssetsCached(options: {
           loadedBytes += delta;
           const denom = Math.max(loadedBytes, totalExpectedBytes, 1);
           const percent = Math.min(99, Math.round((loadedBytes / denom) * 100));
-          onProgress?.({ loadedBytes, totalBytes: denom, percent, missingBytes });
+          onProgress?.({ loadedBytes, totalBytes: denom, percent, missingBytes, hasUncachedStem });
         },
       });
 
@@ -792,6 +835,7 @@ export async function ensureTranscribeAssetsCached(options: {
       totalBytes: Math.max(loadedBytes, totalExpectedBytes),
       percent: 100,
       missingBytes,
+      hasUncachedStem,
     });
 
     return { downloaded: missingR2Ids.length > 0 || initial.missingLocalUrls.length > 0, manifest };
@@ -807,6 +851,7 @@ export async function ensureTranscribeAssetsCached(options: {
       getTranscribeOfflineMessage({
         instrument: route.instrument,
         missingBytes,
+        hasUncachedStem,
       }),
       missingBytes,
     );

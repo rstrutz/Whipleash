@@ -2,7 +2,9 @@ import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { applyTranscribeEngraverTheme } from './engraverTheme';
 import {
+  FULL_MIX_DESKTOP_ONLY_NOTE,
   formatRoundedDownloadMb,
+  getStemSeparatingMessage,
   getTranscribeDownloadingMessage,
   getTranscribeOfflineMessage,
   getTranscribeStorageSpaceMessage,
@@ -32,6 +34,27 @@ describe('dynamic Audio to Tab download, offline, and storage copy', () => {
 
     expect(getTranscribeStorageSpaceMessage(87_000_000)).toBe(
       'Not enough free storage space on this device to download the audio models (about 87 MB needed). Free up a little space and try again.',
+    );
+
+    expect(
+      getTranscribeDownloadingMessage({
+        instrument: 'guitar-6',
+        missingBytes: 136_400_000,
+        hasUncachedStem: true,
+      }),
+    ).toBe('Downloading track separator (about 136 MB, one time only)...');
+
+    expect(getStemSeparatingMessage('guitar-6')).toBe('Isolating guitar track...');
+    expect(getStemSeparatingMessage('bass-4')).toBe('Isolating bass track...');
+    expect(
+      getTranscribeOfflineMessage({
+        instrument: 'guitar-6',
+        missingBytes: 136_400_000,
+        hasUncachedStem: true,
+      }),
+    ).toContain('one-time track separator download (about 136 MB)');
+    expect(FULL_MIX_DESKTOP_ONLY_NOTE).toBe(
+      'Full-mix separation works on desktop browsers. Use a solo recording here or open on desktop.',
     );
   });
 });

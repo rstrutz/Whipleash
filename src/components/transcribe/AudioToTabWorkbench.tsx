@@ -6,6 +6,8 @@ import {
   buildAuditionTimeline,
   computeSyncCorrection,
   getAuditionMixLevels,
+  resolveAuditionAudioWindow,
+  type AuditionAudioSource,
   type AuditionMode,
   type AuditionSpeed,
 } from '../../transcribe/auditionSync';
@@ -22,14 +24,18 @@ import {
 import { emitAsciiTab } from '../../transcribe/emitAsciiTab';
 import type { RawTranscriptionResult } from '../../transcribe/engine/types';
 import { buildDraftTabFromRaw } from '../../transcribe/pipeline';
-import { writeAudioToTabPrefs, type GuitarToneMode } from '../../transcribe/prefs';
+import {
+  writeAudioToTabPrefs,
+  type GuitarToneMode,
+  type RecordingMode,
+} from '../../transcribe/prefs';
 import type { SaveDraftToWhipleashResult } from '../../transcribe/saveToWhipleash';
 import {
   formatShortDuration,
   type SelectionWindow,
 } from '../../transcribe/trimmerLogic';
 import type { TranscribeInstrument, TuningSelectionId } from '../../transcribe/tunings';
-import type { LoadedAudioSource } from '../../transcribe/types';
+import type { IsolatedStemAudio, LoadedAudioSource } from '../../transcribe/types';
 import {
   applyInstrumentChange,
   extractPrefsFromSettings,
@@ -76,6 +82,8 @@ interface AudioToTabWorkbenchProps {
   raw: RawTranscriptionResult;
   initialSettings: MusicalTranscribeSettings;
   guitarTone: GuitarToneMode;
+  recordingMode: RecordingMode;
+  isolatedStem?: IsolatedStemAudio | null;
   syncedInstrument?: TranscribeInstrument;
   transcribedSelection: SelectionWindow;
   trimmerExpanded: boolean;
@@ -111,6 +119,8 @@ export function AudioToTabWorkbench({
   raw,
   initialSettings,
   guitarTone,
+  recordingMode,
+  isolatedStem = null,
   syncedInstrument,
   transcribedSelection,
   trimmerExpanded,
@@ -132,6 +142,9 @@ export function AudioToTabWorkbench({
     useState<PendingSettingsConfirm | null>(null);
   const [savedToast, setSavedToast] = useState<SavedDraftToastState | null>(null);
   const [auditionMode, setAuditionMode] = useState<AuditionMode>('tab');
+  const [auditionAudioSource, setAuditionAudioSource] = useState<AuditionAudioSource>(() =>
+    isolatedStem ? 'isolated-stem' : 'original-mix',
+  );
   const [auditionSpeed, setAuditionSpeed] = useState<AuditionSpeed>(1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
@@ -140,6 +153,7 @@ export function AudioToTabWorkbench({
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [mobileAdjustOpen, setMobileAdjustOpen] = useState(false);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [isolatedStemUrl, setIsolatedStemUrl] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   // Sync settings & reset cleanup edits cleanly whenever a fresh transcription finishes
@@ -152,7 +166,8 @@ export function AudioToTabWorkbench({
     setCurrentBar(1);
     setCurrentTimeSec(0);
     setStatusNotice(null);
-  }, [raw, initialSettings]);
+    setAuditionAudioSource(isolatedStem ? 'isolated-stem' : 'original-mix');
+  }, [raw, initialSettings, isolatedStem]);
 
   const committedEditCount = committedCleanup?.editCount ?? 0;
   const hasUnsavedEdits = Boolean(
@@ -184,6 +199,20 @@ export function AudioToTabWorkbench({
       URL.revokeObjectURL(url);
     };
   }, [source.file]);
+
+  // Scoped Object URL for in-memory Isolated Stem audition (revoked immediately on change or unmount)
+  useEffect(() => {
+    if (!isolatedStem) {
+      setIsolatedStemUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(isolatedStem.wavBlob);
+    setIsolatedStemUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+      setIsolatedStemUrl(null);
+    };
+  }, [isolatedStem]);
 
   // Keep Stage 3 instrument synced bidirectionally when changed in expanded Stage 2 trimmer
   useEffect(() => {
@@ -229,25 +258,38 @@ export function AudioToTabWorkbench({
     [committedCleanup, effectiveDraft, pipelineOut.asciiTab],
   );
 
+  const hasIsolatedStem = Boolean(isolatedStem && isolatedStemUrl);
+  const effectiveAudioSource: AuditionAudioSource = hasIsolatedStem
+    ? auditionAudioSource
+    : 'original-mix';
+  const activeAudioWindow = useMemo(
+    () => resolveAuditionAudioWindow(transcribedSelection, effectiveAudioSource, hasIsolatedStem),
+    [transcribedSelection, effectiveAudioSource, hasIsolatedStem],
+  );
+  const activeAudioUrl = effectiveAudioSource === 'isolated-stem' ? isolatedStemUrl : objectUrl;
+
   const timeline = useMemo(
     () =>
       buildAuditionTimeline({
         raw,
         settings,
         draft: effectiveDraft,
-        selection: transcribedSelection,
+        selection: activeAudioWindow,
       }),
-    [raw, settings, effectiveDraft, transcribedSelection],
+    [raw, settings, effectiveDraft, activeAudioWindow],
   );
 
   const previewRef = useRef<LiveTabPreviewHandle | null>(null);
   const originalAudioRef = useRef<HTMLAudioElement | null>(null);
+  const isolatedStemAudioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const playGenRef = useRef(0);
   const lastSyncSnapTsRef = useRef(0);
 
   const auditionModeRef = useRef(auditionMode);
   auditionModeRef.current = auditionMode;
+  const auditionAudioSourceRef = useRef(effectiveAudioSource);
+  auditionAudioSourceRef.current = effectiveAudioSource;
   const auditionSpeedRef = useRef(auditionSpeed);
   auditionSpeedRef.current = auditionSpeed;
   const isPlayingRef = useRef(isPlaying);
@@ -256,10 +298,22 @@ export function AudioToTabWorkbench({
   currentTabSecRef.current = currentTimeSec;
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
+  const activeAudioWindowRef = useRef(activeAudioWindow);
+  activeAudioWindowRef.current = activeAudioWindow;
   const draftNoteCountRef = useRef(effectiveDraft.totalNoteCount);
   draftNoteCountRef.current = effectiveDraft.totalNoteCount;
   const trimmerExpandedRef = useRef(trimmerExpanded);
   trimmerExpandedRef.current = trimmerExpanded;
+
+  const getActiveAudioElement = useCallback(
+    (sourceChoice: AuditionAudioSource = auditionAudioSourceRef.current): HTMLAudioElement | null => {
+      if (sourceChoice === 'isolated-stem' && isolatedStemAudioRef.current) {
+        return isolatedStemAudioRef.current;
+      }
+      return originalAudioRef.current;
+    },
+    [],
+  );
 
   const stopOriginalRaf = useCallback(() => {
     if (rafRef.current !== null && typeof window !== 'undefined') {
@@ -270,12 +324,13 @@ export function AudioToTabWorkbench({
 
   const pauseOriginalElement = useCallback(() => {
     stopOriginalRaf();
-    const audio = originalAudioRef.current;
-    if (audio && !audio.paused) {
-      try {
-        audio.pause();
-      } catch {
-        // Ignore teardown pause errors
+    for (const audio of [originalAudioRef.current, isolatedStemAudioRef.current]) {
+      if (audio && !audio.paused) {
+        try {
+          audio.pause();
+        } catch {
+          // Ignore teardown pause errors
+        }
       }
     }
   }, [stopOriginalRaf]);
@@ -305,7 +360,7 @@ export function AudioToTabWorkbench({
     let lastEmit = 0;
 
     const tick = (ts: number) => {
-      const audio = originalAudioRef.current;
+      const audio = getActiveAudioElement();
       if (!audio || audio.paused || auditionModeRef.current !== 'original') {
         rafRef.current = null;
         return;
@@ -335,7 +390,7 @@ export function AudioToTabWorkbench({
     };
 
     rafRef.current = window.requestAnimationFrame(tick);
-  }, [stopOriginalRaf, stopAudition]);
+  }, [getActiveAudioElement, stopOriginalRaf, stopAudition]);
 
   const startAuditionFromTabSec = useCallback(
     async (rawTabSec: number, mode: AuditionMode) => {
@@ -357,8 +412,11 @@ export function AudioToTabWorkbench({
       // Mode: Original only (strictly ZERO soundfont fetch)
       if (mode === 'original') {
         previewRef.current?.stop();
-        const audio = originalAudioRef.current;
-        if (!audio || !objectUrl) {
+        pauseOriginalElement();
+        const audio = getActiveAudioElement();
+        const activeSrc =
+          auditionAudioSourceRef.current === 'isolated-stem' ? isolatedStemUrl : objectUrl;
+        if (!audio || !activeSrc) {
           audioCoordinator.notifyPause(AUDITION_PLAYER_ID);
           return;
         }
@@ -428,9 +486,12 @@ export function AudioToTabWorkbench({
         return;
       }
 
-      // Mode: Both (synced Tab + Original slice)
-      const audio = originalAudioRef.current;
-      if (audio && objectUrl) {
+      // Mode: Both (synced Tab + Original/Isolated slice)
+      pauseOriginalElement();
+      const audio = getActiveAudioElement();
+      const activeSrc =
+        auditionAudioSourceRef.current === 'isolated-stem' ? isolatedStemUrl : objectUrl;
+      if (audio && activeSrc) {
         const targetFileSec = tl.tabSecToFileSec(targetTabSec);
         enablePitchPreservation(audio);
         audio.playbackRate = speed;
@@ -450,7 +511,7 @@ export function AudioToTabWorkbench({
       setIsPlaying(true);
       isPlayingRef.current = true;
     },
-    [objectUrl, pauseOriginalElement, startOriginalRaf],
+    [getActiveAudioElement, isolatedStemUrl, objectUrl, pauseOriginalElement, startOriginalRaf],
   );
 
   const handleTogglePlay = useCallback(() => {
@@ -528,10 +589,10 @@ export function AudioToTabWorkbench({
         customTuning: next.customTuning,
       });
       if (options?.persistPrefs) {
-        writeAudioToTabPrefs(extractPrefsFromSettings(next, guitarTone));
+        writeAudioToTabPrefs(extractPrefsFromSettings(next, guitarTone, recordingMode));
       }
     },
-    [stopAudition, onSyncSourceSettings, guitarTone],
+    [stopAudition, onSyncSourceSettings, guitarTone, recordingMode],
   );
 
   const handleChangeSettings = useCallback(
@@ -618,13 +679,78 @@ export function AudioToTabWorkbench({
     setAuditionSpeed(nextSpeed);
     auditionSpeedRef.current = nextSpeed;
 
-    const audio = originalAudioRef.current;
-    if (audio) {
-      enablePitchPreservation(audio);
-      audio.playbackRate = nextSpeed;
+    for (const audio of [originalAudioRef.current, isolatedStemAudioRef.current]) {
+      if (audio) {
+        enablePitchPreservation(audio);
+        audio.playbackRate = nextSpeed;
+      }
     }
     previewRef.current?.setPlaybackSpeed(nextSpeed);
   }, []);
+
+  const handleChangeAudioSource = useCallback(
+    (nextSource: AuditionAudioSource) => {
+      if (!hasIsolatedStem || nextSource === auditionAudioSourceRef.current) return;
+      setAuditionAudioSource(nextSource);
+      auditionAudioSourceRef.current = nextSource;
+
+      const nextWindow = resolveAuditionAudioWindow(transcribedSelection, nextSource, hasIsolatedStem);
+      const nextTimeline = buildAuditionTimeline({
+        raw,
+        settings,
+        draft: effectiveDraft,
+        selection: nextWindow,
+      });
+      activeAudioWindowRef.current = nextWindow;
+      timelineRef.current = nextTimeline;
+
+      const mode = auditionModeRef.current;
+      if (!isPlayingRef.current || mode === 'tab') return;
+
+      const resumeTabSec = currentTabSecRef.current;
+      pauseOriginalElement();
+
+      const nextAudio = getActiveAudioElement(nextSource);
+      if (!nextAudio) return;
+
+      const targetSec = nextTimeline.tabSecToFileSec(resumeTabSec);
+      const speed = auditionSpeedRef.current;
+      const mix = getAuditionMixLevels(mode);
+      enablePitchPreservation(nextAudio);
+      nextAudio.playbackRate = speed;
+      nextAudio.volume = mix.originalVolume;
+      try {
+        nextAudio.currentTime = targetSec;
+      } catch {
+        // Ignore seek before metadata ready
+      }
+
+      if (mode === 'original') {
+        void nextAudio
+          .play()
+          .then(() => {
+            startOriginalRaf();
+          })
+          .catch(() => {
+            stopAudition(false);
+          });
+      } else {
+        lastSyncSnapTsRef.current = performance.now();
+        void nextAudio.play().catch(() => {});
+      }
+    },
+    [
+      effectiveDraft,
+      getActiveAudioElement,
+      hasIsolatedStem,
+      pauseOriginalElement,
+      raw,
+      settings,
+      startOriginalRaf,
+      stopAudition,
+      transcribedSelection,
+    ],
+  );
 
   const handleBarClick = useCallback(
     (barIndex: number) => {
@@ -647,7 +773,7 @@ export function AudioToTabWorkbench({
     setCurrentTimeSec(tabSec);
 
     if (mode === 'both' && isPlayingRef.current) {
-      const audio = originalAudioRef.current;
+      const audio = getActiveAudioElement();
       if (!audio) return;
       const tl = timelineRef.current;
       const expectedFileSec = tl.selectionStartSec + tl.tabSecToSliceSec(tabSec);
@@ -668,7 +794,7 @@ export function AudioToTabWorkbench({
         const correction = computeSyncCorrection(
           expectedFileSec,
           audio.currentTime,
-          transcribedSelection,
+          activeAudioWindowRef.current,
         );
         if (correction !== null) {
           lastSyncSnapTsRef.current = nowMs;
@@ -680,7 +806,7 @@ export function AudioToTabWorkbench({
         }
       }
     }
-  }, [transcribedSelection]);
+  }, [getActiveAudioElement]);
 
   const handleTabPlaybackStateChanged = useCallback(
     (playing: boolean) => {
@@ -780,13 +906,18 @@ export function AudioToTabWorkbench({
       data-testid="audio-to-tab-workbench"
       className="flex flex-col gap-3 lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start lg:gap-4"
     >
-      {/* Hidden Managed <audio> Element for Original / Both Slice Audition */}
+      {/* Hidden Managed <audio> Elements for Original Mix & Isolated Stem Audition */}
       <audio
         ref={originalAudioRef}
         src={objectUrl ?? undefined}
         preload="metadata"
         onTimeUpdate={(e) => {
-          if (auditionModeRef.current !== 'original') return;
+          if (
+            auditionModeRef.current !== 'original' ||
+            auditionAudioSourceRef.current !== 'original-mix'
+          ) {
+            return;
+          }
           const audio = e.currentTarget;
           const tl = timelineRef.current;
           const now = Number.isFinite(audio.currentTime) ? audio.currentTime : tl.selectionStartSec;
@@ -799,11 +930,49 @@ export function AudioToTabWorkbench({
           }
         }}
         onEnded={() => {
-          if (auditionModeRef.current === 'original') {
+          if (
+            auditionModeRef.current === 'original' &&
+            auditionAudioSourceRef.current === 'original-mix'
+          ) {
             stopAudition(false);
           }
         }}
       />
+
+      {isolatedStemUrl && (
+        <audio
+          ref={isolatedStemAudioRef}
+          src={isolatedStemUrl}
+          preload="metadata"
+          data-testid="isolated-stem-audio-el"
+          onTimeUpdate={(e) => {
+            if (
+              auditionModeRef.current !== 'original' ||
+              auditionAudioSourceRef.current !== 'isolated-stem'
+            ) {
+              return;
+            }
+            const audio = e.currentTarget;
+            const tl = timelineRef.current;
+            const now = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+            if (!audio.paused && now >= tl.selectionEndSec - 0.02) {
+              stopAudition(false);
+              const endInfo = tl.fileSecToBarAndTime(tl.selectionEndSec);
+              currentTabSecRef.current = endInfo.tabSec;
+              setCurrentBar(endInfo.barNumber);
+              setCurrentTimeSec(endInfo.sliceSec);
+            }
+          }}
+          onEnded={() => {
+            if (
+              auditionModeRef.current === 'original' &&
+              auditionAudioSourceRef.current === 'isolated-stem'
+            ) {
+              stopAudition(false);
+            }
+          }}
+        />
+      )}
 
       {/* Desktop Left Rail (sticky 300px) / Mobile Top Source + Edit Trim Card */}
       <aside
@@ -837,10 +1006,13 @@ export function AudioToTabWorkbench({
             currentBar={currentBar}
             currentTimeSec={currentTimeSec}
             canPlayTab={effectiveDraft.totalNoteCount > 0}
+            hasIsolatedStem={hasIsolatedStem}
+            audioSource={effectiveAudioSource}
             statusNotice={statusNotice}
             onTogglePlay={handleTogglePlay}
             onChangeMode={handleChangeMode}
             onChangeSpeed={handleChangeSpeed}
+            onChangeAudioSource={handleChangeAudioSource}
             onOpenCleanUp={
               effectiveDraft.bars.length > 0 ? handleOpenCleanUpSheet : undefined
             }
@@ -942,8 +1114,8 @@ export function AudioToTabWorkbench({
           raw={raw}
           settings={settings}
           timeline={timeline}
-          selection={transcribedSelection}
-          audioObjectUrl={objectUrl}
+          selection={activeAudioWindow}
+          audioObjectUrl={activeAudioUrl}
           initialBarIndex={Math.max(0, currentBar - 1)}
           onCancel={() => setCleanUpOpen(false)}
           onCommit={(nextCommitted) => {
