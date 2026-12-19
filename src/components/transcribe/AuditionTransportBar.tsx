@@ -73,7 +73,7 @@ export function AuditionTransportBar({
       disabled={playDisabled}
       onClick={onTogglePlay}
       aria-label={isPlaying ? 'Stop audition playback' : 'Play audition'}
-      className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1 disabled:cursor-not-allowed disabled:opacity-45 md:h-9 md:w-9"
+      className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1 disabled:cursor-not-allowed disabled:opacity-45 fine-md:h-9 fine-md:w-9"
     >
       {isLoadingAudio ? (
         <Loader2 className="h-4 w-4 animate-spin" />
@@ -101,7 +101,7 @@ export function AuditionTransportBar({
             aria-checked={active}
             data-testid={`audition-mode-${item.id}`}
             onClick={() => onChangeMode(item.id)}
-            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-0 md:px-2.5 ${
+            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 md:px-2.5 ${
               active ? ACTIVE_SEGMENT : IDLE_SEGMENT
             }`}
           >
@@ -128,7 +128,7 @@ export function AuditionTransportBar({
             aria-checked={active}
             data-testid={`audition-speed-${opt}`}
             onClick={() => onChangeSpeed(opt)}
-            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-0 ${
+            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 ${
               active ? ACTIVE_SEGMENT : IDLE_SEGMENT
             }`}
           >
@@ -151,7 +151,7 @@ export function AuditionTransportBar({
       disabled={!onOpenCleanUp}
       title={onOpenCleanUp ? cleanUpLabel : 'No notes to clean up yet'}
       onClick={onOpenCleanUp}
-      className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center whitespace-nowrap rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-55 disabled:hover:bg-surface-2 md:min-h-[32px] md:px-3"
+      className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center whitespace-nowrap rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-55 disabled:hover:bg-surface-2 fine-md:min-h-[32px] md:px-3"
     >
       {cleanUpLabel}
     </button>
@@ -163,8 +163,8 @@ export function AuditionTransportBar({
       data-testid="audition-transport-bar"
       className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
     >
-      {/* Desktop: Single 48px Row */}
-      <div className="hidden min-h-[48px] items-center justify-between gap-3 px-3.5 py-1.5 md:flex">
+      {/* Desktop & Tablet (>= 768px): Single Row (wraps cleanly on coarse-pointer tablets if needed) */}
+      <div className="hidden min-h-[48px] flex-wrap items-center justify-between gap-2.5 px-3.5 py-1.5 md:flex">
         <div className="flex min-w-0 items-center gap-2.5">
           {playButton}
           {modeSwitch}
@@ -223,7 +223,7 @@ export function AuditionTransportBar({
                   aria-checked={active}
                   data-testid={`audition-source-${opt.id}`}
                   onClick={() => onChangeAudioSource(opt.id)}
-                  className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[26px] md:min-w-0 ${
+                  className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[26px] fine-md:min-w-0 ${
                     active ? ACTIVE_SEGMENT : IDLE_SEGMENT
                   }`}
                 >

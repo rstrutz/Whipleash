@@ -42,7 +42,7 @@ export const FALLBACK_ASSET_SIZES_BYTES: Readonly<Record<ModelAssetId, number>> 
   guitab_e25: 21_085_721,
   guitab_e24: 9_504_911,
   chord_model: 552_555,
-  guitab_dsp: 74_000,
+  guitab_dsp: 73_699,
   beat_this_final0: 22_065_540,
   beat_this_small0: 3_783_954,
   cqt156: 17_479_436,

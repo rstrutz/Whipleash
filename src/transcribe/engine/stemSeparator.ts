@@ -85,8 +85,9 @@ function isSampleFiniteWindow(arr: Float32Array, offset: number, length: number)
  * Desktop Guitar separator backed by `htdemucs_6s_fp16weights.onnx` (MIT, 6-stem).
  * - Prefers WebGPU when available; automatically falls back to multi-threaded WASM SIMD on
  *   session init error, runtime error, or non-finite GPU output.
- * - Uses `graphOptimizationLevel: 'disabled'` on WASM to prevent constant-folding FP16 weights
- *   into FP32 inside the 32-bit WASM heap (`std::bad_alloc` prevention).
+ * - Uses `graphOptimizationLevel: 'disabled'` on both WebGPU and WASM because both execution
+ *   providers share the JSEP 32-bit WASM initialization heap, preventing ORT from constant-folding
+ *   FP16 weights into FP32 during session creation (`std::bad_alloc` prevention).
  */
 export class Htdemucs6sSeparator implements StemSeparator {
   readonly id: StemModelAssetId = 'stem_htdemucs_6s';

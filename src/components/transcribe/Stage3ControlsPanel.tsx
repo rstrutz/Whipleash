@@ -162,7 +162,7 @@ export function Stage3ControlsPanel({
                     persistPrefs: true,
                   })
                 }
-                className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] ${
+                className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[30px] ${
                   active ? SEGMENT_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
                 }`}
               >
@@ -187,7 +187,7 @@ export function Stage3ControlsPanel({
                 { persistPrefs: true },
               )
             }
-            className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-ink-primary transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[32px]"
+            className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-ink-primary transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base fine-md:min-h-[32px]"
           >
             {presets.map((preset) => (
               <option key={preset.id} value={preset.id}>
@@ -226,7 +226,7 @@ export function Stage3ControlsPanel({
                           persistPrefs: true,
                         })
                       }
-                      className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[26px] md:min-w-[24px]"
+                      className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[26px] fine-md:min-w-[24px]"
                     >
                       <Minus className="h-3 w-3" />
                     </button>
@@ -245,7 +245,7 @@ export function Stage3ControlsPanel({
                           persistPrefs: true,
                         })
                       }
-                      className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[26px] md:min-w-[24px]"
+                      className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[26px] fine-md:min-w-[24px]"
                     >
                       <Plus className="h-3 w-3" />
                     </button>
@@ -267,7 +267,7 @@ export function Stage3ControlsPanel({
               data-testid="control-capo-0"
               aria-pressed={settings.capo === 0}
               onClick={() => onChangeSettings(applyCapoChange(settings, 0))}
-              className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[26px] md:min-w-[36px] md:px-2 ${
+              className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[26px] fine-md:min-w-[36px] md:px-2 ${
                 settings.capo === 0
                   ? CAPO_ACTIVE_CLASS
                   : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -287,7 +287,7 @@ export function Stage3ControlsPanel({
                   data-testid={`control-capo-${fret}`}
                   aria-pressed={active}
                   onClick={() => onChangeSettings(applyCapoChange(settings, fret))}
-                  className={`inline-flex min-h-[44px] w-full select-none items-center justify-center rounded-md text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] ${
+                  className={`inline-flex min-h-[44px] w-full select-none items-center justify-center rounded-md text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] ${
                     active
                       ? CAPO_ACTIVE_CLASS
                       : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -321,7 +321,7 @@ export function Stage3ControlsPanel({
                 type="button"
                 data-testid="control-hand-reset"
                 onClick={() => onChangeSettings(applyRestoreDetectedFingerings(settings))}
-                className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-1.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[24px] md:min-w-0"
+                className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-1.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[24px] fine-md:min-w-0"
               >
                 Reset
               </button>
@@ -343,7 +343,7 @@ export function Stage3ControlsPanel({
                 aria-checked={active}
                 data-testid={`control-hand-${pos.id}`}
                 onClick={() => onChangeSettings(applyHandPositionChange(settings, pos.id))}
-                className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] ${
+                className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[30px] ${
                   active ? SEGMENT_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
                 }`}
               >
@@ -380,7 +380,7 @@ export function Stage3ControlsPanel({
             onChangeSettings(applySensitivitySlider(settings, Number(e.target.value)))
           }
           style={{ '--slider-fill': `${sliderVal}%` } as CSSProperties}
-          className="studio-mix-slider h-11 w-full cursor-pointer md:my-1 md:h-4"
+          className="studio-mix-slider h-11 w-full cursor-pointer fine-md:my-1 fine-md:h-4"
         />
 
         <div className="flex items-center justify-between text-[11px] text-ink-muted">
@@ -411,7 +411,7 @@ export function Stage3ControlsPanel({
                     persistPrefs: true,
                   })
                 }
-                className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-1.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] md:min-w-0 ${
+                className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-1.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[30px] fine-md:min-w-0 ${
                   active ? SEGMENT_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
                 }`}
               >
@@ -424,7 +424,7 @@ export function Stage3ControlsPanel({
 
       {/* Show Chords Toggle (0 worker re-runs, non-destructive to note cleanup) */}
       <div className="px-3.5 py-2">
-        <label className="flex min-h-[44px] w-full cursor-pointer select-none items-center justify-between gap-3 md:min-h-[32px]">
+        <label className="flex min-h-[44px] w-full cursor-pointer select-none items-center justify-between gap-3 fine-md:min-h-[32px]">
           <span className="text-xs font-medium text-ink-secondary">Show chords</span>
           <button
             type="button"
@@ -438,7 +438,7 @@ export function Stage3ControlsPanel({
                 nonDestructive: true,
               })
             }
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px]"
           >
             <span
               aria-hidden="true"
@@ -468,7 +468,7 @@ export function Stage3ControlsPanel({
           aria-expanded={fineTuneOpen}
           aria-controls="fine-tune-timing-body"
           onClick={() => setFineTuneOpen((v) => !v)}
-          className="flex min-h-[44px] w-full select-none items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent md:min-h-[38px]"
+          className="flex min-h-[44px] w-full select-none items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent fine-md:min-h-[38px]"
         >
           <span className="shrink-0 text-xs font-medium text-ink-primary">Fine-tune timing</span>
           <span className="flex min-w-0 items-center gap-1 text-[11px] text-ink-secondary tabular-nums">
@@ -502,7 +502,7 @@ export function Stage3ControlsPanel({
                   onClick={() =>
                     onChangeSettings(applyDirectBpmChange(settings, effectiveBpm - 1))
                   }
-                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[32px] md:min-w-[30px]"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 fine-md:min-h-[32px] fine-md:min-w-[30px]"
                 >
                   <Minus className="h-3.5 w-3.5" />
                 </button>
@@ -516,7 +516,7 @@ export function Stage3ControlsPanel({
                   onChange={(e) => setBpmDraft(e.target.value)}
                   onBlur={commitBpmDraft}
                   onKeyDown={handleBpmKeyDown}
-                  className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-border-subtle bg-canvas px-2 text-center font-mono text-xs font-medium text-ink-primary tabular-nums focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[32px]"
+                  className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-border-subtle bg-canvas px-2 text-center font-mono text-xs font-medium text-ink-primary tabular-nums focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base fine-md:min-h-[32px]"
                 />
 
                 <button
@@ -527,7 +527,7 @@ export function Stage3ControlsPanel({
                   onClick={() =>
                     onChangeSettings(applyDirectBpmChange(settings, effectiveBpm + 1))
                   }
-                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[32px] md:min-w-[30px]"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 fine-md:min-h-[32px] fine-md:min-w-[30px]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </button>
@@ -540,7 +540,7 @@ export function Stage3ControlsPanel({
                   onClick={() =>
                     onChangeSettings(applyTempoHalfOrDouble(settings, 'half', detectedBpm))
                   }
-                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[32px] md:min-w-[34px]"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 fine-md:min-h-[32px] fine-md:min-w-[34px]"
                 >
                   ÷2
                 </button>
@@ -553,7 +553,7 @@ export function Stage3ControlsPanel({
                   onClick={() =>
                     onChangeSettings(applyTempoHalfOrDouble(settings, 'double', detectedBpm))
                   }
-                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[32px] md:min-w-[34px]"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 fine-md:min-h-[32px] fine-md:min-w-[34px]"
                 >
                   ×2
                 </button>
@@ -578,7 +578,7 @@ export function Stage3ControlsPanel({
                       aria-checked={active}
                       data-testid={`control-meter-${meter.replace('/', '-')}`}
                       onClick={() => onChangeSettings(applyMeterChange(settings, meter))}
-                      className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] ${
+                      className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[30px] ${
                         active ? SEGMENT_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
                       }`}
                     >
@@ -590,7 +590,7 @@ export function Stage3ControlsPanel({
             </div>
 
             {/* Follow Tempo Drift Toggle */}
-            <label className="flex min-h-[44px] w-full cursor-pointer select-none items-center justify-between gap-3 md:min-h-[32px]">
+            <label className="flex min-h-[44px] w-full cursor-pointer select-none items-center justify-between gap-3 fine-md:min-h-[32px]">
               <span className="text-xs font-medium text-ink-secondary">Follow tempo drift</span>
               <button
                 type="button"
@@ -601,7 +601,7 @@ export function Stage3ControlsPanel({
                 onClick={() =>
                   onChangeSettings(applyTempoDriftToggle(settings, !settings.followTempoDrift))
                 }
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px]"
               >
                 <span
                   aria-hidden="true"
@@ -623,7 +623,7 @@ export function Stage3ControlsPanel({
             </label>
 
             {/* Let Notes Ring Toggle (default OFF = Clean Legato) */}
-            <label className="flex min-h-[44px] w-full cursor-pointer select-none items-center justify-between gap-3 md:min-h-[32px]">
+            <label className="flex min-h-[44px] w-full cursor-pointer select-none items-center justify-between gap-3 fine-md:min-h-[32px]">
               <span className="text-xs font-medium text-ink-secondary">Let notes ring</span>
               <button
                 type="button"
@@ -637,7 +637,7 @@ export function Stage3ControlsPanel({
                     { persistPrefs: true },
                   )
                 }
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px]"
               >
                 <span
                   aria-hidden="true"
@@ -667,7 +667,7 @@ export function Stage3ControlsPanel({
                     type="button"
                     data-testid="control-bar1-reset"
                     onClick={() => onChangeSettings(resetBar1Offset(settings))}
-                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px] md:min-w-0 md:px-1.5"
+                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[32px] fine-md:min-w-0 md:px-1.5"
                   >
                     Reset
                   </button>
@@ -680,14 +680,14 @@ export function Stage3ControlsPanel({
                   data-testid="control-bar1-prev"
                   aria-label="Shift bar 1 earlier"
                   onClick={() => onChangeSettings(stepBar1Offset(settings, -1))}
-                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 md:min-h-[32px] md:min-w-[32px]"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 fine-md:min-h-[32px] fine-md:min-w-[32px]"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
 
                 <span
                   data-testid="control-bar1-value"
-                  className="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-border-subtle bg-canvas px-2 font-mono text-xs font-medium text-ink-primary tabular-nums md:min-h-[32px]"
+                  className="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-border-subtle bg-canvas px-2 font-mono text-xs font-medium text-ink-primary tabular-nums fine-md:min-h-[32px]"
                 >
                   {bar1OffsetLabel}
                 </span>
@@ -697,7 +697,7 @@ export function Stage3ControlsPanel({
                   data-testid="control-bar1-next"
                   aria-label="Shift bar 1 later"
                   onClick={() => onChangeSettings(stepBar1Offset(settings, 1))}
-                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 md:min-h-[32px] md:min-w-[32px]"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 fine-md:min-h-[32px] fine-md:min-w-[32px]"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>

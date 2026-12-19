@@ -215,7 +215,8 @@ export function ShortcutsModal() {
                   Open the <strong className="text-ink-primary">Tools</strong> menu (or press{' '}
                   <kbd className="font-mono text-accent">T</kbd>) for the Chromatic Tuner,
                   standalone Metronome, and <strong className="text-ink-primary">Audio to Tab</strong>.
-                  Draft editable guitar or bass tabs directly on your device from the{' '}
+                  Turn solo guitar or bass recordings (or full-band mixes on desktop) into editable
+                  draft tabs with chord symbols directly on your device from the{' '}
                   <strong className="text-ink-primary">Tools</strong> menu, any song&apos;s Audio
                   element <code className="text-ink-primary">⋯</code> →{' '}
                   <strong className="text-ink-primary">Draft tab from audio</strong>, or directly at{' '}

@@ -669,7 +669,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
                   aria-checked={active}
                   data-testid={`preview-mode-${opt.id}`}
                   onClick={() => handleChangeDisplayMode(opt.id)}
-                  className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-0 md:px-2 ${
+                  className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 md:px-2 ${
                     active
                       ? 'bg-surface-2 text-ink-primary'
                       : 'text-ink-secondary hover:text-ink-primary'
@@ -709,7 +709,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
               <button
                 type="button"
                 onClick={() => setDisplayMode('text')}
-                className="mt-1 inline-flex min-h-[44px] select-none items-center rounded-lg border border-border-strong bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[32px]"
+                className="mt-1 inline-flex min-h-[44px] select-none items-center rounded-lg border border-border-strong bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
               >
                 Switch to Text
               </button>

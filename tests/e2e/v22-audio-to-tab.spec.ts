@@ -456,6 +456,9 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     // Transcribe handed-off slice -> CTA reads "Add to song" and modal pre-selects Wayfaring Stranger
     await page.getByTestId('trimmer-transcribe-cta').click();
     await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 120_000 });
+    await expect(page.locator('[data-testid="preview-engraver-container"] svg').first()).toBeVisible({
+      timeout: 25_000,
+    });
 
     const saveCta = page.getByTestId('stage3-add-to-whipleash-btn');
     await expect(saveCta).toHaveText('Add to song');

@@ -15,15 +15,14 @@ import {
 } from '../modelCache';
 import {
   clampTuningOffsetCents,
-  estimateTuningOffsetCents,
   getPitchCalibrationRate,
   resamplePcmForPitchCalibration,
   scaleNoteTimestampsByRate,
 } from '../tuningCalibration';
 import {
-  downmixStereo44100ToMono22050,
-  encodeStereoPcmToWavBytes,
-} from './stemDsp';
+  runFullMixTwoStagePipeline,
+  runSafeChordDetection,
+} from './fullMixPipeline';
 import { createStemSeparator } from './stemSeparator';
 import {
   BEAT_THIS_CHUNK_FRAMES,
@@ -367,7 +366,7 @@ async function ensureSessionsReady(
     cachedGuitabDsp = await loadCachedTranscribeJson<GuitabDspConstants>(dspUrl);
   }
 
-  // 2. Primary note model session(s) — keep strictly one model family in RAM
+  // 2. Primary note model session(s): keep strictly one model family in RAM
   const desiredKey = `${route.noteEngine}:${route.noteModelId}`;
   if (noteSessionKey !== desiredKey || !noteSession) {
     await releaseNoteSessions();
@@ -735,8 +734,8 @@ async function runChordDetection(
   estimatedBpm: number | null,
 ): Promise<RawChordSpan[]> {
   if (!cachedOrt || !chordSession || notes.length === 0) return [];
-  try {
-    return await suggestChordsFromNotes(
+  return runSafeChordDetection(() =>
+    suggestChordsFromNotes(
       notes,
       beatsSec,
       downbeatsSec,
@@ -747,6 +746,9 @@ async function runChordDetection(
           const outputs = await chordSession!.run({ pcf: pcfTensor, glob: globTensor });
           try {
             const logitsTensor = outputs.logits ?? outputs[chordSession!.outputNames[0]];
+            if (!logitsTensor) {
+              throw new Error('Chord session returned missing logits tensor');
+            }
             return (await readTensorFloat32(logitsTensor)).slice();
           } finally {
             for (const t of Object.values(outputs)) t.dispose?.();
@@ -758,19 +760,19 @@ async function runChordDetection(
       },
       cachedGuitabDsp?.chord_bigram ?? null,
       { fallbackBpm: estimatedBpm, capo: 0 },
-    );
-  } catch {
-    // Non-fatal: return empty chords rather than failing note transcription
-    return [];
-  }
+    ),
+  );
 }
 
 async function finalizeFromMonoPcm(
-  untouchedPcm: Float32Array,
-  stemMeta?: {
-    stemModelId: StemModelAssetId;
-    stemBackendUsed: InferenceBackendTier;
-    stemElapsedMs: number;
+  notePcm22050: Float32Array,
+  options?: {
+    beatPcm22050?: Float32Array;
+    stemMeta?: {
+      stemModelId: StemModelAssetId;
+      stemBackendUsed: InferenceBackendTier;
+      stemElapsedMs: number;
+    };
   },
 ): Promise<RawTranscriptionResult> {
   if (!activeRoute || !activeManifest) {
@@ -779,12 +781,14 @@ async function finalizeFromMonoPcm(
 
   const route = activeRoute;
   const manifest = activeManifest;
+  const beatPcm22050 = options?.beatPcm22050 ?? notePcm22050;
+  const stemMeta = options?.stemMeta;
 
   const calibrationRate = getPitchCalibrationRate(activeTuningOffsetCents);
   const calibratedPcm =
     Math.abs(calibrationRate - 1) >= 1e-7
-      ? resamplePcmForPitchCalibration(untouchedPcm, activeTuningOffsetCents)
-      : untouchedPcm;
+      ? resamplePcmForPitchCalibration(notePcm22050, activeTuningOffsetCents)
+      : notePcm22050;
   const calibratedDurationSec =
     calibrationRate > 0 ? activeDurationSec / calibrationRate : activeDurationSec;
 
@@ -800,7 +804,8 @@ async function finalizeFromMonoPcm(
       : rawCalibratedNotes;
 
   // 2. Beats & Downbeats on untouched real-time 22,050 Hz PCM via logmel.onnx + Beat This!
-  const beats = await runBeatThisWithLogMel(untouchedPcm, activeDurationSec);
+  //    In Full-mix mode this uses the drum-retaining original mix downmix.
+  const beats = await runBeatThisWithLogMel(beatPcm22050, activeDurationSec);
 
   postProgress(94, 'transcribing');
 
@@ -854,7 +859,8 @@ async function finalizeStereoFullMixRun(): Promise<{
   const route = activeRoute;
   const manifest = activeManifest;
   const stemModelId = activeRoute.stemModelId;
-  const { left: mixLeft, right: mixRight } = concatStereoChunks();
+  const stereoInput: { left: Float32Array | null; right: Float32Array | null } =
+    concatStereoChunks();
   resetRunBuffers();
 
   // Stage 1: Stereo 44.1 kHz stem separation (with all note/beat sessions released first)
@@ -871,45 +877,35 @@ async function finalizeStereoFullMixRun(): Promise<{
   let stemBytes: ArrayBuffer | null = await loadCachedTranscribeBinary(stemUrl);
   const separator = createStemSeparator(stemModelId, ort, stemBytes, activeRequestedTier);
 
-  const sepT0 = performance.now();
-  let sepResult: { left: Float32Array; right: Float32Array; backendUsed: InferenceBackendTier };
-  try {
-    sepResult = await separator.separate(mixLeft, mixRight, (frac) => {
-      postProgress(2 + frac * 98, 'separating');
-    });
-  } finally {
-    // Strictly release stem InferenceSession & drop model bytes BEFORE instantiating note/beat sessions
-    await separator.dispose();
-    stemBytes = null;
-  }
-  const stemElapsedMs = Math.max(1, Math.round(performance.now() - sepT0));
-
-  // Encode compact 16-bit stereo WAV for Stage 3 Isolated stem audition
-  const isolatedStemWav = encodeStereoPcmToWavBytes(sepResult.left, sepResult.right, 44100);
-
-  // Downmix isolated stem to 22,050 Hz mono strictly AFTER separation
-  const isolatedMono22050 = downmixStereo44100ToMono22050(sepResult.left, sepResult.right);
-  activeTuningOffsetCents = clampTuningOffsetCents(
-    estimateTuningOffsetCents(isolatedMono22050, BEAT_THIS_SAMPLE_RATE),
-  );
-
-  // Stage 2: Instantiate note + beat + chord sessions cleanly now that stem RAM is freed
-  postProgress(2, 'transcribing');
-  activeBackendUsed = await ensureSessionsReady(
-    activeRequestedTier,
-    route,
-    manifest,
-    activeModelsBaseUrl,
-  );
-  postProgress(5, 'transcribing');
-
-  const result = await finalizeFromMonoPcm(isolatedMono22050, {
+  return runFullMixTwoStagePipeline({
+    stereoInput,
     stemModelId,
-    stemBackendUsed: sepResult.backendUsed,
-    stemElapsedMs,
+    separateStem: (mixLeft, mixRight, onProgress) => separator.separate(mixLeft, mixRight, onProgress),
+    disposeStem: async () => {
+      await separator.dispose();
+      stemBytes = null;
+    },
+    onStemProgress: (frac) => {
+      postProgress(2 + frac * 98, 'separating');
+    },
+    onStage2Start: async (tuningOffsetCents) => {
+      activeTuningOffsetCents = tuningOffsetCents;
+      // Stage 2: Instantiate note + beat + chord sessions cleanly now that stem RAM & stereo buffers are freed
+      postProgress(2, 'transcribing');
+      activeBackendUsed = await ensureSessionsReady(
+        activeRequestedTier,
+        route,
+        manifest,
+        activeModelsBaseUrl,
+      );
+      postProgress(5, 'transcribing');
+    },
+    finalizeStage2: ({ isolatedMono22050, originalMixMono22050, stemMeta }) =>
+      finalizeFromMonoPcm(isolatedMono22050, {
+        beatPcm22050: originalMixMono22050,
+        stemMeta,
+      }),
   });
-
-  return { result, isolatedStemWav };
 }
 
 let messageChain: Promise<void> = Promise.resolve();

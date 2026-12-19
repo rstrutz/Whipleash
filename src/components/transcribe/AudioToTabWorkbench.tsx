@@ -866,7 +866,7 @@ export function AudioToTabWorkbench({
             stopAudition(false);
             onRequestChangeAudio();
           }}
-          className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px]"
+          className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[30px]"
         >
           Change audio
         </button>
@@ -892,7 +892,7 @@ export function AudioToTabWorkbench({
               stopAudition(false);
               onExpandTrimmer();
             }}
-            className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px]"
+            className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px]"
           >
             Edit trim
           </button>
@@ -1153,7 +1153,7 @@ export function AudioToTabWorkbench({
                 type="button"
                 data-testid="stage3-reset-edits-cancel"
                 onClick={() => setPendingSettingsConfirm(null)}
-                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[34px]"
               >
                 Cancel
               </button>
@@ -1165,14 +1165,14 @@ export function AudioToTabWorkbench({
                   setPendingSettingsConfirm(null);
                   applySettingsImmediate(pending.next, pending.options);
                 }}
-                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg bg-accent-bg px-3.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg bg-accent-bg px-3.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover fine-md:min-h-[34px]"
               >
                 Continue
               </button>
             </div>
           }
         >
-          <p className="text-xs leading-relaxed text-ink-secondary">
+          <p className="text-xs leading-relaxed text-ink-secondary tabular-nums">
             Changing this will reset your {committedEditCount} manual note{' '}
             {committedEditCount === 1 ? 'edit' : 'edits'}. Continue?
           </p>
@@ -1196,7 +1196,7 @@ export function AudioToTabWorkbench({
             href={`/songs/${savedToast.songId}`}
             data-testid="saved-toast-open-song-link"
             onClick={() => setSavedToast(null)}
-            className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-opacity hover:opacity-90 md:min-h-[28px]"
+            className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-opacity hover:opacity-90 fine-md:min-h-[28px]"
           >
             Open song
           </a>
@@ -1204,7 +1204,7 @@ export function AudioToTabWorkbench({
             type="button"
             aria-label="Dismiss notification"
             onClick={() => setSavedToast(null)}
-            className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:h-6 md:w-6"
+            className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary fine-md:h-6 fine-md:w-6"
           >
             <X className="h-3.5 w-3.5" />
           </button>

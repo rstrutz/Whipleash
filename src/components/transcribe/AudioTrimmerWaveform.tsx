@@ -7,6 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useTheme } from '../../context/ThemeContext';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import {
   formatTrimmerTime,
   slideSelectionWindow,
@@ -58,6 +59,8 @@ export function AudioTrimmerWaveform({
   onSeek,
 }: AudioTrimmerWaveformProps) {
   const { theme } = useTheme();
+  const isCoarsePointer = useMediaQuery('(pointer: coarse)');
+  const useTouchGripTabs = !isDesktop || isCoarsePointer;
   const trackRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<ActiveDragState | null>(null);
@@ -380,8 +383,8 @@ export function AudioTrimmerWaveform({
           </div>
         </div>
 
-        {/* Desktop Full-Height Edge Handles with Crisp Top Grab Caps */}
-        {isDesktop && (
+        {/* Fine-Pointer Desktop Full-Height Edge Handles with Crisp Top Grab Caps */}
+        {!useTouchGripTabs && (
           <>
             <div
               role="slider"
@@ -436,8 +439,8 @@ export function AudioTrimmerWaveform({
         )}
       </div>
 
-      {/* Mobile (< 768px) Bottom Grip Tabs (>= 44x44px hit targets beneath waveform line) */}
-      {!isDesktop && (
+      {/* Mobile & Coarse-Pointer Tablet Bottom Grip Tabs (>= 44x44px hit targets beneath waveform line) */}
+      {useTouchGripTabs && (
         <div
           data-testid="trimmer-mobile-grip-rail"
           className="relative mt-1 h-12 w-full"

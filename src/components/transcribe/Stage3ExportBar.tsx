@@ -184,7 +184,7 @@ export function Stage3ExportBar({
               aria-expanded={menuOpen}
               aria-controls={menuOpen && isDesktop ? menuId : undefined}
               onClick={() => setMenuOpen((v) => !v)}
-              className="inline-flex min-h-[44px] w-full select-none items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px] md:w-auto"
+              className="inline-flex min-h-[44px] w-full select-none items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[36px] md:w-auto"
             >
               {exportingGp ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
@@ -214,7 +214,7 @@ export function Stage3ExportBar({
                     role="menuitem"
                     data-testid={item.testId}
                     onClick={item.onClick}
-                    className="flex min-h-[36px] w-full select-none items-center justify-between gap-2.5 px-3 py-1.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
+                    className="flex min-h-[44px] w-full select-none items-center justify-between gap-2.5 px-3 py-1.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none fine-md:min-h-[36px]"
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{item.label}</span>
@@ -238,7 +238,7 @@ export function Stage3ExportBar({
               setMenuOpen(false);
               onOpenSaveModal();
             }}
-            className="inline-flex min-h-[44px] w-full select-none items-center justify-center rounded-lg bg-accent-bg px-4 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1 disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px] md:w-auto"
+            className="inline-flex min-h-[44px] w-full select-none items-center justify-center rounded-lg bg-accent-bg px-4 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1 disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[36px] md:w-auto"
           >
             {primaryCtaLabel}
           </button>

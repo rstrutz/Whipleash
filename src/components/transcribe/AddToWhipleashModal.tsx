@@ -166,7 +166,7 @@ export function AddToWhipleashModal({
             data-testid="save-modal-cancel-btn"
             disabled={saving}
             onClick={onClose}
-            className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-4 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45 md:min-h-[36px]"
+            className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-4 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45 fine-md:min-h-[36px]"
           >
             Cancel
           </button>
@@ -176,7 +176,7 @@ export function AddToWhipleashModal({
             data-testid="save-modal-submit-btn"
             disabled={!canSave}
             onClick={() => void handleSubmit()}
-            className="inline-flex min-h-[44px] select-none items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-4 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-inset disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+            className="inline-flex min-h-[44px] select-none items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-4 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-inset disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[36px]"
           >
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
             <span>{saving ? 'Saving...' : 'Save'}</span>
@@ -200,7 +200,7 @@ export function AddToWhipleashModal({
               setActiveTab('existing');
               setSaveError(null);
             }}
-            className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] ${
+            className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] ${
               activeTab === 'existing' ? ACTIVE_TAB_CLASS : IDLE_TAB_CLASS
             }`}
           >
@@ -216,7 +216,7 @@ export function AddToWhipleashModal({
               setActiveTab('new');
               setSaveError(null);
             }}
-            className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] ${
+            className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] ${
               activeTab === 'new' ? ACTIVE_TAB_CLASS : IDLE_TAB_CLASS
             }`}
           >
@@ -250,7 +250,7 @@ export function AddToWhipleashModal({
                 <button
                   type="button"
                   onClick={() => setActiveTab('new')}
-                  className="mt-2 inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-strong bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[32px]"
+                  className="mt-2 inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-strong bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
                 >
                   Create new song
                 </button>
@@ -269,7 +269,7 @@ export function AddToWhipleashModal({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search by title or artist"
-                    className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[34px]"
+                    className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas pl-8 pr-3 text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base fine-md:min-h-[34px]"
                   />
                 </div>
 
@@ -294,7 +294,7 @@ export function AddToWhipleashModal({
                           aria-selected={selected}
                           data-testid={`save-song-option-${song.id}`}
                           onClick={() => setSelectedSongId(song.id)}
-                          className={`flex min-h-[44px] w-full select-none items-center justify-between gap-2 px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent md:min-h-[38px] ${
+                          className={`flex min-h-[44px] w-full select-none items-center justify-between gap-2 px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent fine-md:min-h-[38px] ${
                             selected ? 'bg-surface-2' : 'hover:bg-surface-2/60'
                           }`}
                         >
@@ -332,7 +332,7 @@ export function AddToWhipleashModal({
                 value={newSongTitle}
                 onChange={(e) => setNewSongTitle(e.target.value)}
                 placeholder="Song title"
-                className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas px-3 text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[36px]"
+                className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas px-3 text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base fine-md:min-h-[36px]"
               />
             </label>
 
@@ -343,7 +343,7 @@ export function AddToWhipleashModal({
                 data-testid="save-new-folder-select"
                 value={newSongFolderId ?? ''}
                 onChange={(e) => setNewSongFolderId(e.target.value || null)}
-                className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas px-3 text-xs text-ink-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[36px]"
+                className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas px-3 text-xs text-ink-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base fine-md:min-h-[36px]"
               >
                 <option value="">Unfiled</option>
                 {folders.map((folder) => (
@@ -367,7 +367,7 @@ export function AddToWhipleashModal({
         <div className="space-y-1.5">
           <div className="text-xs font-medium text-ink-secondary">Include formats</div>
           <div className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-canvas">
-            <label className="flex min-h-[44px] cursor-pointer select-none items-center gap-3 px-3 py-2 md:min-h-[38px]">
+            <label className="flex min-h-[44px] cursor-pointer select-none items-center gap-3 px-3 py-2 fine-md:min-h-[38px]">
               <input
                 type="checkbox"
                 data-testid="save-format-gp-checkbox"
@@ -380,7 +380,7 @@ export function AddToWhipleashModal({
               </span>
             </label>
 
-            <label className="flex min-h-[44px] cursor-pointer select-none items-center gap-3 px-3 py-2 md:min-h-[38px]">
+            <label className="flex min-h-[44px] cursor-pointer select-none items-center gap-3 px-3 py-2 fine-md:min-h-[38px]">
               <input
                 type="checkbox"
                 data-testid="save-format-text-checkbox"

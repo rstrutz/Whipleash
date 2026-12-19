@@ -1297,7 +1297,7 @@ export function CleanUpNotesSheet({
               type="button"
               data-testid="cleanup-cancel-btn"
               onClick={handleRequestCancel}
-              className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-2.5 md:min-h-[36px]"
+              className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-2.5 fine-md:min-h-[36px]"
             >
               Cancel
             </button>
@@ -1309,7 +1309,7 @@ export function CleanUpNotesSheet({
                 aria-label="Previous bar"
                 disabled={clampedBarIndex <= 0}
                 onClick={() => switchToBar(clampedBarIndex - 1)}
-                className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 md:h-8 md:w-8"
+                className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 fine-md:h-8 fine-md:w-8"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -1333,7 +1333,7 @@ export function CleanUpNotesSheet({
                 aria-label="Next bar"
                 disabled={clampedBarIndex >= totalBars - 1}
                 onClick={() => switchToBar(clampedBarIndex + 1)}
-                className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 md:h-8 md:w-8"
+                className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 fine-md:h-8 fine-md:w-8"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -1349,7 +1349,7 @@ export function CleanUpNotesSheet({
               title="Undo"
               disabled={!undoEnabled}
               onClick={handleUndo}
-              className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:w-auto sm:px-2.5 md:h-9"
+              className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:w-auto sm:px-2.5 fine-md:h-9"
             >
               <Undo2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Undo</span>
@@ -1362,7 +1362,7 @@ export function CleanUpNotesSheet({
               title="Redo"
               disabled={!redoEnabled}
               onClick={handleRedo}
-              className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:w-auto sm:px-2.5 md:h-9"
+              className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-35 sm:w-auto sm:px-2.5 fine-md:h-9"
             >
               <Redo2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Redo</span>
@@ -1372,7 +1372,7 @@ export function CleanUpNotesSheet({
               type="button"
               data-testid="cleanup-done-btn"
               onClick={handleDone}
-              className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg bg-accent-bg px-3.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1 sm:px-4 md:min-h-[36px]"
+              className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg bg-accent-bg px-3.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1 sm:px-4 fine-md:min-h-[36px]"
             >
               Done
             </button>
@@ -1406,7 +1406,7 @@ export function CleanUpNotesSheet({
                 data-edited={edited ? 'true' : 'false'}
                 data-testid={`cleanup-bar-pill-${idx + 1}`}
                 onClick={() => switchToBar(idx)}
-                className={`inline-flex min-h-[44px] shrink-0 select-none items-center gap-1.5 rounded-lg px-3 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] md:px-2.5 ${
+                className={`inline-flex min-h-[44px] shrink-0 select-none items-center gap-1.5 rounded-lg px-3 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[30px] md:px-2.5 ${
                   active
                     ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                     : 'text-ink-secondary hover:bg-surface-2/60 hover:text-ink-primary'
@@ -1441,7 +1441,7 @@ export function CleanUpNotesSheet({
                 disabled={isLoadingBarAudio}
                 onClick={handleTogglePlayBar}
                 aria-label={isPlayingBar ? `Stop Bar ${barNumber}` : `Play Bar ${barNumber}`}
-                className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45 md:h-9 md:w-9"
+                className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45 fine-md:h-9 fine-md:w-9"
               >
                 {isLoadingBarAudio ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1467,7 +1467,7 @@ export function CleanUpNotesSheet({
                       aria-checked={active}
                       data-testid={`cleanup-audio-mode-${opt.id}`}
                       onClick={() => handleChangeBarAuditionMode(opt.id)}
-                      className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-0 ${
+                      className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 ${
                         active ? ACTIVE_SEG : IDLE_SEG
                       }`}
                     >
@@ -1485,7 +1485,7 @@ export function CleanUpNotesSheet({
               aria-label={pluckMuted ? 'Unmute note tap preview' : 'Mute note tap preview'}
               title={pluckMuted ? 'Unmute note tap preview' : 'Mute note tap preview'}
               onClick={() => setPluckMuted((m) => !m)}
-              className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-8 md:w-8 ${
+              className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-8 fine-md:w-8 ${
                 pluckMuted
                   ? 'border-border-strong bg-surface-2 text-ink-muted'
                   : 'border-border-subtle bg-canvas text-ink-secondary hover:text-ink-primary'
@@ -1512,7 +1512,7 @@ export function CleanUpNotesSheet({
                     aria-checked={active}
                     data-testid={`cleanup-bar-grid-${opt.id}`}
                     onClick={() => handleRequestPerBarGrid(opt.id)}
-                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[28px] md:min-w-0 ${
+                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 ${
                       active ? ACTIVE_SEG : IDLE_SEG
                     }`}
                   >
@@ -1527,7 +1527,7 @@ export function CleanUpNotesSheet({
               data-testid="cleanup-reset-bar-btn"
               disabled={isActiveBarAtBaseline}
               onClick={handleResetBar}
-              className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[30px]"
+              className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40 fine-md:min-h-[30px]"
             >
               Reset bar
             </button>
@@ -1605,7 +1605,7 @@ export function CleanUpNotesSheet({
                         {/* Sticky Left String Tuning Label */}
                         <div
                           data-testid={`cleanup-string-label-${stringNum}`}
-                          className="sticky left-0 z-10 flex h-11 items-center justify-center border-b border-r border-border-subtle bg-surface-1 font-mono text-xs font-semibold text-ink-secondary last:border-b-0 md:h-10"
+                          className="sticky left-0 z-10 flex h-11 items-center justify-center border-b border-r border-border-subtle bg-surface-1 font-mono text-xs font-semibold text-ink-secondary last:border-b-0 fine-md:h-10"
                         >
                           {stringLabel}
                         </div>
@@ -1624,7 +1624,7 @@ export function CleanUpNotesSheet({
                               onClick={() => {
                                 if (!span) setSelectedNoteId(null);
                               }}
-                              className={`relative flex h-11 items-center justify-center border-b border-border-subtle/60 bg-canvas md:h-10 ${
+                              className={`relative flex h-11 items-center justify-center border-b border-border-subtle/60 bg-canvas fine-md:h-10 ${
                                 isBeat
                                   ? 'border-l border-l-border-strong'
                                   : 'border-l border-l-border-subtle/40'
@@ -1661,7 +1661,7 @@ export function CleanUpNotesSheet({
                                     e.stopPropagation();
                                     handleSelectNote(span);
                                   }}
-                                  className={`relative z-[1] inline-flex h-11 w-full select-none items-center justify-center focus-visible:outline-none md:h-10`}
+                                  className={`relative z-[1] inline-flex h-11 w-full select-none items-center justify-center focus-visible:outline-none fine-md:h-10`}
                                 >
                                   <span
                                     className={`inline-flex h-8 min-w-[30px] items-center justify-center rounded-md px-1.5 font-mono text-xs font-semibold tabular-nums transition-colors ${
@@ -1990,7 +1990,7 @@ export function CleanUpNotesSheet({
                 type="button"
                 data-testid="cleanup-discard-stay-btn"
                 onClick={() => setConfirmDiscardOpen(false)}
-                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[34px]"
               >
                 Keep editing
               </button>
@@ -2001,7 +2001,7 @@ export function CleanUpNotesSheet({
                   setConfirmDiscardOpen(false);
                   onCancel();
                 }}
-                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-danger-border bg-danger-soft px-3.5 text-xs font-semibold text-danger transition-colors hover:opacity-90 md:min-h-[34px]"
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-danger-border bg-danger-soft px-3.5 text-xs font-semibold text-danger transition-colors hover:opacity-90 fine-md:min-h-[34px]"
               >
                 Discard
               </button>
@@ -2029,7 +2029,7 @@ export function CleanUpNotesSheet({
                 type="button"
                 data-testid="cleanup-grid-confirm-cancel"
                 onClick={() => setPendingGridChange(null)}
-                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[34px]"
               >
                 Cancel
               </button>
@@ -2037,7 +2037,7 @@ export function CleanUpNotesSheet({
                 type="button"
                 data-testid="cleanup-grid-confirm-continue"
                 onClick={() => commitPerBarGridChange(pendingGridChange)}
-                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg bg-accent-bg px-3.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg bg-accent-bg px-3.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover fine-md:min-h-[34px]"
               >
                 Change grid
               </button>

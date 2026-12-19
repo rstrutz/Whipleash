@@ -528,7 +528,7 @@ export function AudioTrimmerRack({
               stopPlayback();
               onRequestChangeAudio();
             }}
-            className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+            className="inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px]"
           >
             Change audio
           </button>
@@ -551,7 +551,7 @@ export function AudioTrimmerRack({
                 onChange={(e) => setStartDraft(e.target.value)}
                 onBlur={commitStartDraft}
                 onKeyDown={(e) => handleInputKeyDown('start', e)}
-                className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-primary tabular-nums transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[32px] md:w-24"
+                className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-primary tabular-nums transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base fine-md:min-h-[32px] md:w-24"
               />
             </label>
 
@@ -566,7 +566,7 @@ export function AudioTrimmerRack({
                 onChange={(e) => setEndDraft(e.target.value)}
                 onBlur={commitEndDraft}
                 onKeyDown={(e) => handleInputKeyDown('end', e)}
-                className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-primary tabular-nums transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base md:min-h-[32px] md:w-24"
+                className="min-h-[44px] w-full rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-primary tabular-nums transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base fine-md:min-h-[32px] md:w-24"
               />
             </label>
           </div>
@@ -583,7 +583,7 @@ export function AudioTrimmerRack({
               type="button"
               data-testid="trimmer-reset-btn"
               onClick={handleReset}
-              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:min-w-0"
+              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] fine-md:min-w-0"
             >
               Reset
             </button>
@@ -609,7 +609,7 @@ export function AudioTrimmerRack({
             type="button"
             data-testid="trimmer-set-start-btn"
             onClick={handleSetStartFromPlayhead}
-            className="inline-flex min-h-[44px] flex-1 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:flex-none md:min-h-[32px]"
+            className="inline-flex min-h-[44px] flex-1 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:flex-none fine-md:min-h-[32px]"
           >
             Set start
           </button>
@@ -618,7 +618,7 @@ export function AudioTrimmerRack({
             type="button"
             data-testid="trimmer-set-end-btn"
             onClick={handleSetEndFromPlayhead}
-            className="inline-flex min-h-[44px] flex-1 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:flex-none md:min-h-[32px]"
+            className="inline-flex min-h-[44px] flex-1 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:flex-none fine-md:min-h-[32px]"
           >
             Set end
           </button>
@@ -671,7 +671,7 @@ export function AudioTrimmerRack({
                     disabled={isTranscribing}
                     data-testid={`trimmer-instrument-${opt.id}`}
                     onClick={() => onChangeInstrument(opt.id)}
-                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[30px] md:min-w-0 ${
+                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[30px] fine-md:min-w-0 ${
                       active
                         ? 'bg-surface-2 text-ink-primary'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -717,7 +717,7 @@ export function AudioTrimmerRack({
                         onChangeRecordingMode(opt.id);
                       }
                     }}
-                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[30px] md:min-w-0 md:px-3 ${
+                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[30px] fine-md:min-w-0 md:px-3 ${
                       active
                         ? 'bg-surface-2 text-ink-primary'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -757,7 +757,7 @@ export function AudioTrimmerRack({
                       disabled={isTranscribing}
                       data-testid={`trimmer-tone-${opt.id}`}
                       onClick={() => onChangeGuitarTone(opt.id)}
-                      className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[30px] md:min-w-0 md:px-3 ${
+                      className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[30px] fine-md:min-w-0 md:px-3 ${
                         active
                           ? 'bg-surface-2 text-ink-primary'
                           : 'text-ink-secondary hover:text-ink-primary'
@@ -791,7 +791,7 @@ export function AudioTrimmerRack({
               data-testid="trimmer-play-toggle-btn"
               onClick={() => void togglePlayback()}
               aria-label={isPlaying ? 'Stop selection playback' : 'Play selection'}
-              className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-inset md:h-10 md:w-10"
+              className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-inset fine-md:h-10 fine-md:w-10"
             >
               {isPlaying ? (
                 <Square className="h-3.5 w-3.5 fill-current" />
@@ -813,7 +813,7 @@ export function AudioTrimmerRack({
             data-testid="trimmer-loop-toggle-btn"
             aria-pressed={loopEnabled}
             onClick={() => setLoopEnabled((v) => !v)}
-            className={`inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:px-2.5 ${
+            className={`inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] md:px-2.5 ${
               loopEnabled
                 ? 'border-accent-border bg-accent-soft text-accent'
                 : 'border-border-subtle bg-surface-2 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary'
@@ -834,7 +834,7 @@ export function AudioTrimmerRack({
                 stopPlayback();
                 onClose();
               }}
-              className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-strong bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px]"
+              className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-strong bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50 fine-md:min-h-[36px]"
             >
               Close
             </button>
@@ -846,7 +846,7 @@ export function AudioTrimmerRack({
             data-testid="trimmer-transcribe-cta"
             disabled={isTranscribing}
             onClick={handleTranscribeClick}
-            className="inline-flex min-h-[44px] flex-1 select-none items-center justify-center rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-inset disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px] md:flex-none"
+            className="inline-flex min-h-[44px] flex-1 select-none items-center justify-center rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-inset disabled:cursor-not-allowed disabled:opacity-50 fine-md:min-h-[36px] md:flex-none"
           >
             Transcribe selection
           </button>

@@ -373,7 +373,7 @@ const BASS_LABEL_ALIASES: Record<string, BassTuningPresetId> = {
 
 /**
  * Resolves Whipleash song metadata (`tuning`, `instrument`, `capo`) from `?fromSong=`
- * into a valid v2.2 tuning selection without mutating user defaults.
+ * into a valid Audio to Tab tuning selection without mutating user defaults.
  */
 export function resolveTuningFromSongMetadata(options: {
   tuning?: string;

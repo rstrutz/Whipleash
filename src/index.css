@@ -2,6 +2,8 @@
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 @custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+/* Fine-pointer desktop (>= 768px with mouse/trackpad): keeps touch tablets at 768x1024 >= 44x44px */
+@custom-variant fine-md (@media (min-width: 768px) and (hover: hover) and (pointer: fine));
 
 /*
  * Two-Palette Sunlight-Grade Semantic Token System:

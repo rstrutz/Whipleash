@@ -18,6 +18,7 @@ import { WhipleashMarkSvg } from '../components/WhipleashMarkSvg';
 import { AudioToTabIntroModal } from '../components/transcribe/AudioToTabIntroModal';
 import { AudioToTabWorkbench } from '../components/transcribe/AudioToTabWorkbench';
 import { AudioTrimmerRack } from '../components/transcribe/AudioTrimmerRack';
+import { StandalonePwaUpdateToast } from '../components/transcribe/StandalonePwaUpdateToast';
 import { Modal } from '../components/ui/Modal';
 import {
   AUDIO_DECODE_ERROR_MESSAGE,
@@ -75,22 +76,11 @@ interface Stage3Session {
   selection: SelectionWindow;
 }
 
-/**
- * Lightweight Esc bridge for standalone /audio-to-tab:
- * Routes Esc strictly through OverlayContext (Layer 1 Modal -> Layer 2 Blur Input).
- */
-function StandaloneEscBridge() {
-  const { dismissTopLayer } = useOverlay();
-  useShortcuts({
-    DISMISS_OVERLAY: dismissTopLayer,
-  });
-  return null;
-}
-
 function AudioToTabWorkspace() {
   const location = useLocation();
   const isDesktop = useIsDesktop();
   const { theme, toggleTheme } = useTheme();
+  const { dismissTopLayer } = useOverlay();
 
   const query = useMemo(() => parseAudioToTabQuery(location.search), [location.search]);
   const isSongHandoff = Boolean(query.fromSongId && query.blockId);
@@ -150,6 +140,7 @@ function AudioToTabWorkspace() {
     useState<TranscribeSelectionPayload | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const swIntervalRef = useRef<number | null>(null);
   const loadGenRef = useRef(0);
   const transcribeGenRef = useRef(0);
   const transcribeAbortRef = useRef<AbortController | null>(null);
@@ -164,11 +155,41 @@ function AudioToTabWorkspace() {
   }, []);
 
   // Register Service Worker on standalone cold visits so /audio-to-tab works 100% offline on reload
-  // (zero Dexie open, zero model precache, respects prompt-based SW updates).
-  useRegisterSW();
+  // (zero Dexie open, zero model precache, prompt-based reload toast without auto-reloading mid-run).
+  const {
+    needRefresh: [needRefresh, setNeedRefresh],
+    updateServiceWorker,
+  } = useRegisterSW({
+    onRegisteredSW(_swUrl, registration) {
+      if (registration) {
+        if (swIntervalRef.current !== null) {
+          window.clearInterval(swIntervalRef.current);
+        }
+        swIntervalRef.current = window.setInterval(() => {
+          void registration.update();
+        }, 60 * 60 * 1000);
+      }
+    },
+  });
+
+  // Route Esc strictly through OverlayContext (Layer 1 Modal/Dropdown -> Layer 2 Blur Input -> dismiss SW toast)
+  useShortcuts({
+    DISMISS_OVERLAY: () => {
+      if (dismissTopLayer()) return true;
+      if (needRefresh) {
+        setNeedRefresh(false);
+        return true;
+      }
+      return false;
+    },
+  });
 
   useEffect(() => {
     return () => {
+      if (swIntervalRef.current !== null) {
+        window.clearInterval(swIntervalRef.current);
+        swIntervalRef.current = null;
+      }
       if (transcribeAbortRef.current) {
         transcribeAbortRef.current.abort();
         transcribeAbortRef.current = null;
@@ -599,6 +620,13 @@ function AudioToTabWorkspace() {
     guardUnsavedLeave(resetToStage1Upload);
   }, [guardUnsavedLeave, resetToStage1Upload]);
 
+  const handleReloadForSwUpdate = useCallback(() => {
+    if (transcribeProgress) return;
+    guardUnsavedLeave(() => {
+      void updateServiceWorker(true);
+    });
+  }, [transcribeProgress, guardUnsavedLeave, updateServiceWorker]);
+
   const showEmptyIntro = !loadedSource && !isSongHandoff;
   const resolvedSongTitle = loadedSource?.songContext?.songTitle || songHeaderTitle;
   const isStage3Active = Boolean(loadedSource && stage3Session);
@@ -649,7 +677,7 @@ function AudioToTabWorkspace() {
                     });
                   }
                 }}
-                className="inline-flex min-h-[44px] min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
+                className="inline-flex min-h-[44px] min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[36px]"
               >
                 <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {isDesktop && resolvedSongTitle ? (
@@ -671,7 +699,7 @@ function AudioToTabWorkspace() {
                       });
                     }
                   }}
-                  className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-xl p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:w-9 md:rounded-lg md:p-0.5"
+                  className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-xl p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-9 fine-md:w-9 fine-md:rounded-lg fine-md:p-0.5"
                 >
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-2">
                     <WhipleashMarkSvg className="h-5 w-5" />
@@ -683,7 +711,7 @@ function AudioToTabWorkspace() {
                     type="button"
                     data-testid="audio-to-tab-back-btn"
                     onClick={handleBackToStage1}
-                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px] md:min-w-0"
+                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[36px] fine-md:min-w-0"
                   >
                     <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Back</span>
@@ -700,7 +728,7 @@ function AudioToTabWorkspace() {
                         });
                       }
                     }}
-                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px] md:min-w-0"
+                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[36px] fine-md:min-w-0"
                   >
                     Library
                   </a>
@@ -717,7 +745,7 @@ function AudioToTabWorkspace() {
               onClick={() => setIntroOpen(true)}
               aria-label="About Audio to Tab"
               title="About Audio to Tab"
-              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:w-9"
+              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-9 fine-md:w-9"
             >
               <HelpCircle className="h-4 w-4" />
             </button>
@@ -732,7 +760,7 @@ function AudioToTabWorkspace() {
               aria-label={
                 theme === 'dark' ? 'Switch to Outdoor Light theme' : 'Switch to Dark Studio theme'
               }
-              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:w-9"
+              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-9 fine-md:w-9"
             >
               {theme === 'dark' ? (
                 <Sun className="h-4 w-4 text-ink-primary" />
@@ -877,7 +905,7 @@ function AudioToTabWorkspace() {
                       type="button"
                       data-testid="transcribe-cancel-btn"
                       onClick={cancelActiveTranscription}
-                      className="inline-flex min-h-[44px] w-full shrink-0 select-none items-center justify-center rounded-lg border border-border-strong bg-surface-2 px-4 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-auto md:min-h-[36px]"
+                      className="inline-flex min-h-[44px] w-full shrink-0 select-none items-center justify-center rounded-lg border border-border-strong bg-surface-2 px-4 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-auto fine-md:min-h-[36px]"
                     >
                       Cancel
                     </button>
@@ -956,7 +984,7 @@ function AudioToTabWorkspace() {
                     data-testid="audio-to-tab-choose-file-btn"
                     disabled={Boolean(busyLabel)}
                     onClick={handleOpenFilePicker}
-                    className="inline-flex min-h-[44px] select-none items-center justify-center gap-2 rounded-lg border border-border-strong bg-surface-2 px-4 py-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[36px]"
+                    className="inline-flex min-h-[44px] select-none items-center justify-center gap-2 rounded-lg border border-border-strong bg-surface-2 px-4 py-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[36px]"
                   >
                     {busyLabel && !busyLabel.includes('sample') ? (
                       <>
@@ -976,7 +1004,7 @@ function AudioToTabWorkspace() {
                   data-testid="audio-to-tab-sample-riff-btn"
                   disabled={Boolean(busyLabel)}
                   onClick={() => void handleLoadSampleRiff()}
-                  className="inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-md px-3 text-xs font-medium text-accent underline-offset-2 transition-opacity hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[32px]"
+                  className="inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-md px-3 text-xs font-medium text-accent underline-offset-2 transition-opacity hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
                 >
                   {busyLabel && busyLabel.includes('sample') ? (
                     <>
@@ -1015,7 +1043,7 @@ function AudioToTabWorkspace() {
                 type="button"
                 data-testid="leave-guard-stay-btn"
                 onClick={() => setPendingLeaveAction(null)}
-                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[34px]"
               >
                 Stay
               </button>
@@ -1027,7 +1055,7 @@ function AudioToTabWorkspace() {
                   setPendingLeaveAction(null);
                   action();
                 }}
-                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-danger-border bg-danger-soft px-3.5 text-xs font-semibold text-danger transition-colors hover:opacity-90 md:min-h-[34px]"
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-danger-border bg-danger-soft px-3.5 text-xs font-semibold text-danger transition-colors hover:opacity-90 fine-md:min-h-[34px]"
               >
                 Leave
               </button>
@@ -1055,7 +1083,7 @@ function AudioToTabWorkspace() {
                 type="button"
                 data-testid="retranscribe-guard-cancel-btn"
                 onClick={() => setPendingRetranscribePayload(null)}
-                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[34px]"
               >
                 Cancel
               </button>
@@ -1067,19 +1095,27 @@ function AudioToTabWorkspace() {
                   setPendingRetranscribePayload(null);
                   void handleTranscribeSelection(payload);
                 }}
-                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg bg-accent-bg px-3.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover md:min-h-[34px]"
+                className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg bg-accent-bg px-3.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover fine-md:min-h-[34px]"
               >
                 Continue
               </button>
             </div>
           }
         >
-          <p className="text-xs leading-relaxed text-ink-secondary">
+          <p className="text-xs leading-relaxed text-ink-secondary tabular-nums">
             Changing this will reset your {cleanupStatus.editCount} manual note{' '}
             {cleanupStatus.editCount === 1 ? 'edit' : 'edits'}. Continue?
           </p>
         </Modal>
       )}
+
+      {/* Calm Zero-Dexie Standalone SW Update Toast (z-40 strictly below z-50 modals) */}
+      <StandalonePwaUpdateToast
+        open={needRefresh}
+        isTranscribing={Boolean(transcribeProgress)}
+        onReload={handleReloadForSwUpdate}
+        onDismiss={() => setNeedRefresh(false)}
+      />
     </div>
   );
 }
@@ -1087,7 +1123,6 @@ function AudioToTabWorkspace() {
 export function AudioToTabPage() {
   return (
     <OverlayProvider>
-      <StandaloneEscBridge />
       <AudioToTabWorkspace />
     </OverlayProvider>
   );

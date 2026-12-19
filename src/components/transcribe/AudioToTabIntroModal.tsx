@@ -90,7 +90,7 @@ export function AudioToTabIntroModal({
             <a
               href={FEEDBACK_MAILTO_HREF}
               data-testid="audio-to-tab-feedback-link"
-              className="inline-flex min-h-[44px] items-center font-medium text-accent underline decoration-accent-border underline-offset-2 transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-0"
+              className="inline-flex min-h-[44px] items-center font-medium text-accent underline decoration-accent-border underline-offset-2 transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-0"
             >
               Send feedback
             </a>
@@ -100,7 +100,7 @@ export function AudioToTabIntroModal({
             type="button"
             data-testid="audio-to-tab-intro-got-it"
             onClick={onClose}
-            className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1 md:min-h-[36px]"
+            className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1 fine-md:min-h-[36px]"
           >
             Got it
           </button>
@@ -121,27 +121,30 @@ export function AudioToTabIntroModal({
         </ul>
 
         {cachedBytes > 0 && (
-          <div
-            data-testid="audio-to-tab-cached-models-row"
-            className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
-          >
-            <div className="text-xs text-ink-secondary tabular-nums">
-              <span className="font-medium text-ink-primary">Downloaded audio models</span>{' '}
-              <span data-testid="audio-to-tab-cached-models-size">
-                (about {formatRoundedDownloadMb(cachedBytes)} MB)
-              </span>
-            </div>
-
-            <button
-              type="button"
-              data-testid="audio-to-tab-clear-models-btn"
-              disabled={clearing}
-              onClick={() => void handleClearModels()}
-              className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 md:min-h-[32px]"
+          <>
+            <div className="border-t border-border-subtle" aria-hidden="true" />
+            <div
+              data-testid="audio-to-tab-cached-models-row"
+              className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
             >
-              {clearing ? 'Clearing...' : 'Clear downloaded models'}
-            </button>
-          </div>
+              <div className="text-xs text-ink-secondary tabular-nums">
+                <span className="font-medium text-ink-primary">Downloaded audio models</span>{' '}
+                <span data-testid="audio-to-tab-cached-models-size">
+                  (about {formatRoundedDownloadMb(cachedBytes)} MB)
+                </span>
+              </div>
+
+              <button
+                type="button"
+                data-testid="audio-to-tab-clear-models-btn"
+                disabled={clearing}
+                onClick={() => void handleClearModels()}
+                className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
+              >
+                {clearing ? 'Clearing...' : 'Clear downloaded models'}
+              </button>
+            </div>
+          </>
         )}
       </div>
     </Modal>
