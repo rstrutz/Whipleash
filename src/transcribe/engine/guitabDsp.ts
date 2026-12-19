@@ -402,7 +402,9 @@ export function decodeGuitabPosteriors(
   if (T <= 1) return [];
 
   const calibratedOnset = options.calibratedOnsetThreshold ?? GUITAB_E25_ONSET_THRESHOLD;
-  const decodeOnsetFloor = Math.max(0.12, calibratedOnset * 0.45);
+  // Soft floor admits quiet isolated notes for Stage 3's sensitivity slider without letting
+  // mid-sustain sympathetic ripples split an already-ringing string (upstream Guitab parity).
+  const decodeOnsetFloor = Math.max(0.25, calibratedOnset * 0.6);
   const frameThresh = options.frameThreshold ?? 0.6;
   const legato = options.legatoFrames ?? 8;
   const fretFrames = options.fretFrames ?? 3;
@@ -433,20 +435,22 @@ export function decodeGuitabPosteriors(
       o[t] = onset[t * 6 + col];
     }
 
-    const peakSet = new Set<number>();
+    const strongPeakSet = new Set<number>();
+    const softPeakSet = new Set<number>();
     for (let t = 0; t < T; t += 1) {
-      if (
-        o[t] >= decodeOnsetFloor &&
-        o[t] >= o[Math.max(t - 1, 0)] &&
-        o[t] > o[Math.min(t + 1, T - 1)]
-      ) {
-        peakSet.add(t);
+      const isLocalMax =
+        o[t] >= o[Math.max(t - 1, 0)] && o[t] > o[Math.min(t + 1, T - 1)];
+      if (!isLocalMax) continue;
+      if (o[t] >= calibratedOnset) {
+        strongPeakSet.add(t);
+      } else if (o[t] >= decodeOnsetFloor && active[t] > frameThresh) {
+        softPeakSet.add(t);
       }
     }
 
     let t = 0;
     while (t < T) {
-      if (!peakSet.has(t)) {
+      if (!strongPeakSet.has(t) && !softPeakSet.has(t)) {
         t += 1;
         continue;
       }
@@ -467,7 +471,8 @@ export function decodeGuitabPosteriors(
       let end = start + 1;
       let changed = 0;
       while (end < T) {
-        if (peakSet.has(end) || active[end] <= frameThresh) break;
+        // Strictly ignore sub-threshold sympathetic ripples while string is actively ringing
+        if (strongPeakSet.has(end) || active[end] <= frameThresh) break;
         changed = frets[end] !== fret ? changed + 1 : 0;
         if (changed >= legato) {
           end -= changed - 1;
@@ -476,7 +481,7 @@ export function decodeGuitabPosteriors(
         end += 1;
       }
 
-      if (end - start >= 2 || peakSet.has(start)) {
+      if (end - start >= 2 || strongPeakSet.has(start) || softPeakSet.has(start)) {
         const confEnd = Math.max(end, start + 1);
         let sumFret = 0;
         for (let k = start; k < confEnd; k += 1) sumFret += at(k, col, fret + 1);
@@ -493,8 +498,8 @@ export function decodeGuitabPosteriors(
       }
 
       // Legato change: next note starts where the fret changed (no onset peak needed)
-      if (end < T && !peakSet.has(end) && active[end] > frameThresh) {
-        peakSet.add(end);
+      if (end < T && !strongPeakSet.has(end) && active[end] > frameThresh) {
+        strongPeakSet.add(end);
       }
       t = Math.max(end, start + 1);
     }

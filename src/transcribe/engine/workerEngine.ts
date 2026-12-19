@@ -210,9 +210,13 @@ export class EngineV2WorkerEngine implements TranscriptionEngine {
         if (msg.type === 'result') {
           settled = true;
           cleanup();
-          const finalResult: RawTranscriptionResult = msg.isolatedStemWav
-            ? { ...msg.result, isolatedStemWavBuffer: msg.isolatedStemWav }
-            : msg.result;
+          const finalResult: RawTranscriptionResult = {
+            ...msg.result,
+            ...(msg.isolatedStemWav ? { isolatedStemWavBuffer: msg.isolatedStemWav } : {}),
+            ...(msg.isolatedStemWavBuffers
+              ? { isolatedStemWavBuffers: msg.isolatedStemWavBuffers }
+              : {}),
+          };
           resolve(finalResult);
           return;
         }

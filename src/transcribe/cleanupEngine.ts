@@ -6,6 +6,7 @@ import {
   type DraftTabNote,
   type MeterId,
   type MusicalTranscribeSettings,
+  type NoteArticulation,
 } from './draftDocument';
 import { MAX_NECK_FRET, solveFretboard } from './fretboardSolver';
 import type { RawTranscriptionResult } from './engine/types';
@@ -26,6 +27,8 @@ export interface BarNoteSpan {
   confidence: number;
   tieFromPrevBar?: boolean;
   tieToNextBar?: boolean;
+  ringEndStep?: number;
+  articulation?: NoteArticulation;
 }
 
 export interface DurationLadderStep {
@@ -79,7 +82,10 @@ export function cloneDraftTabBar(bar: DraftTabBar): DraftTabBar {
       id: ev.id,
       step: ev.step,
       durationSteps: ev.durationSteps,
-      notes: ev.notes.map((n) => ({ ...n })),
+      notes: ev.notes.map((n) => ({
+        ...n,
+        ...(n.articulation ? { articulation: { ...n.articulation } } : {}),
+      })),
     })),
     ...(bar.chords && bar.chords.length > 0 ? { chords: bar.chords.map((c) => ({ ...c })) } : {}),
   };
@@ -228,6 +234,8 @@ export function extractBarNoteSpans(bar: DraftTabBar): BarNoteSpan[] {
         confidence: note.confidence,
         ...(note.tieFromPrev && segStart === 0 ? { tieFromPrevBar: true } : {}),
         ...(note.tieToNext && segEnd === bar.stepsPerBar ? { tieToNextBar: true } : {}),
+        ...(note.ringEndStep !== undefined ? { ringEndStep: note.ringEndStep } : {}),
+        ...(note.articulation ? { articulation: { ...note.articulation } } : {}),
       };
       spans.push(span);
       if (note.tieToNext && segEnd < bar.stepsPerBar) {
@@ -307,6 +315,12 @@ export function serializeBarNoteSpans(
           confidence: s.confidence,
           ...(tieFromPrev ? { tieFromPrev: true } : {}),
           ...(tieToNext ? { tieToNext: true } : {}),
+          ...(!isContinuationInsideBar && s.ringEndStep !== undefined
+            ? { ringEndStep: s.ringEndStep }
+            : {}),
+          ...(!isContinuationInsideBar && s.articulation
+            ? { articulation: { ...s.articulation } }
+            : {}),
         });
       }
     }
@@ -652,6 +666,12 @@ export function moveNoteStringInBar(
           fret: resolved.fret,
           tieFromPrevBar: undefined,
           tieToNextBar: undefined,
+          articulation: s.articulation?.bendSemitones
+            ? {
+                bendSemitones: s.articulation.bendSemitones,
+                ...(s.articulation.bendRelease ? { bendRelease: true } : {}),
+              }
+            : undefined,
         }
       : s,
   );
@@ -681,6 +701,12 @@ export function shiftNotePitchInBar(
           fret: resolved.fret,
           tieFromPrevBar: undefined,
           tieToNextBar: undefined,
+          articulation: s.articulation?.bendSemitones
+            ? {
+                bendSemitones: s.articulation.bendSemitones,
+                ...(s.articulation.bendRelease ? { bendRelease: true } : {}),
+              }
+            : undefined,
         }
       : s,
   );
@@ -709,6 +735,7 @@ export function nudgeNoteBeatInBar(
           ...s,
           startStep: resolved.startStep,
           durationSteps: resolved.durationSteps,
+          ringEndStep: undefined,
           tieFromPrevBar: undefined,
           tieToNextBar: undefined,
         }
@@ -743,6 +770,7 @@ export function stepNoteLengthInBar(
       ? {
           ...s,
           durationSteps: nextDur,
+          ringEndStep: undefined,
           tieToNextBar: s.startStep + nextDur === bar.stepsPerBar ? s.tieToNextBar : undefined,
         }
       : s,
@@ -780,6 +808,10 @@ export function reQuantizeSingleBarFromRaw(
       perBarGridOverrides: mergedOverrides,
     },
     raw.chords,
+    {
+      noteEngine: raw.noteEngine,
+      instrument: settings.instrument,
+    },
   );
   const solved = solveFretboard(quantized, settings);
 

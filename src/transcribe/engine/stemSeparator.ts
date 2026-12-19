@@ -1,6 +1,17 @@
 import type { InferenceBackendTier, StemModelAssetId } from '../modelCache';
 import {
+  BS_ROFORMER_BASS_STEM_INDEX,
+  BS_ROFORMER_GUITAR_STEM_INDEX,
+  BS_ROFORMER_N_FRAMES,
+  BS_ROFORMER_N_FREQS,
+  BS_ROFORMER_OVERLAP_SAMPLES,
+  BS_ROFORMER_SEGMENT_SAMPLES,
+  HTDEMUCS_BASS_STEM_INDEX,
   HTDEMUCS_GUITAR_STEM_INDEX,
+  HTDEMUCS_N_FRAMES,
+  HTDEMUCS_N_FREQS,
+  HTDEMUCS_NORM_EPSILON,
+  HTDEMUCS_OTHER_STEM_INDEX,
   HTDEMUCS_OVERLAP_SAMPLES,
   HTDEMUCS_SEGMENT_SAMPLES,
   SCNET_BASS_STEM_INDEX,
@@ -8,13 +19,26 @@ import {
   SCNET_N_FREQS,
   SCNET_OVERLAP_SAMPLES,
   SCNET_SEGMENT_SAMPLES,
+  applyHtdemucsGuitarRescueBlend,
   buildScnetInputSpectrogram,
+  computeBsRoformerStereoStft,
+  computeHtdemucsStereoStft,
+  computeStereoRms,
   denormalizeStereoTrack,
+  extractBsRoformerStereoStem,
+  extractHtdemucsStereoStem,
   extractScnetStereoStem,
   normalizeStereoTrack,
   overlapAddStereoChunks,
   planOverlapAddChunks,
 } from './stemDsp';
+
+export type StemTargetName = 'guitar' | 'bass';
+
+export interface StereoStemTrack {
+  left: Float32Array;
+  right: Float32Array;
+}
 
 export interface StemOrtTensorLike {
   data: Float32Array;
@@ -30,7 +54,21 @@ export interface StemOrtSessionLike {
   release(): Promise<void>;
 }
 
+export interface GpuErrorLike {
+  message?: string;
+}
+
+export interface GpuDeviceLike {
+  pushErrorScope(filter: 'validation' | 'out-of-memory' | 'internal'): void;
+  popErrorScope(): Promise<GpuErrorLike | null>;
+}
+
 export interface StemOrtModuleLike {
+  env?: {
+    webgpu?: {
+      device?: Promise<GpuDeviceLike | null | undefined> | GpuDeviceLike | null;
+    };
+  };
   Tensor: new (type: string, data: Float32Array, dims: number[]) => StemOrtTensorLike;
   InferenceSession: {
     create(
@@ -40,28 +78,113 @@ export interface StemOrtModuleLike {
   };
 }
 
+export interface StemSeparateOptions {
+  /** Requested stem(s) to extract in a single forward pass (defaults to separator's primary stem). */
+  targets?: readonly StemTargetName[];
+  onProgress?: (fraction: number) => void;
+}
+
 export interface StemSeparationResult {
+  /** Primary target stem (backwards-compatible with single-stem callers). */
   left: Float32Array;
   right: Float32Array;
+  /** Extracted stereo stem(s) keyed by stem name (`guitar`, `bass`, or both in one pass). */
+  stems: Partial<Record<StemTargetName, StereoStemTrack>>;
   backendUsed: InferenceBackendTier;
   chunksProcessed: number;
+  rescuedWithOther?: boolean;
+}
+
+/**
+ * Thrown when a WebGPU-only separator (e.g. `BsRoformer6sSeparator`) fails WebGPU init,
+ * hits a WebGPU validation/OOM error scope, or produces non-finite / collapsed silent output,
+ * signaling the worker to fall back cleanly to the hardened `htdemucs_6s_fp16.onnx` separator.
+ */
+export class WebGpuSeparatorFailedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WebGpuSeparatorFailedError';
+  }
 }
 
 /**
  * Swappable StemSeparator adapter contract:
  * - Processes stereo 44.1 kHz audio in Hann-windowed overlapping chunks
+ * - Extracts 1 or 2 target stems (`guitar`, `bass`, or both) from ONE forward pass per chunk
  * - Emits smooth `[0..1]` progress per chunk
  * - Releases the underlying InferenceSession and byte buffers cleanly on `dispose()`
  */
 export interface StemSeparator {
   readonly id: StemModelAssetId;
-  readonly targetStem: 'guitar' | 'bass';
+  readonly targetStem: StemTargetName;
+  readonly supportedStems: readonly StemTargetName[];
   separate(
     left: Float32Array,
     right: Float32Array,
-    onProgress?: (fraction: number) => void,
+    optionsOrProgress?: StemSeparateOptions | ((fraction: number) => void),
   ): Promise<StemSeparationResult>;
   dispose(): Promise<void>;
+}
+
+const WEBGPU_ERROR_FILTERS: readonly ('validation' | 'out-of-memory' | 'internal')[] = [
+  'validation',
+  'out-of-memory',
+  'internal',
+];
+
+async function resolveOrtWebGpuDevice(ort: StemOrtModuleLike): Promise<GpuDeviceLike | null> {
+  const raw = ort.env?.webgpu?.device;
+  if (!raw) return null;
+  try {
+    const resolved = await raw;
+    if (
+      resolved &&
+      typeof resolved.pushErrorScope === 'function' &&
+      typeof resolved.popErrorScope === 'function'
+    ) {
+      return resolved;
+    }
+  } catch {
+    // Ignore device probe errors
+  }
+  return null;
+}
+
+/**
+ * Wraps a WebGPU `session.run()` call in `validation`, `out-of-memory`, and `internal`
+ * error scopes (popped in reverse inside `finally`) so silent WebGPU shader/buffer errors
+ * ALWAYS throw and trigger automatic fallback rather than emitting garbled or silent audio.
+ */
+export async function withWebGpuErrorScopes<T>(
+  ort: StemOrtModuleLike,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const device = await resolveOrtWebGpuDevice(ort);
+  if (!device) {
+    return fn();
+  }
+
+  for (const filter of WEBGPU_ERROR_FILTERS) {
+    device.pushErrorScope(filter);
+  }
+
+  let gpuError: string | undefined;
+  let value: T;
+  try {
+    value = await fn();
+  } finally {
+    for (let i = WEBGPU_ERROR_FILTERS.length - 1; i >= 0; i -= 1) {
+      const err = await device.popErrorScope().catch(() => null);
+      if (err && gpuError === undefined) {
+        gpuError = `WebGPU ${WEBGPU_ERROR_FILTERS[i]} error: ${err.message || 'unknown GPU failure'}`;
+      }
+    }
+  }
+
+  if (gpuError !== undefined) {
+    throw new WebGpuSeparatorFailedError(gpuError);
+  }
+  return value;
 }
 
 async function readFloat32Tensor(tensor: StemOrtTensorLike): Promise<Float32Array> {
@@ -72,26 +195,267 @@ async function readFloat32Tensor(tensor: StemOrtTensorLike): Promise<Float32Arra
   return tensor.data;
 }
 
-function isSampleFiniteWindow(arr: Float32Array, offset: number, length: number): boolean {
-  const step = Math.max(1, Math.floor(length / 512));
-  const end = Math.min(arr.length, offset + length);
-  for (let i = offset; i < end; i += step) {
+function isFiniteArray(arr: Float32Array, length = arr.length): boolean {
+  const step = Math.max(1, Math.floor(length / 1024));
+  const end = Math.min(arr.length, length);
+  for (let i = 0; i < end; i += step) {
     if (!Number.isFinite(arr[i])) return false;
   }
   return true;
 }
 
 /**
- * Desktop Guitar separator backed by `htdemucs_6s_fp16weights.onnx` (MIT, 6-stem).
- * - Prefers WebGPU when available; automatically falls back to multi-threaded WASM SIMD on
- *   session init error, runtime error, or non-finite GPU output.
- * - Uses `graphOptimizationLevel: 'disabled'` on both WebGPU and WASM because both execution
- *   providers share the JSEP 32-bit WASM initialization heap, preventing ORT from constant-folding
- *   FP16 weights into FP32 during session creation (`std::bad_alloc` prevention).
+ * Verifies finite samples and non-zero RMS energy on separated stems when the input mix
+ * has real audio energy (`inputRms > 0.002`), catching silent GPU buffer failures.
+ */
+export function assertValidStemOutputs(
+  stems: ReadonlyArray<StereoStemTrack>,
+  inputRms: number,
+  label: string,
+): void {
+  let maxStemRms = 0;
+  for (const s of stems) {
+    if (!isFiniteArray(s.left) || !isFiniteArray(s.right)) {
+      throw new WebGpuSeparatorFailedError(`${label}: non-finite stem output detected`);
+    }
+    const r = computeStereoRms(s.left, s.right);
+    if (!Number.isFinite(r)) {
+      throw new WebGpuSeparatorFailedError(`${label}: non-finite stem RMS detected`);
+    }
+    if (r > maxStemRms) maxStemRms = r;
+  }
+  if (inputRms > 0.002 && maxStemRms < 1e-5) {
+    throw new WebGpuSeparatorFailedError(
+      `${label}: stem output collapsed to silence (inputRms=${inputRms.toFixed(4)}, outputRms=${maxStemRms.toExponential(2)})`,
+    );
+  }
+}
+
+function normalizeSeparateOptions(
+  defaultTarget: StemTargetName,
+  supported: readonly StemTargetName[],
+  optionsOrProgress?: StemSeparateOptions | ((fraction: number) => void),
+): { targets: StemTargetName[]; onProgress?: (fraction: number) => void } {
+  const opts: StemSeparateOptions =
+    typeof optionsOrProgress === 'function'
+      ? { onProgress: optionsOrProgress }
+      : (optionsOrProgress ?? {});
+  const requested = opts.targets && opts.targets.length > 0 ? opts.targets : [defaultTarget];
+  const valid: StemTargetName[] = [];
+  for (const t of requested) {
+    if (supported.includes(t) && !valid.includes(t)) {
+      valid.push(t);
+    }
+  }
+  return {
+    targets: valid.length > 0 ? valid : [defaultTarget],
+    onProgress: opts.onProgress,
+  };
+}
+
+/**
+ * Primary Desktop WebGPU 6-Stem separator backed by `elicwhite/bs-roformer-sw-6stem-onnx`
+ * (`bs_roformer_sw_6stem_fp16.onnx`, MIT-tagged, 4 s chunks, positive axes & <= 7-way trees).
+ *
+ * - Runs strictly on WebGPU (`graphOptimizationLevel: 'disabled'`).
+ * - Wraps every `session.run()` in WebGPU `validation`/`out-of-memory`/`internal` error scopes
+ *   plus finite & non-zero RMS verification; throws `WebGpuSeparatorFailedError` on failure
+ *   so the worker falls back cleanly to `Htdemucs6sSeparator` on multi-threaded WASM SIMD.
+ * - Extracts both `guitar` (`stem[4]`) and `bass` (`stem[0]`) in ONE forward pass when requested.
+ */
+export class BsRoformer6sSeparator implements StemSeparator {
+  readonly id: StemModelAssetId = 'stem_bs_roformer_6s';
+  readonly targetStem: StemTargetName = 'guitar';
+  readonly supportedStems: readonly StemTargetName[] = ['guitar', 'bass'];
+
+  private readonly ort: StemOrtModuleLike;
+  private modelBytes: ArrayBuffer | null;
+  private session: StemOrtSessionLike | null = null;
+
+  constructor(ort: StemOrtModuleLike, modelBytes: ArrayBuffer) {
+    this.ort = ort;
+    this.modelBytes = modelBytes;
+  }
+
+  private async ensureWebGpuSession(): Promise<StemOrtSessionLike> {
+    if (this.session) return this.session;
+    if (!this.modelBytes) {
+      throw new WebGpuSeparatorFailedError('Stem separator has already been disposed');
+    }
+    try {
+      this.session = await this.ort.InferenceSession.create(new Uint8Array(this.modelBytes), {
+        executionProviders: ['webgpu'],
+        graphOptimizationLevel: 'disabled',
+      });
+      return this.session;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new WebGpuSeparatorFailedError(`BS-RoFormer WebGPU init failed: ${msg}`);
+    }
+  }
+
+  async separate(
+    left: Float32Array,
+    right: Float32Array,
+    optionsOrProgress?: StemSeparateOptions | ((fraction: number) => void),
+  ): Promise<StemSeparationResult> {
+    const { targets, onProgress } = normalizeSeparateOptions(
+      this.targetStem,
+      this.supportedStems,
+      optionsOrProgress,
+    );
+    const totalSamples = Math.min(left.length, right.length);
+    if (totalSamples === 0) {
+      const empty: StereoStemTrack = { left: new Float32Array(0), right: new Float32Array(0) };
+      const stems: Partial<Record<StemTargetName, StereoStemTrack>> = {};
+      for (const t of targets) stems[t] = empty;
+      return {
+        left: empty.left,
+        right: empty.right,
+        stems,
+        backendUsed: 'webgpu',
+        chunksProcessed: 0,
+      };
+    }
+
+    const inputRms = computeStereoRms(left, right);
+    const session = await this.ensureWebGpuSession();
+    const plans = planOverlapAddChunks(
+      totalSamples,
+      BS_ROFORMER_SEGMENT_SAMPLES,
+      BS_ROFORMER_OVERLAP_SAMPLES,
+    );
+    const segLen = BS_ROFORMER_SEGMENT_SAMPLES;
+    const chunkL = new Float32Array(segLen);
+    const chunkR = new Float32Array(segLen);
+
+    const perTargetChunks: Record<StemTargetName, StereoStemTrack[]> = {
+      guitar: [],
+      bass: [],
+    };
+    const wantsGuitar = targets.includes('guitar');
+    const wantsBass = targets.includes('bass');
+
+    for (let idx = 0; idx < plans.length; idx += 1) {
+      const plan = plans[idx];
+      chunkL.fill(0);
+      chunkR.fill(0);
+      chunkL.set(left.subarray(plan.start, plan.start + plan.copyLen));
+      chunkR.set(right.subarray(plan.start, plan.start + plan.copyLen));
+
+      const stft = computeBsRoformerStereoStft(chunkL, chunkR);
+      const specRealIn = new this.ort.Tensor('float32', stft.real, [
+        1,
+        2,
+        BS_ROFORMER_N_FREQS,
+        BS_ROFORMER_N_FRAMES,
+      ]);
+      const specImagIn = new this.ort.Tensor('float32', stft.imag, [
+        1,
+        2,
+        BS_ROFORMER_N_FREQS,
+        BS_ROFORMER_N_FRAMES,
+      ]);
+
+      let outputs: Record<string, StemOrtTensorLike>;
+      try {
+        outputs = await withWebGpuErrorScopes(this.ort, () =>
+          session.run({
+            spec_real: specRealIn,
+            spec_imag: specImagIn,
+          }),
+        );
+      } catch (err) {
+        if (err instanceof WebGpuSeparatorFailedError) throw err;
+        throw new WebGpuSeparatorFailedError(
+          `BS-RoFormer WebGPU run failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      } finally {
+        specRealIn.dispose?.();
+        specImagIn.dispose?.();
+      }
+
+      try {
+        const outRealTensor = outputs.out_spec_real ?? outputs[session.outputNames[0]];
+        const outImagTensor = outputs.out_spec_imag ?? outputs[session.outputNames[1]];
+        const outReal = await readFloat32Tensor(outRealTensor);
+        const outImag = await readFloat32Tensor(outImagTensor);
+
+        if (wantsGuitar) {
+          const g = extractBsRoformerStereoStem(outReal, outImag, BS_ROFORMER_GUITAR_STEM_INDEX);
+          perTargetChunks.guitar.push({
+            left: g.left.slice(0, plan.copyLen),
+            right: g.right.slice(0, plan.copyLen),
+          });
+        }
+        if (wantsBass) {
+          const b = extractBsRoformerStereoStem(outReal, outImag, BS_ROFORMER_BASS_STEM_INDEX);
+          perTargetChunks.bass.push({
+            left: b.left.slice(0, plan.copyLen),
+            right: b.right.slice(0, plan.copyLen),
+          });
+        }
+      } finally {
+        for (const t of Object.values(outputs)) {
+          t.dispose?.();
+        }
+      }
+
+      onProgress?.((idx + 1) / plans.length);
+    }
+
+    const stems: Partial<Record<StemTargetName, StereoStemTrack>> = {};
+    const producedList: StereoStemTrack[] = [];
+    if (wantsGuitar) {
+      const stitchedG = overlapAddStereoChunks(totalSamples, plans, perTargetChunks.guitar);
+      stems.guitar = stitchedG;
+      producedList.push(stitchedG);
+    }
+    if (wantsBass) {
+      const stitchedB = overlapAddStereoChunks(totalSamples, plans, perTargetChunks.bass);
+      stems.bass = stitchedB;
+      producedList.push(stitchedB);
+    }
+
+    assertValidStemOutputs(producedList, inputRms, 'BS-RoFormer-6s');
+
+    const primary = stems[targets[0]] ?? producedList[0];
+    return {
+      left: primary.left,
+      right: primary.right,
+      stems,
+      backendUsed: 'webgpu',
+      chunksProcessed: plans.length,
+    };
+  }
+
+  async dispose(): Promise<void> {
+    if (this.session) {
+      try {
+        await this.session.release();
+      } catch {
+        // Ignore release errors
+      }
+      this.session = null;
+    }
+    this.modelBytes = null;
+  }
+}
+
+/**
+ * Universal Desktop 6-Stem separator backed by `Ryan5453/unblend`'s browser-hardened
+ * `htdemucs_6s_fp16.onnx` (`~55.8 MB`, external JS STFT/iSTFT + `out_wave` branch).
+ *
+ * - Prefers WebGPU when requested (strictly guarded by WebGPU error scopes + energy check)
+ *   and falls back automatically to multi-threaded WASM SIMD on the same in-memory weights.
+ * - Supports single-pass dual `guitar` (`stem[4]`) + `bass` (`stem[1]`) extraction.
+ * - Includes automatic `guitar + other` rescue blend when `stem[4]` energy collapses low
+ *   relative to `stem[2]` (`other`).
  */
 export class Htdemucs6sSeparator implements StemSeparator {
   readonly id: StemModelAssetId = 'stem_htdemucs_6s';
-  readonly targetStem = 'guitar' as const;
+  readonly targetStem: StemTargetName = 'guitar';
+  readonly supportedStems: readonly StemTargetName[] = ['guitar', 'bass'];
 
   private readonly ort: StemOrtModuleLike;
   private modelBytes: ArrayBuffer | null;
@@ -145,85 +509,186 @@ export class Htdemucs6sSeparator implements StemSeparator {
   async separate(
     left: Float32Array,
     right: Float32Array,
-    onProgress?: (fraction: number) => void,
+    optionsOrProgress?: StemSeparateOptions | ((fraction: number) => void),
   ): Promise<StemSeparationResult> {
+    const { targets, onProgress } = normalizeSeparateOptions(
+      this.targetStem,
+      this.supportedStems,
+      optionsOrProgress,
+    );
     const totalSamples = Math.min(left.length, right.length);
     if (totalSamples === 0) {
+      const empty: StereoStemTrack = { left: new Float32Array(0), right: new Float32Array(0) };
+      const stems: Partial<Record<StemTargetName, StereoStemTrack>> = {};
+      for (const t of targets) stems[t] = empty;
       return {
-        left: new Float32Array(0),
-        right: new Float32Array(0),
+        left: empty.left,
+        right: empty.right,
+        stems,
         backendUsed: this.preferredTier,
         chunksProcessed: 0,
       };
     }
 
-    let session = await this.ensureSession(false);
+    const inputRms = computeStereoRms(left, right);
+    const norm = normalizeStereoTrack(left, right, HTDEMUCS_NORM_EPSILON);
     const plans = planOverlapAddChunks(
       totalSamples,
       HTDEMUCS_SEGMENT_SAMPLES,
       HTDEMUCS_OVERLAP_SAMPLES,
     );
     const segLen = HTDEMUCS_SEGMENT_SAMPLES;
-    const chunkOutputs: Array<{ left: Float32Array; right: Float32Array }> = [];
-    const mixBuf = new Float32Array(2 * segLen);
+    const chunkL = new Float32Array(segLen);
+    const chunkR = new Float32Array(segLen);
+    const audioPlanar = new Float32Array(2 * segLen);
+    const wantsGuitar = targets.includes('guitar');
+    const wantsBass = targets.includes('bass');
 
-    for (let idx = 0; idx < plans.length; idx += 1) {
-      const plan = plans[idx];
-      mixBuf.fill(0);
-      mixBuf.set(left.subarray(plan.start, plan.start + plan.copyLen), 0);
-      mixBuf.set(right.subarray(plan.start, plan.start + plan.copyLen), segLen);
+    const runPass = async (forceWasm: boolean): Promise<StemSeparationResult> => {
+      const session = await this.ensureSession(forceWasm);
+      const guitarChunks: StereoStemTrack[] = [];
+      const otherChunks: StereoStemTrack[] = [];
+      const bassChunks: StereoStemTrack[] = [];
 
-      const runChunk = async (
-        sess: StemOrtSessionLike,
-      ): Promise<{ left: Float32Array; right: Float32Array }> => {
-        const inputName = sess.inputNames[0] ?? 'mix';
-        const inputTensor = new this.ort.Tensor('float32', mixBuf, [1, 2, segLen]);
+      for (let idx = 0; idx < plans.length; idx += 1) {
+        const plan = plans[idx];
+        chunkL.fill(0);
+        chunkR.fill(0);
+        chunkL.set(norm.left.subarray(plan.start, plan.start + plan.copyLen));
+        chunkR.set(norm.right.subarray(plan.start, plan.start + plan.copyLen));
+        audioPlanar.set(chunkL, 0);
+        audioPlanar.set(chunkR, segLen);
+
+        const stft = computeHtdemucsStereoStft(chunkL, chunkR);
+        const specRealIn = new this.ort.Tensor('float32', stft.real, [
+          1,
+          2,
+          HTDEMUCS_N_FREQS,
+          HTDEMUCS_N_FRAMES,
+        ]);
+        const specImagIn = new this.ort.Tensor('float32', stft.imag, [
+          1,
+          2,
+          HTDEMUCS_N_FREQS,
+          HTDEMUCS_N_FRAMES,
+        ]);
+        const audioIn = new this.ort.Tensor('float32', audioPlanar, [1, 2, segLen]);
+
         let outputs: Record<string, StemOrtTensorLike>;
         try {
-          outputs = await sess.run({ [inputName]: inputTensor });
+          const invoke = () =>
+            session.run({
+              spec_real: specRealIn,
+              spec_imag: specImagIn,
+              audio: audioIn,
+            });
+          outputs =
+            this.activeProvider === 'webgpu'
+              ? await withWebGpuErrorScopes(this.ort, invoke)
+              : await invoke();
         } finally {
-          inputTensor.dispose?.();
+          specRealIn.dispose?.();
+          specImagIn.dispose?.();
+          audioIn.dispose?.();
         }
+
         try {
-          const stemsTensor = outputs.stems ?? outputs[sess.outputNames[0]];
-          const stemsData = await readFloat32Tensor(stemsTensor);
-          const guitarBase = HTDEMUCS_GUITAR_STEM_INDEX * 2 * segLen;
-          if (!isSampleFiniteWindow(stemsData, guitarBase, 2 * segLen)) {
-            throw new Error('Non-finite stem output detected');
+          const outReal = await readFloat32Tensor(
+            outputs.out_spec_real ?? outputs[session.outputNames[0]],
+          );
+          const outImag = await readFloat32Tensor(
+            outputs.out_spec_imag ?? outputs[session.outputNames[1]],
+          );
+          const outWave = await readFloat32Tensor(
+            outputs.out_wave ?? outputs[session.outputNames[2]],
+          );
+
+          if (wantsGuitar) {
+            const g = extractHtdemucsStereoStem(
+              outReal,
+              outImag,
+              outWave,
+              HTDEMUCS_GUITAR_STEM_INDEX,
+            );
+            const o = extractHtdemucsStereoStem(
+              outReal,
+              outImag,
+              outWave,
+              HTDEMUCS_OTHER_STEM_INDEX,
+            );
+            guitarChunks.push({
+              left: g.left.slice(0, plan.copyLen),
+              right: g.right.slice(0, plan.copyLen),
+            });
+            otherChunks.push({
+              left: o.left.slice(0, plan.copyLen),
+              right: o.right.slice(0, plan.copyLen),
+            });
           }
-          const outL = stemsData.slice(guitarBase, guitarBase + plan.copyLen);
-          const outR = stemsData.slice(guitarBase + segLen, guitarBase + segLen + plan.copyLen);
-          return { left: outL, right: outR };
+          if (wantsBass) {
+            const b = extractHtdemucsStereoStem(
+              outReal,
+              outImag,
+              outWave,
+              HTDEMUCS_BASS_STEM_INDEX,
+            );
+            bassChunks.push({
+              left: b.left.slice(0, plan.copyLen),
+              right: b.right.slice(0, plan.copyLen),
+            });
+          }
         } finally {
           for (const t of Object.values(outputs)) {
             t.dispose?.();
           }
         }
-      };
 
-      let chunkResult: { left: Float32Array; right: Float32Array };
-      try {
-        chunkResult = await runChunk(session);
-      } catch (err) {
-        if (this.activeProvider === 'webgpu') {
-          session = await this.ensureSession(true);
-          chunkResult = await runChunk(session);
-        } else {
-          throw err;
-        }
+        onProgress?.((idx + 1) / plans.length);
       }
 
-      chunkOutputs.push(chunkResult);
-      onProgress?.((idx + 1) / plans.length);
-    }
+      const stems: Partial<Record<StemTargetName, StereoStemTrack>> = {};
+      const producedList: StereoStemTrack[] = [];
+      let rescuedWithOther = false;
 
-    const stitched = overlapAddStereoChunks(totalSamples, plans, chunkOutputs);
-    return {
-      left: stitched.left,
-      right: stitched.right,
-      backendUsed: this.activeProvider,
-      chunksProcessed: plans.length,
+      if (wantsGuitar) {
+        const stitchedG = overlapAddStereoChunks(totalSamples, plans, guitarChunks);
+        const stitchedO = overlapAddStereoChunks(totalSamples, plans, otherChunks);
+        denormalizeStereoTrack(stitchedG.left, stitchedG.right, norm.mean, norm.std, HTDEMUCS_NORM_EPSILON);
+        denormalizeStereoTrack(stitchedO.left, stitchedO.right, norm.mean, norm.std, HTDEMUCS_NORM_EPSILON);
+        const blended = applyHtdemucsGuitarRescueBlend(stitchedG, stitchedO);
+        rescuedWithOther = blended.rescuedWithOther;
+        stems.guitar = { left: blended.left, right: blended.right };
+        producedList.push(stems.guitar);
+      }
+
+      if (wantsBass) {
+        const stitchedB = overlapAddStereoChunks(totalSamples, plans, bassChunks);
+        denormalizeStereoTrack(stitchedB.left, stitchedB.right, norm.mean, norm.std, HTDEMUCS_NORM_EPSILON);
+        stems.bass = stitchedB;
+        producedList.push(stitchedB);
+      }
+
+      assertValidStemOutputs(producedList, inputRms, 'HTDemucs-6s');
+
+      const primary = stems[targets[0]] ?? producedList[0];
+      return {
+        left: primary.left,
+        right: primary.right,
+        stems,
+        backendUsed: this.activeProvider,
+        chunksProcessed: plans.length,
+        ...(rescuedWithOther ? { rescuedWithOther: true } : {}),
+      };
     };
+
+    try {
+      return await runPass(false);
+    } catch (err) {
+      if (this.activeProvider === 'webgpu') {
+        return runPass(true);
+      }
+      throw err;
+    }
   }
 
   async dispose(): Promise<void> {
@@ -240,14 +705,15 @@ export class Htdemucs6sSeparator implements StemSeparator {
 }
 
 /**
- * Desktop Bass separator backed by `scnet_base_fp16.onnx` (MIT, SCNet Base 4-stem).
+ * Desktop Bass-only fast separator backed by `scnet_base_fp16.onnx` (MIT, SCNet Base 4-stem).
  * - Routed strictly to multi-threaded WASM SIMD (bidirectional LSTMs run 3-4x faster on CPU SIMD
  *   than WebGPU in ONNX Runtime Web).
  * - Exact upstream `scnet.py` centered rectangular STFT/iSTFT + track mean/std normalization.
  */
 export class ScnetBaseSeparator implements StemSeparator {
   readonly id: StemModelAssetId = 'stem_scnet_base';
-  readonly targetStem = 'bass' as const;
+  readonly targetStem: StemTargetName = 'bass';
+  readonly supportedStems: readonly StemTargetName[] = ['bass'];
 
   private readonly ort: StemOrtModuleLike;
   private modelBytes: ArrayBuffer | null;
@@ -274,13 +740,20 @@ export class ScnetBaseSeparator implements StemSeparator {
   async separate(
     left: Float32Array,
     right: Float32Array,
-    onProgress?: (fraction: number) => void,
+    optionsOrProgress?: StemSeparateOptions | ((fraction: number) => void),
   ): Promise<StemSeparationResult> {
+    const { onProgress } = normalizeSeparateOptions(
+      this.targetStem,
+      this.supportedStems,
+      optionsOrProgress,
+    );
     const totalSamples = Math.min(left.length, right.length);
     if (totalSamples === 0) {
+      const empty: StereoStemTrack = { left: new Float32Array(0), right: new Float32Array(0) };
       return {
-        left: new Float32Array(0),
-        right: new Float32Array(0),
+        left: empty.left,
+        right: empty.right,
+        stems: { bass: empty },
         backendUsed: 'wasm',
         chunksProcessed: 0,
       };
@@ -294,7 +767,7 @@ export class ScnetBaseSeparator implements StemSeparator {
       SCNET_OVERLAP_SAMPLES,
     );
     const segLen = SCNET_SEGMENT_SAMPLES;
-    const chunkOutputs: Array<{ left: Float32Array; right: Float32Array }> = [];
+    const chunkOutputs: StereoStemTrack[] = [];
     const chunkL = new Float32Array(segLen);
     const chunkR = new Float32Array(segLen);
 
@@ -344,6 +817,7 @@ export class ScnetBaseSeparator implements StemSeparator {
     return {
       left: stitched.left,
       right: stitched.right,
+      stems: { bass: stitched },
       backendUsed: 'wasm',
       chunksProcessed: plans.length,
     };
@@ -370,6 +844,9 @@ export function createStemSeparator(
 ): StemSeparator {
   if (modelId === 'stem_scnet_base') {
     return new ScnetBaseSeparator(ort, modelBytes);
+  }
+  if (modelId === 'stem_bs_roformer_6s') {
+    return new BsRoformer6sSeparator(ort, modelBytes);
   }
   return new Htdemucs6sSeparator(ort, modelBytes, preferredTier);
 }

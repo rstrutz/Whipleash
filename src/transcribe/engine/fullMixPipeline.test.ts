@@ -161,7 +161,76 @@ describe('Full-mix two-stage pipeline: original-mix beat routing & peak-memory h
     await expect(runSafeChordDetection(refErr)).rejects.toThrow(ReferenceError);
   });
 
-  it('records exact fallback byte size for guitab_dsp (73,699 bytes)', () => {
+  it('records exact fallback byte sizes for guitab_dsp and upgraded 6-stem checkpoints', () => {
     expect(FALLBACK_ASSET_SIZES_BYTES.guitab_dsp).toBe(73_699);
+    expect(FALLBACK_ASSET_SIZES_BYTES.stem_bs_roformer_6s).toBe(352_778_874);
+    expect(FALLBACK_ASSET_SIZES_BYTES.stem_htdemucs_6s).toBe(55_845_005);
+    expect(FALLBACK_ASSET_SIZES_BYTES.stem_scnet_base).toBe(22_608_133);
+  });
+
+  it('extracts both guitar and bass mono buffers, WAVs, and per-stem A440 calibration in a single 6-stem pass', async () => {
+    const sr = 44100;
+    const frames = sr;
+    const mixL = new Float32Array(frames);
+    const mixR = new Float32Array(frames);
+    const gtr = new Float32Array(frames);
+    const bass = new Float32Array(frames);
+
+    // Guitar at A3 (220 Hz) in tune; Bass at A1 (55 Hz) shifted -35 cents flat
+    const bassRatio = Math.pow(2, -35 / 1200);
+    for (let i = 0; i < frames; i += 1) {
+      const t = i / sr;
+      gtr[i] = 0.25 * Math.sin(2 * Math.PI * 220 * t);
+      bass[i] =
+        0.3 * Math.sin(2 * Math.PI * 55 * bassRatio * t) +
+        0.15 * Math.sin(2 * Math.PI * 110 * bassRatio * t);
+      mixL[i] = gtr[i] + bass[i];
+      mixR[i] = mixL[i];
+    }
+
+    let seenGuitarMonoLen = 0;
+    let seenBassMonoLen = 0;
+    let seenBassCents = 0;
+
+    const out = await runFullMixTwoStagePipeline({
+      stereoInput: { left: mixL, right: mixR },
+      stemModelId: 'stem_bs_roformer_6s',
+      instrument: 'guitar-6',
+      separateStem: async () => ({
+        left: gtr,
+        right: gtr,
+        stems: {
+          guitar: { left: gtr, right: gtr },
+          bass: { left: bass, right: bass },
+        },
+        stemModelId: 'stem_bs_roformer_6s',
+        backendUsed: 'webgpu',
+      }),
+      disposeStem: async () => undefined,
+      finalizeStage2: async ({
+        isolatedStemsMono22050,
+        tuningOffsetCentsByStem,
+        stemMeta,
+      }) => {
+        seenGuitarMonoLen = isolatedStemsMono22050?.guitar?.length ?? 0;
+        seenBassMonoLen = isolatedStemsMono22050?.bass?.length ?? 0;
+        seenBassCents = tuningOffsetCentsByStem?.bass ?? 0;
+        expect(stemMeta.stemModelId).toBe('stem_bs_roformer_6s');
+        return {
+          engineId: 'stem_bs_roformer_6s+guitab_e25+beat_this_final0+chord_model',
+          backendUsed: 'webgpu',
+          durationSec: 1,
+          notes: [],
+          beats: { beatsSec: [], downbeatsSec: [], estimatedBpm: 120, confidence: 0.9 },
+          elapsedMs: 10,
+        };
+      },
+    });
+
+    expect(seenGuitarMonoLen).toBe(22050);
+    expect(seenBassMonoLen).toBe(22050);
+    expect(seenBassCents).toBeLessThan(-25);
+    expect(out.isolatedStemWavBuffers?.guitar?.byteLength).toBe(44 + frames * 4);
+    expect(out.isolatedStemWavBuffers?.bass?.byteLength).toBe(44 + frames * 4);
   });
 });

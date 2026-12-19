@@ -5,6 +5,7 @@ import type {
   DraftTabNote,
   HandPosition,
   MusicalTranscribeSettings,
+  NoteArticulation,
 } from './draftDocument';
 import type { QuantizationResult, QuantizedPitchNote } from './quantizer';
 import { resolveTuning, type ResolvedTuning } from './tunings';
@@ -19,6 +20,8 @@ interface NoteAssignment {
   confidence: number;
   tieFromPrev?: boolean;
   tieToNext?: boolean;
+  ringEndStep?: number;
+  articulation?: NoteArticulation;
   /** True when this assignment matches Guitab's audio-detected `(string, fret)`. */
   matchedDetected?: boolean;
 }
@@ -216,6 +219,8 @@ function buildSlotCandidates(
           confidence: item.note.confidence,
           ...(item.note.tieFromPrev ? { tieFromPrev: true } : {}),
           ...(item.note.tieToNext ? { tieToNext: true } : {}),
+          ...(item.note.ringEndStep !== undefined ? { ringEndStep: item.note.ringEndStep } : {}),
+          ...(item.note.articulation ? { articulation: { ...item.note.articulation } } : {}),
           ...(matchedDetected ? { matchedDetected: true } : {}),
         });
         dfs(idx + 1);
@@ -303,6 +308,7 @@ export function solveFretboard(
     | 'handPosition'
     | 'title'
     | 'showChords'
+    | 'twoVoiceGuitar'
     | 'useDetectedFingerings'
   >,
 ): DraftTabDocument {
@@ -441,15 +447,38 @@ export function solveFretboard(
     const barEvents = eventsByBar.get(ref.barIndex) ?? [];
     const eventIdx = barEvents.length;
 
-    const draftNotes: DraftTabNote[] = chosen.assignments.map((a, nIdx) => ({
-      id: `b${ref.barIndex}-e${eventIdx}-n${nIdx}-s${a.string}`,
-      midiPitch: a.midiPitch,
-      string: a.string,
-      fret: a.fret,
-      confidence: a.confidence,
-      ...(a.tieFromPrev ? { tieFromPrev: true } : {}),
-      ...(a.tieToNext ? { tieToNext: true } : {}),
-    }));
+    const draftNotes: DraftTabNote[] = chosen.assignments.map((a, nIdx) => {
+      // Post-validate legato slide strictly against the next solved slot on the SAME string & direction
+      let articulation: NoteArticulation | undefined = a.articulation ? { ...a.articulation } : undefined;
+      if (articulation?.slideOut) {
+        const nextChosen = t + 1 < solvedCandidates.length ? chosenPerSlot[t + 1] : null;
+        const targetOnSameString = nextChosen?.assignments.find(
+          (na) => !na.tieFromPrev && na.string === a.string,
+        );
+        const validSlide =
+          Boolean(targetOnSameString) &&
+          ((articulation.slideOut === 'up' && targetOnSameString!.fret > a.fret) ||
+            (articulation.slideOut === 'down' && targetOnSameString!.fret < a.fret));
+        if (!validSlide) {
+          delete articulation.slideOut;
+          if (!articulation.bendSemitones) {
+            articulation = undefined;
+          }
+        }
+      }
+
+      return {
+        id: `b${ref.barIndex}-e${eventIdx}-n${nIdx}-s${a.string}`,
+        midiPitch: a.midiPitch,
+        string: a.string,
+        fret: a.fret,
+        confidence: a.confidence,
+        ...(a.tieFromPrev ? { tieFromPrev: true } : {}),
+        ...(a.tieToNext ? { tieToNext: true } : {}),
+        ...(a.ringEndStep !== undefined ? { ringEndStep: a.ringEndStep } : {}),
+        ...(articulation ? { articulation } : {}),
+      };
+    });
 
     // Count fresh note attacks (exclude pure tie continuations so note count matches musical notes)
     for (const n of draftNotes) {
@@ -498,6 +527,7 @@ export function solveFretboard(
     timingGrid: quantized.timingGrid,
     usedTempoDrift: quantized.usedTempoDrift,
     showChords: settings.showChords !== false,
+    twoVoiceGuitar: settings.twoVoiceGuitar !== false,
     bars: finalBars,
     totalNoteCount,
   };

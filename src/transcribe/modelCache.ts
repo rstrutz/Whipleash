@@ -2,6 +2,7 @@ import {
   getTranscribeOfflineMessage,
   getTranscribeStorageSpaceMessage,
 } from './messages';
+import type { DesktopSeparatorTier } from './deviceTier';
 import type { GuitarToneMode, RecordingMode } from './prefs';
 import type { TranscribeInstrument, TuningSelectionId } from './tunings';
 
@@ -20,7 +21,12 @@ export const ORT_WEBGPU_GLUE_URL = `${TRANSCRIBE_LOCAL_BASE}/ort/ort-wasm-simd-t
 export type InferenceBackendTier = 'wasm' | 'webgpu';
 export type ModelSizeTier = 'desktop' | 'mobile';
 
-export type StemModelAssetId = 'stem_htdemucs_6s' | 'stem_scnet_base';
+export type StemModelAssetId = 'stem_bs_roformer_6s' | 'stem_htdemucs_6s' | 'stem_scnet_base';
+
+/** Retired remote asset paths evicted automatically from `whipleash-transcribe-v2` on upgrade. */
+export const RETIRED_REMOTE_ASSET_PATHS: ReadonlySet<string> = new Set([
+  'models/v2/htdemucs_6s_fp16weights.onnx',
+]);
 
 export type ModelAssetId =
   | 'guitab_e25'
@@ -51,7 +57,8 @@ export const FALLBACK_ASSET_SIZES_BYTES: Readonly<Record<ModelAssetId, number>> 
   logmel: 4_467_499,
   ort_wasm_bin: 14_848_852,
   ort_webgpu_bin: 29_520_971,
-  stem_htdemucs_6s: 136_428_532,
+  stem_bs_roformer_6s: 352_778_874,
+  stem_htdemucs_6s: 55_845_005,
   stem_scnet_base: 22_608_133,
 });
 
@@ -91,6 +98,10 @@ export interface TranscriptionRouteInput {
   guitarTone: GuitarToneMode;
   modelTier: ModelSizeTier;
   recordingMode?: RecordingMode;
+  /** Desktop separator tier (`'high-gpu'` -> BS-RoFormer-SW 6-stem, `'standard'` -> HTDemucs-6s FP16). */
+  separatorTier?: DesktopSeparatorTier;
+  /** Optional multi-instrument target list for single-pass dual `guitar` + `bass` extraction. */
+  targets?: readonly TranscribeInstrument[];
 }
 
 export interface TranscriptionRoute {
@@ -104,7 +115,10 @@ export interface TranscriptionRoute {
   tuningId: TuningSelectionId;
   recordingMode: RecordingMode;
   stemModelId?: StemModelAssetId;
+  fallbackStemModelId?: StemModelAssetId;
   stemTarget?: 'guitar' | 'bass';
+  stemTargets?: readonly ('guitar' | 'bass')[];
+  targets?: readonly TranscribeInstrument[];
 }
 
 export interface CacheDownloadProgress {
@@ -196,12 +210,38 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
   const recordingMode: RecordingMode =
     input.modelTier === 'desktop' && input.recordingMode === 'full-mix' ? 'full-mix' : 'solo';
 
-  const stemFields: Pick<TranscriptionRoute, 'stemModelId' | 'stemTarget'> =
+  const normalizedTargets: TranscribeInstrument[] =
+    input.targets && input.targets.length > 0
+      ? Array.from(new Set(input.targets))
+      : [input.instrument];
+  const wantsDualStems =
+    recordingMode === 'full-mix' &&
+    normalizedTargets.includes('guitar-6') &&
+    normalizedTargets.includes('bass-4');
+  const wantsSixStem =
+    recordingMode === 'full-mix' && (wantsDualStems || input.instrument === 'guitar-6');
+  const preferHighGpu6Stem = input.separatorTier === 'high-gpu';
+
+  const stemFields: Pick<
+    TranscriptionRoute,
+    'stemModelId' | 'fallbackStemModelId' | 'stemTarget' | 'stemTargets'
+  > =
     recordingMode === 'full-mix'
-      ? input.instrument === 'bass-4'
-        ? { stemModelId: 'stem_scnet_base', stemTarget: 'bass' }
-        : { stemModelId: 'stem_htdemucs_6s', stemTarget: 'guitar' }
+      ? wantsSixStem
+        ? {
+            stemModelId: preferHighGpu6Stem ? 'stem_bs_roformer_6s' : 'stem_htdemucs_6s',
+            ...(preferHighGpu6Stem ? { fallbackStemModelId: 'stem_htdemucs_6s' } : {}),
+            stemTarget: input.instrument === 'bass-4' ? 'bass' : 'guitar',
+            stemTargets: wantsDualStems ? ['guitar', 'bass'] : ['guitar'],
+          }
+        : {
+            stemModelId: 'stem_scnet_base',
+            stemTarget: 'bass',
+            stemTargets: ['bass'],
+          }
       : {};
+
+  const targetField = normalizedTargets.length > 1 ? { targets: normalizedTargets } : {};
 
   if (isCleanStandardGuitar) {
     return {
@@ -214,6 +254,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       tuningId: input.tuningId,
       recordingMode,
       ...stemFields,
+      ...targetField,
     };
   }
 
@@ -228,6 +269,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
     tuningId: input.tuningId,
     recordingMode,
     ...stemFields,
+    ...targetField,
   };
 }
 
@@ -252,8 +294,12 @@ export function getRequiredModelAssetIds(
     'chord_model',
     'guitab_dsp',
   );
-  if (route.noteEngine === 'okarina') {
-    ids.push('cqt156');
+  if (route.noteEngine === 'okarina' || route.targets?.includes('bass-4')) {
+    if (!ids.includes('cqt156')) ids.push('cqt156');
+    if (route.targets?.includes('bass-4')) {
+      const okarinaId: ModelAssetId = route.modelTier === 'desktop' ? 'okarina_l' : 'okarina_m';
+      if (!ids.includes(okarinaId)) ids.push(okarinaId);
+    }
   }
   return ids;
 }
@@ -340,9 +386,63 @@ export async function computeBufferSha256Hex(buffer: ArrayBuffer | Uint8Array): 
   return hex;
 }
 
+function manifestContainsRetiredAsset(manifest: TranscribeModelManifest): boolean {
+  for (const entry of Object.values(manifest.files)) {
+    if (!entry || typeof entry.path !== 'string') continue;
+    const clean = entry.path.replace(/^\/+/, '');
+    if (RETIRED_REMOTE_ASSET_PATHS.has(clean)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Deletes retired remote model keys from `whipleash-transcribe-v2` without touching
+ * healthy cached checkpoints (`guitab_*`, `okarina_*`, `beat_this_*`, `scnet_base`, ORT WASM).
+ */
+export async function evictRetiredManifestAssets(
+  cache: Cache,
+  manifest: TranscribeModelManifest | null,
+  baseUrl = getTranscribeModelsBaseUrl(),
+): Promise<number> {
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const manifestUrl = getTranscribeManifestUrl(cleanBase);
+  const activeUrls = new Set<string>([manifestUrl]);
+
+  if (manifest) {
+    for (const entry of Object.values(manifest.files)) {
+      if (!entry || typeof entry.path !== 'string') continue;
+      const cleanPath = entry.path.replace(/^\/+/, '');
+      if (RETIRED_REMOTE_ASSET_PATHS.has(cleanPath)) continue;
+      activeUrls.add(`${cleanBase}/${cleanPath}`);
+    }
+  }
+
+  let evicted = 0;
+  try {
+    const keys = await cache.keys();
+    for (const req of keys) {
+      const url = typeof req === 'string' ? req : req.url;
+      if (!url.startsWith(`${cleanBase}/`)) continue;
+      const relPath = url.slice(cleanBase.length + 1);
+      const isExplicitlyRetired = RETIRED_REMOTE_ASSET_PATHS.has(relPath);
+      const isOrphanedFromFreshManifest = Boolean(manifest && !activeUrls.has(url));
+      if (isExplicitlyRetired || isOrphanedFromFreshManifest) {
+        const deleted = await cache.delete(req, { ignoreVary: true });
+        if (deleted) evicted += 1;
+      }
+    }
+  } catch {
+    // Non-fatal in restricted CacheStorage environments
+  }
+  return evicted;
+}
+
 /**
  * Evicts legacy `whipleash-transcribe-v1` (and any non-v2 `whipleash-transcribe-v*`) caches,
- * and clears `whipleash-transcribe-v2` if its cached manifest version does not match v2.
+ * clears `whipleash-transcribe-v2` if its cached manifest version does not match v2, and
+ * evicts retired remote weights (e.g. legacy `htdemucs_6s_fp16weights.onnx`) cleanly.
  */
 export async function evictStaleTranscribeCaches(
   cacheStorage: CacheStorage | null = getCacheStorage(),
@@ -366,10 +466,17 @@ export async function evictStaleTranscribeCaches(
         const parsed: unknown = await cachedManifestRes.clone().json();
         if (!isValidManifest(parsed)) {
           await cacheStorage.delete(TRANSCRIBE_CACHE_NAME);
+          return;
+        }
+        await evictRetiredManifestAssets(cache, null, baseUrl);
+        if (manifestContainsRetiredAsset(parsed)) {
+          await cache.delete(manifestUrl, { ignoreVary: true });
         }
       } catch {
         await cacheStorage.delete(TRANSCRIBE_CACHE_NAME);
       }
+    } else {
+      await evictRetiredManifestAssets(cache, null, baseUrl);
     }
   } catch {
     // Non-fatal in restricted storage environments
@@ -811,7 +918,8 @@ export async function ensureTranscribeAssetsCached(options: {
       }
     }
 
-    // 3. Persist manifest.json into Cache Storage only after all required weights succeeded
+    // 3. Persist manifest.json into Cache Storage only after all required weights succeeded,
+    //    then evict any retired/orphaned remote model keys cleanly.
     if (cache && fetchedFreshManifest) {
       const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
       try {
@@ -825,6 +933,7 @@ export async function ensureTranscribeAssetsCached(options: {
             },
           }),
         );
+        await evictRetiredManifestAssets(cache, manifest, baseUrl);
       } catch {
         // Non-fatal
       }
@@ -856,6 +965,74 @@ export async function ensureTranscribeAssetsCached(options: {
       missingBytes,
     );
   }
+}
+
+/**
+ * Loads one R2 asset from `whipleash-transcribe-v2` cache or downloads, verifies SHA-256,
+ * and caches it cleanly (used for automatic runtime fallback to `stem_htdemucs_6s`).
+ */
+export async function loadOrFetchVerifiedTranscribeAsset(
+  manifest: TranscribeModelManifest,
+  assetId: ModelAssetId,
+  options?: {
+    baseUrl?: string;
+    cacheStorage?: CacheStorage | null;
+    fetchImpl?: typeof fetch;
+  },
+): Promise<ArrayBuffer> {
+  const baseUrl = options?.baseUrl ?? getTranscribeModelsBaseUrl();
+  const cacheStorage = options?.cacheStorage !== undefined ? options.cacheStorage : getCacheStorage();
+  const entry = manifest.files[assetId];
+  if (!entry) {
+    throw new TranscribeIntegrityError(`Model manifest is missing "${assetId}".`);
+  }
+  const remoteUrl = resolveRemoteAssetUrl(manifest, assetId, baseUrl);
+
+  if (cacheStorage) {
+    try {
+      const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
+      const hit = await cache.match(remoteUrl, { ignoreVary: true });
+      if (hit && hit.ok) {
+        const buf = await hit.arrayBuffer();
+        if (buf.byteLength > 0) return buf;
+      }
+    } catch {
+      // Fall through to network fetch
+    }
+  }
+
+  const { buffer, contentType } = await fetchBufferWithProgress(remoteUrl, {
+    cors: true,
+    fetchImpl: options?.fetchImpl,
+    onChunk: () => {},
+  });
+  const actualSha256 = await computeBufferSha256Hex(buffer);
+  if (actualSha256 !== entry.sha256.toLowerCase()) {
+    throw new TranscribeIntegrityError(
+      `SHA-256 verification failed for ${entry.path}: expected ${entry.sha256}, got ${actualSha256}.`,
+    );
+  }
+
+  if (cacheStorage) {
+    try {
+      const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
+      await cache.put(
+        remoteUrl,
+        new Response(buffer.slice(0), {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'Content-Length': String(buffer.byteLength),
+            'X-Whipleash-Sha256': actualSha256,
+          },
+        }),
+      );
+    } catch {
+      // Non-fatal if cache write fails during fallback
+    }
+  }
+
+  return buffer;
 }
 
 /**

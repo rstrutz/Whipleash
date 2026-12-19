@@ -32,14 +32,24 @@ function renderBarColumns(bar: DraftTabBar, stringCount: number): RenderedBarCol
       continue;
     }
 
-    // Build per-string token at this step (render fresh fret digits; tied continuations stay dashes)
+    // Build per-string token at this step (render fresh fret digits + bends/slides; tied continuations stay dashes)
     const tokens = new Array<string>(stringCount).fill('');
     let maxTokenLen = 1;
     for (const note of ev.notes) {
       const sIdx = note.string - 1;
       if (sIdx < 0 || sIdx >= stringCount) continue;
       if (note.tieFromPrev) continue;
-      const tok = String(note.fret);
+      let tok = String(note.fret);
+      if (note.articulation?.bendSemitones === 1 || note.articulation?.bendSemitones === 2) {
+        const targetFret = note.fret + note.articulation.bendSemitones;
+        tok = note.articulation.bendRelease
+          ? `${note.fret}b${targetFret}r${note.fret}`
+          : `${note.fret}b${targetFret}`;
+      } else if (note.articulation?.slideOut === 'up') {
+        tok = `${note.fret}/`;
+      } else if (note.articulation?.slideOut === 'down') {
+        tok = `${note.fret}\\`;
+      }
       tokens[sIdx] = tok;
       if (tok.length > maxTokenLen) {
         maxTokenLen = tok.length;

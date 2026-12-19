@@ -2,8 +2,10 @@ import {
   getMeterParts,
   type DraftTabBar,
   type DraftTabDocument,
+  type DraftTabEvent,
   type DraftTabNote,
   type MeterId,
+  type NoteArticulation,
 } from './draftDocument';
 import type { TimingGrid } from './prefs';
 
@@ -158,6 +160,22 @@ function formatRestToken(unit: RhythmUnit, chordLabel?: string): string {
   return `r.${unit.duration}${formatBeatProperties(unit, chordLabel)}`;
 }
 
+function formatNoteArticulationSuffix(
+  articulation: NoteArticulation | undefined,
+  isTiedContinuation: boolean,
+): string {
+  if (isTiedContinuation || !articulation) return '';
+  const parts: string[] = [];
+  if (articulation.bendSemitones === 1 || articulation.bendSemitones === 2) {
+    // alphaTex bend units are quarter-tones (2 = half-step, 4 = whole-step)
+    const peak = articulation.bendSemitones * 2;
+    parts.push(articulation.bendRelease ? `b (0 ${peak} 0)` : `b (0 ${peak})`);
+  } else if (articulation.slideOut) {
+    parts.push('sl');
+  }
+  return parts.length > 0 ? `{${parts.join(' ')}}` : '';
+}
+
 function formatNotesToken(
   notes: readonly DraftTabNote[],
   unit: RhythmUnit,
@@ -168,14 +186,18 @@ function formatNotesToken(
 
   if (notes.length === 1) {
     const n = notes[0];
-    const head = forceAllTied || n.tieFromPrev ? '-' : String(n.fret);
-    return `${head}.${n.string}.${unit.duration}${propSuffix}`;
+    const isTied = forceAllTied || Boolean(n.tieFromPrev);
+    const head = isTied ? '-' : String(n.fret);
+    const noteFx = formatNoteArticulationSuffix(n.articulation, isTied);
+    return `${head}.${n.string}${noteFx}.${unit.duration}${propSuffix}`;
   }
 
   const inner = notes
     .map((n) => {
-      const head = forceAllTied || n.tieFromPrev ? '-' : String(n.fret);
-      return `${head}.${n.string}`;
+      const isTied = forceAllTied || Boolean(n.tieFromPrev);
+      const head = isTied ? '-' : String(n.fret);
+      const noteFx = formatNoteArticulationSuffix(n.articulation, isTied);
+      return `${head}.${n.string}${noteFx}`;
     })
     .join(' ');
 
@@ -295,10 +317,292 @@ function emitBarBody(bar: DraftTabBar, meter: MeterId, showChords: boolean): str
   return tokens.join(' ');
 }
 
+interface VoiceSpan {
+  note: DraftTabNote;
+  startStep: number;
+  endStep: number;
+  ringEndStep: number;
+  tieFromPrevBar: boolean;
+  tieToNextBar: boolean;
+}
+
+function extractLogicalVoiceSpans(bar: DraftTabBar): {
+  spans: VoiceSpan[];
+  hasIntraBarTies: boolean;
+} {
+  const sorted = [...bar.events].sort((a, b) => a.step - b.step);
+  const spans: VoiceSpan[] = [];
+  const activeByString = new Map<number, VoiceSpan>();
+  let hasIntraBarTies = false;
+
+  for (const ev of sorted) {
+    const segStart = Math.max(0, Math.min(bar.stepsPerBar - 1, Math.trunc(ev.step)));
+    const segDur = Math.max(1, Math.min(bar.stepsPerBar - segStart, Math.trunc(ev.durationSteps)));
+    const segEnd = segStart + segDur;
+    const nextActive = new Map<number, VoiceSpan>();
+
+    for (const note of ev.notes) {
+      const prev = note.tieFromPrev ? activeByString.get(note.string) : undefined;
+      if (
+        prev &&
+        prev.endStep === segStart &&
+        prev.note.midiPitch === note.midiPitch &&
+        prev.note.fret === note.fret
+      ) {
+        hasIntraBarTies = true;
+        prev.endStep = segEnd;
+        prev.ringEndStep = Math.max(prev.ringEndStep, segEnd);
+        if (note.tieToNext) {
+          if (segEnd === bar.stepsPerBar) {
+            prev.tieToNextBar = true;
+          } else {
+            nextActive.set(note.string, prev);
+          }
+        } else {
+          prev.tieToNextBar = false;
+        }
+        continue;
+      }
+
+      const ringEnd = Math.min(
+        bar.stepsPerBar,
+        Math.max(segEnd, note.ringEndStep ?? segEnd),
+      );
+      const span: VoiceSpan = {
+        note,
+        startStep: segStart,
+        endStep: segEnd,
+        ringEndStep: ringEnd,
+        tieFromPrevBar: Boolean(note.tieFromPrev && segStart === 0),
+        tieToNextBar: Boolean(note.tieToNext && segEnd === bar.stepsPerBar),
+      };
+      spans.push(span);
+      if (note.tieToNext && segEnd < bar.stepsPerBar) {
+        hasIntraBarTies = true;
+        nextActive.set(note.string, span);
+      }
+    }
+
+    activeByString.clear();
+    for (const [s, sp] of nextActive.entries()) {
+      activeByString.set(s, sp);
+    }
+  }
+
+  return { spans, hasIntraBarTies };
+}
+
+function serializeVoiceSpansToBar(
+  bar: DraftTabBar,
+  spans: readonly VoiceSpan[],
+  preserveOverlaps: boolean,
+  includeChords: boolean,
+): DraftTabBar {
+  const chordProp =
+    includeChords && bar.chords && bar.chords.length > 0
+      ? { chords: bar.chords.map((c) => ({ ...c })) }
+      : {};
+  if (spans.length === 0) {
+    return {
+      barIndex: bar.barIndex,
+      grid: bar.grid,
+      stepsPerBar: bar.stepsPerBar,
+      events: [],
+      ...chordProp,
+    };
+  }
+
+  if (!preserveOverlaps) {
+    // Group by onset step and trim cleanly at next onset in THIS voice (zero intra-voice tie spam)
+    const byStep = new Map<number, VoiceSpan[]>();
+    for (const sp of spans) {
+      const list = byStep.get(sp.startStep) ?? [];
+      list.push(sp);
+      byStep.set(sp.startStep, list);
+    }
+    const orderedSteps = Array.from(byStep.keys()).sort((a, b) => a - b);
+    const events: DraftTabEvent[] = [];
+
+    for (let k = 0; k < orderedSteps.length; k += 1) {
+      const step = orderedSteps[k];
+      const nextStep = k + 1 < orderedSteps.length ? orderedSteps[k + 1] : bar.stepsPerBar;
+      const capEnd = Math.min(nextStep, bar.stepsPerBar);
+      if (capEnd <= step) continue;
+
+      const group = byStep.get(step)!;
+      let maxEnd = step + 1;
+      for (const sp of group) {
+        const clamped = Math.min(capEnd, Math.max(step + 1, sp.ringEndStep));
+        if (clamped > maxEnd) maxEnd = clamped;
+      }
+
+      const seenStrings = new Set<number>();
+      const notes: DraftTabNote[] = [];
+      for (const sp of group) {
+        if (seenStrings.has(sp.note.string)) continue;
+        seenStrings.add(sp.note.string);
+        notes.push({
+          ...sp.note,
+          tieFromPrev: sp.tieFromPrevBar && step === 0 ? true : undefined,
+          tieToNext: sp.tieToNextBar && maxEnd === bar.stepsPerBar ? true : undefined,
+        });
+      }
+      notes.sort((a, b) => a.midiPitch - b.midiPitch || b.string - a.string);
+
+      events.push({
+        id: `b${bar.barIndex}-v-e${events.length}`,
+        step,
+        durationSteps: Math.max(1, maxEnd - step),
+        notes,
+      });
+    }
+
+    return {
+      barIndex: bar.barIndex,
+      grid: bar.grid,
+      stepsPerBar: bar.stepsPerBar,
+      events,
+      ...chordProp,
+    };
+  }
+
+  // Overlap-preserving voice serialization (Let notes ring mode)
+  const boundarySet = new Set<number>();
+  for (const sp of spans) {
+    boundarySet.add(sp.startStep);
+    boundarySet.add(sp.endStep);
+  }
+  const boundaries = Array.from(boundarySet).sort((a, b) => a - b);
+  const events: DraftTabEvent[] = [];
+
+  for (let i = 0; i < boundaries.length - 1; i += 1) {
+    const segStart = boundaries[i];
+    const segEnd = boundaries[i + 1];
+    if (segEnd <= segStart) continue;
+
+    const seenStrings = new Set<number>();
+    const segNotes: DraftTabNote[] = [];
+    for (const sp of spans) {
+      if (sp.startStep <= segStart && sp.endStep >= segEnd) {
+        if (seenStrings.has(sp.note.string)) continue;
+        seenStrings.add(sp.note.string);
+        const isCont = sp.startStep < segStart;
+        const contAfter = sp.endStep > segEnd;
+        const tieFromPrev = isCont || (segStart === 0 && sp.tieFromPrevBar);
+        const tieToNext = contAfter || (segEnd === bar.stepsPerBar && sp.tieToNextBar);
+        segNotes.push({
+          ...sp.note,
+          id: isCont ? `${sp.note.id}__t${segStart}` : sp.note.id,
+          ...(tieFromPrev ? { tieFromPrev: true } : { tieFromPrev: undefined }),
+          ...(tieToNext ? { tieToNext: true } : { tieToNext: undefined }),
+          ...(isCont ? { articulation: undefined } : {}),
+        });
+      }
+    }
+
+    if (segNotes.length === 0) continue;
+    segNotes.sort((a, b) => a.midiPitch - b.midiPitch || b.string - a.string);
+    events.push({
+      id: `b${bar.barIndex}-v-e${events.length}`,
+      step: segStart,
+      durationSteps: segEnd - segStart,
+      notes: segNotes,
+    });
+  }
+
+  return {
+    barIndex: bar.barIndex,
+    grid: bar.grid,
+    stepsPerBar: bar.stepsPerBar,
+    events,
+    ...chordProp,
+  };
+}
+
+/**
+ * Emit-time 2-voice splitter for 6-string fingerstyle guitar:
+ * Splits a bar into Voice 1 (treble strings 1..3 + chords) and Voice 2 (sustained bass strings 4..6)
+ * strictly when bass sustain overlaps subsequent treble onsets (preserving cross-bar bass tie continuity).
+ */
+function buildTwoVoiceGuitarBars(
+  bars: readonly DraftTabBar[],
+): { voice1Bars: DraftTabBar[]; voice2Bars: DraftTabBar[] } | null {
+  const analyzed = bars.map((bar) => ({
+    bar,
+    ...extractLogicalVoiceSpans(bar),
+  }));
+
+  const shouldSplit = analyzed.map(({ spans }) => {
+    const bassSpans = spans.filter((sp) => sp.note.string >= 4);
+    const trebleSpans = spans.filter((sp) => sp.note.string <= 3);
+    if (bassSpans.length === 0 || trebleSpans.length === 0) return false;
+    for (const b of bassSpans) {
+      const bassEnd = Math.max(b.endStep, b.ringEndStep);
+      for (const tr of trebleSpans) {
+        if (tr.startStep > b.startStep && tr.startStep < bassEnd) {
+          return true;
+        }
+      }
+    }
+    return false;
+  });
+
+  if (!shouldSplit.some(Boolean)) {
+    return null;
+  }
+
+  // Propagate split flag across adjacent bars linked by cross-bar bass ties so ties never orphan across voices
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let i = 0; i < analyzed.length; i += 1) {
+      if (!shouldSplit[i]) continue;
+      if (
+        i > 0 &&
+        !shouldSplit[i - 1] &&
+        analyzed[i].spans.some((sp) => sp.note.string >= 4 && sp.tieFromPrevBar)
+      ) {
+        shouldSplit[i - 1] = true;
+      }
+      if (
+        i + 1 < analyzed.length &&
+        !shouldSplit[i + 1] &&
+        analyzed[i].spans.some((sp) => sp.note.string >= 4 && sp.tieToNextBar)
+      ) {
+        shouldSplit[i + 1] = true;
+      }
+    }
+  }
+
+  const voice1Bars: DraftTabBar[] = [];
+  const voice2Bars: DraftTabBar[] = [];
+
+  for (let i = 0; i < analyzed.length; i += 1) {
+    const { bar, spans, hasIntraBarTies } = analyzed[i];
+    if (!shouldSplit[i]) {
+      voice1Bars.push(bar);
+      voice2Bars.push({
+        barIndex: bar.barIndex,
+        grid: bar.grid,
+        stepsPerBar: bar.stepsPerBar,
+        events: [],
+      });
+      continue;
+    }
+
+    const trebleSpans = spans.filter((sp) => sp.note.string <= 3);
+    const bassSpans = spans.filter((sp) => sp.note.string >= 4);
+
+    voice1Bars.push(serializeVoiceSpansToBar(bar, trebleSpans, hasIntraBarTies, true));
+    voice2Bars.push(serializeVoiceSpansToBar(bar, bassSpans, hasIntraBarTies, false));
+  }
+
+  return { voice1Bars, voice2Bars };
+}
+
 /**
  * Deterministic `@coderline/alphatab@1.9.0`-valid alphaTex emitter.
  * Produces valid tuning, capo, tempo, time signature, measures, rests,
- * polyphonic chords, dotted values, tuplets, and ties ready for live alphaTab
+ * polyphonic chords, dotted values, tuplets, ties, bends/slides, and optional
+ * emit-time 2-voice `\voice` fingerstyle separation ready for live alphaTab
  * engraving and `Gp7Exporter`.
  */
 export function emitAlphaTex(
@@ -343,6 +647,28 @@ export function emitAlphaTex(
   }
 
   const showChords = doc.showChords !== false;
+  const twoVoiceSplit =
+    doc.instrument === 'guitar-6' && doc.twoVoiceGuitar !== false
+      ? buildTwoVoiceGuitarBars(doc.bars)
+      : null;
+
+  if (twoVoiceSplit) {
+    lines.push('\\voice');
+    for (let i = 0; i < twoVoiceSplit.voice1Bars.length; i += 1) {
+      const bar = twoVoiceSplit.voice1Bars[i];
+      const body = emitBarBody(bar, doc.meter, showChords);
+      const prefix = i === 0 ? `\\ts (${numerator} ${denominator}) ` : '';
+      lines.push(`${prefix}${body} |`);
+    }
+    lines.push('\\voice');
+    for (let i = 0; i < twoVoiceSplit.voice2Bars.length; i += 1) {
+      const bar = twoVoiceSplit.voice2Bars[i];
+      const body = emitBarBody(bar, doc.meter, false);
+      lines.push(`${body} |`);
+    }
+    return lines.join('\n');
+  }
+
   for (let i = 0; i < doc.bars.length; i += 1) {
     const bar = doc.bars[i];
     const body = emitBarBody(bar, doc.meter, showChords);

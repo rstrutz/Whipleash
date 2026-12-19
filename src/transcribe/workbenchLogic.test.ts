@@ -17,6 +17,7 @@ import {
   applyTempoHalfOrDouble,
   applyTimingGridChange,
   applyTuningSelection,
+  applyTwoVoiceGuitarToggle,
   createDebouncedTask,
   extractPrefsFromSettings,
   formatAdjustTabSummary,
@@ -145,8 +146,9 @@ describe('workbenchLogic instant non-re-inference re-tuning', () => {
     settings = stepCustomTuningString(settings, 0, -2);
     expect(settings.customTuning?.[0]).toBe('C2');
 
-    // Persist to whipleash:audioToTabPrefs (including letNotesRing, guitarTone, recordingMode, showChords)
+    // Persist to whipleash:audioToTabPrefs (including letNotesRing, guitarTone, recordingMode, showChords, twoVoiceGuitar)
     settings = applyLetNotesRingToggle(settings, true);
+    settings = applyTwoVoiceGuitarToggle(settings, false);
     writeAudioToTabPrefs(extractPrefsFromSettings(settings, 'distorted', 'full-mix'), storage);
     const saved = readAudioToTabPrefs(storage);
     expect(saved).toEqual({
@@ -158,6 +160,7 @@ describe('workbenchLogic instant non-re-inference re-tuning', () => {
       guitarTone: 'distorted',
       recordingMode: 'full-mix',
       showChords: true,
+      twoVoiceGuitar: false,
     });
 
     // Switch Guitar -> Bass resets capo to 0 and maps equivalent preset cleanly

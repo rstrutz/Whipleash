@@ -33,6 +33,170 @@ export const DEFAULT_OKARINA_THRESHOLDS: Readonly<Record<OkarinaTargetPart, [num
   });
 
 /**
+ * Target RMS normalization constants applied to 16 kHz mono PCM right before `cqt156.onnx`.
+ * Because `okarina_l/m.onnx` applies hardcoded `log10(cqt_mag + 1.0)` internally, quiet
+ * `-20` to `-40 dBFS` solo DI/mic bass collapses unless normalized near `0.21` RMS.
+ */
+export const OKARINA_TARGET_RMS = 0.21;
+export const OKARINA_MAX_PEAK = 0.95;
+export const OKARINA_SILENCE_RMS_FLOOR = 1e-4;
+
+/** Relaxed sustain threshold for Solo Bass so staccato/plucked notes don't collapse to 1-frame blips. */
+export const OKARINA_SOLO_BASS_TH_SUS = 0.3;
+/** Playable 4-string bass MIDI range (`D1 = 26` through `G4 = 67`, 24th fret on G string). */
+export const OKARINA_SOLO_BASS_MIN_MIDI = 26;
+export const OKARINA_SOLO_BASS_MAX_MIDI = 67;
+/** Preserves valid 1-frame (`32 ms`) Okarina detections through pre-quantization cleaning. */
+export const OKARINA_MIN_NOTE_DURATION_SEC = 0.028;
+
+export interface NormalizeOkarinaPcmOptions {
+  targetRms?: number;
+  maxPeak?: number;
+  silenceRmsFloor?: number;
+}
+
+/**
+ * RMS-normalizes 16 kHz mono PCM to `targetRms ≈ 0.21` (peak-clamped `<= 0.95`,
+ * silence-gated at `rms > 1e-4`) using active-frame RMS so sparse bass/guitar riffs
+ * with rests normalize to their played level without boosting silent noise floors.
+ */
+export function normalizeOkarinaPcm16k(
+  pcm16k: Float32Array,
+  options: NormalizeOkarinaPcmOptions = {},
+): Float32Array {
+  if (pcm16k.length === 0) return new Float32Array(0);
+
+  const targetRms = options.targetRms ?? OKARINA_TARGET_RMS;
+  const maxPeak = options.maxPeak ?? OKARINA_MAX_PEAK;
+  const silenceFloor = options.silenceRmsFloor ?? OKARINA_SILENCE_RMS_FLOOR;
+
+  let peak = 0;
+  let globalSqSum = 0;
+  for (let i = 0; i < pcm16k.length; i += 1) {
+    const v = pcm16k[i];
+    const abs = Math.abs(v);
+    if (abs > peak) peak = abs;
+    globalSqSum += v * v;
+  }
+
+  const globalRms = Math.sqrt(globalSqSum / pcm16k.length);
+  if (!Number.isFinite(globalRms) || globalRms <= silenceFloor || peak <= 1e-6) {
+    return pcm16k.slice();
+  }
+
+  // Compute active-frame RMS across 32 ms (512-sample) frames so long rests don't skew gain
+  const frameSize = OKARINA_HOP;
+  const numFrames = Math.max(1, Math.ceil(pcm16k.length / frameSize));
+  const frameRms = new Float32Array(numFrames);
+  let maxFrameRms = 0;
+
+  for (let f = 0; f < numFrames; f += 1) {
+    const start = f * frameSize;
+    const end = Math.min(pcm16k.length, start + frameSize);
+    let sq = 0;
+    for (let i = start; i < end; i += 1) {
+      const v = pcm16k[i];
+      sq += v * v;
+    }
+    const r = Math.sqrt(sq / Math.max(1, end - start));
+    frameRms[f] = r;
+    if (r > maxFrameRms) maxFrameRms = r;
+  }
+
+  const activeThreshold = Math.max(silenceFloor, maxFrameRms * 0.12);
+  let activeSqSum = 0;
+  let activeCount = 0;
+  for (let f = 0; f < numFrames; f += 1) {
+    if (frameRms[f] >= activeThreshold) {
+      activeSqSum += frameRms[f] * frameRms[f];
+      activeCount += 1;
+    }
+  }
+
+  const measuredRms =
+    activeCount > 0 ? Math.sqrt(activeSqSum / activeCount) : globalRms;
+  if (!Number.isFinite(measuredRms) || measuredRms <= silenceFloor) {
+    return pcm16k.slice();
+  }
+
+  const gain = Math.min(targetRms / measuredRms, maxPeak / peak);
+  if (!Number.isFinite(gain) || Math.abs(gain - 1) < 1e-4) {
+    return pcm16k.slice();
+  }
+
+  const out = new Float32Array(pcm16k.length);
+  for (let i = 0; i < pcm16k.length; i += 1) {
+    const scaled = pcm16k[i] * gain;
+    out[i] = scaled > maxPeak ? maxPeak : scaled < -maxPeak ? -maxPeak : scaled;
+  }
+  return out;
+}
+
+/**
+ * Fuses Okarina's `bass` and `other` head detections strictly for Solo 4-string Bass
+ * within playable bass MIDI range (`26..67`), recovering bright J-bass, pick/overdriven/fuzz
+ * bass, phone-miked HPF bass, and upper-neck (`G2..A3`) lines while suppressing duplicate
+ * same-pitch hits and `+12/+19` harmonic overtones from the `other` head.
+ */
+export function fuseSoloBassHeadCandidates(
+  bassCandidates: readonly RawNoteCandidate[],
+  otherCandidates: readonly RawNoteCandidate[],
+  options?: { minMidi?: number; maxMidi?: number },
+): RawNoteCandidate[] {
+  const minMidi = options?.minMidi ?? OKARINA_SOLO_BASS_MIN_MIDI;
+  const maxMidi = options?.maxMidi ?? OKARINA_SOLO_BASS_MAX_MIDI;
+  const SAME_PITCH_MERGE_SEC = 0.064;
+  const HARMONIC_SUPPRESS_SEC = 0.048;
+
+  const fused: RawNoteCandidate[] = bassCandidates
+    .filter((n) => n.midiPitch >= minMidi && n.midiPitch <= maxMidi)
+    .map((n) => ({ ...n }));
+
+  for (const cand of otherCandidates) {
+    const pitch = Math.round(cand.midiPitch);
+    if (pitch < minMidi || pitch > maxMidi) continue;
+
+    // 1. Merge into an existing same-pitch bass-head detection within <= 64 ms
+    let merged = false;
+    for (let i = 0; i < fused.length; i += 1) {
+      const existing = fused[i];
+      if (
+        Math.round(existing.midiPitch) === pitch &&
+        Math.abs(existing.startSec - cand.startSec) <= SAME_PITCH_MERGE_SEC + 1e-6
+      ) {
+        existing.startSec = Math.min(existing.startSec, cand.startSec);
+        existing.endSec = Math.max(existing.endSec, cand.endSec);
+        if (cand.confidence > existing.confidence) {
+          existing.confidence = cand.confidence;
+        }
+        merged = true;
+        break;
+      }
+    }
+    if (merged) continue;
+
+    // 2. Suppress +12 / +19 harmonic overtone bleed from the `other` head above a surviving bass fundamental
+    let isOvertoneOfBass = false;
+    for (let i = 0; i < bassCandidates.length; i += 1) {
+      const b = bassCandidates[i];
+      const interval = pitch - Math.round(b.midiPitch);
+      if (interval !== 12 && interval !== 19) continue;
+      if (Math.abs(cand.startSec - b.startSec) > HARMONIC_SUPPRESS_SEC + 1e-6) continue;
+      if (cand.confidence <= b.confidence * 1.15) {
+        isOvertoneOfBass = true;
+        break;
+      }
+    }
+    if (isOvertoneOfBass) continue;
+
+    fused.push({ ...cand, midiPitch: pitch });
+  }
+
+  fused.sort((a, b) => a.startSec - b.startSec || a.midiPitch - b.midiPitch);
+  return fused;
+}
+
+/**
  * High-quality 16-tap Blackman-windowed sinc anti-aliasing downsampler (`22,050 Hz -> 16,000 Hz`).
  * Preserves spectral accuracy up to 8 kHz Nyquist with minimal aliasing and flat memory overhead.
  */

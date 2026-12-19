@@ -111,13 +111,20 @@ export function clampBar1OffsetSteps(
 export function extractPrefsFromSettings(
   settings: Pick<
     MusicalTranscribeSettings,
-    'instrument' | 'tuningId' | 'customTuning' | 'timingGrid' | 'letNotesRing' | 'showChords'
+    | 'instrument'
+    | 'tuningId'
+    | 'customTuning'
+    | 'timingGrid'
+    | 'letNotesRing'
+    | 'showChords'
+    | 'twoVoiceGuitar'
   >,
   guitarTone: GuitarToneMode = 'clean',
   recordingMode: RecordingMode = 'solo',
 ): AudioToTabPrefs {
   const letNotesRing = settings.letNotesRing === true;
   const showChords = settings.showChords !== false;
+  const twoVoiceGuitar = settings.twoVoiceGuitar !== false;
   if (settings.tuningId === 'custom') {
     const normalized = normalizeCustomTuning(settings.customTuning, settings.instrument);
     if (normalized) {
@@ -130,6 +137,7 @@ export function extractPrefsFromSettings(
         guitarTone,
         recordingMode,
         showChords,
+        twoVoiceGuitar,
       };
     }
   }
@@ -145,6 +153,7 @@ export function extractPrefsFromSettings(
     guitarTone,
     recordingMode,
     showChords,
+    twoVoiceGuitar,
   };
 }
 
@@ -308,6 +317,16 @@ export function applyShowChordsToggle(
   return {
     ...settings,
     showChords,
+  };
+}
+
+export function applyTwoVoiceGuitarToggle(
+  settings: MusicalTranscribeSettings,
+  twoVoiceGuitar: boolean,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    twoVoiceGuitar,
   };
 }
 

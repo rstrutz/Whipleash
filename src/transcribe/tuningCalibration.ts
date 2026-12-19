@@ -1,4 +1,5 @@
 import type { RawNoteCandidate } from './engine/types';
+import type { TranscribeInstrument } from './tunings';
 
 export const MAX_TUNING_CALIBRATION_CENTS = 45;
 export const MIN_TUNING_CALIBRATION_DEADBAND_CENTS = 6;
@@ -6,11 +7,19 @@ export const MIN_TUNING_COHERENCE = 0.25;
 
 const CALIBRATION_FFT_SIZE = 4096;
 const CALIBRATION_MAX_WINDOWS = 24;
-const CALIBRATION_MIN_FREQ_HZ = 110; // A2
+const CALIBRATION_MIN_FREQ_HZ = 110; // A2 (guitar)
 const CALIBRATION_MAX_FREQ_HZ = 1800; // ~A6
-const CALIBRATION_MIN_RMS = 0.005;
+export const CALIBRATION_BASS_MIN_FREQ_HZ = 40; // ~E1 (41.2 Hz) & Drop D1
+export const CALIBRATION_BASS_MAX_FREQ_HZ = 880; // A5
+const CALIBRATION_MIN_RMS = 0.002;
 const CALIBRATION_PEAK_REL_FLOOR = 0.12;
 const CALIBRATION_MAX_PEAKS_PER_WINDOW = 8;
+
+export interface TuningCalibrationOptions {
+  instrument?: TranscribeInstrument;
+  minFreqHz?: number;
+  maxFreqHz?: number;
+}
 
 interface CalibrationFftWorkspace {
   bitRev: Uint16Array;
@@ -129,6 +138,7 @@ export function clampTuningOffsetCents(rawCents: number): number {
 export function estimateTuningOffsetCents(
   pcm: Float32Array,
   sampleRate = 22050,
+  options?: TuningCalibrationOptions,
 ): number {
   if (pcm.length < 512 || !Number.isFinite(sampleRate) || sampleRate <= 0) {
     return 0;
@@ -138,8 +148,14 @@ export function estimateTuningOffsetCents(
   const n = CALIBRATION_FFT_SIZE;
   const half = n >> 1;
   const binHz = sampleRate / n;
-  const kMin = Math.max(2, Math.ceil(CALIBRATION_MIN_FREQ_HZ / binHz));
-  const kMax = Math.min(half - 2, Math.floor(CALIBRATION_MAX_FREQ_HZ / binHz));
+  const minFreqHz =
+    options?.minFreqHz ??
+    (options?.instrument === 'bass-4' ? CALIBRATION_BASS_MIN_FREQ_HZ : CALIBRATION_MIN_FREQ_HZ);
+  const maxFreqHz =
+    options?.maxFreqHz ??
+    (options?.instrument === 'bass-4' ? CALIBRATION_BASS_MAX_FREQ_HZ : CALIBRATION_MAX_FREQ_HZ);
+  const kMin = Math.max(2, Math.ceil(minFreqHz / binHz));
+  const kMax = Math.min(half - 2, Math.floor(maxFreqHz / binHz));
   if (kMax <= kMin) return 0;
 
   const starts: number[] = [];

@@ -1,4 +1,5 @@
 import { TRANSCRIBE_WORKER_FAILED_MESSAGE } from '../messages';
+import type { NoteArticulation } from '../draftDocument';
 import { detectDeviceTier, type DeviceTierEnvironment } from '../deviceTier';
 import type {
   InferenceBackendTier,
@@ -7,6 +8,7 @@ import type {
   TranscribeModelManifest,
   TranscriptionRoute,
 } from '../modelCache';
+import type { TranscribeInstrument } from '../tunings';
 
 export interface RawNoteCandidate {
   startSec: number;
@@ -18,6 +20,16 @@ export interface RawNoteCandidate {
   detectedString?: number;
   /** Optional audio-matched fret (`0..19`) from Guitab (Standard tuning, capo 0). */
   detectedFret?: number;
+  /** Optional pure-TS detected guitar bend / legato slide articulation. */
+  articulation?: NoteArticulation;
+}
+
+export interface RawTrackTranscription {
+  instrument: TranscribeInstrument;
+  noteEngine: 'guitab' | 'okarina';
+  notes: RawNoteCandidate[];
+  chords?: RawChordSpan[];
+  tuningOffsetCents?: number;
 }
 
 export interface RawChordSpan {
@@ -49,8 +61,16 @@ export interface RawTranscriptionResult {
   stemModelId?: StemModelAssetId;
   stemBackendUsed?: InferenceBackendTier;
   stemElapsedMs?: number;
+  /** True when primary WebGPU 6-stem separator fell back to hardened fallback separator. */
+  stemFallbackUsed?: boolean;
+  /** True when HTDemucs-6s rescued low-energy guitar stem using the `other` stem. */
+  stemRescuedWithOther?: boolean;
+  /** Multi-track transcription seam for single-pass dual `guitar` + `bass` extraction (Phase 2.2-11). */
+  tracks?: Partial<Record<TranscribeInstrument, RawTrackTranscription>>;
   /** Transient 16-bit stereo WAV buffer transferred from worker; stripped before storing `raw`. */
   isolatedStemWavBuffer?: ArrayBuffer;
+  /** Transient per-stem 16-bit stereo WAV buffers transferred from worker for dual-stem runs. */
+  isolatedStemWavBuffers?: Partial<Record<'guitar' | 'bass', ArrayBuffer>>;
 }
 
 export type TranscribeProgressPhase = 'downloading' | 'separating' | 'transcribing';

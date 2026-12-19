@@ -26,7 +26,10 @@ import {
   decodeAudioForTrimmer,
   fetchSampleRiffFile,
 } from '../transcribe/audioDecode';
-import { detectFullMixCapability } from '../transcribe/deviceTier';
+import {
+  detectDesktopSeparatorTier,
+  detectFullMixCapability,
+} from '../transcribe/deviceTier';
 import { loadSongAudioHandoff } from '../transcribe/songHandoff';
 import {
   TRANSCRIBE_RUNNING_MESSAGE,
@@ -357,12 +360,17 @@ function AudioToTabWorkspace() {
       setTranscribeInstrumentInFlight(effectiveInstrument);
       setTranscribeNotice(null);
 
+      const separatorTier =
+        effectiveRecordingMode === 'full-mix' ? await detectDesktopSeparatorTier() : 'standard';
+      if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
+
       const route = resolveTranscriptionRoute({
         instrument: effectiveInstrument,
         tuningId: effectiveTuningId,
         guitarTone: effectiveGuitarTone,
         modelTier: selectModelSizeTier(),
         recordingMode: effectiveRecordingMode,
+        separatorTier,
       });
       const backendTier = selectInferenceBackend();
       const cachePeek = await inspectRouteCacheState({ route, tier: backendTier });

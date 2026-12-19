@@ -142,4 +142,23 @@ describe('global A440 tuning-drift calibration (+/-45 cents)', () => {
     expect(res.estimatedOffsetCents).toBeLessThan(-30);
     expect(res.notes.map((n) => n.midiPitch)).toEqual([52, 55, 59, 64]);
   });
+
+  it('calibrates low-frequency 4-string Bass tones (41.2 Hz-98 Hz) cleanly with the 40 Hz bass floor', () => {
+    // Low E1 (28 = 41.2 Hz), A1 (33 = 55 Hz), D2 (38 = 73.4 Hz) shifted -35 cents flat
+    const flatBass = synthesizeGuitarChordPcm([28, 33, 38], -35, 2.5, 22050);
+    const bassFlatOffset = estimateTuningOffsetCents(flatBass, 22050, { instrument: 'bass-4' });
+    expect(bassFlatOffset).toBeLessThan(-30);
+    expect(bassFlatOffset).toBeGreaterThan(-40);
+
+    const calibratedBass = resamplePcmForPitchCalibration(flatBass, bassFlatOffset);
+    expect(
+      Math.abs(estimateTuningOffsetCents(calibratedBass, 22050, { instrument: 'bass-4' })),
+    ).toBeLessThanOrEqual(10);
+
+    // Low A1 (33 = 55 Hz) + G2 (43 = 98 Hz) shifted +30 cents sharp
+    const sharpBass = synthesizeGuitarChordPcm([33, 43], +30, 2.5, 22050);
+    const bassSharpOffset = estimateTuningOffsetCents(sharpBass, 22050, { instrument: 'bass-4' });
+    expect(bassSharpOffset).toBeGreaterThan(25);
+    expect(bassSharpOffset).toBeLessThan(35);
+  });
 });

@@ -298,13 +298,32 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     await expect(cleanUpBtn).toContainText(/Clean up notes · \d+ edit/);
     await assertNoHorizontalOverflow(page);
 
-    // Destructive global setting change opens confirmation modal
+    // Destructive global setting change opens confirmation modal; non-destructive Split bass voice preserves edits
     if (isMobileViewport) {
       const toggle = page.getByTestId('mobile-adjust-tab-toggle');
       if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
         await toggle.click();
       }
     }
+
+    // Verify Split bass voice toggle inside Fine-tune timing is non-destructive and >= 44x44px on mobile
+    await page.getByTestId('fine-tune-timing-toggle').click();
+    const twoVoiceToggle = page.getByTestId('control-two-voice-guitar-toggle');
+    await expect(twoVoiceToggle).toBeVisible();
+    await expect(twoVoiceToggle).toHaveAttribute('aria-checked', 'true');
+    if (isMobileViewport) {
+      const box = await twoVoiceToggle.boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    await twoVoiceToggle.click();
+    await expect(twoVoiceToggle).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByTestId('stage3-reset-edits-modal')).toHaveCount(0);
+    await expect(cleanUpBtn).toContainText(/Clean up notes · \d+ edit/);
+    await twoVoiceToggle.click();
+    await expect(twoVoiceToggle).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('fine-tune-timing-toggle').click();
+
     await page.getByTestId('control-grid-1/8').click();
     const confirmModal = page.getByTestId('stage3-reset-edits-modal');
     await expect(confirmModal).toBeVisible();
@@ -750,13 +769,13 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     await page.getByTestId('audition-source-isolated-stem').click();
     await expect(page.getByTestId('audition-source-isolated-stem')).toHaveAttribute('aria-checked', 'true');
 
-    // Verify ? modal reports cached MB including stem model (> 130 MB)
+    // Verify ? modal reports cached MB including upgraded 6-stem model (>= 100 MB on WASM fallback, >= 380 MB on WebGPU)
     await page.getByTestId('audio-to-tab-help-btn').click();
     const introModal = page.getByTestId('audio-to-tab-intro-modal');
     await expect(introModal.getByTestId('audio-to-tab-cached-models-size')).toContainText('MB');
     const cachedText = await introModal.getByTestId('audio-to-tab-cached-models-size').innerText();
     const cachedMb = Number((cachedText.match(/\d+/) ?? ['0'])[0]);
-    expect(cachedMb).toBeGreaterThanOrEqual(130);
+    expect(cachedMb).toBeGreaterThanOrEqual(100);
     await introModal.getByTestId('audio-to-tab-intro-got-it').click();
 
     // 2. Desktop Full-mix Bass pass on multi-instrument stereo mix (SCNet Base multi-threaded WASM -> Okarina bass head)

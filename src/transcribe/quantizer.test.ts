@@ -5,6 +5,7 @@ import { buildDraftTabFromRaw } from './pipeline';
 import {
   DEFAULT_FALLBACK_BPM,
   cleanRawNoteCandidates,
+  filterMonophonicBassCandidates,
   quantizeRawNotes,
   resolveInitialDetectedBpm,
 } from './quantizer';
@@ -221,12 +222,21 @@ describe('pure-TS beat-warped rhythm quantizer', () => {
 
     const countTies = (tex: string) => (tex.match(/(?:^|[\s(])-\.\d/g) ?? []).length;
 
-    const cleanOut = buildDraftTabFromRaw(raw, {
+    const cleanSingleVoiceOut = buildDraftTabFromRaw(raw, {
       ...DEFAULT_MUSICAL_SETTINGS,
       bpm,
       timingGrid: '1/16',
       meter: '4/4',
       letNotesRing: false,
+      twoVoiceGuitar: false,
+    });
+    const cleanTwoVoiceOut = buildDraftTabFromRaw(raw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      bpm,
+      timingGrid: '1/16',
+      meter: '4/4',
+      letNotesRing: false,
+      twoVoiceGuitar: true,
     });
     const ringOut = buildDraftTabFromRaw(raw, {
       ...DEFAULT_MUSICAL_SETTINGS,
@@ -234,17 +244,25 @@ describe('pure-TS beat-warped rhythm quantizer', () => {
       timingGrid: '1/16',
       meter: '4/4',
       letNotesRing: true,
+      twoVoiceGuitar: false,
     });
 
-    const cleanTies = countTies(cleanOut.scoreNotation);
+    const cleanSingleTies = countTies(cleanSingleVoiceOut.scoreNotation);
+    const cleanTwoVoiceTies = countTies(cleanTwoVoiceOut.scoreNotation);
     const ringTies = countTies(ringOut.scoreNotation);
 
     expect(ringTies).toBeGreaterThanOrEqual(20);
-    expect(cleanTies).toBe(0);
-    expect(cleanOut.draft.bars).toHaveLength(2);
-    expect(cleanOut.draft.totalNoteCount).toBe(16);
+    expect(cleanSingleTies).toBe(0);
+    expect(cleanTwoVoiceOut.scoreNotation).toContain('\\voice');
+    expect(cleanTwoVoiceTies).toBeLessThanOrEqual(4);
+    expect(cleanSingleVoiceOut.draft.bars).toHaveLength(2);
+    expect(cleanSingleVoiceOut.draft.totalNoteCount).toBe(16);
     // Every arpeggio event in Bar 1 is a clean 1-note eighth note (durationSteps = 2 on 1/16 grid)
-    expect(cleanOut.draft.bars[0].events.every((e) => e.notes.length === 1 && e.durationSteps === 2)).toBe(true);
+    expect(
+      cleanSingleVoiceOut.draft.bars[0].events.every(
+        (e) => e.notes.length === 1 && e.durationSteps === 2,
+      ),
+    ).toBe(true);
   });
 
   it('aligns <= 35 ms strummed chords into vertical chords without collapsing fast melodic runs', () => {
@@ -351,5 +369,95 @@ describe('pure-TS beat-warped rhythm quantizer', () => {
       },
     );
     expect(manualRes.bpm).toBe(167);
+  });
+
+  it('keeps 2-note 24 ms fingerpicked rolls separate while still aligning >= 3-note strums', () => {
+    // Two fingerpicked notes 24 ms apart (> 16 ms dyad window, < 35 ms legacy strum window)
+    const twoNoteRoll: RawNoteCandidate[] = [
+      { startSec: 0.1, endSec: 0.6, midiPitch: 40, confidence: 0.9 },
+      { startSec: 0.124, endSec: 0.6, midiPitch: 55, confidence: 0.88 },
+    ];
+    const cleanedRoll = cleanRawNoteCandidates(twoNoteRoll);
+    expect(cleanedRoll).toHaveLength(2);
+    expect(cleanedRoll[0].startSec).toBeCloseTo(0.1, 4);
+    expect(cleanedRoll[1].startSec).toBeCloseTo(0.124, 4);
+
+    // Tight 2-note pinch within 12 ms still aligns cleanly
+    const tightPinch: RawNoteCandidate[] = [
+      { startSec: 0.2, endSec: 0.7, midiPitch: 40, confidence: 0.9 },
+      { startSec: 0.212, endSec: 0.7, midiPitch: 64, confidence: 0.88 },
+    ];
+    const cleanedPinch = cleanRawNoteCandidates(tightPinch);
+    expect(new Set(cleanedPinch.map((n) => n.startSec)).size).toBe(1);
+  });
+
+  it('preserves 32 ms 1-frame Okarina bass notes and suppresses stray monophonic bass double-stops', () => {
+    // 1-frame (32 ms) Okarina bass note survives on noteEngine: 'okarina' / instrument: 'bass-4'
+    const shortBass: RawNoteCandidate[] = [
+      { startSec: 0.0, endSec: 0.032, midiPitch: 33, confidence: 0.82 },
+    ];
+    const okarinaBass = quantizeRawNotes(
+      shortBass,
+      steady120Beats,
+      1.0,
+      {
+        sensitivity: 0.5,
+        timingGrid: '1/16',
+        bpm: 120,
+        tempoMultiplier: 1,
+        meter: '4/4',
+        followTempoDrift: false,
+        bar1OffsetSteps: 0,
+      },
+      undefined,
+      {
+        noteEngine: 'okarina',
+        instrument: 'bass-4',
+      },
+    );
+    expect(okarinaBass.bars[0].slots).toHaveLength(1);
+    expect(okarinaBass.bars[0].slots[0].notes[0].midiPitch).toBe(33);
+
+    // Stray bleed double-stop on bass collapses to the strongest fundamental; genuine high-conf dyad survives
+    const bassWithStrayDoubleStop: RawNoteCandidate[] = [
+      // Slot 1: Strong E1 (28) + weaker bleed B1 (35) -> B1 suppressed
+      { startSec: 0.0, endSec: 0.45, midiPitch: 28, confidence: 0.85 },
+      { startSec: 0.008, endSec: 0.35, midiPitch: 35, confidence: 0.62 },
+      // Slot 2: Genuine very high-confidence non-overtone bass dyad (A1=33 + C3=48) -> kept
+      { startSec: 1.0, endSec: 1.45, midiPitch: 33, confidence: 0.94 },
+      { startSec: 1.005, endSec: 1.45, midiPitch: 48, confidence: 0.91 },
+    ];
+    const filtered = filterMonophonicBassCandidates(bassWithStrayDoubleStop);
+    expect(filtered.map((n) => n.midiPitch)).toEqual([28, 33, 48]);
+  });
+
+  it('maps pickup notes before beatsSec[0] cleanly in beat-warped mode without clumping to step 0', () => {
+    // First downbeat starts at t = 1.0s (2-beat pickup from t = 0.0s..1.0s at 120 BPM)
+    const pickupBeats: BeatEstimate = {
+      beatsSec: [1.0, 1.5, 2.0, 2.5, 3.0, 3.5],
+      downbeatsSec: [1.0, 3.0],
+      estimatedBpm: 120,
+      confidence: 0.9,
+    };
+    const pickupNotes: RawNoteCandidate[] = [
+      { startSec: 0.0, endSec: 0.45, midiPitch: 40, confidence: 0.9 },
+      { startSec: 0.5, endSec: 0.95, midiPitch: 43, confidence: 0.9 },
+      { startSec: 1.0, endSec: 1.45, midiPitch: 45, confidence: 0.9 },
+    ];
+    const warped = quantizeRawNotes(pickupNotes, pickupBeats, 4.0, {
+      sensitivity: 0.5,
+      timingGrid: '1/8',
+      tempoMultiplier: 1,
+      meter: '4/4',
+      followTempoDrift: true,
+      bar1OffsetSteps: 0,
+    });
+    expect(warped.usedTempoDrift).toBe(true);
+    const allSlots = warped.bars.flatMap((b) =>
+      b.slots.map((s) => ({ bar: b.barIndex, step: s.step, pitch: s.notes[0].midiPitch })),
+    );
+    // All 3 notes must occupy distinct grid positions (zero clumping at bar 0 step 0)
+    expect(allSlots).toHaveLength(3);
+    expect(new Set(allSlots.map((s) => `${s.bar}:${s.step}`)).size).toBe(3);
   });
 });

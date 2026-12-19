@@ -5,6 +5,15 @@ export type MeterId = '4/4' | '3/4' | '6/8';
 export type TempoMultiplier = 0.5 | 1 | 2;
 export type HandPosition = 'open' | 'low' | 'mid' | 'high';
 
+export interface NoteArticulation {
+  /** Detected string bend interval in semitones (`1` = half-step, `2` = whole-step). */
+  bendSemitones?: 1 | 2;
+  /** True when pitch bends up and cleanly releases back to the starting pitch within the note. */
+  bendRelease?: boolean;
+  /** Legato slide into the immediately following note on the same string. */
+  slideOut?: 'up' | 'down';
+}
+
 export interface MusicalTranscribeSettings {
   /** Confidence threshold (`0.15..0.85`, default `0.50`). Lower admits more/softer notes. */
   sensitivity: number;
@@ -28,6 +37,8 @@ export interface MusicalTranscribeSettings {
   handPosition: HandPosition;
   /** Default `true`: show detected chord names above bars in Tab and Text views. */
   showChords?: boolean;
+  /** Default `true` on Guitar: emit separate treble (\voice 1) & sustained bass (\voice 2) when overlapping. */
+  twoVoiceGuitar?: boolean;
   /** When `true` on Standard 6-string guitar (capo 0), prefer audio-matched `(string, fret)` fingerings. */
   useDetectedFingerings?: boolean;
   title?: string;
@@ -44,6 +55,10 @@ export interface DraftTabNote {
   confidence: number;
   tieFromPrev?: boolean;
   tieToNext?: boolean;
+  /** Optional true acoustic sustain end step inside this bar (for emit-time 2-voice bass sustain). */
+  ringEndStep?: number;
+  /** Optional detected expressive articulation (guitar bend or legato slide). */
+  articulation?: NoteArticulation;
 }
 
 export interface DraftTabEvent {
@@ -94,6 +109,8 @@ export interface DraftTabDocument {
   usedTempoDrift: boolean;
   /** Controls chord emission in `emitAlphaTex` and `emitAsciiTab` (default `true`). */
   showChords?: boolean;
+  /** Controls emit-time 2-voice splitting in `emitAlphaTex` for Guitar (default `true`). */
+  twoVoiceGuitar?: boolean;
   bars: DraftTabBar[];
   totalNoteCount: number;
 }
@@ -158,4 +175,5 @@ export const DEFAULT_MUSICAL_SETTINGS: Readonly<MusicalTranscribeSettings> = Obj
   capo: 0,
   handPosition: 'open',
   showChords: true,
+  twoVoiceGuitar: true,
 });

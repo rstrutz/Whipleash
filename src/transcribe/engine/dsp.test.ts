@@ -22,8 +22,11 @@ import {
   OKARINA_MIN_MIDI,
   OKARINA_N_PITCH,
   OKARINA_SAMPLE_RATE,
+  OKARINA_TARGET_RMS,
   OkarinaStreamingDecoder,
   convertOkarinaNotesToCandidates,
+  fuseSoloBassHeadCandidates,
+  normalizeOkarinaPcm16k,
   planOkarinaWindows,
   resample22050To16000,
   sliceOkarinaPartFrames,
@@ -144,6 +147,34 @@ describe('Guitab posterior decoder & Chord Model Viterbi postprocessor', () => {
     expect(decoded[1].confidence).toBeLessThan(0.5);
   });
 
+  it('ignores mid-sustain sympathetic onset ripples on an active string without splitting ringing notes', () => {
+    const T = 80;
+    const tab = new Float32Array(T * 6 * GUITAB_N_CLASSES);
+    const onset = new Float32Array(T * 6);
+
+    for (let t = 0; t < T; t += 1) {
+      for (let col = 0; col < 6; col += 1) {
+        tab[(t * 6 + col) * GUITAB_N_CLASSES] = 1.0;
+      }
+    }
+
+    // Ringing note on string 6 fret 0 (frames 10..60) with a mid-sustain 0.30 ripple at frame 30
+    onset[10 * 6 + 0] = 0.78;
+    onset[30 * 6 + 0] = 0.3; // sympathetic ripple < calibrated threshold 0.45 -> must NOT split!
+    for (let t = 10; t < 60; t += 1) {
+      tab[(t * 6 + 0) * GUITAB_N_CLASSES + 0] = 0.05;
+      tab[(t * 6 + 0) * GUITAB_N_CLASSES + 1] = 0.9; // fret 0
+    }
+
+    const decoded = decodeGuitabPosteriors(
+      { tab, onset, frames: T },
+      { calibratedOnsetThreshold: GUITAB_E25_ONSET_THRESHOLD },
+    );
+    expect(decoded).toHaveLength(1);
+    expect(decoded[0].startSec).toBeCloseTo(10 / GUITAB_FPS, 2);
+    expect(decoded[0].endSec).toBeCloseTo(60 / GUITAB_FPS, 2);
+  });
+
   it('builds eighth-note chord features and decodes confident Viterbi chord spans cleanly', () => {
     const beats = [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5];
     const downbeats = [0, 2.0];
@@ -236,5 +267,42 @@ describe('Okarina 16 kHz resampler, window planner, part slicer, and streaming d
     const cands = convertOkarinaNotesToCandidates(notes, 0.25, 2.0);
     expect(cands).toHaveLength(1);
     expect(cands[0].confidence).toBe(0.5);
+  });
+
+  it('RMS-normalizes quiet -30 dBFS solo bass before cqt156 and fuses bass + other heads within MIDI 26-67', () => {
+    // Quiet -30 dBFS sine wave (~0.0316 peak, ~0.022 RMS)
+    const quiet = new Float32Array(16000);
+    for (let i = 0; i < quiet.length; i += 1) {
+      quiet[i] = 0.0316 * Math.sin((2 * Math.PI * 55 * i) / 16000);
+    }
+    const norm = normalizeOkarinaPcm16k(quiet);
+    let sumSq = 0;
+    let peak = 0;
+    for (let i = 0; i < norm.length; i += 1) {
+      sumSq += norm[i] * norm[i];
+      if (Math.abs(norm[i]) > peak) peak = Math.abs(norm[i]);
+    }
+    const rms = Math.sqrt(sumSq / norm.length);
+    expect(rms).toBeCloseTo(OKARINA_TARGET_RMS, 2);
+    expect(peak).toBeLessThanOrEqual(0.9501);
+
+    // Silence stays untouched
+    const silence = new Float32Array(1000);
+    expect(normalizeOkarinaPcm16k(silence)).toEqual(silence);
+
+    // Solo Bass fusion keeps in-range bass + other notes, drops > 67, and deduplicates overlapping same-pitch onsets
+    const fused = fuseSoloBassHeadCandidates(
+      [
+        { startSec: 0.0, endSec: 0.4, midiPitch: 28, confidence: 0.72 },
+        { startSec: 0.5, endSec: 0.9, midiPitch: 33, confidence: 0.65 },
+      ],
+      [
+        { startSec: 0.51, endSec: 0.92, midiPitch: 33, confidence: 0.84 }, // stronger duplicate -> wins
+        { startSec: 1.0, endSec: 1.4, midiPitch: 55, confidence: 0.78 }, // upper-neck G3 rescued from other head
+        { startSec: 1.5, endSec: 1.9, midiPitch: 76, confidence: 0.9 }, // > 67 out of 4-string bass range -> dropped
+      ],
+    );
+    expect(fused.map((n) => n.midiPitch)).toEqual([28, 33, 55]);
+    expect(fused[1].confidence).toBeCloseTo(0.84, 3);
   });
 });

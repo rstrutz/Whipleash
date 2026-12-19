@@ -2,7 +2,11 @@ import {
   sliceAudioFileToMono22050,
   sliceAudioFileToStereo44100,
 } from './audioSlice';
-import { detectFullMixCapability } from './deviceTier';
+import {
+  detectDesktopSeparatorTier,
+  detectFullMixCapability,
+  markDesktopHighGpuSeparatorUnavailable,
+} from './deviceTier';
 import {
   DEFAULT_MUSICAL_SETTINGS,
   type MusicalTranscribeSettings,
@@ -30,7 +34,11 @@ import {
   type GuitarToneMode,
   type RecordingMode,
 } from './prefs';
-import { inferDetectedMeter, resolveInitialDetectedBpm } from './quantizer';
+import {
+  BEAT_CONFIDENCE_FLOOR,
+  inferDetectedMeter,
+  resolveInitialDetectedBpm,
+} from './quantizer';
 import { estimateTuningOffsetCents } from './tuningCalibration';
 import {
   getDefaultTuningIdForInstrument,
@@ -118,6 +126,7 @@ export function resolveInitialMusicalSettings(
     timingGrid: prefs.timingGrid,
     letNotesRing: prefs.letNotesRing,
     showChords: prefs.showChords,
+    twoVoiceGuitar: prefs.twoVoiceGuitar,
     title: baseTitle,
   };
 }
@@ -149,12 +158,16 @@ export async function runSelectionTranscription(
   const recordingMode: RecordingMode =
     fullMixCapability.supported && requestedRecordingMode === 'full-mix' ? 'full-mix' : 'solo';
 
+  const separatorTier =
+    recordingMode === 'full-mix' ? await detectDesktopSeparatorTier() : 'standard';
+
   const route = resolveTranscriptionRoute({
     instrument: baseSettings.instrument,
     tuningId: baseSettings.tuningId,
     guitarTone,
     modelTier,
     recordingMode,
+    separatorTier,
   });
 
   const modelsBaseUrl = getTranscribeModelsBaseUrl();
@@ -226,7 +239,9 @@ export async function runSelectionTranscription(
       signal,
     );
 
-    const tuningOffsetCents = estimateTuningOffsetCents(sliced.pcm22050Mono, sliced.sampleRate);
+    const tuningOffsetCents = estimateTuningOffsetCents(sliced.pcm22050Mono, sliced.sampleRate, {
+      instrument: baseSettings.instrument,
+    });
 
     rawEngineOut = await engine.transcribe(
       {
@@ -246,9 +261,18 @@ export async function runSelectionTranscription(
     );
   }
 
-  // Strip transient WAV transfer buffer from `raw` so Stage 3 raw state remains lightweight
-  const { isolatedStemWavBuffer: _droppedWav, ...cleanRawBase } = rawEngineOut;
+  if (rawEngineOut.stemFallbackUsed) {
+    markDesktopHighGpuSeparatorUnavailable();
+  }
+
+  // Strip transient WAV transfer buffers from `raw` so Stage 3 raw state remains lightweight
+  const {
+    isolatedStemWavBuffer: _droppedWav,
+    isolatedStemWavBuffers: _droppedWavs,
+    ...cleanRawBase
+  } = rawEngineOut;
   void _droppedWav;
+  void _droppedWavs;
 
   const normalizedBeats = applyNaturalTempoPrior(cleanRawBase.beats);
   const raw: RawTranscriptionResult =
@@ -258,6 +282,8 @@ export async function runSelectionTranscription(
 
   const detectedBpm = resolveInitialDetectedBpm(raw.beats);
   const detectedMeter = inferDetectedMeter(raw.beats);
+  const hasConfidentBeats =
+    raw.beats.confidence >= BEAT_CONFIDENCE_FLOOR && raw.beats.beatsSec.length >= 4;
   const hasDetectedFingerings =
     baseSettings.instrument === 'guitar-6' &&
     baseSettings.tuningId === 'guitar-standard' &&
@@ -268,6 +294,7 @@ export async function runSelectionTranscription(
     ...baseSettings,
     bpm: detectedBpm,
     meter: detectedMeter,
+    followTempoDrift: route.recordingMode === 'solo' && hasConfidentBeats,
     useDetectedFingerings: hasDetectedFingerings,
   };
   const pipelineOut = buildDraftTabFromRaw(raw, settings);

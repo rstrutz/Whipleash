@@ -52,6 +52,7 @@ export function buildAuditionTimeline(params: {
     tempoMultiplier: settings.tempoMultiplier,
     useBeatWarp: timing.usedTempoDrift,
     bar1OffsetQuarters: timing.bar1OffsetQuarters,
+    quartersPerBar: timing.quartersPerBar,
   });
 
   const totalBars = Math.max(1, draft.bars.length);

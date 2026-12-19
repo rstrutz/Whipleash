@@ -1,5 +1,10 @@
 export const MOBILE_SAFARI_MAX_SELECTION_SEC = 180; // 3:00 cap on Mobile / Safari / iOS WebKit
 export const MIN_FULL_MIX_DEVICE_MEMORY_GB = 4;
+export const MIN_HIGH_GPU_SEPARATOR_MEMORY_GB = 6;
+export const MIN_HIGH_GPU_MAX_BUFFER_BYTES = 256 * 1024 * 1024;
+export const MIN_HIGH_GPU_STORAGE_BUFFERS = 8;
+
+export type DesktopSeparatorTier = 'high-gpu' | 'standard';
 
 export interface DeviceTierInfo {
   isIosDevice: boolean;
@@ -136,4 +141,113 @@ export function detectFullMixCapability(
   }
 
   return { supported: true, reason: 'supported' };
+}
+
+interface GpuAdapterLike {
+  limits?: {
+    maxBufferSize?: number;
+    maxStorageBuffersPerShaderStage?: number;
+  };
+}
+
+interface NavigatorGpuLike {
+  requestAdapter?: () => Promise<GpuAdapterLike | null>;
+}
+
+let cachedDesktopSeparatorTier: Promise<DesktopSeparatorTier> | null = null;
+let runtimeHighGpuUnavailable = false;
+
+/**
+ * Records a session-local runtime GPU separator fallback so subsequent runs
+ * in this tab route directly to the universal desktop fallback separator.
+ */
+export function markDesktopHighGpuSeparatorUnavailable(): void {
+  runtimeHighGpuUnavailable = true;
+  cachedDesktopSeparatorTier = Promise.resolve('standard');
+}
+
+/** Test-only helper to reset cached desktop separator tier probe state. */
+export function resetDesktopSeparatorTierProbeForTests(): void {
+  runtimeHighGpuUnavailable = false;
+  cachedDesktopSeparatorTier = null;
+}
+
+export interface DesktopSeparatorTierEnv extends FullMixCapabilityEnvironment {
+  gpu?: NavigatorGpuLike | null;
+}
+
+/**
+ * Probes whether this desktop browser can safely execute the large GPU-accelerated
+ * 6-stem separator (`>= 6 GiB` RAM when reported, non-Safari/mobile, real adapter with
+ * `maxBufferSize >= 256 MiB` & `maxStorageBuffersPerShaderStage >= 8`).
+ * Non-GPU desktops, Safari, headless browsers, and lower-RAM laptops return `'standard'`.
+ */
+export async function detectDesktopSeparatorTier(
+  env?: DesktopSeparatorTierEnv,
+): Promise<DesktopSeparatorTier> {
+  if (!env && runtimeHighGpuUnavailable) {
+    return 'standard';
+  }
+  if (!env && cachedDesktopSeparatorTier) {
+    return cachedDesktopSeparatorTier;
+  }
+
+  const probe = async (): Promise<DesktopSeparatorTier> => {
+    const tier = detectDeviceTier(env);
+    if (tier.isSafariOrWebKit || tier.isMobileOrTouch) {
+      return 'standard';
+    }
+
+    const fullMix = detectFullMixCapability(env);
+    if (!fullMix.supported) {
+      return 'standard';
+    }
+
+    const deviceMemoryGb =
+      env?.deviceMemoryGb !== undefined
+        ? env.deviceMemoryGb
+        : typeof navigator !== 'undefined' &&
+            'deviceMemory' in navigator &&
+            typeof (navigator as Navigator & { deviceMemory?: unknown }).deviceMemory === 'number'
+          ? (navigator as Navigator & { deviceMemory: number }).deviceMemory
+          : null;
+
+    if (
+      typeof deviceMemoryGb === 'number' &&
+      Number.isFinite(deviceMemoryGb) &&
+      deviceMemoryGb > 0 &&
+      deviceMemoryGb < MIN_HIGH_GPU_SEPARATOR_MEMORY_GB
+    ) {
+      return 'standard';
+    }
+
+    const gpu =
+      env?.gpu !== undefined
+        ? env.gpu
+        : typeof navigator !== 'undefined'
+          ? ((navigator as Navigator & { gpu?: NavigatorGpuLike }).gpu ?? null)
+          : null;
+    if (!gpu || typeof gpu.requestAdapter !== 'function') {
+      return 'standard';
+    }
+
+    try {
+      const adapter = await gpu.requestAdapter();
+      if (!adapter) return 'standard';
+      const maxBuf = adapter.limits?.maxBufferSize ?? 0;
+      const maxStorage = adapter.limits?.maxStorageBuffersPerShaderStage ?? 0;
+      if (maxBuf >= MIN_HIGH_GPU_MAX_BUFFER_BYTES && maxStorage >= MIN_HIGH_GPU_STORAGE_BUFFERS) {
+        return 'high-gpu';
+      }
+      return 'standard';
+    } catch {
+      return 'standard';
+    }
+  };
+
+  if (env) {
+    return probe();
+  }
+  cachedDesktopSeparatorTier = probe();
+  return cachedDesktopSeparatorTier;
 }

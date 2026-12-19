@@ -244,4 +244,184 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
     const asciiLinesOff = withoutChords.asciiTab.split('\n\n')[1].split('\n');
     expect(asciiLinesOff).toHaveLength(6); // zero extra chord header line
   });
+
+  it('splits fingerstyle guitar into true 2-voice alphaTex (Voice 1 treble+chords, Voice 2 sustained bass) that round-trips cleanly through alphaTab + Gp7Exporter', () => {
+    const raw: RawTranscriptionResult = {
+      engineId: 'guitab_e25+beat_this_final0+chord_model',
+      backendUsed: 'wasm',
+      durationSec: 4.0,
+      elapsedMs: 12,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5],
+        downbeatsSec: [0, 2.0],
+        estimatedBpm: 120,
+        confidence: 0.92,
+      },
+      notes: [
+        // Bar 1: Sustained bass E2 (str 6) rings 1.8s underneath treble arpeggio G3-B3-E4-B3
+        { startSec: 0.0, endSec: 1.8, midiPitch: 40, confidence: 0.94, detectedString: 6, detectedFret: 0 },
+        { startSec: 0.25, endSec: 0.5, midiPitch: 55, confidence: 0.9, detectedString: 3, detectedFret: 0 },
+        { startSec: 0.5, endSec: 0.75, midiPitch: 59, confidence: 0.9, detectedString: 2, detectedFret: 0 },
+        { startSec: 0.75, endSec: 1.0, midiPitch: 64, confidence: 0.9, detectedString: 1, detectedFret: 0 },
+        { startSec: 1.0, endSec: 1.5, midiPitch: 59, confidence: 0.9, detectedString: 2, detectedFret: 0 },
+        // Bar 2: Sustained bass A2 (str 5) rings underneath C4-E4 treble notes
+        { startSec: 2.0, endSec: 3.6, midiPitch: 45, confidence: 0.93, detectedString: 5, detectedFret: 0 },
+        { startSec: 2.5, endSec: 3.0, midiPitch: 60, confidence: 0.9, detectedString: 2, detectedFret: 1 },
+        { startSec: 3.0, endSec: 3.5, midiPitch: 64, confidence: 0.9, detectedString: 1, detectedFret: 0 },
+      ],
+      chords: [
+        { startSec: 0.0, endSec: 2.0, label: 'Em' },
+        { startSec: 2.0, endSec: 4.0, label: 'Am' },
+      ],
+    };
+
+    const twoVoiceOut = buildDraftTabFromRaw(raw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      bpm: 120,
+      timingGrid: '1/8',
+      meter: '4/4',
+      twoVoiceGuitar: true,
+      showChords: true,
+    });
+
+    expect(twoVoiceOut.scoreNotation).toContain('\\voice');
+    const score = assertAlphaTabRoundTrip(twoVoiceOut.scoreNotation, 2, 0);
+    // Verify Gp7Exporter -> ScoreLoader binary round-trip preserves both voices and chords on Voice 1
+    const gp7Bytes = new alphaTab.exporter.Gp7Exporter().export(score, new alphaTab.Settings());
+    const reloaded = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+      gp7Bytes,
+      new alphaTab.Settings(),
+    );
+    expect(reloaded.masterBars.length).toBe(2);
+    expect(reloaded.tracks[0].staves[0].bars[0].voices.length).toBe(2);
+    const v1Chords = reloaded.tracks[0].staves[0].bars[0].voices[0].beats
+      .map((b) => b.chord?.name)
+      .filter(Boolean);
+    const v2Chords = reloaded.tracks[0].staves[0].bars[0].voices[1].beats
+      .map((b) => b.chord?.name)
+      .filter(Boolean);
+    expect(v1Chords).toEqual(['Em']);
+    expect(v2Chords).toEqual([]);
+
+    // Toggling Split bass voice OFF reverts cleanly to 1-voice output
+    const singleVoiceOut = buildDraftTabFromRaw(raw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      bpm: 120,
+      timingGrid: '1/8',
+      meter: '4/4',
+      twoVoiceGuitar: false,
+      showChords: true,
+    });
+    expect(singleVoiceOut.scoreNotation).not.toContain('\\voice');
+    assertAlphaTabRoundTrip(singleVoiceOut.scoreNotation, 2, 0);
+  });
+
+  it('emits guitar bends and legato slides in alphaTex (lossless Gp7 round-trip) and aligned ASCII Tab while suppressing cross-string slides', () => {
+    const raw: RawTranscriptionResult = {
+      engineId: 'guitab_e25+beat_this_final0+chord_model',
+      backendUsed: 'wasm',
+      durationSec: 4.0,
+      elapsedMs: 10,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5],
+        downbeatsSec: [0, 2.0],
+        estimatedBpm: 120,
+        confidence: 0.92,
+      },
+      notes: [
+        // Half-step bend on G3 string 3 fret 7 (D4 = 62)
+        {
+          startSec: 0.0,
+          endSec: 0.45,
+          midiPitch: 62,
+          confidence: 0.92,
+          detectedString: 3,
+          detectedFret: 7,
+          articulation: { bendSemitones: 1 },
+        },
+        // Whole-step bend + release on G3 string 3 fret 7
+        {
+          startSec: 0.5,
+          endSec: 0.95,
+          midiPitch: 62,
+          confidence: 0.92,
+          detectedString: 3,
+          detectedFret: 7,
+          articulation: { bendSemitones: 2, bendRelease: true },
+        },
+        // Same-string slide UP from fret 5 -> fret 7 on string 3
+        {
+          startSec: 1.0,
+          endSec: 1.48,
+          midiPitch: 60,
+          confidence: 0.92,
+          detectedString: 3,
+          detectedFret: 5,
+          articulation: { slideOut: 'up' },
+        },
+        // Same-string slide DOWN from fret 7 -> fret 5 on string 3
+        {
+          startSec: 1.5,
+          endSec: 1.98,
+          midiPitch: 62,
+          confidence: 0.92,
+          detectedString: 3,
+          detectedFret: 7,
+          articulation: { slideOut: 'down' },
+        },
+        // Target of slide down + cross-string slide candidate (string 3 -> string 1 must be suppressed!)
+        {
+          startSec: 2.0,
+          endSec: 2.48,
+          midiPitch: 60,
+          confidence: 0.92,
+          detectedString: 3,
+          detectedFret: 5,
+          articulation: { slideOut: 'up' },
+        },
+        {
+          startSec: 2.5,
+          endSec: 2.98,
+          midiPitch: 67,
+          confidence: 0.92,
+          detectedString: 1,
+          detectedFret: 3,
+        },
+      ],
+    };
+
+    const out = buildDraftTabFromRaw(raw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      bpm: 120,
+      timingGrid: '1/8',
+      meter: '4/4',
+      twoVoiceGuitar: false,
+      useDetectedFingerings: true,
+    });
+
+    expect(out.scoreNotation).toContain('7.3{b (0 2)}');
+    expect(out.scoreNotation).toContain('7.3{b (0 4 0)}');
+    expect(out.scoreNotation).toContain('5.3{sl}');
+    expect(out.scoreNotation).toContain('7.3{sl}');
+    // Cross-string slide from Bar 2 step 0 (str 3) -> step 2 (str 1) must be stripped
+    expect(out.draft.bars[1].events[0].notes[0].articulation?.slideOut).toBeUndefined();
+
+    // Lossless alphaTab + Gp7Exporter + ScoreLoader round-trip
+    const score = assertAlphaTabRoundTrip(out.scoreNotation, 2, 0);
+    const gp7Bytes = new alphaTab.exporter.Gp7Exporter().export(score, new alphaTab.Settings());
+    const reloaded = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+      gp7Bytes,
+      new alphaTab.Settings(),
+    );
+    expect(reloaded.masterBars.length).toBe(2);
+
+    // ASCII Tab renders bend & slide tokens while maintaining exact equal line lengths across all 6 strings
+    expect(out.asciiTab).toContain('7b8');
+    expect(out.asciiTab).toContain('7b9r7');
+    expect(out.asciiTab).toContain('5/');
+    expect(out.asciiTab).toContain('7\\');
+    const staffLines = out.asciiTab.split('\n\n')[1].split('\n');
+    expect(staffLines).toHaveLength(6);
+    expect(new Set(staffLines.map((l) => l.length)).size).toBe(1);
+  });
 });

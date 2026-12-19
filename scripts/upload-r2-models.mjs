@@ -146,16 +146,46 @@ const UPSTREAM_MODELS = [
     },
   },
   {
-    id: 'stem_htdemucs_6s',
-    r2Key: 'models/v2/htdemucs_6s_fp16weights.onnx',
-    localName: 'htdemucs_6s_fp16weights.onnx',
-    url: 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s_fp16weights.onnx',
+    id: 'stem_bs_roformer_6s',
+    r2Key: 'models/v2/bs_roformer_sw_6stem_fp16.onnx',
+    localName: 'bs_roformer_sw_6stem_fp16.onnx',
+    url: 'https://huggingface.co/elicwhite/bs-roformer-sw-6stem-onnx/resolve/main/bs_roformer_sw_6stem_fp16.onnx',
     license: 'MIT',
-    source: 'StemSplitio/htdemucs-6s-onnx',
+    source: 'elicwhite/bs-roformer-sw-6stem-onnx (jarredou/BS-ROFO-SW-Fixed)',
     contentType: 'application/octet-stream',
     check: {
-      inputs: { mix: [1, 2, 343980] },
-      outputs: { stems: [1, 6, 2, 343980] },
+      inputs: {
+        spec_real: [1, 2, 1025, 345],
+        spec_imag: [1, 2, 1025, 345],
+      },
+      outputs: {
+        out_spec_real: [1, 6, 2, 1025, 345],
+        out_spec_imag: [1, 6, 2, 1025, 345],
+      },
+      isBsRoformer6s: true,
+      graphOptimizationLevel: 'disabled',
+    },
+  },
+  {
+    id: 'stem_htdemucs_6s',
+    r2Key: 'models/v2/htdemucs_6s_fp16.onnx',
+    localName: 'htdemucs_6s_fp16.onnx',
+    url: 'https://huggingface.co/Ryan5453/unblend/resolve/30b749fd691312b1e4b3f8fe79df0b51cde836cd/htdemucs_6s_fp16.onnx',
+    expectedSha256: '8cde625ece6fddb022a1a021cc1f2bef65a16711c20710e0e96e317f38fe994c',
+    license: 'MIT',
+    source: 'Ryan5453/unblend (facebookresearch/demucs htdemucs_6s)',
+    contentType: 'application/octet-stream',
+    check: {
+      inputs: {
+        spec_real: [1, 2, 2048, 336],
+        spec_imag: [1, 2, 2048, 336],
+        audio: [1, 2, 343980],
+      },
+      outputs: {
+        out_spec_real: [1, 6, 2, 2048, 336],
+        out_spec_imag: [1, 6, 2, 2048, 336],
+        out_wave: [1, 6, 2, 343980],
+      },
       isHtdemucs6s: true,
       graphOptimizationLevel: 'disabled',
     },
@@ -175,6 +205,8 @@ const UPSTREAM_MODELS = [
     },
   },
 ];
+
+const RETIRED_R2_KEYS = ['models/v2/htdemucs_6s_fp16weights.onnx'];
 
 const GUITAB_DSP_ASSET = {
   id: 'guitab_dsp',
@@ -488,7 +520,220 @@ function scnetCenteredIstft(real, imag) {
   return trimmed;
 }
 
+function makePeriodicHann(n) {
+  const w = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    w[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / n));
+  }
+  return w;
+}
+
+/** Exact BS-RoFormer-SW 6-stem centered periodic-Hann unnormalized STFT (N=2048, hop=512, 176400 samples). */
+function bsRoformerStereoStft(left, right) {
+  const nFft = 2048;
+  const hop = 512;
+  const segLen = 176400;
+  const half = nFft >> 1;
+  const nFreqs = half + 1; // 1025
+  const nFrames = Math.floor(segLen / hop) + 1; // 345
+  const win = makePeriodicHann(nFft);
+  const real = new Float32Array(2 * nFreqs * nFrames);
+  const imag = new Float32Array(2 * nFreqs * nFrames);
+  const re = new Float32Array(nFft);
+  const im = new Float32Array(nFft);
+  const chans = [left, right];
+
+  for (let c = 0; c < 2; c += 1) {
+    const src = chans[c];
+    const cBase = c * nFreqs * nFrames;
+    for (let t = 0; t < nFrames; t += 1) {
+      const start = t * hop - half;
+      for (let i = 0; i < nFft; i += 1) {
+        re[i] = src[reflectIdx(start + i, segLen)] * win[i];
+        im[i] = 0;
+      }
+      radix2FftInPlace(re, im);
+      for (let k = 0; k < nFreqs; k += 1) {
+        real[cBase + k * nFrames + t] = re[k];
+        imag[cBase + k * nFrames + t] = im[k];
+      }
+    }
+  }
+  return { real, imag };
+}
+
+/** Exact BS-RoFormer-SW 6-stem centered periodic-Hann unnormalized iSTFT for one stem (left channel). */
+function bsRoformerStemChannelIstft(realAll, imagAll, stemIdx, chanIdx = 0) {
+  const nFft = 2048;
+  const hop = 512;
+  const segLen = 176400;
+  const half = nFft >> 1;
+  const nFreqs = half + 1;
+  const nFrames = 345;
+  const paddedLen = (nFrames - 1) * hop + nFft;
+  const win = makePeriodicHann(nFft);
+  const winSum = new Float32Array(paddedLen);
+  for (let t = 0; t < nFrames; t += 1) {
+    const off = t * hop;
+    for (let i = 0; i < nFft; i += 1) winSum[off + i] += win[i] * win[i];
+  }
+  const out = new Float32Array(paddedLen);
+  const re = new Float32Array(nFft);
+  const im = new Float32Array(nFft);
+  const invN = 1 / nFft;
+  const base = (stemIdx * 2 + chanIdx) * nFreqs * nFrames;
+
+  for (let t = 0; t < nFrames; t += 1) {
+    const off = t * hop;
+    for (let k = 0; k < nFreqs; k += 1) {
+      re[k] = realAll[base + k * nFrames + t];
+      im[k] = -imagAll[base + k * nFrames + t];
+    }
+    for (let k = 1; k < nFreqs - 1; k += 1) {
+      re[nFft - k] = re[k];
+      im[nFft - k] = -im[k];
+    }
+    radix2FftInPlace(re, im);
+    for (let i = 0; i < nFft; i += 1) {
+      out[off + i] += re[i] * invN * win[i];
+    }
+  }
+  const trimmed = new Float32Array(segLen);
+  for (let i = 0; i < segLen; i += 1) {
+    const w = winSum[half + i];
+    trimmed[i] = w > 1e-8 ? out[half + i] / w : 0;
+  }
+  return trimmed;
+}
+
+/** Exact Ryan5453/unblend HTDemucs 6-stem STFT (N=4096, hop=1024, 343980 samples -> [2, 2048, 336]). */
+function htdemucsStereoStft(left, right) {
+  const nFft = 4096;
+  const hop = 1024;
+  const segLen = 343980;
+  const le = Math.ceil(segLen / hop); // 336
+  const demucsPad = Math.floor(hop / 2) * 3; // 1536
+  const demucsPadRight = demucsPad + le * hop - segLen; // 1620
+  const demucsPaddedLen = demucsPad + segLen + demucsPadRight;
+  const centerPad = nFft >> 1;
+  const paddedLen = demucsPaddedLen + 2 * centerPad;
+  const rawFrames = Math.floor((paddedLen - nFft) / hop) + 1;
+  const outBins = nFft >> 1; // 2048 (Nyquist dropped)
+  const outFrames = le; // 336
+  const norm = 1 / Math.sqrt(nFft);
+  const win = makePeriodicHann(nFft);
+
+  const real = new Float32Array(2 * outBins * outFrames);
+  const imag = new Float32Array(2 * outBins * outFrames);
+  const demucsPadded = new Float32Array(demucsPaddedLen);
+  const centered = new Float32Array(paddedLen);
+  const re = new Float32Array(nFft);
+  const im = new Float32Array(nFft);
+  const chans = [left, right];
+
+  for (let c = 0; c < 2; c += 1) {
+    const src = chans[c];
+    for (let i = 0; i < demucsPaddedLen; i += 1) {
+      demucsPadded[i] = src[reflectIdx(i - demucsPad, segLen)];
+    }
+    for (let i = 0; i < paddedLen; i += 1) {
+      const orig = i - centerPad;
+      centered[i] =
+        orig >= 0 && orig < demucsPaddedLen
+          ? demucsPadded[orig]
+          : demucsPadded[reflectIdx(orig, demucsPaddedLen)];
+    }
+    const cBase = c * outBins * outFrames;
+    for (let f = 0; f < outFrames; f += 1) {
+      const rawF = f + 2;
+      if (rawF >= rawFrames) break;
+      const off = rawF * hop;
+      for (let i = 0; i < nFft; i += 1) {
+        re[i] = centered[off + i] * win[i];
+        im[i] = 0;
+      }
+      radix2FftInPlace(re, im);
+      for (let k = 0; k < outBins; k += 1) {
+        real[cBase + k * outFrames + f] = re[k] * norm;
+        imag[cBase + k * outFrames + f] = im[k] * norm;
+      }
+    }
+  }
+  return { real, imag };
+}
+
+/** Exact Ryan5453/unblend HTDemucs 6-stem iSTFT + out_wave sum for one stem (left channel). */
+function htdemucsStemChannelIstftPlusWave(realAll, imagAll, waveAll, stemIdx, chanIdx = 0) {
+  const nFft = 4096;
+  const hop = 1024;
+  const segLen = 343980;
+  const outBins = 2048;
+  const outFrames = 336;
+  const half = nFft >> 1;
+  const istftPad = Math.floor(hop / 2) * 3; // 1536
+  const istftLe = hop * outFrames + 2 * istftPad;
+  const paddedFrames = outFrames + 4;
+  const win = makePeriodicHann(nFft);
+  const winSum = new Float32Array(istftLe);
+  for (let fp = 0; fp < paddedFrames; fp += 1) {
+    const start = fp * hop;
+    for (let i = 0; i < nFft; i += 1) {
+      const idx = start + i - half;
+      if (idx >= 0 && idx < istftLe) winSum[idx] += win[i] * win[i];
+    }
+  }
+  const out = new Float32Array(istftLe);
+  const re = new Float32Array(nFft);
+  const im = new Float32Array(nFft);
+  const scale = Math.sqrt(nFft) / nFft;
+  const cBase = (stemIdx * 2 + chanIdx) * outBins * outFrames;
+
+  for (let fp = 0; fp < paddedFrames; fp += 1) {
+    const f = fp - 2;
+    const start = fp * hop;
+    const ovStart = Math.max(0, half - start);
+    const ovEnd = Math.min(nFft, istftLe - start + half);
+    re.fill(0);
+    im.fill(0);
+    if (f >= 0 && f < outFrames) {
+      re[0] = realAll[cBase + f];
+      im[0] = -imagAll[cBase + f];
+      for (let b = 1; b < outBins; b += 1) {
+        const idx = cBase + b * outFrames + f;
+        const rv = realAll[idx];
+        const iv = -imagAll[idx];
+        re[b] = rv;
+        im[b] = iv;
+        re[nFft - b] = rv;
+        im[nFft - b] = -iv;
+      }
+    }
+    radix2FftInPlace(re, im);
+    for (let i = ovStart; i < ovEnd; i += 1) {
+      out[start + i - half] += re[i] * scale * win[i];
+    }
+  }
+
+  const waveBase = (stemIdx * 2 + chanIdx) * segLen;
+  const trimmed = new Float32Array(segLen);
+  for (let i = 0; i < segLen; i += 1) {
+    const w = winSum[istftPad + i];
+    const freqVal = w > 1e-8 ? out[istftPad + i] / w : 0;
+    trimmed[i] = freqVal + waveAll[waveBase + i];
+  }
+  return trimmed;
+}
+
 async function verifyOnnxModel(modelDef, buf) {
+  if (modelDef.expectedSha256) {
+    const gotSha = sha256Hex(buf);
+    if (gotSha !== modelDef.expectedSha256.toLowerCase()) {
+      throw new Error(
+        `${modelDef.localName}: SHA-256 mismatch (got ${gotSha}, expected ${modelDef.expectedSha256})`,
+      );
+    }
+  }
+
   const props = parseOnnxMetadataProps(buf);
 
   if (modelDef.check.isOkarina) {
@@ -542,11 +787,58 @@ async function verifyOnnxModel(modelDef, buf) {
       specData.set(stftR.real, 2 * plane);
       specData.set(stftR.imag, 3 * plane);
       feeds.spectrogram = new ort.Tensor('float32', specData, [1, 4, 2049, 476]);
+    } else if (modelDef.check.isBsRoformer6s) {
+      // Strummed Karplus-Strong 6-string guitar chords + 82.4 Hz bass stereo 4.0s clip at 44.1 kHz
+      const sr = 44100;
+      const len = 176400;
+      const left = new Float32Array(len);
+      const right = new Float32Array(len);
+      const chords = [
+        [196.0, 246.94, 293.66, 392.0, 493.88, 783.99],
+        [130.81, 164.81, 196.0, 261.63, 329.63, 523.25],
+        [146.83, 220.0, 293.66, 369.99, 440.0, 587.33],
+        [164.81, 246.94, 329.63, 392.0, 493.88, 659.25],
+      ];
+      let seed = 42;
+      for (let c = 0; c < 4; c += 1) {
+        const start = c * 44100;
+        for (let sIdx = 0; sIdx < 6; sIdx += 1) {
+          const f = chords[c][sIdx];
+          const strumOff = start + sIdx * 600;
+          const N = Math.max(2, Math.round(sr / f));
+          const ring = new Float32Array(N);
+          for (let i = 0; i < N; i += 1) {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            ring[i] = (seed / 0xffffffff) * 2 - 1;
+          }
+          let rIdx = 0;
+          const dur = Math.min(44100 - sIdx * 600, len - strumOff);
+          for (let i = 0; i < dur; i += 1) {
+            const cur = ring[rIdx];
+            const next = ring[(rIdx + 1) % N];
+            const v = cur * 0.14;
+            left[strumOff + i] += v * (0.9 - sIdx * 0.05);
+            right[strumOff + i] += v * (0.5 + sIdx * 0.08);
+            ring[rIdx] = 0.9975 * 0.5 * (cur + next);
+            rIdx = (rIdx + 1) % N;
+          }
+        }
+      }
+      for (let i = 0; i < len; i += 1) {
+        const t = i / sr;
+        const bass = 0.14 * Math.sin(2 * Math.PI * 82.41 * t);
+        left[i] += bass;
+        right[i] += bass;
+      }
+      const stft = bsRoformerStereoStft(left, right);
+      feeds.spec_real = new ort.Tensor('float32', stft.real, [1, 2, 1025, 345]);
+      feeds.spec_imag = new ort.Tensor('float32', stft.imag, [1, 2, 1025, 345]);
     } else if (modelDef.check.isHtdemucs6s) {
-      // Plucked harmonic guitar-like stereo chord + bass note at 44.1 kHz
+      // Plucked harmonic guitar-like stereo chord + bass note at 44.1 kHz (7.8s)
       const sr = 44100;
       const len = 343980;
-      const data = new Float32Array(2 * len);
+      const left = new Float32Array(len);
+      const right = new Float32Array(len);
       for (let i = 0; i < len; i += 1) {
         const t = i / sr;
         const beatPos = t % 0.5;
@@ -558,11 +850,33 @@ async function verifyOnnxModel(modelDef, buf) {
             0.12 * Math.sin(2 * Math.PI * f0 * 2 * t) +
             0.08 * Math.sin(2 * Math.PI * f0 * 3 * t) +
             0.05 * Math.sin(2 * Math.PI * f0 * 4 * t));
-        const bass = 0.14 * Math.sin(2 * Math.PI * 82.41 * t);
-        data[i] = gtr * 0.9 + bass;
-        data[len + i] = gtr * 0.55 + bass;
+        const bass = 0.16 * Math.sin(2 * Math.PI * 82.41 * t);
+        left[i] = gtr * 0.9 + bass;
+        right[i] = gtr * 0.55 + bass;
       }
-      feeds.mix = new ort.Tensor('float32', data, [1, 2, len]);
+      // Track mean/std normalization (matching Ryan5453/unblend external_normalization=true)
+      let mean = 0;
+      for (let i = 0; i < len; i += 1) mean += 0.5 * (left[i] + right[i]);
+      mean /= len;
+      let varSum = 0;
+      for (let i = 0; i < len; i += 1) {
+        const d = 0.5 * (left[i] + right[i]) - mean;
+        varSum += d * d;
+      }
+      const invStd = 1 / (Math.sqrt(varSum / len) + 1e-5);
+      const normL = new Float32Array(len);
+      const normR = new Float32Array(len);
+      const planar = new Float32Array(2 * len);
+      for (let i = 0; i < len; i += 1) {
+        normL[i] = (left[i] - mean) * invStd;
+        normR[i] = (right[i] - mean) * invStd;
+        planar[i] = normL[i];
+        planar[len + i] = normR[i];
+      }
+      const stft = htdemucsStereoStft(normL, normR);
+      feeds.spec_real = new ort.Tensor('float32', stft.real, [1, 2, 2048, 336]);
+      feeds.spec_imag = new ort.Tensor('float32', stft.imag, [1, 2, 2048, 336]);
+      feeds.audio = new ort.Tensor('float32', planar, [1, 2, len]);
     } else {
       for (const [inputName, dims] of Object.entries(modelDef.check.inputs)) {
         if (!session.inputNames.includes(inputName)) {
@@ -604,47 +918,82 @@ async function verifyOnnxModel(modelDef, buf) {
         const a = Math.abs(arr[i]);
         if (a > maxAbs) maxAbs = a;
       }
-      if (modelDef.check.isHtdemucs6s) {
-        // Verify guitar stem (index 4 in [drums, bass, other, vocals, guitar, piano]) is finite & non-zero
-        const guitarOffset = 4 * 2 * 343980;
-        let guitarPeak = 0;
-        for (let i = 0; i < 2 * 343980; i += 128) {
-          const v = arr[guitarOffset + i];
-          if (!Number.isFinite(v)) {
-            throw new Error(`${modelDef.localName}: guitar stem contains non-finite value`);
-          }
-          if (Math.abs(v) > guitarPeak) guitarPeak = Math.abs(v);
-        }
-        if (guitarPeak < 1e-4) {
-          throw new Error(`${modelDef.localName}: guitar stem peak unexpectedly near zero (${guitarPeak})`);
-        }
-        console.log(`[r2:verify]   htdemucs_6s guitar stem peak=${guitarPeak.toFixed(4)}`);
-      }
-      if (modelDef.check.isScnet) {
-        // Verify bass stem (index 1 in [drums, bass, other, vocals]) iSTFT is finite & non-zero
-        const plane = 2049 * 476;
-        const bassBase = 1 * 4 * plane;
-        const bassL = scnetCenteredIstft(
-          arr.subarray(bassBase, bassBase + plane),
-          arr.subarray(bassBase + plane, bassBase + 2 * plane),
-        );
-        let bassRms = 0;
-        for (let i = 0; i < bassL.length; i += 1) {
-          if (!Number.isFinite(bassL[i])) {
-            throw new Error(`${modelDef.localName}: bass stem iSTFT contains non-finite value`);
-          }
-          bassRms += bassL[i] * bassL[i];
-        }
-        bassRms = Math.sqrt(bassRms / bassL.length);
-        if (bassRms < 1e-3) {
-          throw new Error(`${modelDef.localName}: bass stem RMS unexpectedly low (${bassRms})`);
-        }
-        console.log(`[r2:verify]   scnet_base bass stem RMS=${bassRms.toFixed(4)}`);
-      }
       if (maxAbs === 0) {
         throw new Error(`${modelDef.localName}: output "${outName}" is identically zero`);
       }
-      tensor.dispose?.();
+    }
+
+    const computeRms = (arr) => {
+      let s = 0;
+      for (let i = 0; i < arr.length; i += 1) {
+        if (!Number.isFinite(arr[i])) throw new Error(`${modelDef.localName}: non-finite stem sample`);
+        s += arr[i] * arr[i];
+      }
+      return Math.sqrt(s / arr.length);
+    };
+
+    if (modelDef.check.isBsRoformer6s) {
+      // Stem order: 0=bass, 1=drums, 2=other, 3=vocals, 4=guitar, 5=piano
+      const bassL = bsRoformerStemChannelIstft(outputs.out_spec_real.data, outputs.out_spec_imag.data, 0, 0);
+      const guitarL = bsRoformerStemChannelIstft(outputs.out_spec_real.data, outputs.out_spec_imag.data, 4, 0);
+      const bassRms = computeRms(bassL);
+      const guitarRms = computeRms(guitarL);
+      if (bassRms < 1e-4 || guitarRms < 1e-4) {
+        throw new Error(
+          `${modelDef.localName}: unexpected near-zero stem RMS (guitar=${guitarRms}, bass=${bassRms})`,
+        );
+      }
+      console.log(
+        `[r2:verify]   bs_roformer_6s guitar RMS=${guitarRms.toFixed(4)}, bass RMS=${bassRms.toFixed(4)}`,
+      );
+    }
+
+    if (modelDef.check.isHtdemucs6s) {
+      // Stem order: 0=drums, 1=bass, 2=other, 3=vocals, 4=guitar, 5=piano
+      const bassL = htdemucsStemChannelIstftPlusWave(
+        outputs.out_spec_real.data,
+        outputs.out_spec_imag.data,
+        outputs.out_wave.data,
+        1,
+        0,
+      );
+      const guitarL = htdemucsStemChannelIstftPlusWave(
+        outputs.out_spec_real.data,
+        outputs.out_spec_imag.data,
+        outputs.out_wave.data,
+        4,
+        0,
+      );
+      const bassRms = computeRms(bassL);
+      const guitarRms = computeRms(guitarL);
+      if (bassRms < 1e-4 || guitarRms < 1e-4) {
+        throw new Error(
+          `${modelDef.localName}: unexpected near-zero stem RMS (guitar=${guitarRms}, bass=${bassRms})`,
+        );
+      }
+      console.log(
+        `[r2:verify]   htdemucs_6s_fp16 guitar RMS=${guitarRms.toFixed(4)}, bass RMS=${bassRms.toFixed(4)}`,
+      );
+    }
+
+    if (modelDef.check.isScnet) {
+      // Verify bass stem (index 1 in [drums, bass, other, vocals]) iSTFT is finite & non-zero
+      const arr = outputs.separated.data;
+      const plane = 2049 * 476;
+      const bassBase = 1 * 4 * plane;
+      const bassL = scnetCenteredIstft(
+        arr.subarray(bassBase, bassBase + plane),
+        arr.subarray(bassBase + plane, bassBase + 2 * plane),
+      );
+      const bassRms = computeRms(bassL);
+      if (bassRms < 1e-3) {
+        throw new Error(`${modelDef.localName}: bass stem RMS unexpectedly low (${bassRms})`);
+      }
+      console.log(`[r2:verify]   scnet_base bass stem RMS=${bassRms.toFixed(4)}`);
+    }
+
+    for (const t of Object.values(outputs)) {
+      t.dispose?.();
     }
     for (const t of Object.values(feeds)) {
       t.dispose?.();
@@ -743,18 +1092,20 @@ async function r2SignedFetch({
   });
 }
 
-async function uploadObjectToR2(cfg, { r2Key, buf, contentType, cacheControl, skipExisting }) {
-  if (skipExisting) {
+async function uploadObjectToR2(cfg, { r2Key, localPath, buf: inlineBuf, sizeBytes, contentType, cacheControl, skipExisting }) {
+  const expectedLen = sizeBytes ?? inlineBuf?.length ?? 0;
+  if (skipExisting && expectedLen > 0) {
     const head = await r2SignedFetch({ ...cfg, key: r2Key, method: 'HEAD' });
     if (head.ok) {
       const remoteLen = Number(head.headers.get('content-length') || 0);
-      if (remoteLen === buf.length) {
-        console.log(`[r2:upload] SKIP unchanged ${r2Key} (${(buf.length / 1048576).toFixed(2)} MiB)`);
+      if (remoteLen === expectedLen) {
+        console.log(`[r2:upload] SKIP unchanged ${r2Key} (${(expectedLen / 1048576).toFixed(2)} MiB)`);
         return;
       }
     }
   }
 
+  const buf = inlineBuf ?? fs.readFileSync(localPath);
   console.log(`[r2:upload] PUT ${r2Key} (${(buf.length / 1048576).toFixed(2)} MiB)...`);
   const res = await r2SignedFetch({
     ...cfg,
@@ -768,6 +1119,23 @@ async function uploadObjectToR2(cfg, { r2Key, buf, contentType, cacheControl, sk
     const errText = await res.text().catch(() => '');
     throw new Error(`R2 PUT failed for ${r2Key}: HTTP ${res.status} ${errText.slice(0, 300)}`);
   }
+}
+
+async function deleteObjectFromR2(cfg, r2Key) {
+  const res = await r2SignedFetch({
+    ...cfg,
+    key: r2Key,
+    method: 'DELETE',
+  });
+  if (res.status === 404) {
+    console.log(`[r2:retire] Already absent: ${r2Key}`);
+    return;
+  }
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`R2 DELETE failed for ${r2Key}: HTTP ${res.status} ${errText.slice(0, 300)}`);
+  }
+  console.log(`[r2:retire] DELETED retired object: ${r2Key}`);
 }
 
 async function main() {
@@ -803,7 +1171,7 @@ async function main() {
   const manifestFiles = {};
   const okarinaThresholds = {};
 
-  // 1. Download & ONNX-verify all 9 neural checkpoints
+  // 1. Download & ONNX-verify all neural checkpoints (streaming file paths to keep peak RAM flat)
   for (const model of UPSTREAM_MODELS) {
     const dstPath = path.join(CACHE_DIR, model.localName);
     const buf = await downloadFile(model.url, dstPath, forceDownload);
@@ -821,7 +1189,8 @@ async function main() {
     };
     uploadQueue.push({
       r2Key: model.r2Key,
-      buf,
+      localPath: dstPath,
+      sizeBytes: buf.length,
       contentType: model.contentType,
       cacheControl: IMMUTABLE_CACHE_CONTROL,
     });
@@ -838,7 +1207,8 @@ async function main() {
   };
   uploadQueue.push({
     r2Key: GUITAB_DSP_ASSET.r2Key,
-    buf: dspBuf,
+    localPath: path.join(CACHE_DIR, GUITAB_DSP_ASSET.localName),
+    sizeBytes: dspBuf.length,
     contentType: GUITAB_DSP_ASSET.contentType,
     cacheControl: IMMUTABLE_CACHE_CONTROL,
   });
@@ -858,7 +1228,8 @@ async function main() {
     };
     uploadQueue.push({
       r2Key: wasmAsset.r2Key,
-      buf,
+      localPath: wasmAsset.srcPath,
+      sizeBytes: buf.length,
       contentType: wasmAsset.contentType,
       cacheControl: IMMUTABLE_CACHE_CONTROL,
     });
@@ -885,17 +1256,21 @@ async function main() {
     return;
   }
 
-  // 4. Upload all immutable assets first, then manifest.json last
+  // 4. Upload all immutable assets first, then manifest.json, then retire obsolete R2 keys
   for (const item of uploadQueue) {
     await uploadObjectToR2(r2Cfg, { ...item, skipExisting });
   }
   await uploadObjectToR2(r2Cfg, {
     r2Key: 'manifest.json',
     buf: manifestBuf,
+    sizeBytes: manifestBuf.length,
     contentType: 'application/json; charset=utf-8',
     cacheControl: MANIFEST_CACHE_CONTROL,
     skipExisting: false,
   });
+  for (const retiredKey of RETIRED_R2_KEYS) {
+    await deleteObjectFromR2(r2Cfg, retiredKey);
+  }
 
   // 5. Verify live CDN manifest + new stem ONNX CORS, CORP & Cache-Control headers
   const liveUrl = `${publicBaseUrl}/manifest.json`;
@@ -942,7 +1317,7 @@ async function main() {
     console.log(`[r2:live] OK ${liveUrl} (Origin=${origin} -> ACAO=${acao}, CORP=${corp}, CC=${cc})`);
   }
 
-  for (const stemId of ['stem_htdemucs_6s', 'stem_scnet_base']) {
+  for (const stemId of ['stem_bs_roformer_6s', 'stem_htdemucs_6s', 'stem_scnet_base']) {
     const entry = manifestFiles[stemId];
     if (!entry) continue;
     const assetUrl = `${publicBaseUrl}/${entry.path}`;

@@ -1,26 +1,43 @@
 import type { BeatEstimate, RawChordSpan, RawNoteCandidate } from './engine/types';
 import { applyNaturalTempoPrior } from './engine/dsp';
+import { OKARINA_MIN_NOTE_DURATION_SEC } from './engine/okarinaDsp';
 import {
   getQuartersPerBar,
   getStepsPerBar,
   type DraftTabChordMark,
   type MeterId,
   type MusicalTranscribeSettings,
+  type NoteArticulation,
 } from './draftDocument';
 import type { TimingGrid } from './prefs';
+import type { TranscribeInstrument } from './tunings';
 
 export const BEAT_CONFIDENCE_FLOOR = 0.45;
 export const DEFAULT_FALLBACK_BPM = 120;
 export const MIN_BPM = 30;
 export const MAX_BPM = 300;
 
-export const STRUM_WINDOW_SEC = 0.035;
+/** Tight simultaneous dyad alignment (`<= 16 ms`) so 2-note fingerpicked rolls stay distinct. */
+export const STRUM_WINDOW_SEC = 0.016;
+/** Full guitar strum alignment (`<= 35 ms`, adjacent gap `<= 18 ms`) restricted strictly to `>= 3`-note chords. */
+export const STRUM_CHORD_WINDOW_SEC = 0.035;
+const STRUM_CHORD_ADJACENT_GAP_SEC = 0.018;
 export const MIN_NOTE_DURATION_SEC = 0.045;
 export const SAME_PITCH_STUTTER_IOI_SEC = 0.06;
 export const HARMONIC_GHOST_ONSET_WINDOW_SEC = 0.045;
 export const HARMONIC_GHOST_CONFIDENCE_RATIO = 0.82;
+export const BASS_ONSET_CLUSTER_SEC = 0.045;
+export const BASS_DYAD_MIN_CONFIDENCE = 0.88;
+export const BASS_DYAD_RELATIVE_RATIO = 0.92;
 const MICRO_REST_MAX_GAP_SEC = 0.14;
 const MICRO_REST_MIN_COVERAGE_RATIO = 0.55;
+
+export interface CleanRawNoteOptions {
+  /** Override minimum surviving note duration (defaults to `45 ms`; `28 ms` for Okarina 32 ms frames). */
+  minNoteDurationSec?: number;
+  /** When `'bass-4'`, suppresses stray bleed/overtone simultaneous bass double-stops. */
+  instrument?: TranscribeInstrument;
+}
 
 export interface QuantizedPitchNote {
   midiPitch: number;
@@ -29,6 +46,9 @@ export interface QuantizedPitchNote {
   tieToNext?: boolean;
   detectedString?: number;
   detectedFret?: number;
+  /** True sustained end step inside this bar (for emit-time 2-voice bass sustain). */
+  ringEndStep?: number;
+  articulation?: NoteArticulation;
 }
 
 export interface QuantizedSlot {
@@ -72,18 +92,89 @@ export function resolveInitialDetectedBpm(beats: BeatEstimate): number {
 }
 
 /**
+ * Monophonic Bass de-clumping filter:
+ * Suppresses stray bleed/overtone simultaneous double-stops per onset slot (<= 45 ms),
+ * retaining the strongest fundamental (slight tie-break toward lower bass fundamental)
+ * unless a genuine very high-confidence non-overtone dyad exists (`>= 0.88` & `>= 92%` of primary).
+ */
+export function filterMonophonicBassCandidates(
+  notes: readonly RawNoteCandidate[],
+): RawNoteCandidate[] {
+  if (notes.length <= 1) return notes.map((n) => ({ ...n }));
+
+  const sorted = [...notes].sort(
+    (a, b) => a.startSec - b.startSec || b.confidence - a.confidence || a.midiPitch - b.midiPitch,
+  );
+
+  const out: RawNoteCandidate[] = [];
+  let idx = 0;
+  while (idx < sorted.length) {
+    const first = sorted[idx];
+    const cluster: RawNoteCandidate[] = [first];
+    const anchor = first.startSec;
+    idx += 1;
+
+    while (idx < sorted.length && sorted[idx].startSec - anchor <= BASS_ONSET_CLUSTER_SEC + 1e-6) {
+      cluster.push(sorted[idx]);
+      idx += 1;
+    }
+
+    if (cluster.length === 1) {
+      out.push(cluster[0]);
+      continue;
+    }
+
+    let minPitch = Infinity;
+    for (const c of cluster) {
+      if (c.midiPitch < minPitch) minPitch = c.midiPitch;
+    }
+    cluster.sort((a, b) => {
+      const scoreA = a.confidence - (a.midiPitch - minPitch) * 0.003;
+      const scoreB = b.confidence - (b.midiPitch - minPitch) * 0.003;
+      return scoreB - scoreA || a.midiPitch - b.midiPitch;
+    });
+
+    const primary = cluster[0];
+    out.push(primary);
+
+    // Admit at most one genuine high-confidence non-overtone dyad partner
+    if (cluster.length === 2) {
+      const second = cluster[1];
+      const interval = Math.abs(second.midiPitch - primary.midiPitch);
+      const isOvertone = interval === 0 || interval === 12 || interval === 19 || interval === 24;
+      if (
+        !isOvertone &&
+        second.confidence >= BASS_DYAD_MIN_CONFIDENCE &&
+        second.confidence >= primary.confidence * BASS_DYAD_RELATIVE_RATIO
+      ) {
+        out.push(second);
+      }
+    }
+  }
+
+  out.sort((a, b) => a.startSec - b.startSec || a.midiPitch - b.midiPitch);
+  return out;
+}
+
+/**
  * Pure-TS pre-quantization note de-cluttering pipeline (`< 2 ms`):
  * 1. Merge same-pitch rapid re-trigger stutters within `<= 60 ms` IOI
  *    (preserves deliberate repeated-note 8th/16th riffs).
- * 2. Strip sub-`45 ms` transient pick-click blips.
+ * 2. Strip sub-threshold transient pick-click blips (`45 ms` Guitar / `28 ms` Okarina 32 ms frames).
  * 3. Suppress weaker simultaneous harmonic overtone ghosts sitting `+12` or `+19`
  *    semitones above a stronger surviving fundamental (preserves real struck octaves/chords).
- * 4. Snap simultaneous chord strums within `<= 35 ms` to a shared chord onset.
+ * 4. For Bass (`instrument === 'bass-4'`), run monophonic de-clumping to drop stray double-stops.
+ * 5. Two-tier strum alignment: `<= 16 ms` for 2-note plucks (keeps fingerpicked rolls distinct),
+ *    `<= 35 ms` (adjacent gap `<= 18 ms`) strictly for `>= 3`-note chord strums.
  */
 export function cleanRawNoteCandidates(
   rawNotes: readonly RawNoteCandidate[],
+  options: CleanRawNoteOptions = {},
 ): RawNoteCandidate[] {
   if (rawNotes.length === 0) return [];
+
+  const minNoteDurationSec = options.minNoteDurationSec ?? MIN_NOTE_DURATION_SEC;
+  const isBass = options.instrument === 'bass-4';
 
   // Step 1: Merge same-pitch rapid re-trigger stutters (inter-onset interval <= 60 ms)
   const byPitch = new Map<number, RawNoteCandidate[]>();
@@ -108,6 +199,9 @@ export function cleanRawNoteCandidates(
             prev.detectedString = cur.detectedString;
             prev.detectedFret = cur.detectedFret;
           }
+          if (cur.articulation) {
+            prev.articulation = cur.articulation;
+          }
         }
         continue;
       }
@@ -116,9 +210,9 @@ export function cleanRawNoteCandidates(
     stutterMerged.push(...mergedForPitch);
   }
 
-  // Step 2: Strip sub-45 ms transient pick-click blips
+  // Step 2: Strip transient pick-click blips (preserving 32 ms Okarina frames when configured)
   const nonBlips = stutterMerged.filter(
-    (n) => n.endSec - n.startSec >= MIN_NOTE_DURATION_SEC - 1e-6,
+    (n) => n.endSec - n.startSec >= minNoteDurationSec - 1e-6,
   );
   if (nonBlips.length === 0) return [];
 
@@ -151,7 +245,14 @@ export function cleanRawNoteCandidates(
     return surviving;
   }
 
-  // Step 4: Strum-window chord alignment (<= 35 ms from cluster anchor, distinct pitches)
+  // Step 4 (Bass only): Monophonic de-clumping suppresses stray simultaneous bleed double-stops
+  if (isBass) {
+    return filterMonophonicBassCandidates(surviving);
+  }
+
+  // Step 5 (Guitar): Two-tier strum-window alignment
+  // - >= 3 distinct pitches spanning <= 35 ms (adjacent gap <= 18 ms) -> align chord strum
+  // - 2 distinct pitches spanning <= 16 ms -> align simultaneous dyad (keeps 18..35 ms rolls separate!)
   surviving.sort(
     (a, b) => a.startSec - b.startSec || b.confidence - a.confidence || a.midiPitch - b.midiPitch,
   );
@@ -160,22 +261,36 @@ export function cleanRawNoteCandidates(
   let idx = 0;
   while (idx < surviving.length) {
     const first = surviving[idx];
-    const cluster: RawNoteCandidate[] = [first];
-    const clusterPitches = new Set<number>([first.midiPitch]);
+    const wideCluster: RawNoteCandidate[] = [first];
+    const widePitches = new Set<number>([first.midiPitch]);
     const anchorStart = first.startSec;
-    idx += 1;
+    let prevStart = anchorStart;
+    let scan = idx + 1;
 
-    while (idx < surviving.length) {
-      const next = surviving[idx];
-      if (next.startSec - anchorStart > STRUM_WINDOW_SEC + 1e-6) break;
-      if (clusterPitches.has(next.midiPitch)) break;
-      cluster.push(next);
-      clusterPitches.add(next.midiPitch);
-      idx += 1;
+    while (scan < surviving.length) {
+      const next = surviving[scan];
+      if (next.startSec - anchorStart > STRUM_CHORD_WINDOW_SEC + 1e-6) break;
+      if (next.startSec - prevStart > STRUM_CHORD_ADJACENT_GAP_SEC + 1e-6) break;
+      if (widePitches.has(next.midiPitch)) break;
+      wideCluster.push(next);
+      widePitches.add(next.midiPitch);
+      prevStart = next.startSec;
+      scan += 1;
     }
 
-    if (cluster.length === 1) {
-      aligned.push(cluster[0]);
+    let cluster: RawNoteCandidate[];
+    if (wideCluster.length >= 3) {
+      cluster = wideCluster;
+      idx = scan;
+    } else if (
+      wideCluster.length === 2 &&
+      wideCluster[1].startSec - anchorStart <= STRUM_WINDOW_SEC + 1e-6
+    ) {
+      cluster = wideCluster;
+      idx = scan;
+    } else {
+      aligned.push(first);
+      idx += 1;
       continue;
     }
 
@@ -192,7 +307,7 @@ export function cleanRawNoteCandidates(
       aligned.push({
         ...item,
         startSec: sharedStart,
-        endSec: Math.max(item.endSec, sharedStart + MIN_NOTE_DURATION_SEC),
+        endSec: Math.max(item.endSec, sharedStart + minNoteDurationSec),
       });
     }
   }
@@ -329,11 +444,13 @@ export function buildTimeToQuarterMapper(options: {
   tempoMultiplier: 0.5 | 1 | 2;
   useBeatWarp: boolean;
   bar1OffsetQuarters: number;
+  quartersPerBar?: number;
 }): {
   timeToQuarter: (sec: number) => number;
   quarterToTime: (q: number) => number;
 } {
   const { beats, effectiveBpm, tempoMultiplier, useBeatWarp, bar1OffsetQuarters } = options;
+  const quartersPerBar = Math.max(1, options.quartersPerBar ?? 4);
   const quarterSec = 60 / effectiveBpm;
 
   if (useBeatWarp) {
@@ -352,9 +469,17 @@ export function buildTimeToQuarterMapper(options: {
           }
         }
       }
-
       const firstIbi = Math.max(0.12, scaled[1] - scaled[0]);
       const lastIbi = Math.max(0.12, scaled[scaled.length - 1] - scaled[scaled.length - 2]);
+      // Shift pickup beats (both beats before downbeat and pre-beat0 audio) into Bar 1 cleanly
+      // so notes before the first downbeat never clamp to step 0 and the first downbeat stays on a barline
+      const preBeatsBeforeZero =
+        scaled[0] > firstIbi * 0.75 ? Math.ceil(scaled[0] / firstIbi) : 0;
+      const effectiveAnchorBeat = anchorIdx + preBeatsBeforeZero;
+      const pickupOrigin =
+        effectiveAnchorBeat > 0
+          ? anchorIdx - Math.ceil(effectiveAnchorBeat / quartersPerBar) * quartersPerBar
+          : 0;
 
       const timeToQuarter = (sec: number): number => {
         let rawBeatIndex: number;
@@ -375,11 +500,11 @@ export function buildTimeToQuarterMapper(options: {
           const span = Math.max(1e-6, scaled[lo + 1] - scaled[lo]);
           rawBeatIndex = lo + (sec - scaled[lo]) / span;
         }
-        return rawBeatIndex - anchorIdx + bar1OffsetQuarters;
+        return rawBeatIndex - pickupOrigin + bar1OffsetQuarters;
       };
 
       const quarterToTime = (q: number): number => {
-        const beatIdx = q + anchorIdx - bar1OffsetQuarters;
+        const beatIdx = q + pickupOrigin - bar1OffsetQuarters;
         if (beatIdx <= 0) return scaled[0] + beatIdx * firstIbi;
         if (beatIdx >= scaled.length - 1) {
           return scaled[scaled.length - 1] + (beatIdx - (scaled.length - 1)) * lastIbi;
@@ -393,14 +518,18 @@ export function buildTimeToQuarterMapper(options: {
     }
   }
 
-  // Steady BPM mode: anchor to first reliable downbeat/beat (only if near start), else 0
+  // Steady BPM mode: anchor to first reliable downbeat/beat near start (shifting back 1 bar if pickup exists)
   let anchorSec = 0;
   if (beats.confidence >= BEAT_CONFIDENCE_FLOOR) {
-    if (beats.downbeatsSec.length > 0 && beats.downbeatsSec[0] < quarterSec * 4) {
+    if (beats.downbeatsSec.length > 0 && beats.downbeatsSec[0] < quarterSec * quartersPerBar) {
       anchorSec = beats.downbeatsSec[0];
     } else if (beats.beatsSec.length > 0 && beats.beatsSec[0] < quarterSec * 2) {
       anchorSec = beats.beatsSec[0];
     }
+  }
+  const barDurationSec = quarterSec * quartersPerBar;
+  if (anchorSec > quarterSec * 0.75) {
+    anchorSec -= barDurationSec;
   }
 
   return {
@@ -420,6 +549,7 @@ interface BarNoteSpan {
   tieToNextBar: boolean;
   detectedString?: number;
   detectedFret?: number;
+  articulation?: NoteArticulation;
 }
 
 /**
@@ -489,6 +619,11 @@ function attachChordsToQuantizedBars(
  * Converts raw note candidates + beat estimates + musical settings into strictly balanced,
  * non-overlapping quantized bars ready for the Viterbi fretboard solver and dual emitters.
  */
+export interface QuantizeExtraOptions {
+  noteEngine?: 'guitab' | 'okarina';
+  instrument?: TranscribeInstrument;
+}
+
 export function quantizeRawNotes(
   rawNotes: readonly RawNoteCandidate[],
   beats: BeatEstimate,
@@ -504,14 +639,18 @@ export function quantizeRawNotes(
     | 'bar1OffsetSteps'
     | 'perBarGridOverrides'
     | 'letNotesRing'
-  >,
+  > &
+    Partial<Pick<MusicalTranscribeSettings, 'instrument'>>,
   rawChords?: readonly RawChordSpan[],
+  extraOptions?: QuantizeExtraOptions,
 ): QuantizationResult {
   const sensitivity = Math.max(0.05, Math.min(0.95, settings.sensitivity));
   const meter = settings.meter;
   const baseGrid = settings.timingGrid;
   const multiplier = settings.tempoMultiplier;
   const letNotesRing = settings.letNotesRing === true;
+  const instrument = extraOptions?.instrument ?? settings.instrument;
+  const isOkarinaOrBass = extraOptions?.noteEngine === 'okarina' || instrument === 'bass-4';
 
   const effectiveBeats =
     typeof settings.bpm === 'number' && Number.isFinite(settings.bpm) && settings.bpm > 0
@@ -531,9 +670,10 @@ export function quantizeRawNotes(
     tempoMultiplier: multiplier,
     useBeatWarp: usedTempoDrift,
     bar1OffsetQuarters,
+    quartersPerBar,
   });
 
-  // 1. Filter by sensitivity threshold & run pure-TS de-ghosting + <=35 ms strum alignment
+  // 1. Filter by sensitivity threshold & run pure-TS de-ghosting + instrument-aware strum/monophonic cleaning
   const sensitivityFiltered = rawNotes.filter(
     (n) =>
       Number.isFinite(n.startSec) &&
@@ -541,7 +681,10 @@ export function quantizeRawNotes(
       n.endSec > n.startSec &&
       n.confidence >= sensitivity,
   );
-  const filtered = cleanRawNoteCandidates(sensitivityFiltered);
+  const filtered = cleanRawNoteCandidates(sensitivityFiltered, {
+    minNoteDurationSec: isOkarinaOrBass ? OKARINA_MIN_NOTE_DURATION_SEC : MIN_NOTE_DURATION_SEC,
+    instrument,
+  });
 
   if (filtered.length === 0) {
     return {
@@ -561,6 +704,7 @@ export function quantizeRawNotes(
     endQ: number;
     detectedString?: number;
     detectedFret?: number;
+    articulation?: NoteArticulation;
   }
 
   const mapped: QuarterNoteEvent[] = [];
@@ -581,6 +725,7 @@ export function quantizeRawNotes(
       ...(n.detectedString !== undefined && n.detectedFret !== undefined
         ? { detectedString: n.detectedString, detectedFret: n.detectedFret }
         : {}),
+      ...(n.articulation ? { articulation: { ...n.articulation } } : {}),
     });
   }
 
@@ -640,6 +785,7 @@ export function quantizeRawNotes(
             ...(ev.detectedString !== undefined && ev.detectedFret !== undefined
               ? { detectedString: ev.detectedString, detectedFret: ev.detectedFret }
               : {}),
+            ...(ev.articulation ? { articulation: { ...ev.articulation } } : {}),
           });
         }
         continue;
@@ -664,6 +810,7 @@ export function quantizeRawNotes(
         ...(ev.detectedString !== undefined && ev.detectedFret !== undefined
           ? { detectedString: ev.detectedString, detectedFret: ev.detectedFret }
           : {}),
+        ...(ev.articulation ? { articulation: { ...ev.articulation } } : {}),
       });
     }
   }
@@ -723,7 +870,35 @@ export function quantizeRawNotes(
         if (capEnd <= startStep) continue;
 
         const pitchMap = clustersByStep.get(startStep)!;
-        const clusterSpans = Array.from(pitchMap.values());
+        let clusterSpans = Array.from(pitchMap.values());
+
+        // Enforce monophonic bass fundamental preference when two onsets round onto the same step
+        if (instrument === 'bass-4' && clusterSpans.length > 1) {
+          let minPitch = Infinity;
+          for (const s of clusterSpans) {
+            if (s.midiPitch < minPitch) minPitch = s.midiPitch;
+          }
+          clusterSpans.sort((a, b) => {
+            const sa = a.confidence - (a.midiPitch - minPitch) * 0.003;
+            const sb = b.confidence - (b.midiPitch - minPitch) * 0.003;
+            return sb - sa || a.midiPitch - b.midiPitch;
+          });
+          const primary = clusterSpans[0];
+          const kept = [primary];
+          if (clusterSpans.length === 2) {
+            const second = clusterSpans[1];
+            const interval = Math.abs(second.midiPitch - primary.midiPitch);
+            const isOvertone = interval === 0 || interval === 12 || interval === 19 || interval === 24;
+            if (
+              !isOvertone &&
+              second.confidence >= BASS_DYAD_MIN_CONFIDENCE &&
+              second.confidence >= primary.confidence * BASS_DYAD_RELATIVE_RATIO
+            ) {
+              kept.push(second);
+            }
+          }
+          clusterSpans = kept;
+        }
 
         let maxClampedEnd = startStep + 1;
         let maxRawEndFloat = startStep + 1;
@@ -759,6 +934,8 @@ export function quantizeRawNotes(
             ...(s.detectedString !== undefined && s.detectedFret !== undefined
               ? { detectedString: s.detectedString, detectedFret: s.detectedFret }
               : {}),
+            ...(s.endStep > finalEnd ? { ringEndStep: Math.min(stepsPerBar, s.endStep) } : {}),
+            ...(s.articulation ? { articulation: { ...s.articulation } } : {}),
           }))
           .sort((a, b) => a.midiPitch - b.midiPitch);
 
@@ -847,6 +1024,9 @@ export function quantizeRawNotes(
             ...(tieToNext ? { tieToNext: true } : {}),
             ...(s.detectedString !== undefined && s.detectedFret !== undefined
               ? { detectedString: s.detectedString, detectedFret: s.detectedFret }
+              : {}),
+            ...(!isContinuationInsideBar && s.articulation
+              ? { articulation: { ...s.articulation } }
               : {}),
           });
         }

@@ -1,27 +1,46 @@
 import { describe, expect, it, vi } from 'vitest';
 import { extractStereoResampledSlice, STEM_SAMPLE_RATE } from '../audioSlice';
 import {
+  BS_ROFORMER_BASS_STEM_INDEX,
+  BS_ROFORMER_GUITAR_STEM_INDEX,
+  BS_ROFORMER_N_FRAMES,
+  BS_ROFORMER_N_FREQS,
+  BS_ROFORMER_NUM_STEMS,
+  BS_ROFORMER_SEGMENT_SAMPLES,
+  HTDEMUCS_BASS_STEM_INDEX,
   HTDEMUCS_GUITAR_STEM_INDEX,
+  HTDEMUCS_N_FRAMES,
+  HTDEMUCS_N_FREQS,
   HTDEMUCS_NUM_STEMS,
   HTDEMUCS_SEGMENT_SAMPLES,
   SCNET_BASS_STEM_INDEX,
   SCNET_N_FRAMES,
   SCNET_N_FREQS,
   SCNET_SEGMENT_SAMPLES,
+  applyHtdemucsGuitarRescueBlend,
   buildHannChunkWindow,
+  computeBsRoformerStereoStft,
+  computeHtdemucsStereoStft,
   computeScnetChannelIstft,
   computeScnetChannelStft,
   denormalizeStereoTrack,
   downmixStereo44100ToMono22050,
   encodeStereoPcmToWavBytes,
+  extractBsRoformerStereoStem,
+  extractHtdemucsStereoStem,
   normalizeStereoTrack,
   overlapAddStereoChunks,
   planOverlapAddChunks,
 } from './stemDsp';
 import {
+  BsRoformer6sSeparator,
   Htdemucs6sSeparator,
   ScnetBaseSeparator,
+  WebGpuSeparatorFailedError,
+  assertValidStemOutputs,
   createStemSeparator,
+  withWebGpuErrorScopes,
+  type GpuDeviceLike,
   type StemOrtModuleLike,
   type StemOrtSessionLike,
   type StemOrtTensorLike,
@@ -125,6 +144,53 @@ describe('SCNet centered rectangular STFT/iSTFT, FIR downmix & WAV encoding', ()
     expect(Math.abs(copyL[100_000] - signal[100_000])).toBeLessThan(1e-5);
   });
 
+  it('round-trips BS-RoFormer-SW and Unblend HTDemucs-6s STFT/iSTFT with < 1e-4 error and applies guitar+other rescue blend cleanly', () => {
+    // 1. BS-RoFormer-SW STFT/iSTFT (N=2048, hop=512, 176400 samples)
+    const bsSig = new Float32Array(BS_ROFORMER_SEGMENT_SAMPLES);
+    for (let i = 0; i < bsSig.length; i += 1) {
+      bsSig[i] =
+        0.3 * Math.sin((2 * Math.PI * 196 * i) / 44100) +
+        0.2 * Math.sin((2 * Math.PI * 660 * i) / 44100);
+    }
+    const bsStft = computeBsRoformerStereoStft(bsSig, bsSig);
+    const bsRec = extractBsRoformerStereoStem(bsStft.real, bsStft.imag, 0);
+    expect(bsRec.left.length).toBe(BS_ROFORMER_SEGMENT_SAMPLES);
+    let bsMaxErr = 0;
+    for (let i = 0; i < bsSig.length; i += 97) {
+      bsMaxErr = Math.max(bsMaxErr, Math.abs(bsRec.left[i] - bsSig[i]));
+    }
+    expect(bsMaxErr).toBeLessThan(1e-4);
+
+    // 2. Unblend HTDemucs-6s STFT/iSTFT (N=4096, hop=1024, 343980 samples, dropped Nyquist)
+    const hdSig = new Float32Array(HTDEMUCS_SEGMENT_SAMPLES);
+    for (let i = 0; i < hdSig.length; i += 1) {
+      hdSig[i] =
+        0.35 * Math.sin((2 * Math.PI * 146.83 * i) / 44100) +
+        0.18 * Math.sin((2 * Math.PI * 587.33 * i) / 44100);
+    }
+    const hdStft = computeHtdemucsStereoStft(hdSig, hdSig);
+    const zeroWave = new Float32Array(2 * HTDEMUCS_SEGMENT_SAMPLES);
+    const hdRec = extractHtdemucsStereoStem(hdStft.real, hdStft.imag, zeroWave, 0);
+    expect(hdRec.left.length).toBe(HTDEMUCS_SEGMENT_SAMPLES);
+    let hdMaxErr = 0;
+    for (let i = 4096; i < hdSig.length - 4096; i += 137) {
+      hdMaxErr = Math.max(hdMaxErr, Math.abs(hdRec.left[i] - hdSig[i]));
+    }
+    expect(hdMaxErr).toBeLessThan(1e-4);
+
+    // 3. HTDemucs guitar + other rescue blend triggers ONLY when guitar collapses abnormally low
+    const collapsedGuitar = { left: new Float32Array(1000).fill(0.002), right: new Float32Array(1000).fill(0.002) };
+    const strongOther = { left: new Float32Array(1000).fill(0.15), right: new Float32Array(1000).fill(0.15) };
+    const rescued = applyHtdemucsGuitarRescueBlend(collapsedGuitar, strongOther);
+    expect(rescued.rescuedWithOther).toBe(true);
+    expect(rescued.left[10]).toBeCloseTo(0.002 + 0.15 * 0.85, 5);
+
+    const healthyGuitar = { left: new Float32Array(1000).fill(0.12), right: new Float32Array(1000).fill(0.12) };
+    const untouched = applyHtdemucsGuitarRescueBlend(healthyGuitar, strongOther);
+    expect(untouched.rescuedWithOther).toBe(false);
+    expect(untouched.left[10]).toBeCloseTo(0.12, 5);
+  });
+
   it('FIR-downmixes 44.1 kHz stereo to 22.05 kHz mono preserving passband and attenuating aliases', () => {
     const n = 4410; // 0.1s
     const lowL = new Float32Array(n);
@@ -175,11 +241,12 @@ describe('SCNet centered rectangular STFT/iSTFT, FIR downmix & WAV encoding', ()
   });
 });
 
-describe('StemSeparator adapters, WebGPU->WASM fallback & session disposal', () => {
-  it('routes Htdemucs6sSeparator WebGPU -> WASM fallback, extracts guitar stem, and releases session cleanly', async () => {
+describe('StemSeparator adapters, single-pass dual extraction & WebGPU error-scope guard', () => {
+  it('routes Htdemucs6sSeparator WebGPU -> WASM fallback, extracts guitar + bass in ONE forward pass, and releases session cleanly', async () => {
     const createdProviders: string[][] = [];
     const released: number[] = [];
     let sessionCount = 0;
+    let runCalls = 0;
 
     const mockOrt: StemOrtModuleLike = {
       Tensor: class MockTensor implements StemOrtTensorLike {
@@ -200,16 +267,36 @@ describe('StemSeparator adapters, WebGPU->WASM fallback & session disposal', () 
             throw new Error('Mock WebGPU init failure');
           }
           const sess: StemOrtSessionLike = {
-            inputNames: ['mix'],
-            outputNames: ['stems'],
+            inputNames: ['spec_real', 'spec_imag', 'audio'],
+            outputNames: ['out_spec_real', 'out_spec_imag', 'out_wave'],
             run: async () => {
-              const out = new Float32Array(HTDEMUCS_NUM_STEMS * 2 * HTDEMUCS_SEGMENT_SAMPLES);
+              runCalls += 1;
+              const specPlane = 2 * HTDEMUCS_N_FREQS * HTDEMUCS_N_FRAMES;
+              const outSpecRe = new Float32Array(HTDEMUCS_NUM_STEMS * specPlane);
+              const outSpecIm = new Float32Array(HTDEMUCS_NUM_STEMS * specPlane);
+              const outWave = new Float32Array(HTDEMUCS_NUM_STEMS * 2 * HTDEMUCS_SEGMENT_SAMPLES);
+
               const guitarBase = HTDEMUCS_GUITAR_STEM_INDEX * 2 * HTDEMUCS_SEGMENT_SAMPLES;
-              out.fill(0.42, guitarBase, guitarBase + HTDEMUCS_SEGMENT_SAMPLES);
-              out.fill(-0.21, guitarBase + HTDEMUCS_SEGMENT_SAMPLES, guitarBase + 2 * HTDEMUCS_SEGMENT_SAMPLES);
+              outWave.fill(0.42, guitarBase, guitarBase + HTDEMUCS_SEGMENT_SAMPLES);
+              outWave.fill(-0.21, guitarBase + HTDEMUCS_SEGMENT_SAMPLES, guitarBase + 2 * HTDEMUCS_SEGMENT_SAMPLES);
+
+              const bassBase = HTDEMUCS_BASS_STEM_INDEX * 2 * HTDEMUCS_SEGMENT_SAMPLES;
+              outWave.fill(0.31, bassBase, bassBase + HTDEMUCS_SEGMENT_SAMPLES);
+              outWave.fill(0.31, bassBase + HTDEMUCS_SEGMENT_SAMPLES, bassBase + 2 * HTDEMUCS_SEGMENT_SAMPLES);
+
               return {
-                stems: {
-                  data: out,
+                out_spec_real: {
+                  data: outSpecRe,
+                  dims: [1, HTDEMUCS_NUM_STEMS, 2, HTDEMUCS_N_FREQS, HTDEMUCS_N_FRAMES],
+                  dispose: vi.fn(),
+                },
+                out_spec_imag: {
+                  data: outSpecIm,
+                  dims: [1, HTDEMUCS_NUM_STEMS, 2, HTDEMUCS_N_FREQS, HTDEMUCS_N_FRAMES],
+                  dispose: vi.fn(),
+                },
+                out_wave: {
+                  data: outWave,
                   dims: [1, HTDEMUCS_NUM_STEMS, 2, HTDEMUCS_SEGMENT_SAMPLES],
                   dispose: vi.fn(),
                 },
@@ -228,20 +315,135 @@ describe('StemSeparator adapters, WebGPU->WASM fallback & session disposal', () 
     expect(sep).toBeInstanceOf(Htdemucs6sSeparator);
 
     const progressMarks: number[] = [];
-    const out = await sep.separate(
-      new Float32Array(1000).fill(0.1),
-      new Float32Array(1000).fill(0.1),
-      (f) => progressMarks.push(f),
-    );
+    // Use non-constant signal so track std > 0
+    const srcL = new Float32Array(1000);
+    const srcR = new Float32Array(1000);
+    for (let i = 0; i < 1000; i += 1) {
+      srcL[i] = 0.25 * Math.sin((2 * Math.PI * 110 * i) / 44100);
+      srcR[i] = 0.25 * Math.sin((2 * Math.PI * 110 * i) / 44100);
+    }
+
+    const out = await sep.separate(srcL, srcR, {
+      targets: ['guitar', 'bass'],
+      onProgress: (f) => progressMarks.push(f),
+    });
     expect(createdProviders).toEqual([['webgpu'], ['wasm']]);
+    expect(runCalls).toBe(1); // Single-pass dual extraction!
     expect(out.backendUsed).toBe('wasm');
     expect(out.left.length).toBe(1000);
-    expect(out.left[10]).toBeCloseTo(0.42, 5);
-    expect(out.right[10]).toBeCloseTo(-0.21, 5);
+    expect(out.stems.guitar?.left.length).toBe(1000);
+    expect(out.stems.bass?.left.length).toBe(1000);
+    expect(Math.abs(out.stems.guitar!.left[10])).toBeGreaterThan(0.05);
+    expect(Math.abs(out.stems.bass!.left[10])).toBeGreaterThan(0.03);
     expect(progressMarks).toEqual([1]);
 
     await sep.dispose();
     expect(released).toHaveLength(1);
+  });
+
+  it('extracts dual guitar + bass in ONE pass via BsRoformer6sSeparator and enforces WebGPU error-scope + energy guards', async () => {
+    let runCalls = 0;
+    const pushedScopes: string[] = [];
+    let mockGpuError: { message: string } | null = null;
+
+    const mockDevice: GpuDeviceLike = {
+      pushErrorScope: (filter) => {
+        pushedScopes.push(filter);
+      },
+      popErrorScope: async () => {
+        const err = mockGpuError;
+        mockGpuError = null;
+        return err;
+      },
+    };
+
+    const mockOrt: StemOrtModuleLike = {
+      env: { webgpu: { device: mockDevice } },
+      Tensor: class MockTensor implements StemOrtTensorLike {
+        data: Float32Array;
+        dims: readonly number[];
+        constructor(_type: string, data: Float32Array, dims: number[]) {
+          this.data = data;
+          this.dims = dims;
+        }
+        dispose = vi.fn();
+      },
+      InferenceSession: {
+        create: async (_buf, opts) => {
+          expect(opts?.executionProviders).toEqual(['webgpu']);
+          expect(opts?.graphOptimizationLevel).toBe('disabled');
+          return {
+            inputNames: ['spec_real', 'spec_imag'],
+            outputNames: ['out_spec_real', 'out_spec_imag'],
+            run: async (feeds) => {
+              runCalls += 1;
+              const inRe = feeds.spec_real.data;
+              const inIm = feeds.spec_imag.data;
+              const plane = 2 * BS_ROFORMER_N_FREQS * BS_ROFORMER_N_FRAMES;
+              const outRe = new Float32Array(BS_ROFORMER_NUM_STEMS * plane);
+              const outIm = new Float32Array(BS_ROFORMER_NUM_STEMS * plane);
+              // Copy input spectrogram into both guitar (4) and bass (0) stems
+              outRe.set(inRe, BS_ROFORMER_GUITAR_STEM_INDEX * plane);
+              outIm.set(inIm, BS_ROFORMER_GUITAR_STEM_INDEX * plane);
+              outRe.set(inRe, BS_ROFORMER_BASS_STEM_INDEX * plane);
+              outIm.set(inIm, BS_ROFORMER_BASS_STEM_INDEX * plane);
+              return {
+                out_spec_real: {
+                  data: outRe,
+                  dims: [1, BS_ROFORMER_NUM_STEMS, 2, BS_ROFORMER_N_FREQS, BS_ROFORMER_N_FRAMES],
+                  dispose: vi.fn(),
+                },
+                out_spec_imag: {
+                  data: outIm,
+                  dims: [1, BS_ROFORMER_NUM_STEMS, 2, BS_ROFORMER_N_FREQS, BS_ROFORMER_N_FRAMES],
+                  dispose: vi.fn(),
+                },
+              };
+            },
+            release: vi.fn(async () => undefined),
+          };
+        },
+      },
+    };
+
+    const sep = createStemSeparator('stem_bs_roformer_6s', mockOrt, new ArrayBuffer(16), 'webgpu');
+    expect(sep).toBeInstanceOf(BsRoformer6sSeparator);
+
+    const src = new Float32Array(4096);
+    for (let i = 0; i < src.length; i += 1) {
+      src[i] = 0.25 * Math.sin((2 * Math.PI * 220 * i) / 44100);
+    }
+
+    const out = await sep.separate(src, src, { targets: ['guitar', 'bass'] });
+    expect(runCalls).toBe(1);
+    expect(out.backendUsed).toBe('webgpu');
+    expect(pushedScopes).toEqual(['validation', 'out-of-memory', 'internal']);
+    expect(Math.abs(out.stems.guitar!.left[1024] - src[1024])).toBeLessThan(1e-3);
+    expect(Math.abs(out.stems.bass!.left[1024] - src[1024])).toBeLessThan(1e-3);
+
+    // WebGPU validation/OOM error scope MUST throw WebGpuSeparatorFailedError
+    mockGpuError = { message: 'Shader validation failed on Split node' };
+    await expect(withWebGpuErrorScopes(mockOrt, async () => 'ok')).rejects.toBeInstanceOf(
+      WebGpuSeparatorFailedError,
+    );
+
+    // Collapsed silent or NaN GPU output MUST throw WebGpuSeparatorFailedError
+    expect(() =>
+      assertValidStemOutputs(
+        [{ left: new Float32Array(100), right: new Float32Array(100) }],
+        0.15,
+        'BS-RoFormer-6s',
+      ),
+    ).toThrow(WebGpuSeparatorFailedError);
+    expect(() =>
+      assertValidStemOutputs(
+        [{ left: new Float32Array([Number.NaN]), right: new Float32Array([0]) }],
+        0.15,
+        'BS-RoFormer-6s',
+      ),
+    ).toThrow(WebGpuSeparatorFailedError);
+
+    await sep.dispose();
   });
 
   it('routes ScnetBaseSeparator strictly to WASM SIMD even when WebGPU is preferred', async () => {

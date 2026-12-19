@@ -29,6 +29,7 @@ import {
   applyTempoHalfOrDouble,
   applyTimingGridChange,
   applyTuningSelection,
+  applyTwoVoiceGuitarToggle,
   formatBar1OffsetLabel,
   formatFineTuneTimingSummary,
   getEffectiveBpm,
@@ -657,6 +658,44 @@ export function Stage3ControlsPanel({
                 </span>
               </button>
             </label>
+
+            {/* Split Bass Voice Toggle (Guitar only, default ON, non-destructive) */}
+            {settings.instrument === 'guitar-6' && (
+              <label className="flex min-h-[44px] w-full cursor-pointer select-none items-center justify-between gap-3 fine-md:min-h-[32px]">
+                <span className="text-xs font-medium text-ink-secondary">Split bass voice</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.twoVoiceGuitar !== false}
+                  aria-label="Split bass voice"
+                  data-testid="control-two-voice-guitar-toggle"
+                  onClick={() =>
+                    onChangeSettings(
+                      applyTwoVoiceGuitarToggle(settings, !(settings.twoVoiceGuitar !== false)),
+                      { persistPrefs: true, nonDestructive: true },
+                    )
+                  }
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-end rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full border transition-colors ${
+                      settings.twoVoiceGuitar !== false
+                        ? 'border-border-strong bg-ink-primary'
+                        : 'border-border-subtle bg-canvas'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full transition-transform ${
+                        settings.twoVoiceGuitar !== false
+                          ? 'translate-x-5 bg-canvas'
+                          : 'translate-x-1 bg-ink-secondary'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </label>
+            )}
 
             {/* Shift Bar 1 Row */}
             <div>

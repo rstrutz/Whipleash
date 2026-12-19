@@ -1,16 +1,40 @@
 /**
  * Pure-TS stereo 44.1 kHz stem separation DSP:
  * - Boundary-aware Hann overlap-add chunking (exact unity gain, exact output length)
- * - Precomputed-twiddle radix-2 FFT / IFFT (N = 4096)
- * - Exact upstream SCNet centered rectangular normalized STFT / single-stem iSTFT
+ * - Precomputed-twiddle radix-2 FFT / IFFT (`N = 2048` & `N = 4096`)
+ * - Exact BS-RoFormer-SW 6-stem centered periodic-Hann STFT/iSTFT (`N=2048, hop=512, 176,400`)
+ * - Exact Unblend HTDemucs 6-stem Demucs-padded normalized Hann STFT/iSTFT + `out_wave` (`N=4096, hop=1024, 343,980`)
+ * - Exact SCNet centered rectangular normalized STFT / single-stem iSTFT (`N=4096, hop=1024, 485,100`)
  * - Anti-aliased 15-tap windowed-sinc 2x FIR stereo-to-mono decimation (44.1 kHz -> 22.05 kHz)
  * - Compact 16-bit stereo WAV encoder for pitch-preserving Stage 3 `<audio>` audition
  */
 
+export const BS_ROFORMER_SEGMENT_SAMPLES = 176_400; // 4.0s @ 44.1 kHz
+export const BS_ROFORMER_OVERLAP_SAMPLES = 44_100; // 25% overlap
+export const BS_ROFORMER_N_FFT = 2048;
+export const BS_ROFORMER_HOP = 512;
+export const BS_ROFORMER_N_FREQS = BS_ROFORMER_N_FFT / 2 + 1; // 1025
+export const BS_ROFORMER_N_FRAMES = Math.floor(BS_ROFORMER_SEGMENT_SAMPLES / BS_ROFORMER_HOP) + 1; // 345
+export const BS_ROFORMER_NUM_STEMS = 6;
+/** BS-RoFormer-SW stem order: `[bass, drums, other, vocals, guitar, piano]`. */
+export const BS_ROFORMER_BASS_STEM_INDEX = 0;
+export const BS_ROFORMER_OTHER_STEM_INDEX = 2;
+export const BS_ROFORMER_GUITAR_STEM_INDEX = 4;
+
 export const HTDEMUCS_SEGMENT_SAMPLES = 343_980; // 7.8s @ 44.1 kHz
 export const HTDEMUCS_OVERLAP_SAMPLES = Math.floor(HTDEMUCS_SEGMENT_SAMPLES / 4); // 85,995 (25%)
+export const HTDEMUCS_N_FFT = 4096;
+export const HTDEMUCS_HOP = 1024;
+export const HTDEMUCS_N_FREQS = HTDEMUCS_N_FFT / 2; // 2048 (Nyquist bin dropped)
+export const HTDEMUCS_N_FRAMES = Math.ceil(HTDEMUCS_SEGMENT_SAMPLES / HTDEMUCS_HOP); // 336
+export const HTDEMUCS_DEMUCS_PAD = Math.floor(HTDEMUCS_HOP / 2) * 3; // 1536
+export const HTDEMUCS_DEMUCS_PAD_RIGHT =
+  HTDEMUCS_DEMUCS_PAD + HTDEMUCS_N_FRAMES * HTDEMUCS_HOP - HTDEMUCS_SEGMENT_SAMPLES; // 1620
+export const HTDEMUCS_BASS_STEM_INDEX = 1;
+export const HTDEMUCS_OTHER_STEM_INDEX = 2;
 export const HTDEMUCS_GUITAR_STEM_INDEX = 4; // [drums, bass, other, vocals, guitar, piano]
 export const HTDEMUCS_NUM_STEMS = 6;
+export const HTDEMUCS_NORM_EPSILON = 1e-5;
 
 export const SCNET_SEGMENT_SAMPLES = 485_100; // 11.0s @ 44.1 kHz
 export const SCNET_PADDING_SAMPLES = 1_300; // 485,100 + 1,300 = 486,400 -> 476 even frames
@@ -264,11 +288,12 @@ function reflectIndex(i: number, len: number): number {
 }
 
 /**
- * Track-level mono reference mean/std normalization matching upstream `scnet-web-wasm/python/separate.py`.
+ * Track-level mono reference mean/std normalization (SCNet uses `eps = 1e-8`, Unblend HTDemucs uses `eps = 1e-5`).
  */
 export function normalizeStereoTrack(
   left: Float32Array,
   right: Float32Array,
+  epsilon = 1e-8,
 ): { left: Float32Array; right: Float32Array; mean: number; std: number } {
   const len = Math.min(left.length, right.length);
   if (len === 0) {
@@ -296,7 +321,7 @@ export function normalizeStereoTrack(
     };
   }
 
-  const invDenom = 1 / (std + 1e-8);
+  const invDenom = 1 / (std + epsilon);
   const normL = new Float32Array(len);
   const normR = new Float32Array(len);
   for (let i = 0; i < len; i += 1) {
@@ -311,13 +336,411 @@ export function denormalizeStereoTrack(
   right: Float32Array,
   mean: number,
   std: number,
+  epsilon = 1e-8,
 ): void {
-  const scale = std + 1e-8;
+  const scale = std + epsilon;
   const len = Math.min(left.length, right.length);
   for (let i = 0; i < len; i += 1) {
     left[i] = left[i] * scale + mean;
     right[i] = right[i] * scale + mean;
   }
+}
+
+export function computeStereoRms(left: Float32Array, right: Float32Array): number {
+  const len = Math.min(left.length, right.length);
+  if (len === 0) return 0;
+  let sq = 0;
+  for (let i = 0; i < len; i += 1) {
+    const l = left[i];
+    const r = right[i];
+    sq += 0.5 * (l * l + r * r);
+  }
+  return Math.sqrt(sq / len);
+}
+
+const hannWindowCache = new Map<number, Float32Array>();
+
+function getPeriodicHannWindow(nFft: number): Float32Array {
+  const cached = hannWindowCache.get(nFft);
+  if (cached) return cached;
+  const w = new Float32Array(nFft);
+  for (let i = 0; i < nFft; i += 1) {
+    w[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / nFft));
+  }
+  hannWindowCache.set(nFft, w);
+  return w;
+}
+
+// ---------------------------------------------------------------------------
+// BS-RoFormer-SW 6-Stem Centered Periodic-Hann STFT / iSTFT (N = 2048, hop = 512)
+// ---------------------------------------------------------------------------
+
+let bsRoformerInvWinSum: Float32Array | null = null;
+
+function getBsRoformerInvWinSum(): Float32Array {
+  if (bsRoformerInvWinSum) return bsRoformerInvWinSum;
+  const nFft = BS_ROFORMER_N_FFT;
+  const hop = BS_ROFORMER_HOP;
+  const nFrames = BS_ROFORMER_N_FRAMES;
+  const paddedLen = (nFrames - 1) * hop + nFft;
+  const win = getPeriodicHannWindow(nFft);
+  const winSum = new Float32Array(paddedLen);
+  for (let t = 0; t < nFrames; t += 1) {
+    const off = t * hop;
+    for (let i = 0; i < nFft; i += 1) {
+      winSum[off + i] += win[i] * win[i];
+    }
+  }
+  const inv = new Float32Array(paddedLen);
+  for (let i = 0; i < paddedLen; i += 1) {
+    inv[i] = winSum[i] > 1e-8 ? 1 / winSum[i] : 0;
+  }
+  bsRoformerInvWinSum = inv;
+  return inv;
+}
+
+/**
+ * Exact `elicwhite/bs-roformer-sw-6stem-onnx` forward stereo STFT:
+ * `torch.stft(n_fft=2048, hop_length=512, win_length=2048, window=hann, center=True, normalized=False)`.
+ * Returns planar `[2, 1025, 345]` `real` & `imag` Float32Arrays for one 176,400-sample stereo chunk.
+ */
+export function computeBsRoformerStereoStft(
+  left176400: Float32Array,
+  right176400: Float32Array,
+): { real: Float32Array; imag: Float32Array } {
+  const nFft = BS_ROFORMER_N_FFT;
+  const hop = BS_ROFORMER_HOP;
+  const segLen = BS_ROFORMER_SEGMENT_SAMPLES;
+  const half = nFft >> 1;
+  const nFreqs = BS_ROFORMER_N_FREQS;
+  const nFrames = BS_ROFORMER_N_FRAMES;
+  const win = getPeriodicHannWindow(nFft);
+
+  const real = new Float32Array(2 * nFreqs * nFrames);
+  const imag = new Float32Array(2 * nFreqs * nFrames);
+  const re = new Float32Array(nFft);
+  const im = new Float32Array(nFft);
+  const channels = [left176400, right176400];
+
+  for (let c = 0; c < 2; c += 1) {
+    const src = channels[c];
+    const srcLen = Math.min(src.length, segLen);
+    const chan = srcLen === segLen ? src : (() => {
+      const padded = new Float32Array(segLen);
+      padded.set(src.subarray(0, srcLen));
+      return padded;
+    })();
+    const cBase = c * nFreqs * nFrames;
+
+    for (let t = 0; t < nFrames; t += 1) {
+      const frameStart = t * hop - half;
+      for (let i = 0; i < nFft; i += 1) {
+        re[i] = chan[reflectIndex(frameStart + i, segLen)] * win[i];
+        im[i] = 0;
+      }
+      radix2FftInPlace(re, im);
+      for (let k = 0; k < nFreqs; k += 1) {
+        const idx = cBase + k * nFrames + t;
+        real[idx] = re[k];
+        imag[idx] = im[k];
+      }
+    }
+  }
+
+  return { real, imag };
+}
+
+/**
+ * Extracts one stereo stem (`0 = bass`, `4 = guitar`, etc.) via exact BS-RoFormer-SW iSTFT
+ * from `[1, 6, 2, 1025, 345]` `out_spec_real` & `out_spec_imag`, returning 176,400 samples/ch.
+ */
+export function extractBsRoformerStereoStem(
+  outSpecReal: Float32Array,
+  outSpecImag: Float32Array,
+  stemIndex: number,
+): { left: Float32Array; right: Float32Array } {
+  const nFft = BS_ROFORMER_N_FFT;
+  const hop = BS_ROFORMER_HOP;
+  const segLen = BS_ROFORMER_SEGMENT_SAMPLES;
+  const half = nFft >> 1;
+  const nFreqs = BS_ROFORMER_N_FREQS;
+  const nFrames = BS_ROFORMER_N_FRAMES;
+  const paddedLen = (nFrames - 1) * hop + nFft;
+  const win = getPeriodicHannWindow(nFft);
+  const invWinSum = getBsRoformerInvWinSum();
+  const invN = 1 / nFft;
+
+  const re = new Float32Array(nFft);
+  const im = new Float32Array(nFft);
+  const padded = new Float32Array(paddedLen);
+  const sliceStride = nFreqs * nFrames;
+  const stemBase = stemIndex * 2 * sliceStride;
+
+  const synthChannel = (chanIdx: number): Float32Array => {
+    const inOff = stemBase + chanIdx * sliceStride;
+    padded.fill(0);
+
+    for (let t = 0; t < nFrames; t += 1) {
+      const off = t * hop;
+      re[0] = outSpecReal[inOff + t];
+      im[0] = -outSpecImag[inOff + t];
+      re[nFreqs - 1] = outSpecReal[inOff + (nFreqs - 1) * nFrames + t];
+      im[nFreqs - 1] = -outSpecImag[inOff + (nFreqs - 1) * nFrames + t];
+      for (let k = 1; k < nFreqs - 1; k += 1) {
+        const idx = inOff + k * nFrames + t;
+        const rv = outSpecReal[idx];
+        const iv = -outSpecImag[idx];
+        re[k] = rv;
+        im[k] = iv;
+        re[nFft - k] = rv;
+        im[nFft - k] = -iv;
+      }
+      radix2FftInPlace(re, im);
+      for (let i = 0; i < nFft; i += 1) {
+        padded[off + i] += re[i] * invN * win[i];
+      }
+    }
+
+    const out = new Float32Array(segLen);
+    for (let i = 0; i < segLen; i += 1) {
+      out[i] = padded[half + i] * invWinSum[half + i];
+    }
+    return out;
+  };
+
+  return {
+    left: synthChannel(0),
+    right: synthChannel(1),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Unblend HTDemucs 6-Stem Demucs-Padded Normalized Hann STFT / iSTFT + out_wave
+// ---------------------------------------------------------------------------
+
+let htdemucsInvWinSum: Float32Array | null = null;
+
+function getHtdemucsInvWinSum(): Float32Array {
+  if (htdemucsInvWinSum) return htdemucsInvWinSum;
+  const nFft = HTDEMUCS_N_FFT;
+  const hop = HTDEMUCS_HOP;
+  const half = nFft >> 1;
+  const istftPad = HTDEMUCS_DEMUCS_PAD;
+  const istftLe = hop * HTDEMUCS_N_FRAMES + 2 * istftPad;
+  const paddedFrames = HTDEMUCS_N_FRAMES + 4;
+  const win = getPeriodicHannWindow(nFft);
+  const winSum = new Float32Array(istftLe);
+
+  for (let fp = 0; fp < paddedFrames; fp += 1) {
+    const start = fp * hop;
+    for (let i = 0; i < nFft; i += 1) {
+      const idx = start + i - half;
+      if (idx >= 0 && idx < istftLe) {
+        winSum[idx] += win[i] * win[i];
+      }
+    }
+  }
+  const inv = new Float32Array(istftLe);
+  for (let i = 0; i < istftLe; i += 1) {
+    inv[i] = winSum[i] > 1e-8 ? 1 / winSum[i] : 0;
+  }
+  htdemucsInvWinSum = inv;
+  return inv;
+}
+
+/**
+ * Exact `Ryan5453/unblend` HTDemucs 6-stem STFT for one 343,980-sample normalized stereo chunk:
+ * Demucs reflect-padding (`1536` left / `1620` right), centered normalized Hann STFT (`N=4096, hop=1024`),
+ * Nyquist bin dropped (`2048` bins), frames `[2 .. 338)` (`336` frames).
+ */
+export function computeHtdemucsStereoStft(
+  left343980: Float32Array,
+  right343980: Float32Array,
+): { real: Float32Array; imag: Float32Array } {
+  const nFft = HTDEMUCS_N_FFT;
+  const hop = HTDEMUCS_HOP;
+  const segLen = HTDEMUCS_SEGMENT_SAMPLES;
+  const demucsPad = HTDEMUCS_DEMUCS_PAD;
+  const demucsPaddedLen = demucsPad + segLen + HTDEMUCS_DEMUCS_PAD_RIGHT;
+  const centerPad = nFft >> 1;
+  const paddedLen = demucsPaddedLen + 2 * centerPad;
+  const outBins = HTDEMUCS_N_FREQS; // 2048
+  const outFrames = HTDEMUCS_N_FRAMES; // 336
+  const norm = 1 / Math.sqrt(nFft);
+  const win = getPeriodicHannWindow(nFft);
+
+  const real = new Float32Array(2 * outBins * outFrames);
+  const imag = new Float32Array(2 * outBins * outFrames);
+  const demucsPadded = new Float32Array(demucsPaddedLen);
+  const centered = new Float32Array(paddedLen);
+  const re = new Float32Array(nFft);
+  const im = new Float32Array(nFft);
+  const channels = [left343980, right343980];
+
+  for (let c = 0; c < 2; c += 1) {
+    const src = channels[c];
+    const srcLen = Math.min(src.length, segLen);
+    const chan = srcLen === segLen ? src : (() => {
+      const padded = new Float32Array(segLen);
+      padded.set(src.subarray(0, srcLen));
+      return padded;
+    })();
+
+    for (let i = 0; i < demucsPaddedLen; i += 1) {
+      demucsPadded[i] = chan[reflectIndex(i - demucsPad, segLen)];
+    }
+    for (let i = 0; i < paddedLen; i += 1) {
+      const orig = i - centerPad;
+      centered[i] =
+        orig >= 0 && orig < demucsPaddedLen
+          ? demucsPadded[orig]
+          : demucsPadded[reflectIndex(orig, demucsPaddedLen)];
+    }
+
+    const cBase = c * outBins * outFrames;
+    for (let f = 0; f < outFrames; f += 1) {
+      const off = (f + 2) * hop;
+      for (let i = 0; i < nFft; i += 1) {
+        re[i] = centered[off + i] * win[i];
+        im[i] = 0;
+      }
+      radix2FftInPlace(re, im);
+      for (let k = 0; k < outBins; k += 1) {
+        const idx = cBase + k * outFrames + f;
+        real[idx] = re[k] * norm;
+        imag[idx] = im[k] * norm;
+      }
+    }
+  }
+
+  return { real, imag };
+}
+
+/**
+ * Exact `Ryan5453/unblend` HTDemucs 6-stem iSTFT + time-branch (`out_wave`) sum for one stem
+ * (`1 = bass`, `2 = other`, `4 = guitar`), returning 343,980 samples per stereo channel.
+ */
+export function extractHtdemucsStereoStem(
+  outSpecReal: Float32Array,
+  outSpecImag: Float32Array,
+  outWave: Float32Array,
+  stemIndex: number,
+): { left: Float32Array; right: Float32Array } {
+  const nFft = HTDEMUCS_N_FFT;
+  const hop = HTDEMUCS_HOP;
+  const segLen = HTDEMUCS_SEGMENT_SAMPLES;
+  const outBins = HTDEMUCS_N_FREQS; // 2048
+  const outFrames = HTDEMUCS_N_FRAMES; // 336
+  const half = nFft >> 1;
+  const istftPad = HTDEMUCS_DEMUCS_PAD; // 1536
+  const istftLe = hop * outFrames + 2 * istftPad;
+  const paddedFrames = outFrames + 4;
+  const win = getPeriodicHannWindow(nFft);
+  const invWinSum = getHtdemucsInvWinSum();
+  const scale = Math.sqrt(nFft) / nFft;
+
+  const re = new Float32Array(nFft);
+  const im = new Float32Array(nFft);
+  const istftBuf = new Float32Array(istftLe);
+  const specStride = outBins * outFrames;
+
+  const synthChannel = (chanIdx: number): Float32Array => {
+    const cBase = (stemIndex * 2 + chanIdx) * specStride;
+    const waveBase = (stemIndex * 2 + chanIdx) * segLen;
+    istftBuf.fill(0);
+
+    for (let fp = 0; fp < paddedFrames; fp += 1) {
+      const f = fp - 2;
+      const start = fp * hop;
+      const ovStart = Math.max(0, half - start);
+      const ovEnd = Math.min(nFft, istftLe - start + half);
+      re.fill(0);
+      im.fill(0);
+
+      if (f >= 0 && f < outFrames) {
+        re[0] = outSpecReal[cBase + f];
+        im[0] = -outSpecImag[cBase + f];
+        for (let b = 1; b < outBins; b += 1) {
+          const idx = cBase + b * outFrames + f;
+          const rv = outSpecReal[idx];
+          const iv = -outSpecImag[idx];
+          re[b] = rv;
+          im[b] = iv;
+          re[nFft - b] = rv;
+          im[nFft - b] = -iv;
+        }
+      }
+
+      radix2FftInPlace(re, im);
+      for (let i = ovStart; i < ovEnd; i += 1) {
+        istftBuf[start + i - half] += re[i] * scale * win[i];
+      }
+    }
+
+    const out = new Float32Array(segLen);
+    for (let i = 0; i < segLen; i += 1) {
+      const freqVal = istftBuf[istftPad + i] * invWinSum[istftPad + i];
+      out[i] = freqVal + outWave[waveBase + i];
+    }
+    return out;
+  };
+
+  return {
+    left: synthChannel(0),
+    right: synthChannel(1),
+  };
+}
+
+/**
+ * Automatic HTDemucs-6s `guitar + other` rescue blend:
+ * When `stem[4]` (`guitar`) energy collapses abnormally low relative to `stem[2]` (`other`)
+ * (common on acoustic, nylon, or heavily-processed guitars in HTDemucs-6s), blends `other`
+ * cleanly into `guitar` with peak-safe clamping.
+ */
+export function applyHtdemucsGuitarRescueBlend(
+  guitar: { left: Float32Array; right: Float32Array },
+  other: { left: Float32Array; right: Float32Array },
+): { left: Float32Array; right: Float32Array; rescuedWithOther: boolean } {
+  const len = Math.min(guitar.left.length, guitar.right.length, other.left.length, other.right.length);
+  if (len === 0) {
+    return { left: guitar.left, right: guitar.right, rescuedWithOther: false };
+  }
+
+  const guitarRms = computeStereoRms(guitar.left, guitar.right);
+  const otherRms = computeStereoRms(other.left, other.right);
+
+  const shouldRescue =
+    otherRms > 0.008 && (guitarRms < 0.015 || guitarRms < otherRms * 0.25);
+
+  if (!shouldRescue) {
+    return { left: guitar.left, right: guitar.right, rescuedWithOther: false };
+  }
+
+  const outLeft = new Float32Array(len);
+  const outRight = new Float32Array(len);
+  const otherWeight = 0.85;
+  let peak = 0;
+
+  for (let i = 0; i < len; i += 1) {
+    const l = guitar.left[i] + other.left[i] * otherWeight;
+    const r = guitar.right[i] + other.right[i] * otherWeight;
+    outLeft[i] = l;
+    outRight[i] = r;
+    const absL = Math.abs(l);
+    const absR = Math.abs(r);
+    if (absL > peak) peak = absL;
+    if (absR > peak) peak = absR;
+  }
+
+  if (peak > 0.99) {
+    const scale = 0.99 / peak;
+    for (let i = 0; i < len; i += 1) {
+      outLeft[i] *= scale;
+      outRight[i] *= scale;
+    }
+  }
+
+  return { left: outLeft, right: outRight, rescuedWithOther: true };
 }
 
 /**

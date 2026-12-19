@@ -3,11 +3,13 @@ import {
   clampTuningOffsetCents,
   estimateTuningOffsetCents,
 } from '../tuningCalibration';
+import type { TranscribeInstrument } from '../tunings';
 import { BEAT_THIS_SAMPLE_RATE } from './dsp';
 import {
   downmixStereo44100ToMono22050,
   encodeStereoPcmToWavBytes,
 } from './stemDsp';
+import type { StemTargetName, StereoStemTrack } from './stemSeparator';
 import type { RawChordSpan, RawTranscriptionResult } from './types';
 
 export interface MutableStereoInput {
@@ -18,23 +20,34 @@ export interface MutableStereoInput {
 export interface FullMixStemOutput {
   left: Float32Array;
   right: Float32Array;
+  /** Optional multi-stem outputs from a single 6-stem pass (`guitar` and/or `bass`). */
+  stems?: Partial<Record<StemTargetName, StereoStemTrack>>;
+  stemModelId?: StemModelAssetId;
   backendUsed: InferenceBackendTier;
+  fallbackUsed?: boolean;
+  rescuedWithOther?: boolean;
 }
 
 export interface FullMixStage2Input {
   isolatedMono22050: Float32Array;
+  /** Optional per-stem mono 22.05 kHz buffers for single-pass dual guitar + bass runs. */
+  isolatedStemsMono22050?: Partial<Record<StemTargetName, Float32Array>>;
   originalMixMono22050: Float32Array;
   tuningOffsetCents: number;
+  tuningOffsetCentsByStem?: Partial<Record<StemTargetName, number>>;
   stemMeta: {
     stemModelId: StemModelAssetId;
     stemBackendUsed: InferenceBackendTier;
     stemElapsedMs: number;
+    stemFallbackUsed?: boolean;
+    stemRescuedWithOther?: boolean;
   };
 }
 
 export interface FullMixPipelineDeps {
   stereoInput: MutableStereoInput;
   stemModelId: StemModelAssetId;
+  instrument?: TranscribeInstrument;
   separateStem: (
     mixLeft: Float32Array,
     mixRight: Float32Array,
@@ -82,6 +95,7 @@ export async function runFullMixTwoStagePipeline(
 ): Promise<{
   result: RawTranscriptionResult;
   isolatedStemWav: ArrayBuffer;
+  isolatedStemWavBuffers?: Partial<Record<StemTargetName, ArrayBuffer>>;
 }> {
   const nowMs = deps.nowMs ?? (() => performance.now());
   let mixLeft: Float32Array | null = deps.stereoInput.left;
@@ -111,30 +125,76 @@ export async function runFullMixTwoStagePipeline(
   deps.stereoInput.right = null;
   deps.onOriginalStereoReleased?.();
 
-  // Encode compact 16-bit stereo WAV for Stage 3 Isolated stem audition, then downmix the
-  // isolated stem to 22,050 Hz mono and drop the separated stereo Float32Arrays.
+  // Encode compact 16-bit stereo WAV(s) for Stage 3 Isolated stem audition, then downmix the
+  // isolated stem(s) to 22,050 Hz mono and drop the separated stereo Float32Arrays.
+  const primaryStemName: StemTargetName = deps.instrument === 'bass-4' ? 'bass' : 'guitar';
   const isolatedStemWav = encodeStereoPcmToWavBytes(sepResult.left, sepResult.right, 44100);
   const isolatedMono22050 = downmixStereo44100ToMono22050(sepResult.left, sepResult.right);
+
+  let isolatedStemWavBuffers: Partial<Record<StemTargetName, ArrayBuffer>> | undefined;
+  let isolatedStemsMono22050: Partial<Record<StemTargetName, Float32Array>> | undefined;
+  let tuningOffsetCentsByStem: Partial<Record<StemTargetName, number>> | undefined;
+
+  if (sepResult.stems && Object.keys(sepResult.stems).length > 1) {
+    isolatedStemWavBuffers = {};
+    isolatedStemsMono22050 = {};
+    tuningOffsetCentsByStem = {};
+    for (const [stemKey, stereo] of Object.entries(sepResult.stems) as Array<
+      [StemTargetName, StereoStemTrack | undefined]
+    >) {
+      if (!stereo) continue;
+      isolatedStemWavBuffers[stemKey] =
+        stemKey === primaryStemName
+          ? isolatedStemWav
+          : encodeStereoPcmToWavBytes(stereo.left, stereo.right, 44100);
+      const mono =
+        stemKey === primaryStemName
+          ? isolatedMono22050
+          : downmixStereo44100ToMono22050(stereo.left, stereo.right);
+      isolatedStemsMono22050[stemKey] = mono;
+      tuningOffsetCentsByStem[stemKey] = clampTuningOffsetCents(
+        estimateTuningOffsetCents(mono, BEAT_THIS_SAMPLE_RATE, {
+          instrument: stemKey === 'bass' ? 'bass-4' : 'guitar-6',
+        }),
+      );
+    }
+  }
+
+  const effectiveStemModelId = sepResult.stemModelId ?? deps.stemModelId;
   const stemBackendUsed = sepResult.backendUsed;
+  const stemFallbackUsed = sepResult.fallbackUsed;
+  const stemRescuedWithOther = sepResult.rescuedWithOther;
   sepResult = null;
 
-  // A440 calibration runs strictly on the isolated target instrument stem
-  const tuningOffsetCents = clampTuningOffsetCents(
-    estimateTuningOffsetCents(isolatedMono22050, BEAT_THIS_SAMPLE_RATE),
-  );
+  // A440 calibration runs strictly on the isolated target instrument stem (40 Hz floor for Bass)
+  const tuningOffsetCents =
+    tuningOffsetCentsByStem?.[primaryStemName] ??
+    clampTuningOffsetCents(
+      estimateTuningOffsetCents(isolatedMono22050, BEAT_THIS_SAMPLE_RATE, {
+        instrument: deps.instrument,
+      }),
+    );
 
   await deps.onStage2Start?.(tuningOffsetCents);
 
   const result = await deps.finalizeStage2({
     isolatedMono22050,
+    ...(isolatedStemsMono22050 ? { isolatedStemsMono22050 } : {}),
     originalMixMono22050,
     tuningOffsetCents,
+    ...(tuningOffsetCentsByStem ? { tuningOffsetCentsByStem } : {}),
     stemMeta: {
-      stemModelId: deps.stemModelId,
+      stemModelId: effectiveStemModelId,
       stemBackendUsed,
       stemElapsedMs,
+      ...(stemFallbackUsed ? { stemFallbackUsed: true } : {}),
+      ...(stemRescuedWithOther ? { stemRescuedWithOther: true } : {}),
     },
   });
 
-  return { result, isolatedStemWav };
+  return {
+    result,
+    isolatedStemWav,
+    ...(isolatedStemWavBuffers ? { isolatedStemWavBuffers } : {}),
+  };
 }

@@ -217,19 +217,53 @@ describe('Engine V2 hardware tiering & model routing matrix', () => {
     expect(bassRoute.recordingMode).toBe('solo');
     expect(bassRoute.stemModelId).toBeUndefined();
 
-    // Desktop Full-Mix routes Guitar -> htdemucs_6s and Bass -> scnet_base; Mobile coerces to solo
-    const fullMixGuitar = resolveTranscriptionRoute({
+    // Desktop Full-Mix routes Guitar -> BS-RoFormer-SW on high-gpu, HTDemucs-6s on standard, and Bass-only -> scnet_base
+    const fullMixGuitarHighGpu = resolveTranscriptionRoute({
       instrument: 'guitar-6',
       tuningId: 'guitar-standard',
       guitarTone: 'clean',
       modelTier: 'desktop',
       recordingMode: 'full-mix',
+      separatorTier: 'high-gpu',
     });
-    expect(fullMixGuitar.recordingMode).toBe('full-mix');
-    expect(fullMixGuitar.stemModelId).toBe('stem_htdemucs_6s');
-    expect(fullMixGuitar.stemTarget).toBe('guitar');
-    expect(getRequiredModelAssetIds(fullMixGuitar, 'webgpu')).toContain('stem_htdemucs_6s');
-    expect(getRequiredModelAssetIds(fullMixGuitar, 'webgpu')).not.toContain('ort_wasm_bin');
+    expect(fullMixGuitarHighGpu.recordingMode).toBe('full-mix');
+    expect(fullMixGuitarHighGpu.stemModelId).toBe('stem_bs_roformer_6s');
+    expect(fullMixGuitarHighGpu.fallbackStemModelId).toBe('stem_htdemucs_6s');
+    expect(fullMixGuitarHighGpu.stemTarget).toBe('guitar');
+    expect(fullMixGuitarHighGpu.stemTargets).toEqual(['guitar']);
+    expect(getRequiredModelAssetIds(fullMixGuitarHighGpu, 'webgpu')).toContain('stem_bs_roformer_6s');
+
+    const fullMixGuitarStandard = resolveTranscriptionRoute({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'standard',
+    });
+    expect(fullMixGuitarStandard.recordingMode).toBe('full-mix');
+    expect(fullMixGuitarStandard.stemModelId).toBe('stem_htdemucs_6s');
+    expect(fullMixGuitarStandard.stemTarget).toBe('guitar');
+    expect(getRequiredModelAssetIds(fullMixGuitarStandard, 'webgpu')).toContain('stem_htdemucs_6s');
+    expect(getRequiredModelAssetIds(fullMixGuitarStandard, 'webgpu')).not.toContain('ort_wasm_bin');
+
+    // Dual-target Guitar + Bass route shares ONE 6-stem separator pass and requests both note models
+    const fullMixDual = resolveTranscriptionRoute({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'high-gpu',
+      targets: ['guitar-6', 'bass-4'],
+    });
+    expect(fullMixDual.stemModelId).toBe('stem_bs_roformer_6s');
+    expect(fullMixDual.stemTargets).toEqual(['guitar', 'bass']);
+    const dualAssets = getRequiredModelAssetIds(fullMixDual, 'webgpu');
+    expect(dualAssets).toContain('stem_bs_roformer_6s');
+    expect(dualAssets).toContain('guitab_e25');
+    expect(dualAssets).toContain('okarina_l');
+    expect(dualAssets).toContain('cqt156');
 
     const fullMixBass = resolveTranscriptionRoute({
       instrument: 'bass-4',
@@ -543,6 +577,23 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
     expect(manifestFetches).toBe(1);
     expect(res.downloaded).toBe(true);
     expect(res.manifest.files.stem_scnet_base?.sha256).toBe(stemSha);
+  });
+
+  it('evicts retired 136 MB htdemucs_6s_fp16weights.onnx from whipleash-transcribe-v2 without deleting healthy cached models', async () => {
+    const { storage, buckets } = createFakeCacheStorage();
+    const cache = await storage.open(TRANSCRIBE_CACHE_NAME);
+    const retiredUrl = `${baseUrl}/models/v2/htdemucs_6s_fp16weights.onnx`;
+    const healthyUrl = `${baseUrl}/models/v2/guitab_e25.onnx`;
+    await cache.put(
+      getTranscribeManifestUrl(baseUrl),
+      new Response(JSON.stringify({ version: 2, ortVersion: '1.31.1', files: {} }), { status: 200 }),
+    );
+    await cache.put(retiredUrl, new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }));
+    await cache.put(healthyUrl, new Response(new Uint8Array([5, 6, 7, 8]), { status: 200 }));
+
+    await evictStaleTranscribeCaches(storage, baseUrl);
+    expect(buckets.get(TRANSCRIBE_CACHE_NAME)?.has(retiredUrl)).toBe(false);
+    expect(buckets.get(TRANSCRIBE_CACHE_NAME)?.has(healthyUrl)).toBe(true);
   });
 });
 

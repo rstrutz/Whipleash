@@ -71,11 +71,12 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       guitarTone: 'clean',
       recordingMode: 'solo',
       showChords: true,
+      twoVoiceGuitar: true,
     });
     expect(readAudioToTabPrefs(storage)).toEqual(saved);
     expect(storage.getItem(AUDIO_TO_TAB_PREFS_KEY)).not.toContain('perFileMap');
 
-    // Persist letNotesRing, guitarTone, recordingMode, and showChords; verify defensive fallback
+    // Persist letNotesRing, guitarTone, recordingMode, showChords, and twoVoiceGuitar; verify defensive fallback
     const updatedSaved = writeAudioToTabPrefs(
       {
         ...saved,
@@ -83,6 +84,7 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
         guitarTone: 'distorted',
         recordingMode: 'full-mix',
         showChords: false,
+        twoVoiceGuitar: false,
       },
       storage,
     );
@@ -90,6 +92,7 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
     expect(updatedSaved.guitarTone).toBe('distorted');
     expect(updatedSaved.recordingMode).toBe('full-mix');
     expect(updatedSaved.showChords).toBe(false);
+    expect(updatedSaved.twoVoiceGuitar).toBe(false);
     expect(readAudioToTabPrefs(storage)).toEqual(updatedSaved);
     // Mobile / unsupported environment safely coerces full-mix -> solo on read
     expect(readAudioToTabPrefs(storage, { allowFullMix: false }).recordingMode).toBe('solo');
@@ -102,11 +105,13 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       guitarTone: 'fuzz' as unknown as 'clean',
       recordingMode: 'live-band' as unknown as 'solo',
       showChords: 'nope' as unknown as boolean,
+      twoVoiceGuitar: 'maybe' as unknown as boolean,
     });
     expect(sanitizedBad.letNotesRing).toBe(false);
     expect(sanitizedBad.guitarTone).toBe('clean');
     expect(sanitizedBad.recordingMode).toBe('solo');
     expect(sanitizedBad.showChords).toBe(true);
+    expect(sanitizedBad.twoVoiceGuitar).toBe(true);
   });
 
   it('validates custom tuning length and note tokens, falling back safely on mismatches', () => {
@@ -125,6 +130,7 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       guitarTone: 'clean',
       recordingMode: 'solo',
       showChords: true,
+      twoVoiceGuitar: true,
     });
 
     // Wrong string count (4 notes for 6-string guitar) -> falls back to guitar-standard
@@ -142,6 +148,7 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       guitarTone: 'clean',
       recordingMode: 'solo',
       showChords: true,
+      twoVoiceGuitar: true,
     });
 
     // Instrument/preset mismatch (guitar preset on bass-4) -> falls back to bass-standard
@@ -158,6 +165,7 @@ describe('whipleash:audioToTabPrefs defensive parsing', () => {
       guitarTone: 'clean',
       recordingMode: 'solo',
       showChords: true,
+      twoVoiceGuitar: true,
     });
   });
 });

@@ -25,6 +25,8 @@ export interface AudioToTabPrefs {
   recordingMode: RecordingMode;
   /** Default `true` = show detected chord names above bars in Tab and Text views. */
   showChords: boolean;
+  /** Default `true` = emit 2-voice treble/bass notation for fingerstyle guitar when overlapping. */
+  twoVoiceGuitar: boolean;
 }
 
 export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.freeze({
@@ -35,6 +37,7 @@ export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.free
   guitarTone: 'clean',
   recordingMode: 'solo',
   showChords: true,
+  twoVoiceGuitar: true,
 });
 
 const VALID_INSTRUMENTS = new Set<TranscribeInstrument>(['guitar-6', 'bass-4']);
@@ -90,6 +93,8 @@ export function sanitizeAudioToTabPrefs(
   const recordingMode: RecordingMode = allowFullMix ? parsedRecordingMode : 'solo';
 
   const showChords = typeof record.showChords === 'boolean' ? record.showChords : true;
+  const twoVoiceGuitar =
+    typeof record.twoVoiceGuitar === 'boolean' ? record.twoVoiceGuitar : true;
 
   const rawTuningId = typeof record.tuningId === 'string' ? record.tuningId.trim() : '';
 
@@ -108,6 +113,7 @@ export function sanitizeAudioToTabPrefs(
         guitarTone,
         recordingMode,
         showChords,
+        twoVoiceGuitar,
       };
     }
     return {
@@ -118,6 +124,7 @@ export function sanitizeAudioToTabPrefs(
       guitarTone,
       recordingMode,
       showChords,
+      twoVoiceGuitar,
     };
   }
 
@@ -131,6 +138,7 @@ export function sanitizeAudioToTabPrefs(
       guitarTone,
       recordingMode,
       showChords,
+      twoVoiceGuitar,
     };
   }
 
@@ -142,6 +150,7 @@ export function sanitizeAudioToTabPrefs(
     guitarTone,
     recordingMode,
     showChords,
+    twoVoiceGuitar,
   };
 }
 
