@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -36,6 +37,7 @@ interface DropdownMenuProps {
   menuLabel?: string;
   menuWidthClass?: string;
   menuTestId?: string;
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -49,25 +51,39 @@ export function DropdownMenu({
   menuLabel = 'Menu',
   menuWidthClass = 'w-56',
   menuTestId,
+  onOpenChange,
 }: DropdownMenuProps) {
   const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
   const containerRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const reactId = useId();
   const menuId = `dropdown-menu-${reactId}`;
 
-  useRegisterDismissibleDropdown(menuId, open, () => setOpen(false));
+  const setOpenWithCallback = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(openRef.current) : next;
+    if (resolved !== openRef.current) {
+      openRef.current = resolved;
+      setOpen(resolved);
+      onOpenChangeRef.current?.(resolved);
+    }
+  }, []);
+
+  useRegisterDismissibleDropdown(menuId, open, () => setOpenWithCallback(false));
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
+        setOpenWithCallback(false);
       }
     };
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [open]);
+  }, [open, setOpenWithCallback]);
 
   const handleMenuKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const buttons = Array.from(
@@ -103,7 +119,7 @@ export function DropdownMenu({
     <div ref={containerRef} className="relative inline-flex shrink-0">
       {trigger({
         open,
-        toggle: () => setOpen((v) => !v),
+        toggle: () => setOpenWithCallback((v) => !v),
         ariaProps: {
           'aria-haspopup': 'menu',
           'aria-expanded': open,
@@ -139,7 +155,7 @@ export function DropdownMenu({
                 data-testid={item.testId}
                 disabled={item.disabled}
                 onClick={() => {
-                  setOpen(false);
+                  setOpenWithCallback(false);
                   item.onSelect();
                 }}
                 className={`flex min-h-[44px] w-full items-center gap-2.5 px-3 py-1.5 text-left text-xs font-medium transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px] ${

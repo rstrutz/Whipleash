@@ -1,12 +1,12 @@
 export const GUIDE_SEEN_STORAGE_KEY = 'whipleash:guideSeen';
 export const HOME_INTRO_DISMISSED_KEY = 'whipleash:homeIntroDismissed';
 
-const STANDALONE_LEGAL_PATHS = new Set(['/privacy', '/terms']);
+const STANDALONE_ZERO_DEXIE_PATHS = new Set(['/privacy', '/terms', '/audio-to-tab']);
 
 export function hasSeenWelcomeGuide(): boolean {
   if (typeof window === 'undefined') return true;
   const normalizedPath = window.location.pathname.replace(/\/+$/, '') || '/';
-  if (STANDALONE_LEGAL_PATHS.has(normalizedPath)) {
+  if (STANDALONE_ZERO_DEXIE_PATHS.has(normalizedPath)) {
     return true;
   }
   try {

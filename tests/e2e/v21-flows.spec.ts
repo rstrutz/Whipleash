@@ -270,6 +270,12 @@ test.describe('Whipleash V2.1.0 Feature Flows', () => {
 
     const undoBtn = page.getByTestId('tuning-reorder-undo-btn');
     await expect(undoBtn).toBeVisible();
+    const offlineToastDismiss = page.locator(
+      '[data-testid="pwa-offline-ready-toast"] button[aria-label="Dismiss offline ready notification"]',
+    );
+    if (await offlineToastDismiss.isVisible()) {
+      await offlineToastDismiss.click();
+    }
     await undoBtn.click();
 
     // 4. Open Plain-Text Setlist Designer -> verify sentence-case headings, balanced 6-pill grid, and wall-clock preview
@@ -326,7 +332,7 @@ test.describe('Whipleash V2.1.0 Feature Flows', () => {
     await expect(page.getByTestId('provider-card-dropbox')).toBeVisible();
     await expect(page.getByTestId('provider-card-google-drive')).toBeVisible();
     await expect(page.getByTestId('settings-inbox-auto-ingest-row')).toBeVisible();
-    await expect(page.getByTestId('settings-legal-footer')).toContainText('Whipleash v2.1.0');
+    await expect(page.getByTestId('settings-legal-footer')).toContainText('Whipleash v2.2.0');
 
     const disclosureBtn = page.getByTestId('self-hosted-storage-toggle');
     await expect(disclosureBtn).toHaveAttribute('aria-expanded', 'false');

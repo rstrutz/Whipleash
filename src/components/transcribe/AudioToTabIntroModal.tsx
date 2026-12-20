@@ -1,0 +1,152 @@
+import { useEffect, useState } from 'react';
+import { formatRoundedDownloadMb } from '../../transcribe/messages';
+import {
+  clearDownloadedModelsCache,
+  getCachedModelsStorageStats,
+} from '../../transcribe/modelCache';
+import { Modal } from '../ui/Modal';
+
+const FEEDBACK_MAILTO_HREF =
+  'mailto:support@whipleash.app?subject=Audio%20to%20Tab%20Feedback';
+
+const INTRO_BULLETS = [
+  {
+    lead: 'Draft starting point:',
+    body: 'Results are not 100% accurate. Use the live preview and Clean Up tools to refine notes by ear.',
+  },
+  {
+    lead: 'Solo or desktop full mix:',
+    body: 'Clean solo guitar or bass recordings work best. On desktop, switch to Full mix to extract guitar, bass, or both together.',
+  },
+  {
+    lead: 'Trim to one section:',
+    body: 'Selecting a single riff or section gives faster, cleaner results.',
+  },
+  {
+    lead: 'Private on your device:',
+    body: 'Your audio stays on your device and is never uploaded. Audio models download once on demand (about 33 to 44 MB on mobile, 63 to 87 MB on desktop solo, or 150 to 450 MB on desktop full mix) and stay cached offline.',
+  },
+] as const;
+
+interface AudioToTabIntroModalProps {
+  open: boolean;
+  onClose: () => void;
+  onClearedModels?: () => void;
+}
+
+/**
+ * First-visit Intro Modal for Audio to Tab (reopenable anytime via ?):
+ * - Uses shared accessible <Modal> (Layer 1 Esc stack, focuses panelRef on mount)
+ * - Exact plain-musician guidance with hairline studio rack rows
+ * - Quiet downloaded-models cache control (only queries Cache Storage when open)
+ */
+export function AudioToTabIntroModal({
+  open,
+  onClose,
+  onClearedModels,
+}: AudioToTabIntroModalProps) {
+  const [cachedBytes, setCachedBytes] = useState(0);
+  const [clearing, setClearing] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void getCachedModelsStorageStats().then((stats) => {
+      if (!cancelled) {
+        setCachedBytes(stats.totalBytes);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const handleClearModels = async () => {
+    if (clearing) return;
+    setClearing(true);
+    try {
+      await clearDownloadedModelsCache();
+      setCachedBytes(0);
+      onClearedModels?.();
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Audio to Tab"
+      description="Turn a guitar or bass recording into a draft tab."
+      size="md"
+      mobileSheet
+      modalId="audio-to-tab-intro"
+      testId="audio-to-tab-intro-modal"
+      footer={
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs leading-relaxed text-ink-secondary">
+            <span>Audio to Tab is still in active development.</span>{' '}
+            <a
+              href={FEEDBACK_MAILTO_HREF}
+              data-testid="audio-to-tab-feedback-link"
+              className="inline-flex min-h-[44px] items-center font-medium text-accent underline decoration-accent-border underline-offset-2 transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-0"
+            >
+              Send feedback
+            </a>
+          </p>
+
+          <button
+            type="button"
+            data-testid="audio-to-tab-intro-got-it"
+            onClick={onClose}
+            className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1 fine-md:min-h-[36px]"
+          >
+            Got it
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-3">
+        <ul
+          data-testid="audio-to-tab-intro-bullets"
+          className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-canvas"
+        >
+          {INTRO_BULLETS.map((item) => (
+            <li key={item.lead} className="px-3.5 py-3 text-xs leading-relaxed text-ink-secondary">
+              <strong className="font-semibold text-ink-primary">{item.lead}</strong>{' '}
+              <span>{item.body}</span>
+            </li>
+          ))}
+        </ul>
+
+        {cachedBytes > 0 && (
+          <>
+            <div className="border-t border-border-subtle" aria-hidden="true" />
+            <div
+              data-testid="audio-to-tab-cached-models-row"
+              className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="text-xs text-ink-secondary tabular-nums">
+                <span className="font-medium text-ink-primary">Downloaded audio models</span>{' '}
+                <span data-testid="audio-to-tab-cached-models-size">
+                  (about {formatRoundedDownloadMb(cachedBytes)} MB)
+                </span>
+              </div>
+
+              <button
+                type="button"
+                data-testid="audio-to-tab-clear-models-btn"
+                disabled={clearing}
+                onClick={() => void handleClearModels()}
+                className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
+              >
+                {clearing ? 'Clearing...' : 'Clear downloaded models'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}

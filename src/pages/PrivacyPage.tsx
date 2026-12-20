@@ -55,6 +55,24 @@ export function PrivacyPage() {
               <code className="text-ink-primary">sessionStorage</code>). Your library never passes
               through any Whipleash-operated server.
             </p>
+            <p data-testid="privacy-audio-to-tab-disclosure">
+              On-device tools like <strong className="font-medium text-ink-primary">Audio to Tab</strong>{' '}
+              download only the model files needed for your chosen mode on demand from{' '}
+              <code className="text-ink-primary">models.whipleash.app</code> (about 33 to 44 MB on
+              mobile for solo recordings, about 63 to 87 MB on desktop for solo recordings, or about
+              150 to 450 MB on desktop when full-mix separation is used depending on your browser
+              hardware and selected instruments). Your audio is processed entirely on your device
+              with zero uploads, downloaded models stay cached offline in{' '}
+              <code className="text-ink-primary">whipleash-transcribe-v2</code>, and you can remove
+              them anytime via the <code className="text-ink-primary">?</code> help dialog&apos;s{' '}
+              <strong className="font-medium text-ink-primary">Clear downloaded models</strong>{' '}
+              control. Certain externally hosted transcription weights (
+              <code className="text-ink-primary">danmor/guitab</code> and{' '}
+              <code className="text-ink-primary">mazun/rekord</code>) are provided for free,
+              non-commercial use under CC BY-NC-SA 4.0; full attributions for all 15 externally
+              hosted runtime assets are listed in{' '}
+              <code className="text-ink-primary">THIRD_PARTY_NOTICES.md</code>.
+            </p>
           </section>
 
           <section className="space-y-2">

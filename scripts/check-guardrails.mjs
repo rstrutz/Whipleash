@@ -5,6 +5,7 @@ import process from 'node:process';
 const ROOT_DIR = process.cwd();
 const SRC_DIR = path.join(ROOT_DIR, 'src');
 const INDEX_HTML = path.join(ROOT_DIR, 'index.html');
+const PUBLIC_HEADERS = path.join(ROOT_DIR, 'public', '_headers');
 const CHANGELOG_MD = path.join(ROOT_DIR, 'CHANGELOG.md');
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs']);
@@ -50,6 +51,19 @@ const G20_V21_PLUMBING_REGEX =
   /\b(?:ID3|oEmbed|bookmarklet|SigV4|CORS|injectManifest|share_target|PROPFIND|Zip64)\b/i;
 const G20_V21_WEBAPI_PLUMBING_REGEX =
   /\b(?:MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker)\b/i;
+const G20_V22_PLUMBING_REGEX =
+  /\b(?:ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer|COOP|COEP|A440|Guitab|Okarina|Harmonica|SCNet|HTDemucs|Demucs|BS-RoFormer|RoFormer|MuScriptor|unblend|STFT|iSTFT|Cloudflare R2)\b/i;
+const G20_TRANSCRIBE_UI_CENTS_REGEX = /\bcents\b/i;
+const G20_R2_BYOC_ALLOWLIST = new Set([
+  'src/components/sync/SelfHostedStoragePanel.tsx',
+]);
+const ALLOWED_COOP_HEADER_PATHS = new Set(['/audio-to-tab', '/audio-to-tab/']);
+const ALLOWED_COEP_HEADER_PATHS = new Set([
+  '/audio-to-tab',
+  '/audio-to-tab/',
+  '/transcribe-models/*',
+  '/alphatab/alphaTab.worker.mjs',
+]);
 const G20_JARGON_ALLOWLIST = new Set([
   'src/pages/PrivacyPage.tsx',
   'src/pages/TermsPage.tsx',
@@ -217,6 +231,51 @@ function main() {
     });
   }
 
+  // 1a. Check public/_headers strict per-route COOP/COEP scoping (/audio-to-tab ONLY)
+  if (fs.existsSync(PUBLIC_HEADERS)) {
+    const rawHeaders = fs.readFileSync(PUBLIC_HEADERS, 'utf8');
+    const lines = rawHeaders.split(/\r?\n/);
+    let currentPath = null;
+    let audioToTabHasCoop = false;
+    let audioToTabHasCoep = false;
+
+    lines.forEach((rawLine, idx) => {
+      const lineNo = idx + 1;
+      const trimmed = rawLine.trim();
+      if (!trimmed || trimmed.startsWith('#')) return;
+      if (!/^\s/.test(rawLine)) {
+        currentPath = trimmed;
+        return;
+      }
+      if (!currentPath) return;
+
+      if (/^Cross-Origin-Opener-Policy\s*:\s*same-origin$/i.test(trimmed)) {
+        if (currentPath === '/audio-to-tab') audioToTabHasCoop = true;
+        if (!ALLOWED_COOP_HEADER_PATHS.has(currentPath)) {
+          violations.push(
+            `public/_headers:${lineNo}: COOP: same-origin is strictly forbidden on "${currentPath}" (allowed only on /audio-to-tab).`,
+          );
+        }
+      }
+      if (/^Cross-Origin-Embedder-Policy\s*:/i.test(trimmed)) {
+        if (currentPath === '/audio-to-tab' && /require-corp/i.test(trimmed)) {
+          audioToTabHasCoep = true;
+        }
+        if (!ALLOWED_COEP_HEADER_PATHS.has(currentPath)) {
+          violations.push(
+            `public/_headers:${lineNo}: COEP header is strictly forbidden on "${currentPath}" (breaks YouTube embeds and core routes).`,
+          );
+        }
+      }
+    });
+
+    if (!audioToTabHasCoop || !audioToTabHasCoep) {
+      violations.push(
+        'public/_headers: /audio-to-tab must define both Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp.',
+      );
+    }
+  }
+
   // 1b. Check CHANGELOG.md release sections (rendered inside HomePage Update Log) for G20/G21
   if (fs.existsSync(CHANGELOG_MD)) {
     const changelog = fs.readFileSync(CHANGELOG_MD, 'utf8');
@@ -251,6 +310,12 @@ function main() {
       if (clCs) {
         violations.push(
           `CHANGELOG.md:${lineNo}: [G20] Internal acronym "${clCs[0]}" is forbidden in musician-facing release notes.`,
+        );
+      }
+      const g20V22 = line.match(G20_V22_PLUMBING_REGEX);
+      if (g20V22) {
+        violations.push(
+          `CHANGELOG.md:${lineNo}: [G20] V2.2 transcription plumbing term "${g20V22[0]}" is forbidden in musician-facing release notes.`,
         );
       }
       const g21 = line.match(G21_COPY_SLOP_REGEX);
@@ -391,6 +456,26 @@ function main() {
             violations.push(
               `${relPath}:${lineNo}: [G20] V2.1 browser API term "${g20WebApiMatch[0]}" is forbidden in user-visible UI copy.`,
             );
+          }
+          const g20V22Match = visibleLine.match(G20_V22_PLUMBING_REGEX);
+          if (
+            g20V22Match &&
+            !(G20_R2_BYOC_ALLOWLIST.has(relPath) && /^Cloudflare R2$/i.test(g20V22Match[0]))
+          ) {
+            violations.push(
+              `${relPath}:${lineNo}: [G20] V2.2 transcription plumbing term "${g20V22Match[0]}" is forbidden in user-visible UI copy.`,
+            );
+          }
+          if (
+            relPath === 'src/pages/AudioToTabPage.tsx' ||
+            relPath.startsWith('src/components/transcribe/')
+          ) {
+            const centsMatch = visibleLine.match(G20_TRANSCRIBE_UI_CENTS_REGEX);
+            if (centsMatch) {
+              violations.push(
+                `${relPath}:${lineNo}: [G20] Transcription UI copy must avoid internal pitch jargon "${centsMatch[0]}".`,
+              );
+            }
           }
           const g20AcronymMatch = visibleLine.match(G20_JARGON_ACRONYM_REGEX);
           if (

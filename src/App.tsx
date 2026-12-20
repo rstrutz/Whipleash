@@ -46,6 +46,7 @@ const ClipPage = lazy(() => import('./pages/ClipPage'));
 const ShareTargetPage = lazy(() => import('./pages/ShareTargetPage'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 const TermsPage = lazy(() => import('./pages/TermsPage'));
+const AudioToTabPage = lazy(() => import('./pages/AudioToTabPage'));
 
 function PageFallback() {
   return (
@@ -494,7 +495,15 @@ export function App() {
         <ErrorBoundary variant="app">
           <BrowserRouter>
             <Routes>
-              {/* Standalone Zero-Dexie Legal Routes — render above/outside the DB boot gate */}
+              {/* Standalone Zero-Dexie Routes — render above/outside the DB boot gate */}
+              <Route
+                path="/audio-to-tab"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <AudioToTabPage />
+                  </Suspense>
+                }
+              />
               <Route
                 path="/privacy"
                 element={

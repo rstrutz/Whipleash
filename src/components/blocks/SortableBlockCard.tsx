@@ -9,6 +9,7 @@ import {
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
+  AudioWaveform,
   ChevronDown,
   ChevronRight,
   GripVertical,
@@ -49,6 +50,11 @@ interface SortableBlockCardProps {
   onFocusPoppedOut: (blockId: string) => void;
   onDockBlock: (blockId: string) => void;
   onInteract: (blockId: string) => void;
+  getAudioDraftTabState?: (blockId: string) => {
+    disabled: boolean;
+    disabledHint?: string;
+    onSelect: () => void;
+  };
   renderBody: (headerSlotEl: HTMLElement | null, customHeightActive: boolean) => ReactNode;
 }
 
@@ -71,6 +77,7 @@ export function SortableBlockCard({
   onFocusPoppedOut,
   onDockBlock,
   onInteract,
+  getAudioDraftTabState,
   renderBody,
 }: SortableBlockCardProps) {
   const {
@@ -89,6 +96,11 @@ export function SortableBlockCard({
   const [titleDraft, setTitleDraft] = useState(block.title);
   const [headerSlotEl, setHeaderSlotEl] = useState<HTMLDivElement | null>(null);
   const [resizingHeight, setResizingHeight] = useState(false);
+  const [audioDraftAction, setAudioDraftAction] = useState<{
+    disabled: boolean;
+    disabledHint?: string;
+    onSelect: () => void;
+  } | null>(null);
   const titleDirtyRef = useRef(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const resizeDragRef = useRef<{
@@ -207,8 +219,21 @@ export function SortableBlockCard({
     }
   };
 
+  const isAudioCard = !isUnknown && block.type === 'audio' && Boolean(getAudioDraftTabState);
   const showResetHeightItem = isDesktop && !isPoppedOut && resizable && customHeight !== undefined;
   const cardMoreItems: DropdownMenuItem[] = [];
+  if (isAudioCard) {
+    const resolvedAction = audioDraftAction ?? getAudioDraftTabState!(block.id);
+    cardMoreItems.push({
+      id: 'draft-tab-from-audio',
+      label: 'Draft tab from audio',
+      description: resolvedAction.disabled ? resolvedAction.disabledHint : undefined,
+      icon: <AudioWaveform className="h-3.5 w-3.5 text-ink-secondary" />,
+      disabled: resolvedAction.disabled,
+      onSelect: resolvedAction.onSelect,
+      testId: `block-draft-tab-${block.id}`,
+    });
+  }
   if (showResetHeightItem) {
     cardMoreItems.push({
       id: 'reset-height',
@@ -223,7 +248,7 @@ export function SortableBlockCard({
     label: 'Delete element',
     icon: <Trash2 className="h-3.5 w-3.5" />,
     danger: true,
-    separatorBefore: showResetHeightItem,
+    separatorBefore: isAudioCard || showResetHeightItem,
     onSelect: () => onDelete(block.id),
     testId: `block-delete-btn-${block.id}`,
   });
@@ -355,9 +380,14 @@ export function SortableBlockCard({
             <DropdownMenu
               align="right"
               menuLabel={`Actions for ${block.title || defaultLabel}`}
-              menuWidthClass="w-44"
+              menuWidthClass={isAudioCard ? 'w-52' : 'w-44'}
               menuTestId={`block-more-menu-${block.id}`}
               items={cardMoreItems}
+              onOpenChange={(isOpen) => {
+                if (isOpen && isAudioCard && getAudioDraftTabState) {
+                  setAudioDraftAction(getAudioDraftTabState(block.id));
+                }
+              }}
               trigger={({ toggle, ariaProps }) => (
                 <button
                   type="button"

@@ -4,6 +4,15 @@ All notable changes to Whipleash are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-19
+
+### Added
+- **Audio to Tab (`whipleash.app/audio-to-tab`):** Turn solo guitar or bass recordings into editable draft tabs directly on your device with zero uploads, or switch to **Full mix** on desktop to extract **Guitar**, **Bass**, or **both in one pass** and compare each **Isolated stem** against the **Original mix** by ear. Works standalone, from the **Tools** menu, or from any song's Audio element menu.
+- **Instrument, Tone & Visual/Numeric Trimmer:** Pick 6-string guitar (**Clean / Acoustic** or **Distorted**) or 4-string bass for solo tracks, or toggle **Guitar** and **Bass** together in desktop **Full mix**. Frame any riff on the waveform or with Start and End time fields, mark edges while listening with **Set start** and **Set end**, or try the built-in sample riff.
+- **Live Tab Preview, Multi-Track Switcher & Fingerstyle Engraving:** Preview engraved tablature, Tab + Staff, or plain Text Tab with audio-matched hand positions, automatic chord symbols (**Show chords**), two-voice fingerstyle engraving (**Split bass voice**), detected guitar bends and slides, cleaner legato drafts (with optional **Let notes ring**), and instant adjustments for tuning, capo, hand position, note sensitivity, timing grid, tempo, meter, and bar-1 alignment. When both Guitar and Bass are extracted, switch between **Guitar (6)** and **Bass (4)** right from the Preview header with independent controls, isolated audio, and cleanup edits for each track, and check drafts by ear with **Tab**, **Original**, or **Both** playback at `0.5x`, `0.75x`, or `1x`.
+- **Focused Note Cleanup:** Fix stray notes and timing inside a dedicated Clean Up sheet with four focused tools (Delete, Move String, Shift Pitch, and per-bar Beat/Length/Grid edits) plus Undo, Redo, and Reset bar.
+- **Separated Per-Track Export, Songbook Save & Offline Model Storage:** Download `.gp` or `.txt` (with clear `-guitar` and `-bass` filenames on multi-track drafts), copy plain-text tab, or choose which tracks and formats (**Interactive tab (.gp)** and **Editable text tab**) to save as separate Guitar and Bass elements in a new or existing Whipleash song. Downloaded audio models stay cached offline after first use and can be cleared anytime from the `?` help dialog (**Clear downloaded models**).
+
 ## [2.1.0] - 2026-12-13
 
 ### Added

@@ -8,13 +8,19 @@ import {
 describe('changelogParser (zero-dependency CHANGELOG.md parser)', () => {
   it('parses the real repository CHANGELOG.md accurately', () => {
     const releases = getAppChangelogReleases();
-    expect(releases.length).toBeGreaterThanOrEqual(4);
+    expect(releases.length).toBeGreaterThanOrEqual(5);
 
     const latest = releases[0];
-    expect(latest.version).toBe('2.1.0');
-    expect(latest.date).toBe('2026-12-13');
-    expect(latest.bullets.length).toBeGreaterThanOrEqual(6);
-    expect(latest.bullets[0]).toContain('Library Cover Grid');
+    expect(latest.version).toBe('2.2.0');
+    expect(latest.date).toBe('2026-12-19');
+    expect(latest.bullets.length).toBeGreaterThanOrEqual(5);
+    expect(latest.bullets[0]).toContain('Audio to Tab');
+
+    const v210 = releases.find((r) => r.version === '2.1.0');
+    expect(v210).toBeDefined();
+    expect(v210?.date).toBe('2026-12-13');
+    expect(v210?.bullets.length).toBeGreaterThanOrEqual(6);
+    expect(v210?.bullets[0]).toContain('Library Cover Grid');
 
     const v202 = releases.find((r) => r.version === '2.0.2');
     expect(v202).toBeDefined();
@@ -68,6 +74,7 @@ describe('changelogParser (zero-dependency CHANGELOG.md parser)', () => {
       /studio-grade|distraction-free|seamless|effortless|out of the box/i,
       /\bwhiplash\b/i,
       /\b(?:ID3|oEmbed|bookmarklet|SigV4|CORS|MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker|injectManifest|share_target|PROPFIND|Zip64)\b/i,
+      /\b(?:ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer|COOP|COEP|A440|Guitab|Okarina|Harmonica|SCNet|HTDemucs|Demucs|BS-RoFormer|RoFormer|MuScriptor|unblend|STFT|Cloudflare R2)\b/i,
       /—/,
     ]) {
       expect(allVisibleText).not.toMatch(banned);

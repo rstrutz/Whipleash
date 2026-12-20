@@ -1,0 +1,1302 @@
+import {
+  ORT_WASM_GLUE_URL,
+  ORT_WASM_MJS_URL,
+  ORT_WEBGPU_GLUE_URL,
+  ORT_WEBGPU_MJS_URL,
+  loadCachedTranscribeBinary,
+  loadCachedTranscribeJson,
+  loadOrFetchVerifiedTranscribeAsset,
+  resolveRemoteAssetUrl,
+  resolveTranscriptionRoute,
+  type InferenceBackendTier,
+  type ModelAssetId,
+  type ModelSizeTier,
+  type StemModelAssetId,
+  type TranscribeModelManifest,
+  type TranscriptionRoute,
+} from '../modelCache';
+import {
+  clampTuningOffsetCents,
+  getPitchCalibrationRate,
+  resamplePcmForPitchCalibration,
+  scaleNoteTimestampsByRate,
+} from '../tuningCalibration';
+import type { TranscribeInstrument } from '../tunings';
+import { detectGuitarArticulations } from './articulationDetector';
+import {
+  runFullMixTwoStagePipeline,
+  runSafeChordDetection,
+} from './fullMixPipeline';
+import {
+  Htdemucs6sSeparator,
+  WebGpuSeparatorFailedError,
+  createStemSeparator,
+  type GpuDeviceLike,
+  type StemTargetName,
+} from './stemSeparator';
+import {
+  BEAT_THIS_CHUNK_FRAMES,
+  BEAT_THIS_FPS,
+  BEAT_THIS_N_MELS,
+  BEAT_THIS_SAMPLE_RATE,
+  decodeBeatThisLogits,
+  padPcmForLogMelOnnx,
+  runBeatThisChunkedLogits,
+} from './dsp';
+import {
+  GUITAB_E24_ONSET_THRESHOLD,
+  GUITAB_E25_ONSET_THRESHOLD,
+  GUITAB_N_BINS,
+  GUITAB_WINDOW_FRAMES,
+  computeGuitabCqt,
+  decodeGuitabPosteriors,
+  predictGuitabWindows,
+  suggestChordsFromNotes,
+  type GuitabDspConstants,
+} from './guitabDsp';
+import {
+  DEFAULT_OKARINA_THRESHOLDS,
+  OKARINA_CHUNK,
+  OKARINA_HOP,
+  OKARINA_N_BINS,
+  OKARINA_SOLO_BASS_TH_SUS,
+  OKARINA_WINDOW_SAMPLES,
+  OkarinaStreamingDecoder,
+  convertOkarinaNotesToCandidates,
+  fillOkarinaAudioWindow,
+  fuseSoloBassHeadCandidates,
+  maskOkarinaCqtOutOfRange,
+  normalizeOkarinaPcm16k,
+  planOkarinaWindows,
+  resample22050To16000,
+  sliceOkarinaPartFrames,
+  type DecodedOkarinaFrameNote,
+  type OkarinaTargetPart,
+} from './okarinaDsp';
+import {
+  resolveWorkerWasmThreadCount,
+  type RawChordSpan,
+  type RawNoteCandidate,
+  type RawTrackTranscription,
+  type RawTranscriptionResult,
+} from './types';
+
+interface OrtTensorLike {
+  data: Float32Array;
+  dims: readonly number[];
+  getData?: () => Promise<Float32Array>;
+  dispose?: () => void;
+}
+
+interface OrtSessionLike {
+  inputNames: readonly string[];
+  outputNames: readonly string[];
+  run(feeds: Record<string, OrtTensorLike>): Promise<Record<string, OrtTensorLike>>;
+  release(): Promise<void>;
+}
+
+interface OrtModuleLike {
+  env: {
+    wasm: {
+      numThreads?: number;
+      proxy?: boolean;
+      simd?: boolean;
+      wasmPaths?: string | Record<string, string>;
+      wasmBinary?: ArrayBuffer;
+    };
+    webgpu?: {
+      device?: Promise<GpuDeviceLike | null | undefined> | GpuDeviceLike | null;
+    };
+    logLevel?: string;
+  };
+  Tensor: new (type: string, data: Float32Array, dims: number[]) => OrtTensorLike;
+  InferenceSession: {
+    create(
+      buffer: Uint8Array | ArrayBuffer,
+      options?: { executionProviders?: string[]; graphOptimizationLevel?: string },
+    ): Promise<OrtSessionLike>;
+  };
+}
+
+export type WorkerRequestMessage =
+  | {
+      type: 'init';
+      runId: number;
+      backendTier: InferenceBackendTier;
+      totalSamples: number;
+      durationSec: number;
+      tuningOffsetCents?: number;
+      route: TranscriptionRoute;
+      modelsBaseUrl: string;
+      manifest: TranscribeModelManifest;
+      hasStereoInput?: boolean;
+    }
+  | {
+      type: 'pcm-chunk';
+      runId: number;
+      chunkIndex: number;
+      samples: Float32Array;
+      isFinal: boolean;
+    }
+  | {
+      type: 'stereo-chunk';
+      runId: number;
+      chunkIndex: number;
+      left: Float32Array;
+      right: Float32Array;
+      isFinal: boolean;
+    };
+
+export type WorkerResponseMessage =
+  | {
+      type: 'ready';
+      runId: number;
+      backendUsed: InferenceBackendTier;
+      crossOriginIsolated?: boolean;
+    }
+  | { type: 'chunk-ack'; runId: number; chunkIndex: number }
+  | {
+      type: 'progress';
+      runId: number;
+      percent: number;
+      phase?: 'separating' | 'transcribing';
+    }
+  | {
+      type: 'result';
+      runId: number;
+      result: RawTranscriptionResult;
+      isolatedStemWav?: ArrayBuffer;
+      isolatedStemWavBuffers?: Partial<Record<StemTargetName, ArrayBuffer>>;
+    }
+  | { type: 'error'; runId: number; message: string };
+
+interface TranscribeWorkerScope {
+  readonly location: { readonly origin: string };
+  readonly crossOriginIsolated?: boolean;
+  onmessage: ((event: MessageEvent<WorkerRequestMessage>) => void) | null;
+  postMessage(message: WorkerResponseMessage, transfer?: Transferable[]): void;
+}
+
+const ctx: TranscribeWorkerScope = self as unknown as TranscribeWorkerScope;
+
+// Cached runtime & reusable sessions across runs in the same worker
+let cachedOrt: OrtModuleLike | null = null;
+let cachedOrtTier: InferenceBackendTier | null = null;
+let cachedGuitabDsp: GuitabDspConstants | null = null;
+let logMelSession: OrtSessionLike | null = null;
+let beatSession: OrtSessionLike | null = null;
+let beatSessionModelId: ModelAssetId | null = null;
+let chordSession: OrtSessionLike | null = null;
+
+// Single active note-model family in RAM at once (evicts previous when switching Guitab <-> Okarina)
+let noteSessionKey: string | null = null;
+let noteSession: OrtSessionLike | null = null;
+let noteSessionBytes: ArrayBuffer | null = null;
+let noteSessionProvider: InferenceBackendTier = 'wasm';
+let cqt156Session: OrtSessionLike | null = null;
+let cqt156Bytes: ArrayBuffer | null = null;
+let cqt156Provider: InferenceBackendTier = 'wasm';
+
+// Per-run state
+let activeRunId = -1;
+let activeStartedAt = 0;
+let activeTotalSamples = 0;
+let activeDurationSec = 0;
+let activeRequestedTier: InferenceBackendTier = 'wasm';
+let activeBackendUsed: InferenceBackendTier = 'wasm';
+let activeTuningOffsetCents = 0;
+let activeRoute: TranscriptionRoute | null = null;
+let activeManifest: TranscribeModelManifest | null = null;
+let activeModelsBaseUrl = '';
+let pcmChunks: Float32Array[] = [];
+let pcmTotalReceived = 0;
+let stereoLeftChunks: Float32Array[] = [];
+let stereoRightChunks: Float32Array[] = [];
+let stereoTotalReceived = 0;
+
+function resetRunBuffers(): void {
+  pcmChunks = [];
+  pcmTotalReceived = 0;
+  stereoLeftChunks = [];
+  stereoRightChunks = [];
+  stereoTotalReceived = 0;
+}
+
+function toAbsoluteLocalUrl(localPath: string): string {
+  return new URL(localPath, ctx.location.origin).href;
+}
+
+function postProgress(percent: number, phase: 'separating' | 'transcribing' = 'transcribing'): void {
+  ctx.postMessage({
+    type: 'progress',
+    runId: activeRunId,
+    phase,
+    percent: Math.max(0, Math.min(100, Math.round(percent))),
+  } satisfies WorkerResponseMessage);
+}
+
+async function readTensorFloat32(tensor: OrtTensorLike): Promise<Float32Array> {
+  if (typeof tensor.getData === 'function') {
+    const data = await tensor.getData();
+    return data instanceof Float32Array ? data : new Float32Array(data);
+  }
+  return tensor.data;
+}
+
+async function loadOrtModule(
+  tier: InferenceBackendTier,
+  modelTier: ModelSizeTier,
+  manifest: TranscribeModelManifest,
+  baseUrl: string,
+): Promise<OrtModuleLike> {
+  if (cachedOrt && cachedOrtTier === tier) {
+    return cachedOrt;
+  }
+
+  const mjsUrl = toAbsoluteLocalUrl(tier === 'webgpu' ? ORT_WEBGPU_MJS_URL : ORT_WASM_MJS_URL);
+  const glueUrl = toAbsoluteLocalUrl(tier === 'webgpu' ? ORT_WEBGPU_GLUE_URL : ORT_WASM_GLUE_URL);
+  const wasmAssetId: ModelAssetId = tier === 'webgpu' ? 'ort_webgpu_bin' : 'ort_wasm_bin';
+  const wasmRemoteUrl = resolveRemoteAssetUrl(manifest, wasmAssetId, baseUrl);
+
+  const ortMod = (await import(/* @vite-ignore */ mjsUrl)) as OrtModuleLike;
+  const wasmBinary = await loadCachedTranscribeBinary(wasmRemoteUrl);
+
+  ortMod.env.wasm.numThreads = resolveWorkerWasmThreadCount({
+    crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
+    hasSharedArrayBuffer: typeof SharedArrayBuffer !== 'undefined',
+    maxThreads: modelTier === 'mobile' ? 2 : 8,
+  });
+  ortMod.env.wasm.proxy = false;
+  ortMod.env.wasm.simd = true;
+  ortMod.env.wasm.wasmBinary = wasmBinary;
+  ortMod.env.wasm.wasmPaths = {
+    mjs: glueUrl,
+  };
+  ortMod.env.logLevel = 'error';
+
+  cachedOrt = ortMod;
+  cachedOrtTier = tier;
+  return ortMod;
+}
+
+async function createSessionWithFallback(
+  ort: OrtModuleLike,
+  modelBytes: ArrayBuffer,
+  preferredTier: InferenceBackendTier,
+): Promise<{ session: OrtSessionLike; provider: InferenceBackendTier }> {
+  if (preferredTier === 'webgpu') {
+    try {
+      const session = await ort.InferenceSession.create(new Uint8Array(modelBytes), {
+        executionProviders: ['webgpu'],
+        graphOptimizationLevel: 'all',
+      });
+      return { session, provider: 'webgpu' };
+    } catch {
+      // Silent automatic fallback to WASM SIMD
+    }
+  }
+
+  const session = await ort.InferenceSession.create(new Uint8Array(modelBytes), {
+    executionProviders: ['wasm'],
+    graphOptimizationLevel: 'all',
+  });
+  return { session, provider: 'wasm' };
+}
+
+async function releaseNoteSessions(): Promise<void> {
+  if (noteSession) {
+    try {
+      await noteSession.release();
+    } catch {
+      // Ignore release errors
+    }
+    noteSession = null;
+  }
+  noteSessionBytes = null;
+  if (cqt156Session) {
+    try {
+      await cqt156Session.release();
+    } catch {
+      // Ignore release errors
+    }
+    cqt156Session = null;
+  }
+  cqt156Bytes = null;
+  noteSessionKey = null;
+}
+
+/**
+ * Releases every cached note/beat/chord ORT session before running heavy stem separation
+ * so peak WASM heap and GPU VRAM stay strictly bounded across sequential stages.
+ */
+async function releaseAllTranscriptionSessions(): Promise<void> {
+  await releaseNoteSessions();
+  if (logMelSession) {
+    try {
+      await logMelSession.release();
+    } catch {
+      // Ignore
+    }
+    logMelSession = null;
+  }
+  if (beatSession) {
+    try {
+      await beatSession.release();
+    } catch {
+      // Ignore
+    }
+    beatSession = null;
+    beatSessionModelId = null;
+  }
+  if (chordSession) {
+    try {
+      await chordSession.release();
+    } catch {
+      // Ignore
+    }
+    chordSession = null;
+  }
+}
+
+async function ensureSessionsReady(
+  requestedTier: InferenceBackendTier,
+  route: TranscriptionRoute,
+  manifest: TranscribeModelManifest,
+  baseUrl: string,
+): Promise<InferenceBackendTier> {
+  let ort: OrtModuleLike;
+  let effectiveTier: InferenceBackendTier = requestedTier;
+
+  try {
+    ort = await loadOrtModule(requestedTier, route.modelTier, manifest, baseUrl);
+  } catch {
+    if (requestedTier === 'webgpu') {
+      effectiveTier = 'wasm';
+      ort = await loadOrtModule('wasm', route.modelTier, manifest, baseUrl);
+    } else {
+      throw new Error('Failed to initialize transcription runtime');
+    }
+  }
+
+  // 1. Guitab DSP & Chordonomicon bigram constants (tiny ~73 KB JSON)
+  if (!cachedGuitabDsp) {
+    const dspUrl = resolveRemoteAssetUrl(manifest, 'guitab_dsp', baseUrl);
+    cachedGuitabDsp = await loadCachedTranscribeJson<GuitabDspConstants>(dspUrl);
+  }
+
+  // 2. Primary note model session(s): keep strictly one model family in RAM.
+  //    Route Okarina (`okarina_l`/`okarina_m` + `cqt156`) to multi-threaded WASM SIMD
+  //    to avoid WebGPU CPU-partition overhead on its 3 LSTM layers.
+  const desiredKey = `${route.noteEngine}:${route.noteModelId}`;
+  if (noteSessionKey !== desiredKey || !noteSession) {
+    await releaseNoteSessions();
+    const noteUrl = resolveRemoteAssetUrl(manifest, route.noteModelId, baseUrl);
+    noteSessionBytes = await loadCachedTranscribeBinary(noteUrl);
+    const notePreferredTier: InferenceBackendTier =
+      route.noteEngine === 'okarina' ? 'wasm' : effectiveTier;
+    const created = await createSessionWithFallback(ort, noteSessionBytes, notePreferredTier);
+    noteSession = created.session;
+    noteSessionProvider = created.provider;
+
+    if (route.noteEngine === 'okarina') {
+      const cqtUrl = resolveRemoteAssetUrl(manifest, 'cqt156', baseUrl);
+      cqt156Bytes = await loadCachedTranscribeBinary(cqtUrl);
+      const cqtCreated = await createSessionWithFallback(ort, cqt156Bytes, 'wasm');
+      cqt156Session = cqtCreated.session;
+      cqt156Provider = cqtCreated.provider;
+    }
+
+    noteSessionKey = desiredKey;
+  }
+
+  // 3. Beat This! logmel + beat tracker (WASM SIMD for exact float parity & zero INT8 GPU quirks)
+  if (!logMelSession) {
+    const logMelUrl = resolveRemoteAssetUrl(manifest, 'logmel', baseUrl);
+    const bytes = await loadCachedTranscribeBinary(logMelUrl);
+    const created = await createSessionWithFallback(ort, bytes, 'wasm');
+    logMelSession = created.session;
+  }
+
+  if (!beatSession || beatSessionModelId !== route.beatModelId) {
+    if (beatSession) {
+      try {
+        await beatSession.release();
+      } catch {
+        // Ignore
+      }
+      beatSession = null;
+    }
+    const beatUrl = resolveRemoteAssetUrl(manifest, route.beatModelId, baseUrl);
+    const bytes = await loadCachedTranscribeBinary(beatUrl);
+    const created = await createSessionWithFallback(ort, bytes, 'wasm');
+    beatSession = created.session;
+    beatSessionModelId = route.beatModelId;
+  }
+
+  // 4. Chord model (0.53 MB, WASM SIMD for exact Python/browser parity)
+  if (!chordSession) {
+    const chordUrl = resolveRemoteAssetUrl(manifest, 'chord_model', baseUrl);
+    const bytes = await loadCachedTranscribeBinary(chordUrl);
+    const created = await createSessionWithFallback(ort, bytes, 'wasm');
+    chordSession = created.session;
+  }
+
+  return noteSessionProvider;
+}
+
+function concatPcmChunks(): Float32Array {
+  const out = new Float32Array(pcmTotalReceived);
+  let offset = 0;
+  for (const chunk of pcmChunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
+function concatStereoChunks(): { left: Float32Array; right: Float32Array } {
+  const left = new Float32Array(stereoTotalReceived);
+  const right = new Float32Array(stereoTotalReceived);
+  let offset = 0;
+  for (let i = 0; i < stereoLeftChunks.length; i += 1) {
+    const lc = stereoLeftChunks[i];
+    const rc = stereoRightChunks[i];
+    left.set(lc, offset);
+    right.set(rc, offset);
+    offset += lc.length;
+  }
+  return { left, right };
+}
+
+async function runNoteSessionWithFallback(
+  feeds: Record<string, OrtTensorLike>,
+  fallbackFactory: () => Record<string, OrtTensorLike>,
+): Promise<Record<string, OrtTensorLike>> {
+  if (!cachedOrt || !noteSession) {
+    throw new Error('Note transcription session not initialized');
+  }
+
+  try {
+    return await noteSession.run(feeds);
+  } catch (err) {
+    if (noteSessionProvider === 'webgpu' && noteSessionBytes) {
+      try {
+        await noteSession.release();
+      } catch {
+        // Ignore
+      }
+      const fb = await createSessionWithFallback(cachedOrt, noteSessionBytes, 'wasm');
+      noteSession = fb.session;
+      noteSessionProvider = 'wasm';
+      activeBackendUsed = 'wasm';
+      const retryFeeds = fallbackFactory();
+      try {
+        return await noteSession.run(retryFeeds);
+      } finally {
+        for (const t of Object.values(retryFeeds)) t.dispose?.();
+      }
+    }
+    throw err;
+  }
+}
+
+async function runGuitabTranscription(
+  calibratedPcm22050: Float32Array,
+  calibratedDurationSec: number,
+  route: TranscriptionRoute,
+  progressRange: readonly [number, number] = [5, 72],
+): Promise<RawNoteCandidate[]> {
+  if (!cachedOrt || !noteSession || !cachedGuitabDsp) {
+    throw new Error('Guitab session or DSP constants not initialized');
+  }
+
+  const [pStart, pEnd] = progressRange;
+  const pSpan = Math.max(1, pEnd - pStart);
+  const cqtEnd = pStart + pSpan * 0.2;
+
+  // First 20% of range: Browser CQT spectrogram (exact librosa parity)
+  const cqt = computeGuitabCqt(calibratedPcm22050, cachedGuitabDsp, (frac) => {
+    postProgress(pStart + frac * (cqtEnd - pStart));
+  });
+  if (cqt.frames <= 0) return [];
+
+  const inputName = noteSession.inputNames[0] ?? 'x';
+  // Remaining 80% of range: Overlapping 432-frame windows (strict batch_size = 1)
+  const probs = await predictGuitabWindows(
+    cqt.data,
+    cqt.frames,
+    GUITAB_N_BINS,
+    async (windowFlat) => {
+      const makeFeeds = () => ({
+        [inputName]: new cachedOrt!.Tensor('float32', windowFlat, [
+          1,
+          GUITAB_WINDOW_FRAMES,
+          GUITAB_N_BINS,
+        ]),
+      });
+      const feeds = makeFeeds();
+      let outputs: Record<string, OrtTensorLike>;
+      try {
+        outputs = await runNoteSessionWithFallback(feeds, makeFeeds);
+      } finally {
+        for (const t of Object.values(feeds)) t.dispose?.();
+      }
+      try {
+        const tabTensor = outputs.tab ?? outputs[noteSession!.outputNames[0]];
+        const onsetTensor = outputs.onset ?? outputs[noteSession!.outputNames[1]];
+        const tabData = (await readTensorFloat32(tabTensor)).slice();
+        const onsetData = (await readTensorFloat32(onsetTensor)).slice();
+        return { tab: tabData, onset: onsetData };
+      } finally {
+        for (const t of Object.values(outputs)) t.dispose?.();
+      }
+    },
+    (frac) => {
+      postProgress(cqtEnd + frac * (pEnd - cqtEnd));
+    },
+  );
+
+  const calibratedOnset =
+    route.noteModelId === 'guitab_e24' ? GUITAB_E24_ONSET_THRESHOLD : GUITAB_E25_ONSET_THRESHOLD;
+
+  return decodeGuitabPosteriors(probs, {
+    calibratedOnsetThreshold: calibratedOnset,
+    maxDurationSec: calibratedDurationSec,
+    minConfidence: 0.15,
+  });
+}
+
+async function runOkarinaTranscription(
+  calibratedPcm22050: Float32Array,
+  calibratedDurationSec: number,
+  route: TranscriptionRoute,
+  manifest: TranscribeModelManifest,
+  progressRange: readonly [number, number] = [7, 72],
+): Promise<RawNoteCandidate[]> {
+  if (!cachedOrt || !noteSession || !cqt156Session) {
+    throw new Error('Okarina sessions not initialized');
+  }
+
+  const [pStart, pEnd] = progressRange;
+  const pSpan = Math.max(1, pEnd - pStart);
+  const winStart = pStart + pSpan * 0.05;
+
+  postProgress(pStart);
+  const rawPcm16k = resample22050To16000(calibratedPcm22050);
+  if (rawPcm16k.length === 0) return [];
+  // Normalize RMS (~0.21, peak <= 0.95) before cqt156.onnx because okarina applies log10(cqt_mag + 1)
+  const pcm16k = normalizeOkarinaPcm16k(rawPcm16k);
+
+  const totalFrames = Math.ceil(pcm16k.length / OKARINA_HOP);
+  const plans = planOkarinaWindows(totalFrames);
+  if (plans.length === 0) return [];
+
+  const targetPart: OkarinaTargetPart = route.okarinaPart ?? 'other';
+  const modelKey = route.noteModelId === 'okarina_m' ? 'okarina_m' : 'okarina_l';
+  const isSoloBassFusion = route.recordingMode === 'solo' && route.instrument === 'bass-4';
+
+  const metaThresholds = manifest.okarinaThresholds?.[modelKey]?.off?.[targetPart];
+  const [calibratedThOn, rawCalibratedThSus] =
+    metaThresholds && metaThresholds.length === 2
+      ? metaThresholds
+      : DEFAULT_OKARINA_THRESHOLDS[targetPart];
+  // Relax solo bass sustain threshold so short plucked bass notes never drop out
+  const calibratedThSus = isSoloBassFusion
+    ? Math.min(rawCalibratedThSus, OKARINA_SOLO_BASS_TH_SUS)
+    : rawCalibratedThSus;
+
+  // Permissive onset floor for Stage 3 sensitivity slider while preserving calibrated sustain hysteresis
+  const decodeOnsetFloor = Math.max(0.05, calibratedThOn * 0.45);
+  const decoder = new OkarinaStreamingDecoder(decodeOnsetFloor, calibratedThSus);
+  const decodedFrameNotes: DecodedOkarinaFrameNote[] = [];
+
+  // Solo Bass fuses `bass` + `other` heads over the exact same forward pass so bright/pick/upper-neck
+  // bass never returns 0 notes. Full-mix Bass remains strictly on the `bass` head.
+  const otherMetaThresholds = manifest.okarinaThresholds?.[modelKey]?.off?.other;
+  const [otherThOn, otherThSus] =
+    otherMetaThresholds && otherMetaThresholds.length === 2
+      ? otherMetaThresholds
+      : DEFAULT_OKARINA_THRESHOLDS.other;
+  const otherDecoder = isSoloBassFusion
+    ? new OkarinaStreamingDecoder(Math.max(0.05, otherThOn * 0.45), otherThSus)
+    : null;
+  const decodedOtherFrameNotes: DecodedOkarinaFrameNote[] = [];
+
+  const audioWindow = new Float32Array(OKARINA_WINDOW_SAMPLES);
+  const cqtInputName = cqt156Session.inputNames[0] ?? 'audio';
+  const netInputName = noteSession.inputNames[0] ?? 'cqt_mag';
+
+  for (let wIdx = 0; wIdx < plans.length; wIdx += 1) {
+    const plan = plans[wIdx];
+    fillOkarinaAudioWindow(pcm16k, plan.windowStartFrame, audioWindow);
+
+    // 1. Run cqt156.onnx (strict batch_size = 1)
+    let cqtMagData: Float32Array;
+    const cqtTensor = new cachedOrt.Tensor('float32', audioWindow, [1, OKARINA_WINDOW_SAMPLES]);
+    let cqtOutputs: Record<string, OrtTensorLike>;
+    try {
+      try {
+        cqtOutputs = await cqt156Session.run({ [cqtInputName]: cqtTensor });
+      } catch (err) {
+        if (cqt156Provider === 'webgpu' && cqt156Bytes) {
+          try {
+            await cqt156Session.release();
+          } catch {
+            // Ignore
+          }
+          const fb = await createSessionWithFallback(cachedOrt, cqt156Bytes, 'wasm');
+          cqt156Session = fb.session;
+          cqt156Provider = 'wasm';
+          cqtOutputs = await cqt156Session.run({ [cqtInputName]: cqtTensor });
+        } else {
+          throw err;
+        }
+      }
+      const cqtOutTensor = cqtOutputs.cqt_mag ?? cqtOutputs[cqt156Session.outputNames[0]];
+      cqtMagData = (await readTensorFloat32(cqtOutTensor)).slice();
+      for (const t of Object.values(cqtOutputs)) t.dispose?.();
+    } finally {
+      cqtTensor.dispose?.();
+    }
+
+    maskOkarinaCqtOutOfRange(cqtMagData, plan.windowStartFrame, totalFrames);
+
+    // 2. Run okarina_l.onnx / okarina_m.onnx (strict batch_size = 1)
+    const makeNetFeeds = () => ({
+      [netInputName]: new cachedOrt!.Tensor('float32', cqtMagData, [
+        1,
+        OKARINA_CHUNK,
+        OKARINA_N_BINS,
+      ]),
+    });
+    const netFeeds = makeNetFeeds();
+    let netOutputs: Record<string, OrtTensorLike>;
+    try {
+      netOutputs = await runNoteSessionWithFallback(netFeeds, makeNetFeeds);
+    } finally {
+      for (const t of Object.values(netFeeds)) t.dispose?.();
+    }
+
+    try {
+      const onsetTensor = netOutputs.onset ?? netOutputs[noteSession.outputNames[0]];
+      const sustainTensor = netOutputs.sustain ?? netOutputs[noteSession.outputNames[1]];
+      const onsetAll = await readTensorFloat32(onsetTensor);
+      const sustainAll = await readTensorFloat32(sustainTensor);
+      const keepRows = plan.localKeepEnd - plan.localKeepStart;
+
+      // Extract active head (`bass` or `other`; `vocal` head ignored)
+      const onsetSlice = sliceOkarinaPartFrames(
+        onsetAll,
+        targetPart,
+        plan.localKeepStart,
+        plan.localKeepEnd,
+      );
+      const sustainSlice = sliceOkarinaPartFrames(
+        sustainAll,
+        targetPart,
+        plan.localKeepStart,
+        plan.localKeepEnd,
+      );
+      decodedFrameNotes.push(...decoder.push(onsetSlice, sustainSlice, keepRows));
+
+      if (otherDecoder) {
+        const otherOnsetSlice = sliceOkarinaPartFrames(
+          onsetAll,
+          'other',
+          plan.localKeepStart,
+          plan.localKeepEnd,
+        );
+        const otherSustainSlice = sliceOkarinaPartFrames(
+          sustainAll,
+          'other',
+          plan.localKeepStart,
+          plan.localKeepEnd,
+        );
+        decodedOtherFrameNotes.push(
+          ...otherDecoder.push(otherOnsetSlice, otherSustainSlice, keepRows),
+        );
+      }
+    } finally {
+      for (const t of Object.values(netOutputs)) t.dispose?.();
+    }
+
+    postProgress(winStart + ((wIdx + 1) / plans.length) * (pEnd - winStart));
+  }
+
+  decodedFrameNotes.push(...decoder.finish());
+  const primaryCandidates = convertOkarinaNotesToCandidates(
+    decodedFrameNotes,
+    calibratedThOn,
+    calibratedDurationSec,
+    0.15,
+  );
+
+  if (otherDecoder) {
+    decodedOtherFrameNotes.push(...otherDecoder.finish());
+    const otherCandidates = convertOkarinaNotesToCandidates(
+      decodedOtherFrameNotes,
+      otherThOn,
+      calibratedDurationSec,
+      0.15,
+    );
+    return fuseSoloBassHeadCandidates(primaryCandidates, otherCandidates);
+  }
+
+  return primaryCandidates;
+}
+
+async function runBeatThisWithLogMel(
+  untouchedPcm22050: Float32Array,
+  durationSec: number,
+  progressRange: readonly [number, number] = [74, 92],
+) {
+  if (!cachedOrt || !logMelSession || !beatSession) {
+    throw new Error('Beat tracker sessions not initialized');
+  }
+  if (untouchedPcm22050.length === 0) {
+    return decodeBeatThisLogits(new Float32Array(0), new Float32Array(0), 0, BEAT_THIS_FPS);
+  }
+
+  const [pStart, pEnd] = progressRange;
+  const pMid = pStart + (pEnd - pStart) * 0.22;
+
+  // 1. Compute 128-bin Slaney log-mel via `logmel.onnx` on untouched real-time 22,050 Hz PCM
+  const padded = padPcmForLogMelOnnx(untouchedPcm22050);
+  const melInputName = logMelSession.inputNames[0] ?? 'audio';
+  const melInput = new cachedOrt.Tensor('float32', padded, [padded.length]);
+  let spectData: Float32Array;
+  let totalMelFrames: number;
+  try {
+    const melOutputs = await logMelSession.run({ [melInputName]: melInput });
+    try {
+      const spectTensor = melOutputs.spect ?? melOutputs[logMelSession.outputNames[0]];
+      totalMelFrames = Number(spectTensor.dims[0] ?? 0);
+      spectData = (await readTensorFloat32(spectTensor)).slice();
+    } finally {
+      for (const t of Object.values(melOutputs)) t.dispose?.();
+    }
+  } finally {
+    melInput.dispose?.();
+  }
+
+  postProgress(pMid);
+
+  // 2. Run Beat This! final0 / small0 in [1, 1500, 128] chunks (strict batch_size = 1)
+  const beatInputName = beatSession.inputNames[0] ?? 'x';
+  const { beatLogits, downbeatLogits } = await runBeatThisChunkedLogits(
+    spectData,
+    totalMelFrames,
+    async (chunkFlat) => {
+      const tensor = new cachedOrt!.Tensor('float32', chunkFlat, [
+        1,
+        BEAT_THIS_CHUNK_FRAMES,
+        BEAT_THIS_N_MELS,
+      ]);
+      try {
+        const outputs = await beatSession!.run({ [beatInputName]: tensor });
+        try {
+          const bTensor = outputs.beat ?? outputs[beatSession!.outputNames[0]];
+          const dTensor = outputs.downbeat ?? outputs[beatSession!.outputNames[1]];
+          return {
+            beat: (await readTensorFloat32(bTensor)).slice(),
+            downbeat: (await readTensorFloat32(dTensor)).slice(),
+          };
+        } finally {
+          for (const t of Object.values(outputs)) t.dispose?.();
+        }
+      } finally {
+        tensor.dispose?.();
+      }
+    },
+    (frac) => {
+      postProgress(pMid + frac * (pEnd - pMid));
+    },
+  );
+
+  const exactFrames = Math.min(totalMelFrames, Math.ceil(durationSec * BEAT_THIS_FPS));
+  return decodeBeatThisLogits(beatLogits, downbeatLogits, exactFrames, BEAT_THIS_FPS);
+}
+
+async function runChordDetection(
+  notes: readonly RawNoteCandidate[],
+  beatsSec: readonly number[],
+  downbeatsSec: readonly number[],
+  estimatedBpm: number | null,
+): Promise<RawChordSpan[]> {
+  if (!cachedOrt || !chordSession || notes.length === 0) return [];
+  return runSafeChordDetection(() =>
+    suggestChordsFromNotes(
+      notes,
+      beatsSec,
+      downbeatsSec,
+      async ({ pcf, glob, n }) => {
+        const pcfTensor = new cachedOrt!.Tensor('float32', pcf, [1, n, 6, 12]);
+        const globTensor = new cachedOrt!.Tensor('float32', glob, [1, n, 6]);
+        try {
+          const outputs = await chordSession!.run({ pcf: pcfTensor, glob: globTensor });
+          try {
+            const logitsTensor = outputs.logits ?? outputs[chordSession!.outputNames[0]];
+            if (!logitsTensor) {
+              throw new Error('Chord session returned missing logits tensor');
+            }
+            return (await readTensorFloat32(logitsTensor)).slice();
+          } finally {
+            for (const t of Object.values(outputs)) t.dispose?.();
+          }
+        } finally {
+          pcfTensor.dispose?.();
+          globTensor.dispose?.();
+        }
+      },
+      cachedGuitabDsp?.chord_bigram ?? null,
+      { fallbackBpm: estimatedBpm, capo: 0 },
+    ),
+  );
+}
+
+async function runNotesAndArticulationsForRoute(
+  notePcm22050: Float32Array,
+  tuningOffsetCents: number,
+  route: TranscriptionRoute,
+  manifest: TranscribeModelManifest,
+  progressRange: readonly [number, number] = [5, 72],
+): Promise<RawNoteCandidate[]> {
+  const calibrationRate = getPitchCalibrationRate(tuningOffsetCents);
+  const calibratedPcm =
+    Math.abs(calibrationRate - 1) >= 1e-7
+      ? resamplePcmForPitchCalibration(notePcm22050, tuningOffsetCents)
+      : notePcm22050;
+  const calibratedDurationSec =
+    calibrationRate > 0 ? activeDurationSec / calibrationRate : activeDurationSec;
+
+  // 1. Note transcription (Guitab for clean Standard guitar; Okarina for Bass/Distorted/Alt)
+  const rawCalibratedNotes =
+    route.noteEngine === 'guitab'
+      ? await runGuitabTranscription(calibratedPcm, calibratedDurationSec, route, progressRange)
+      : await runOkarinaTranscription(
+          calibratedPcm,
+          calibratedDurationSec,
+          route,
+          manifest,
+          progressRange,
+        );
+
+  // 2. Conservative pure-TS guitar pitch-contour articulation pass (bends & legato slides)
+  const articulatedNotes =
+    route.instrument === 'guitar-6'
+      ? detectGuitarArticulations(calibratedPcm, rawCalibratedNotes)
+      : rawCalibratedNotes;
+
+  return Math.abs(calibrationRate - 1) >= 1e-7
+    ? scaleNoteTimestampsByRate(articulatedNotes, calibrationRate, activeDurationSec)
+    : articulatedNotes;
+}
+
+async function finalizeFromMonoPcm(
+  notePcm22050: Float32Array,
+  options?: {
+    beatPcm22050?: Float32Array;
+    stemMeta?: {
+      stemModelId: StemModelAssetId;
+      stemBackendUsed: InferenceBackendTier;
+      stemElapsedMs: number;
+      stemFallbackUsed?: boolean;
+      stemRescuedWithOther?: boolean;
+    };
+  },
+): Promise<RawTranscriptionResult> {
+  if (!activeRoute || !activeManifest) {
+    throw new Error('Worker run state not initialized');
+  }
+
+  const route = activeRoute;
+  const manifest = activeManifest;
+  const beatPcm22050 = options?.beatPcm22050 ?? notePcm22050;
+  const stemMeta = options?.stemMeta;
+
+  const notes = await runNotesAndArticulationsForRoute(
+    notePcm22050,
+    activeTuningOffsetCents,
+    route,
+    manifest,
+  );
+
+  // 2. Beats & Downbeats on untouched real-time 22,050 Hz PCM via logmel.onnx + Beat This!
+  //    In Full-mix mode this uses the drum-retaining original mix downmix.
+  const beats = await runBeatThisWithLogMel(beatPcm22050, activeDurationSec);
+
+  postProgress(94, 'transcribing');
+
+  // 3. Chord recognition via chord_model.onnx + Chordonomicon bigram Viterbi
+  const chords = await runChordDetection(
+    notes,
+    beats.beatsSec,
+    beats.downbeatsSec,
+    beats.estimatedBpm,
+  );
+
+  postProgress(100, 'transcribing');
+
+  return {
+    engineId: stemMeta
+      ? `${stemMeta.stemModelId}+${route.noteModelId}+${route.beatModelId}+chord_model`
+      : `${route.noteModelId}+${route.beatModelId}+chord_model`,
+    backendUsed: activeBackendUsed,
+    durationSec: activeDurationSec,
+    notes,
+    beats,
+    ...(chords.length > 0 ? { chords } : {}),
+    elapsedMs: Math.max(1, Math.round(performance.now() - activeStartedAt)),
+    ...(activeTuningOffsetCents !== 0 ? { tuningOffsetCents: activeTuningOffsetCents } : {}),
+    noteEngine: route.noteEngine,
+    modelTier: route.modelTier,
+    ...(stemMeta
+      ? {
+          stemModelId: stemMeta.stemModelId,
+          stemBackendUsed: stemMeta.stemBackendUsed,
+          stemElapsedMs: stemMeta.stemElapsedMs,
+          ...(stemMeta.stemFallbackUsed ? { stemFallbackUsed: true } : {}),
+          ...(stemMeta.stemRescuedWithOther ? { stemRescuedWithOther: true } : {}),
+        }
+      : {}),
+  };
+}
+
+async function finalizeRun(): Promise<RawTranscriptionResult> {
+  const untouchedPcm = concatPcmChunks();
+  resetRunBuffers();
+  return finalizeFromMonoPcm(untouchedPcm);
+}
+
+async function finalizeStereoFullMixRun(): Promise<{
+  result: RawTranscriptionResult;
+  isolatedStemWav: ArrayBuffer;
+  isolatedStemWavBuffers?: Partial<Record<StemTargetName, ArrayBuffer>>;
+}> {
+  if (!activeRoute || !activeManifest || !activeRoute.stemModelId) {
+    throw new Error('Full-mix stem separation route not initialized');
+  }
+
+  const route = activeRoute;
+  const manifest = activeManifest;
+  const stemModelId = activeRoute.stemModelId;
+  const stemTargets: StemTargetName[] =
+    route.stemTargets && route.stemTargets.length > 0
+      ? [...route.stemTargets]
+      : [route.stemTarget ?? (route.instrument === 'bass-4' ? 'bass' : 'guitar')];
+  const stereoInput: { left: Float32Array | null; right: Float32Array | null } =
+    concatStereoChunks();
+  resetRunBuffers();
+
+  // Stage 1: Stereo 44.1 kHz stem separation (with all note/beat sessions released first)
+  await releaseAllTranscriptionSessions();
+  postProgress(2, 'separating');
+
+  const ort = await loadOrtModule(
+    activeRequestedTier,
+    route.modelTier,
+    manifest,
+    activeModelsBaseUrl,
+  );
+  const stemUrl = resolveRemoteAssetUrl(manifest, stemModelId, activeModelsBaseUrl);
+  let stemBytes: ArrayBuffer | null = await loadCachedTranscribeBinary(stemUrl);
+  let activeSeparator = createStemSeparator(stemModelId, ort, stemBytes, activeRequestedTier);
+
+  return runFullMixTwoStagePipeline({
+    stereoInput,
+    stemModelId,
+    instrument: route.instrument,
+    separateStem: async (mixLeft, mixRight, onProgress) => {
+      try {
+        const primaryOut = await activeSeparator.separate(mixLeft, mixRight, {
+          targets: stemTargets,
+          onProgress,
+        });
+        return {
+          ...primaryOut,
+          stemModelId,
+        };
+      } catch (err) {
+        if (err instanceof WebGpuSeparatorFailedError && stemModelId === 'stem_bs_roformer_6s') {
+          await activeSeparator.dispose();
+          stemBytes = null;
+          const fallbackId: StemModelAssetId = route.fallbackStemModelId ?? 'stem_htdemucs_6s';
+          const fallbackBytes = await loadOrFetchVerifiedTranscribeAsset(manifest, fallbackId, {
+            baseUrl: activeModelsBaseUrl,
+          });
+          activeSeparator = new Htdemucs6sSeparator(ort, fallbackBytes, 'wasm');
+          const fbOut = await activeSeparator.separate(mixLeft, mixRight, {
+            targets: stemTargets,
+            onProgress,
+          });
+          return {
+            ...fbOut,
+            stemModelId: fallbackId,
+            fallbackUsed: true,
+          };
+        }
+        throw err;
+      }
+    },
+    disposeStem: async () => {
+      await activeSeparator.dispose();
+      stemBytes = null;
+    },
+    onStemProgress: (frac) => {
+      postProgress(2 + frac * 98, 'separating');
+    },
+    onStage2Start: async (tuningOffsetCents) => {
+      activeTuningOffsetCents = tuningOffsetCents;
+      // Stage 2: Instantiate note + beat + chord sessions cleanly now that stem RAM & stereo buffers are freed
+      postProgress(2, 'transcribing');
+      activeBackendUsed = await ensureSessionsReady(
+        activeRequestedTier,
+        route,
+        manifest,
+        activeModelsBaseUrl,
+      );
+      postProgress(5, 'transcribing');
+    },
+    finalizeStage2: async ({
+      isolatedMono22050,
+      isolatedStemsMono22050,
+      originalMixMono22050,
+      tuningOffsetCentsByStem,
+      stemMeta,
+    }) => {
+      // Multi-instrument single-pass seam: Beat This once on original mix + sequential per-stem note passes
+      if (route.targets && route.targets.length > 1 && isolatedStemsMono22050) {
+        const beats = await runBeatThisWithLogMel(originalMixMono22050, activeDurationSec, [5, 22]);
+        const tracks: Partial<Record<TranscribeInstrument, RawTrackTranscription>> = {};
+        const trackCount = route.targets.length;
+        const perTrackSpan = Math.floor(74 / Math.max(1, trackCount));
+        let sharedGuitarChords: RawChordSpan[] = [];
+
+        for (let tIdx = 0; tIdx < route.targets.length; tIdx += 1) {
+          const targetInst = route.targets[tIdx];
+          const stemKey: StemTargetName = targetInst === 'bass-4' ? 'bass' : 'guitar';
+          const stemMono = isolatedStemsMono22050[stemKey];
+          if (!stemMono) continue;
+
+          const pStart = 22 + tIdx * perTrackSpan;
+          const pEnd = Math.min(96, pStart + perTrackSpan - 2);
+
+          const subRoute =
+            targetInst === route.instrument
+              ? route
+              : resolveTranscriptionRoute({
+                  instrument: targetInst,
+                  tuningId: targetInst === 'bass-4' ? 'bass-standard' : 'guitar-standard',
+                  guitarTone: route.guitarTone,
+                  modelTier: route.modelTier,
+                  recordingMode: 'full-mix',
+                });
+          activeBackendUsed = await ensureSessionsReady(
+            activeRequestedTier,
+            subRoute,
+            manifest,
+            activeModelsBaseUrl,
+          );
+          const stemCents = tuningOffsetCentsByStem?.[stemKey] ?? 0;
+          const trackNotes = await runNotesAndArticulationsForRoute(
+            stemMono,
+            stemCents,
+            subRoute,
+            manifest,
+            [pStart, pEnd],
+          );
+          let trackChords: RawChordSpan[];
+          if (targetInst === 'guitar-6') {
+            trackChords = await runChordDetection(
+              trackNotes,
+              beats.beatsSec,
+              beats.downbeatsSec,
+              beats.estimatedBpm,
+            );
+            sharedGuitarChords = trackChords;
+          } else {
+            trackChords =
+              sharedGuitarChords.length > 0
+                ? sharedGuitarChords
+                : await runChordDetection(
+                    trackNotes,
+                    beats.beatsSec,
+                    beats.downbeatsSec,
+                    beats.estimatedBpm,
+                  );
+          }
+          tracks[targetInst] = {
+            instrument: targetInst,
+            notes: trackNotes,
+            ...(trackChords.length > 0 ? { chords: trackChords } : {}),
+            noteEngine: subRoute.noteEngine,
+            ...(stemCents !== 0 ? { tuningOffsetCents: stemCents } : {}),
+          };
+          postProgress(Math.min(98, pEnd + 2), 'transcribing');
+        }
+
+        postProgress(100, 'transcribing');
+        const primaryTrack = tracks[route.instrument] ?? Object.values(tracks)[0];
+        return {
+          engineId: `${stemMeta.stemModelId}+${route.noteModelId}+${route.beatModelId}+chord_model`,
+          backendUsed: activeBackendUsed,
+          durationSec: activeDurationSec,
+          notes: primaryTrack?.notes ?? [],
+          beats,
+          ...(primaryTrack?.chords && primaryTrack.chords.length > 0
+            ? { chords: primaryTrack.chords }
+            : {}),
+          elapsedMs: Math.max(1, Math.round(performance.now() - activeStartedAt)),
+          ...(activeTuningOffsetCents !== 0 ? { tuningOffsetCents: activeTuningOffsetCents } : {}),
+          noteEngine: route.noteEngine,
+          modelTier: route.modelTier,
+          stemModelId: stemMeta.stemModelId,
+          stemBackendUsed: stemMeta.stemBackendUsed,
+          stemElapsedMs: stemMeta.stemElapsedMs,
+          ...(stemMeta.stemFallbackUsed ? { stemFallbackUsed: true } : {}),
+          ...(stemMeta.stemRescuedWithOther ? { stemRescuedWithOther: true } : {}),
+          tracks,
+        };
+      }
+
+      return finalizeFromMonoPcm(isolatedMono22050, {
+        beatPcm22050: originalMixMono22050,
+        stemMeta,
+      });
+    },
+  });
+}
+
+let messageChain: Promise<void> = Promise.resolve();
+
+ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
+  const msg = event.data;
+  messageChain = messageChain
+    .then(async () => {
+      if (msg.type === 'init') {
+        activeRunId = msg.runId;
+        activeStartedAt = performance.now();
+        activeTotalSamples = Math.max(0, msg.totalSamples);
+        activeDurationSec =
+          msg.durationSec > 0 ? msg.durationSec : activeTotalSamples / BEAT_THIS_SAMPLE_RATE;
+        activeRequestedTier = msg.backendTier;
+        activeTuningOffsetCents = clampTuningOffsetCents(msg.tuningOffsetCents ?? 0);
+        activeRoute = msg.route;
+        activeManifest = msg.manifest;
+        activeModelsBaseUrl = msg.modelsBaseUrl;
+        resetRunBuffers();
+
+        if (msg.hasStereoInput && msg.route.stemModelId) {
+          postProgress(0, 'separating');
+          await releaseAllTranscriptionSessions();
+          try {
+            await loadOrtModule(msg.backendTier, msg.route.modelTier, msg.manifest, msg.modelsBaseUrl);
+            activeBackendUsed = msg.backendTier;
+          } catch {
+            if (msg.backendTier === 'webgpu') {
+              await loadOrtModule('wasm', msg.route.modelTier, msg.manifest, msg.modelsBaseUrl);
+              activeRequestedTier = 'wasm';
+              activeBackendUsed = 'wasm';
+            } else {
+              throw new Error('Failed to initialize transcription runtime');
+            }
+          }
+
+          ctx.postMessage({
+            type: 'ready',
+            runId: msg.runId,
+            backendUsed: activeBackendUsed,
+            crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
+          } satisfies WorkerResponseMessage);
+          return;
+        }
+
+        postProgress(2, 'transcribing');
+
+        activeBackendUsed = await ensureSessionsReady(
+          msg.backendTier,
+          msg.route,
+          msg.manifest,
+          msg.modelsBaseUrl,
+        );
+
+        postProgress(5, 'transcribing');
+
+        ctx.postMessage({
+          type: 'ready',
+          runId: msg.runId,
+          backendUsed: activeBackendUsed,
+          crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
+        } satisfies WorkerResponseMessage);
+        return;
+      }
+
+      if (msg.type === 'pcm-chunk') {
+        if (msg.runId !== activeRunId) return;
+        if (msg.samples.length > 0) {
+          pcmChunks.push(msg.samples);
+          pcmTotalReceived += msg.samples.length;
+        }
+        ctx.postMessage({
+          type: 'chunk-ack',
+          runId: msg.runId,
+          chunkIndex: msg.chunkIndex,
+        } satisfies WorkerResponseMessage);
+
+        if (msg.isFinal) {
+          const result = await finalizeRun();
+          ctx.postMessage({
+            type: 'result',
+            runId: msg.runId,
+            result,
+          } satisfies WorkerResponseMessage);
+        }
+        return;
+      }
+
+      if (msg.type === 'stereo-chunk') {
+        if (msg.runId !== activeRunId) return;
+        if (msg.left.length > 0 && msg.right.length > 0) {
+          const len = Math.min(msg.left.length, msg.right.length);
+          stereoLeftChunks.push(msg.left.length === len ? msg.left : msg.left.subarray(0, len));
+          stereoRightChunks.push(msg.right.length === len ? msg.right : msg.right.subarray(0, len));
+          stereoTotalReceived += len;
+        }
+        ctx.postMessage({
+          type: 'chunk-ack',
+          runId: msg.runId,
+          chunkIndex: msg.chunkIndex,
+        } satisfies WorkerResponseMessage);
+
+        if (msg.isFinal) {
+          const { result, isolatedStemWav, isolatedStemWavBuffers } =
+            await finalizeStereoFullMixRun();
+          const transferSet = new Set<ArrayBuffer>([isolatedStemWav]);
+          if (isolatedStemWavBuffers) {
+            for (const buf of Object.values(isolatedStemWavBuffers)) {
+              if (buf) transferSet.add(buf);
+            }
+          }
+          ctx.postMessage(
+            {
+              type: 'result',
+              runId: msg.runId,
+              result,
+              isolatedStemWav,
+              ...(isolatedStemWavBuffers ? { isolatedStemWavBuffers } : {}),
+            } satisfies WorkerResponseMessage,
+            Array.from(transferSet),
+          );
+        }
+      }
+    })
+    .catch((err: unknown) => {
+      resetRunBuffers();
+      const message = err instanceof Error ? err.message : 'Worker execution failed';
+      ctx.postMessage({
+        type: 'error',
+        runId: msg.runId,
+        message,
+      } satisfies WorkerResponseMessage);
+    });
+};
