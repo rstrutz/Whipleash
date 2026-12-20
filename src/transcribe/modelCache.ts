@@ -199,27 +199,31 @@ export function resolveRemoteAssetUrl(
  * - Chords -> chord_model + guitab-dsp (Chordonomicon bigram + CQT constants)
  */
 export function resolveTranscriptionRoute(input: TranscriptionRouteInput): TranscriptionRoute {
-  const isCleanStandardGuitar =
-    input.instrument === 'guitar-6' &&
-    input.tuningId === 'guitar-standard' &&
-    input.guitarTone === 'clean';
-
   const beatModelId: 'beat_this_final0' | 'beat_this_small0' =
     input.modelTier === 'desktop' ? 'beat_this_final0' : 'beat_this_small0';
 
   const recordingMode: RecordingMode =
     input.modelTier === 'desktop' && input.recordingMode === 'full-mix' ? 'full-mix' : 'solo';
 
-  const normalizedTargets: TranscribeInstrument[] =
-    input.targets && input.targets.length > 0
-      ? Array.from(new Set(input.targets))
-      : [input.instrument];
+  const rawTargets =
+    input.targets && input.targets.length > 0 ? Array.from(new Set(input.targets)) : [input.instrument];
+  const normalizedTargets: TranscribeInstrument[] = (['guitar-6', 'bass-4'] as const).filter(
+    (inst) => rawTargets.includes(inst),
+  );
+  const primaryInstrument: TranscribeInstrument =
+    normalizedTargets.length > 0 ? normalizedTargets[0] : input.instrument;
+
+  const isCleanStandardGuitar =
+    primaryInstrument === 'guitar-6' &&
+    input.tuningId === 'guitar-standard' &&
+    input.guitarTone === 'clean';
+
   const wantsDualStems =
     recordingMode === 'full-mix' &&
     normalizedTargets.includes('guitar-6') &&
     normalizedTargets.includes('bass-4');
   const wantsSixStem =
-    recordingMode === 'full-mix' && (wantsDualStems || input.instrument === 'guitar-6');
+    recordingMode === 'full-mix' && (wantsDualStems || primaryInstrument === 'guitar-6');
   const preferHighGpu6Stem = input.separatorTier === 'high-gpu';
 
   const stemFields: Pick<
@@ -231,7 +235,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
         ? {
             stemModelId: preferHighGpu6Stem ? 'stem_bs_roformer_6s' : 'stem_htdemucs_6s',
             ...(preferHighGpu6Stem ? { fallbackStemModelId: 'stem_htdemucs_6s' } : {}),
-            stemTarget: input.instrument === 'bass-4' ? 'bass' : 'guitar',
+            stemTarget: primaryInstrument === 'bass-4' ? 'bass' : 'guitar',
             stemTargets: wantsDualStems ? ['guitar', 'bass'] : ['guitar'],
           }
         : {
@@ -249,7 +253,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       noteModelId: input.modelTier === 'desktop' ? 'guitab_e25' : 'guitab_e24',
       beatModelId,
       modelTier: input.modelTier,
-      instrument: input.instrument,
+      instrument: primaryInstrument,
       guitarTone: input.guitarTone,
       tuningId: input.tuningId,
       recordingMode,
@@ -261,10 +265,10 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
   return {
     noteEngine: 'okarina',
     noteModelId: input.modelTier === 'desktop' ? 'okarina_l' : 'okarina_m',
-    okarinaPart: input.instrument === 'bass-4' ? 'bass' : 'other',
+    okarinaPart: primaryInstrument === 'bass-4' ? 'bass' : 'other',
     beatModelId,
     modelTier: input.modelTier,
-    instrument: input.instrument,
+    instrument: primaryInstrument,
     guitarTone: input.guitarTone,
     tuningId: input.tuningId,
     recordingMode,
@@ -699,9 +703,73 @@ async function fetchBufferWithProgress(
   return { buffer: merged.buffer, contentType };
 }
 
+export function downgradeRouteToFallbackStem(
+  route: TranscriptionRoute,
+): TranscriptionRoute | null {
+  if (!route.fallbackStemModelId || route.stemModelId === route.fallbackStemModelId) {
+    return null;
+  }
+  return {
+    ...route,
+    stemModelId: route.fallbackStemModelId,
+    fallbackStemModelId: undefined,
+  };
+}
+
+/**
+ * Inspects available storage quota and gracefully downgrades a `352.8 MB` `stem_bs_roformer_6s`
+ * route to the `55.8 MB` `stem_htdemucs_6s` fallback whenever browser storage quota is tight.
+ */
+export async function resolveQuotaAwareRoute(options: {
+  route: TranscriptionRoute;
+  tier: InferenceBackendTier;
+  extraRuntimeUrls?: readonly string[];
+  baseUrl?: string;
+  cacheStorage?: CacheStorage | null;
+  estimateStorage?: () => Promise<StorageEstimate>;
+}): Promise<{
+  route: TranscriptionRoute;
+  downgradedForQuota: boolean;
+  cacheState: Awaited<ReturnType<typeof inspectRouteCacheState>>;
+}> {
+  const initial = await inspectRouteCacheState(options);
+  if (initial.allCached || !options.route.fallbackStemModelId) {
+    return { route: options.route, downgradedForQuota: false, cacheState: initial };
+  }
+  const stemMissing = Boolean(
+    options.route.stemModelId && initial.missingAssetIds.includes(options.route.stemModelId),
+  );
+  if (!stemMissing) {
+    return { route: options.route, downgradedForQuota: false, cacheState: initial };
+  }
+
+  try {
+    await checkStorageQuotaForDownload(initial.missingBytes, options.estimateStorage);
+    return { route: options.route, downgradedForQuota: false, cacheState: initial };
+  } catch (err) {
+    if (err instanceof TranscribeStorageSpaceError) {
+      const downgraded = downgradeRouteToFallbackStem(options.route);
+      if (downgraded) {
+        const fallbackState = await inspectRouteCacheState({
+          ...options,
+          route: downgraded,
+        });
+        return {
+          route: downgraded,
+          downgradedForQuota: true,
+          cacheState: fallbackState,
+        };
+      }
+    }
+    return { route: options.route, downgradedForQuota: false, cacheState: initial };
+  }
+}
+
 /**
  * Ensures every R2 model/WASM asset and same-origin ORT glue script required for this
  * `(route, tier)` run is verified via SHA-256 and stored in `whipleash-transcribe-v2`.
+ * Automatically falls back from `352.8 MB` `stem_bs_roformer_6s` to `55.8 MB` `stem_htdemucs_6s`
+ * when browser storage quota is tight rather than failing with a raw storage error.
  */
 export async function ensureTranscribeAssetsCached(options: {
   route: TranscriptionRoute;
@@ -713,9 +781,15 @@ export async function ensureTranscribeAssetsCached(options: {
   cacheStorage?: CacheStorage | null;
   fetchImpl?: typeof fetch;
   estimateStorage?: () => Promise<StorageEstimate>;
-}): Promise<{ downloaded: boolean; manifest: TranscribeModelManifest }> {
-  const { route, tier, extraRuntimeUrls = [], signal, onProgress, fetchImpl, estimateStorage } =
-    options;
+}): Promise<{
+  downloaded: boolean;
+  manifest: TranscribeModelManifest;
+  effectiveRoute: TranscriptionRoute;
+  downgradedForQuota?: boolean;
+}> {
+  const { tier, extraRuntimeUrls = [], signal, onProgress, fetchImpl, estimateStorage } = options;
+  let effectiveRoute = options.route;
+  let downgradedForQuota = false;
   const baseUrl = options.baseUrl ?? getTranscribeModelsBaseUrl();
   const cacheStorage = options.cacheStorage !== undefined ? options.cacheStorage : getCacheStorage();
   const fetcher = fetchImpl ?? fetch;
@@ -726,8 +800,8 @@ export async function ensureTranscribeAssetsCached(options: {
 
   await evictStaleTranscribeCaches(cacheStorage, baseUrl);
 
-  const initial = await inspectRouteCacheState({
-    route,
+  let initial = await inspectRouteCacheState({
+    route: effectiveRoute,
     tier,
     extraRuntimeUrls,
     baseUrl,
@@ -735,13 +809,14 @@ export async function ensureTranscribeAssetsCached(options: {
   });
 
   if (initial.allCached && initial.manifest) {
-    return { downloaded: false, manifest: initial.manifest };
+    return { downloaded: false, manifest: initial.manifest, effectiveRoute };
   }
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new TranscribeOfflineError(
       getTranscribeOfflineMessage({
-        instrument: route.instrument,
+        instrument: effectiveRoute.instrument,
+        targets: effectiveRoute.targets,
         missingBytes: initial.missingBytes,
         hasUncachedStem: initial.hasUncachedStem,
       }),
@@ -751,9 +826,9 @@ export async function ensureTranscribeAssetsCached(options: {
 
   const cache = cacheStorage ? await cacheStorage.open(TRANSCRIBE_CACHE_NAME) : null;
   const manifestUrl = getTranscribeManifestUrl(baseUrl);
-  const requiredIds = getRequiredModelAssetIds(route, tier);
+  const initialRequiredIds = getRequiredModelAssetIds(effectiveRoute, tier);
   const cachedManifestCoversAll = Boolean(
-    initial.manifest && requiredIds.every((id) => Boolean(initial.manifest?.files[id])),
+    initial.manifest && initialRequiredIds.every((id) => Boolean(initial.manifest?.files[id])),
   );
 
   let manifest: TranscribeModelManifest;
@@ -774,7 +849,8 @@ export async function ensureTranscribeAssetsCached(options: {
       if (isAbortError(err)) throw err;
       throw new TranscribeOfflineError(
         getTranscribeOfflineMessage({
-          instrument: route.instrument,
+          instrument: effectiveRoute.instrument,
+          targets: effectiveRoute.targets,
           missingBytes: initial.missingBytes,
           hasUncachedStem: initial.hasUncachedStem,
         }),
@@ -785,7 +861,8 @@ export async function ensureTranscribeAssetsCached(options: {
     if (!manifestRes.ok) {
       throw new TranscribeOfflineError(
         getTranscribeOfflineMessage({
-          instrument: route.instrument,
+          instrument: effectiveRoute.instrument,
+          targets: effectiveRoute.targets,
           missingBytes: initial.missingBytes,
           hasUncachedStem: initial.hasUncachedStem,
         }),
@@ -801,29 +878,90 @@ export async function ensureTranscribeAssetsCached(options: {
     fetchedFreshManifest = true;
   }
 
-  // Re-evaluate exact missing R2 assets and exact byte total from the verified manifest
-  const missingR2Ids: ModelAssetId[] = [];
-  let missingBytes = 0;
+  const computeMissingForRoute = async (routeToCheck: TranscriptionRoute) => {
+    const reqIds = getRequiredModelAssetIds(routeToCheck, tier);
+    const missingIds: ModelAssetId[] = [];
+    let bytes = 0;
+    for (const id of reqIds) {
+      const entry = manifest.files[id];
+      if (!entry) {
+        throw new TranscribeIntegrityError(`Model manifest is missing "${id}".`);
+      }
+      const remoteUrl = resolveRemoteAssetUrl(manifest, id, baseUrl);
+      const hit = cache ? await cache.match(remoteUrl, { ignoreVary: true }) : undefined;
+      if (!hit || !hit.ok) {
+        missingIds.push(id);
+        bytes += entry.sizeBytes > 0 ? entry.sizeBytes : (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0);
+      }
+    }
+    return {
+      missingIds,
+      bytes,
+      hasUncachedStem: Boolean(routeToCheck.stemModelId && missingIds.includes(routeToCheck.stemModelId)),
+    };
+  };
 
-  for (const id of requiredIds) {
-    const entry = manifest.files[id];
-    if (!entry) {
-      throw new TranscribeIntegrityError(`Model manifest is missing "${id}".`);
+  // Re-evaluate exact missing R2 assets and exact byte total from the verified manifest
+  let plan = await computeMissingForRoute(effectiveRoute);
+
+  // Pre-check available browser storage quota; downgrade cleanly from 352.8 MB bs_roformer_6s
+  // to 55.8 MB Unblend htdemucs_6s when quota is tight before failing with a storage error.
+  try {
+    await checkStorageQuotaForDownload(plan.bytes, estimateStorage);
+  } catch (err) {
+    const downgraded =
+      err instanceof TranscribeStorageSpaceError &&
+      effectiveRoute.stemModelId === 'stem_bs_roformer_6s' &&
+      plan.hasUncachedStem
+        ? downgradeRouteToFallbackStem(effectiveRoute)
+        : null;
+    if (!downgraded) {
+      throw err;
     }
-    const remoteUrl = resolveRemoteAssetUrl(manifest, id, baseUrl);
-    const hit = cache ? await cache.match(remoteUrl, { ignoreVary: true }) : undefined;
-    if (!hit || !hit.ok) {
-      missingR2Ids.push(id);
-      missingBytes += entry.sizeBytes > 0 ? entry.sizeBytes : (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0);
-    }
+    effectiveRoute = downgraded;
+    downgradedForQuota = true;
+    plan = await computeMissingForRoute(effectiveRoute);
+    initial = await inspectRouteCacheState({
+      route: effectiveRoute,
+      tier,
+      extraRuntimeUrls,
+      baseUrl,
+      cacheStorage,
+    });
+    await checkStorageQuotaForDownload(plan.bytes, estimateStorage);
   }
 
-  const hasUncachedStem = Boolean(route.stemModelId && missingR2Ids.includes(route.stemModelId));
+  if (plan.missingIds.length === 0 && initial.missingLocalUrls.length === 0) {
+    if (cache && fetchedFreshManifest) {
+      const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
+      try {
+        await cache.put(
+          manifestUrl,
+          new Response(manifestBytes, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Content-Length': String(manifestBytes.byteLength),
+            },
+          }),
+        );
+        await evictRetiredManifestAssets(cache, manifest, baseUrl);
+      } catch {
+        // Non-fatal
+      }
+    }
+    return {
+      downloaded: false,
+      manifest,
+      effectiveRoute,
+      ...(downgradedForQuota ? { downgradedForQuota: true } : {}),
+    };
+  }
 
-  // Pre-check available browser storage quota before downloading large weights
-  await checkStorageQuotaForDownload(missingBytes, estimateStorage);
-
-  const totalExpectedBytes = Math.max(missingBytes, initial.missingLocalUrls.length * 60_000, 1);
+  let missingR2Ids = plan.missingIds;
+  let missingBytes = plan.bytes;
+  let hasUncachedStem = plan.hasUncachedStem;
+  let totalExpectedBytes = Math.max(missingBytes, initial.missingLocalUrls.length * 60_000, 1);
   let loadedBytes = 0;
 
   onProgress?.({
@@ -836,7 +974,8 @@ export async function ensureTranscribeAssetsCached(options: {
 
   try {
     // 1. Download, SHA-256 verify, and cache every missing R2 weight / WASM / DSP asset
-    for (const id of missingR2Ids) {
+    for (let idx = 0; idx < missingR2Ids.length; idx += 1) {
+      const id = missingR2Ids[idx];
       if (signal?.aborted) {
         throw createAbortError();
       }
@@ -878,6 +1017,29 @@ export async function ensureTranscribeAssetsCached(options: {
         try {
           await cache.put(remoteUrl, cleanRes);
         } catch {
+          // If caching the 352.8 MB bs_roformer_6s hit browser storage quota, seamlessly switch
+          // to the 55.8 MB Unblend htdemucs_6s fallback and continue without surfacing a raw error.
+          const downgraded =
+            id === 'stem_bs_roformer_6s' ? downgradeRouteToFallbackStem(effectiveRoute) : null;
+          if (downgraded) {
+            effectiveRoute = downgraded;
+            downgradedForQuota = true;
+            const fallbackPlan = await computeMissingForRoute(effectiveRoute);
+            missingR2Ids = fallbackPlan.missingIds;
+            missingBytes = fallbackPlan.bytes;
+            hasUncachedStem = fallbackPlan.hasUncachedStem;
+            totalExpectedBytes = Math.max(missingBytes, initial.missingLocalUrls.length * 60_000, 1);
+            loadedBytes = 0;
+            idx = -1;
+            onProgress?.({
+              loadedBytes: 0,
+              totalBytes: totalExpectedBytes,
+              percent: 0,
+              missingBytes,
+              hasUncachedStem,
+            });
+            continue;
+          }
           throw new TranscribeStorageSpaceError(missingBytes);
         }
       }
@@ -947,7 +1109,12 @@ export async function ensureTranscribeAssetsCached(options: {
       hasUncachedStem,
     });
 
-    return { downloaded: missingR2Ids.length > 0 || initial.missingLocalUrls.length > 0, manifest };
+    return {
+      downloaded: missingR2Ids.length > 0 || initial.missingLocalUrls.length > 0,
+      manifest,
+      effectiveRoute,
+      ...(downgradedForQuota ? { downgradedForQuota: true } : {}),
+    };
   } catch (err) {
     if (
       isAbortError(err) ||
@@ -958,7 +1125,8 @@ export async function ensureTranscribeAssetsCached(options: {
     }
     throw new TranscribeOfflineError(
       getTranscribeOfflineMessage({
-        instrument: route.instrument,
+        instrument: effectiveRoute.instrument,
+        targets: effectiveRoute.targets,
         missingBytes,
         hasUncachedStem,
       }),

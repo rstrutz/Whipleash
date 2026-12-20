@@ -7,6 +7,7 @@ import { getSyncKV } from '../db/syncKV';
 import { validateSongBlock } from '../sync/validators';
 import { DEFAULT_MUSICAL_SETTINGS } from './draftDocument';
 import type { RawTranscriptionResult } from './engine/types';
+import { buildDraftExportBaseName } from './exportDraft';
 import { buildDraftTabFromRaw } from './pipeline';
 import {
   formatAutoFillMetadataSummary,
@@ -269,5 +270,124 @@ describe('saveToWhipleash lazy-Dexie persistence', () => {
         { database: db, alphaTabEngine: alphaTab, skipSyncPush: true },
       ),
     ).rejects.toThrow(/Select at least one format/i);
+  });
+
+  it('generates separated -guitar/-bass export names and persists multi-track Guitar + Bass as strictly separate ScoreBlock and TabBlock elements', async () => {
+    expect(buildDraftExportBaseName('band-mix.wav')).toBe('band-mix-draft');
+    expect(buildDraftExportBaseName('band-mix.wav', { instrumentSuffix: 'guitar' })).toBe(
+      'band-mix-guitar',
+    );
+    expect(buildDraftExportBaseName('band-mix.wav', { instrumentSuffix: 'bass' })).toBe(
+      'band-mix-bass',
+    );
+
+    const guitarOut = buildSamplePipelineOutput();
+    const bassRaw: RawTranscriptionResult = {
+      engineId: 'test',
+      backendUsed: 'wasm',
+      durationSec: 2.0,
+      elapsedMs: 10,
+      beats: {
+        beatsSec: [0, 0.54, 1.08, 1.62],
+        downbeatsSec: [0],
+        estimatedBpm: 111,
+        confidence: 0.9,
+      },
+      notes: [
+        { startSec: 0.0, endSec: 0.45, midiPitch: 33, confidence: 0.95 },
+        { startSec: 0.54, endSec: 1.0, midiPitch: 38, confidence: 0.92 },
+      ],
+    };
+    const bassOut = buildDraftTabFromRaw(bassRaw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      title: 'Band Mix',
+      bpm: 111,
+      instrument: 'bass-4',
+      tuningId: 'bass-standard',
+      meter: '4/4',
+      capo: 0,
+    });
+
+    expect(
+      formatAutoFillMetadataSummary(guitarOut.draft, [guitarOut.draft, bassOut.draft]),
+    ).toBe('111 BPM · Guitar & Bass · 4/4');
+
+    const res = await saveDraftToWhipleash(
+      {
+        target: { mode: 'new', title: 'Band Mix', folderId: null },
+        includeGp: true,
+        includeText: true,
+        draft: guitarOut.draft,
+        scoreNotation: guitarOut.scoreNotation,
+        asciiTab: guitarOut.asciiTab,
+        tracks: [
+          {
+            instrument: 'guitar-6',
+            draft: guitarOut.draft,
+            scoreNotation: guitarOut.scoreNotation,
+            asciiTab: guitarOut.asciiTab,
+          },
+          {
+            instrument: 'bass-4',
+            draft: bassOut.draft,
+            scoreNotation: bassOut.scoreNotation,
+            asciiTab: bassOut.asciiTab,
+          },
+        ],
+        isMultiTrack: true,
+        sourceFileName: 'band-mix.wav',
+      },
+      { database: db, alphaTabEngine: alphaTab, skipSyncPush: true, now: () => 77777 },
+    );
+
+    expect(res.savedInstruments).toEqual(['guitar-6', 'bass-4']);
+    expect(res.gpMediaIds).toHaveLength(2);
+    expect(res.gpMediaIds![0]).not.toBe(res.gpMediaIds![1]);
+    expect(res.addedBlocks).toHaveLength(4);
+
+    const savedSong = await db.songs.get(res.songId);
+    expect(savedSong).toBeDefined();
+    expect(savedSong!.metadata).toEqual({
+      bpm: 111,
+      instrument: 'Guitar & Bass',
+      timeSignature: '4/4',
+    });
+
+    // Strictly separate blocks: Guitar Score, Guitar Tab, Bass Score, Bass Tab (never merged)
+    expect(savedSong!.blocks).toHaveLength(4);
+    const [b0, b1, b2, b3] = savedSong!.blocks;
+    expect(isScoreBlock(b0) && b0.title === 'Guitar' && b0.fileName === 'band-mix-guitar.gp').toBe(
+      true,
+    );
+    expect(isTabBlock(b1) && b1.title === 'Guitar (Tab)').toBe(true);
+    expect(isScoreBlock(b2) && b2.title === 'Bass' && b2.fileName === 'band-mix-bass.gp').toBe(
+      true,
+    );
+    expect(isTabBlock(b3) && b3.title === 'Bass (Tab)').toBe(true);
+
+    for (const blk of savedSong!.blocks) {
+      expect(validateSongBlock(blk)).toEqual(blk);
+    }
+
+    expect(await db.mediaMeta.count()).toBe(2);
+    expect(await db.mediaBlobs.count()).toBe(2);
+
+    // Rejects saving when 0 tracks are selected
+    await expect(
+      saveDraftToWhipleash(
+        {
+          target: { mode: 'new', title: 'No Tracks', folderId: null },
+          includeGp: true,
+          includeText: false,
+          draft: guitarOut.draft,
+          scoreNotation: guitarOut.scoreNotation,
+          asciiTab: guitarOut.asciiTab,
+          tracks: [],
+          isMultiTrack: true,
+          sourceFileName: 'band-mix.wav',
+        },
+        { database: db, alphaTabEngine: alphaTab, skipSyncPush: true },
+      ),
+    ).rejects.toThrow(/Select at least one track/i);
   });
 });

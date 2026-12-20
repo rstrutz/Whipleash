@@ -15,32 +15,41 @@ import {
   applyCommittedCleanupToDraft,
   type CommittedCleanupState,
 } from '../../transcribe/cleanupEngine';
-import type { MusicalTranscribeSettings } from '../../transcribe/draftDocument';
+import type { DraftTabDocument, MusicalTranscribeSettings } from '../../transcribe/draftDocument';
 import {
   DESKTOP_ALPHATAB_MAX_TITLE_CHARS,
   MOBILE_ALPHATAB_MAX_TITLE_CHARS,
   emitAlphaTex,
 } from '../../transcribe/emitAlphaTex';
 import { emitAsciiTab } from '../../transcribe/emitAsciiTab';
-import type { RawTranscriptionResult } from '../../transcribe/engine/types';
 import { buildDraftTabFromRaw } from '../../transcribe/pipeline';
 import {
   writeAudioToTabPrefs,
   type GuitarToneMode,
   type RecordingMode,
 } from '../../transcribe/prefs';
-import type { SaveDraftToWhipleashResult } from '../../transcribe/saveToWhipleash';
+import type { TranscribedTrackData } from '../../transcribe/runTranscription';
+import type {
+  SaveDraftToWhipleashResult,
+  SaveTrackPayload,
+} from '../../transcribe/saveToWhipleash';
 import {
   formatShortDuration,
   type SelectionWindow,
 } from '../../transcribe/trimmerLogic';
-import type { TranscribeInstrument, TuningSelectionId } from '../../transcribe/tunings';
-import type { IsolatedStemAudio, LoadedAudioSource } from '../../transcribe/types';
+import type { TranscribeInstrument } from '../../transcribe/tunings';
+import type { LoadedAudioSource } from '../../transcribe/types';
 import {
-  applyInstrumentChange,
+  aggregateStage3CleanupStatus,
+  commitActiveStage3TrackCleanup,
+  createInitialStage3TrackState,
   extractPrefsFromSettings,
   formatAdjustTabSummary,
   formatCollapsedTrimSummary,
+  markStage3TracksSaved,
+  switchActiveStage3Track,
+  updateActiveStage3TrackSettings,
+  type Stage3MultiTrackState,
 } from '../../transcribe/workbenchLogic';
 import {
   audioCoordinator,
@@ -79,23 +88,26 @@ function enablePitchPreservation(audio: HTMLAudioElement): void {
 
 interface AudioToTabWorkbenchProps {
   source: LoadedAudioSource;
-  raw: RawTranscriptionResult;
-  initialSettings: MusicalTranscribeSettings;
+  tracks: TranscribedTrackData[];
   guitarTone: GuitarToneMode;
   recordingMode: RecordingMode;
-  isolatedStem?: IsolatedStemAudio | null;
-  syncedInstrument?: TranscribeInstrument;
+  fullMixInstruments: TranscribeInstrument[];
   transcribedSelection: SelectionWindow;
   trimmerExpanded: boolean;
   fromSongId?: string | null;
-  onSyncSourceSettings?: (next: {
-    instrument: TranscribeInstrument;
-    tuningId: TuningSelectionId;
-    customTuning?: string[];
-  }) => void;
   onExpandTrimmer: () => void;
   onRequestChangeAudio: () => void;
   onCleanupStatusChange?: (status: { editCount: number; hasUnsavedEdits: boolean }) => void;
+}
+
+interface DerivedTrackOutputs {
+  track: TranscribedTrackData;
+  settings: MusicalTranscribeSettings;
+  committedCleanup: CommittedCleanupState | null;
+  baselineDraft: DraftTabDocument;
+  effectiveDraft: DraftTabDocument;
+  effectiveScoreNotation: string;
+  effectiveAsciiTab: string;
 }
 
 interface PendingSettingsConfirm {
@@ -112,20 +124,17 @@ interface SavedDraftToastState {
  * Stage 3 Adaptive Audio to Tab Workbench:
  * - Desktop (>= 1024px): Sticky 300px Left Rail (Source + Edit trim + instant controls) + Right Main Canvas (Transport + Live Preview)
  * - Tablet/Mobile (< 1024px): Single-column vertical stack (Source + Edit trim -> Transport -> collapsible `Adjust tab` tray -> Live Preview)
- * - Instant zero-worker re-tuning + synced `Tab | Original | Both` audio audition
+ * - Supports single-track passive header and multi-track (`Guitar (6)` / `Bass (4)`) Preview Header Track switcher with fully independent per-track state
  */
 export function AudioToTabWorkbench({
   source,
-  raw,
-  initialSettings,
+  tracks,
   guitarTone,
   recordingMode,
-  isolatedStem = null,
-  syncedInstrument,
+  fullMixInstruments,
   transcribedSelection,
   trimmerExpanded,
   fromSongId = null,
-  onSyncSourceSettings,
   onExpandTrimmer,
   onRequestChangeAudio,
   onCleanupStatusChange,
@@ -133,9 +142,9 @@ export function AudioToTabWorkbench({
   const isDesktopViewport = useIsDesktop();
   const isWideDesktop = useMediaQuery('(min-width: 1024px)');
 
-  const [settings, setSettings] = useState<MusicalTranscribeSettings>(initialSettings);
-  const [committedCleanup, setCommittedCleanup] = useState<CommittedCleanupState | null>(null);
-  const [lastSavedRevision, setLastSavedRevision] = useState<number>(0);
+  const [trackState, setTrackState] = useState<Stage3MultiTrackState>(() =>
+    createInitialStage3TrackState(tracks),
+  );
   const [cleanUpOpen, setCleanUpOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [pendingSettingsConfirm, setPendingSettingsConfirm] =
@@ -143,7 +152,7 @@ export function AudioToTabWorkbench({
   const [savedToast, setSavedToast] = useState<SavedDraftToastState | null>(null);
   const [auditionMode, setAuditionMode] = useState<AuditionMode>('tab');
   const [auditionAudioSource, setAuditionAudioSource] = useState<AuditionAudioSource>(() =>
-    isolatedStem ? 'isolated-stem' : 'original-mix',
+    tracks.some((t) => Boolean(t.isolatedStem)) ? 'isolated-stem' : 'original-mix',
   );
   const [auditionSpeed, setAuditionSpeed] = useState<AuditionSpeed>(1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -153,35 +162,29 @@ export function AudioToTabWorkbench({
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [mobileAdjustOpen, setMobileAdjustOpen] = useState(false);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
-  const [isolatedStemUrl, setIsolatedStemUrl] = useState<string | null>(null);
+  const [isolatedStemUrls, setIsolatedStemUrls] = useState<
+    Partial<Record<TranscribeInstrument, string>>
+  >({});
   const toastTimerRef = useRef<number | null>(null);
 
-  // Sync settings & reset cleanup edits cleanly whenever a fresh transcription finishes
+  // Sync per-track state & reset cleanup edits cleanly whenever a fresh transcription finishes
   useEffect(() => {
-    setSettings(initialSettings);
-    setCommittedCleanup(null);
-    setLastSavedRevision(0);
+    setTrackState(createInitialStage3TrackState(tracks));
     setCleanUpOpen(false);
     setPendingSettingsConfirm(null);
     setCurrentBar(1);
     setCurrentTimeSec(0);
     setStatusNotice(null);
-    setAuditionAudioSource(isolatedStem ? 'isolated-stem' : 'original-mix');
-  }, [raw, initialSettings, isolatedStem]);
+    setAuditionAudioSource(
+      tracks.some((t) => Boolean(t.isolatedStem)) ? 'isolated-stem' : 'original-mix',
+    );
+  }, [tracks]);
 
-  const committedEditCount = committedCleanup?.editCount ?? 0;
-  const hasUnsavedEdits = Boolean(
-    committedCleanup &&
-      committedCleanup.editCount > 0 &&
-      committedCleanup.revision !== lastSavedRevision,
-  );
+  const aggregateCleanup = useMemo(() => aggregateStage3CleanupStatus(trackState), [trackState]);
 
   useEffect(() => {
-    onCleanupStatusChange?.({
-      editCount: committedEditCount,
-      hasUnsavedEdits,
-    });
-  }, [committedEditCount, hasUnsavedEdits, onCleanupStatusChange]);
+    onCleanupStatusChange?.(aggregateCleanup);
+  }, [aggregateCleanup, onCleanupStatusChange]);
 
   useEffect(() => {
     return () => {
@@ -200,47 +203,67 @@ export function AudioToTabWorkbench({
     };
   }, [source.file]);
 
-  // Scoped Object URL for in-memory Isolated Stem audition (revoked immediately on change or unmount)
+  // Scoped Object URLs for every transcribed track's Isolated Stem WAV (revoked on change/unmount)
   useEffect(() => {
-    if (!isolatedStem) {
-      setIsolatedStemUrl(null);
-      return;
+    const created: Partial<Record<TranscribeInstrument, string>> = {};
+    const urlsToRevoke: string[] = [];
+    for (const t of tracks) {
+      if (t.isolatedStem) {
+        const url = URL.createObjectURL(t.isolatedStem.wavBlob);
+        created[t.instrument] = url;
+        urlsToRevoke.push(url);
+      }
     }
-    const url = URL.createObjectURL(isolatedStem.wavBlob);
-    setIsolatedStemUrl(url);
+    setIsolatedStemUrls(created);
     return () => {
-      URL.revokeObjectURL(url);
-      setIsolatedStemUrl(null);
+      for (const u of urlsToRevoke) {
+        URL.revokeObjectURL(u);
+      }
+      setIsolatedStemUrls({});
     };
-  }, [isolatedStem]);
+  }, [tracks]);
 
-  // Keep Stage 3 instrument synced bidirectionally when changed in expanded Stage 2 trimmer
-  useEffect(() => {
-    if (!syncedInstrument) return;
-    setSettings((prev) =>
-      prev.instrument === syncedInstrument ? prev : applyInstrumentChange(prev, syncedInstrument),
-    );
-  }, [syncedInstrument]);
+  // Synchronous pure-TS per-track re-solve (< 5 ms/track, strictly zero worker re-runs)
+  const derivedTracks = useMemo(() => {
+    const map: Partial<Record<TranscribeInstrument, DerivedTrackOutputs>> = {};
+    for (const t of tracks) {
+      const rt = trackState.byInstrument[t.instrument];
+      const trSettings = rt?.settings ?? t.initialSettings;
+      const trCleanup = rt?.committedCleanup ?? null;
+      const out = buildDraftTabFromRaw(t.raw, trSettings);
+      const effDraft = applyCommittedCleanupToDraft(out.draft, trCleanup);
+      const effNotation = trCleanup ? emitAlphaTex(effDraft) : out.scoreNotation;
+      const effAscii = trCleanup ? emitAsciiTab(effDraft) : out.asciiTab;
+      map[t.instrument] = {
+        track: t,
+        settings: trSettings,
+        committedCleanup: trCleanup,
+        baselineDraft: out.draft,
+        effectiveDraft: effDraft,
+        effectiveScoreNotation: effNotation,
+        effectiveAsciiTab: effAscii,
+      };
+    }
+    return map;
+  }, [tracks, trackState.byInstrument]);
+
+  const activeTrack = trackState.activeTrack;
+  const activeDerived =
+    derivedTracks[activeTrack] ?? derivedTracks[tracks[0].instrument]!;
+  const raw = activeDerived.track.raw;
+  const settings = activeDerived.settings;
+  const committedCleanup = activeDerived.committedCleanup;
+  const committedEditCount = committedCleanup?.editCount ?? 0;
+  const effectiveDraft = activeDerived.effectiveDraft;
+  const effectiveScoreNotation = activeDerived.effectiveScoreNotation;
+  const effectiveAsciiTab = activeDerived.effectiveAsciiTab;
+  const isolatedStem = activeDerived.track.isolatedStem ?? null;
+  const isolatedStemUrl = isolatedStemUrls[activeTrack] ?? null;
+  const isMultiTrack = trackState.trackOrder.length > 1;
 
   const hasDetectedFingerings = useMemo(
     () => raw.notes.some((n) => n.detectedString !== undefined && n.detectedFret !== undefined),
     [raw.notes],
-  );
-
-  // Synchronous pure-TS re-solve (< 5 ms, strictly zero worker re-runs)
-  const pipelineOut = useMemo(
-    () => buildDraftTabFromRaw(raw, settings),
-    [raw, settings],
-  );
-
-  const effectiveDraft = useMemo(
-    () => applyCommittedCleanupToDraft(pipelineOut.draft, committedCleanup),
-    [pipelineOut.draft, committedCleanup],
-  );
-
-  const effectiveScoreNotation = useMemo(
-    () => (committedCleanup ? emitAlphaTex(effectiveDraft) : pipelineOut.scoreNotation),
-    [committedCleanup, effectiveDraft, pipelineOut.scoreNotation],
   );
 
   const previewScoreNotation = useMemo(
@@ -253,9 +276,28 @@ export function AudioToTabWorkbench({
     [effectiveDraft, isDesktopViewport],
   );
 
-  const effectiveAsciiTab = useMemo(
-    () => (committedCleanup ? emitAsciiTab(effectiveDraft) : pipelineOut.asciiTab),
-    [committedCleanup, effectiveDraft, pipelineOut.asciiTab],
+  const multiTrackSavePayloads = useMemo<SaveTrackPayload[]>(() => {
+    if (!isMultiTrack) return [];
+    const list: SaveTrackPayload[] = [];
+    for (const inst of trackState.trackOrder) {
+      const d = derivedTracks[inst];
+      if (!d) continue;
+      list.push({
+        instrument: inst,
+        draft: d.effectiveDraft,
+        scoreNotation: d.effectiveScoreNotation,
+        asciiTab: d.effectiveAsciiTab,
+      });
+    }
+    return list;
+  }, [isMultiTrack, trackState.trackOrder, derivedTracks]);
+
+  const hasAnyTrackWithNotes = useMemo(
+    () =>
+      trackState.trackOrder.some(
+        (inst) => (derivedTracks[inst]?.effectiveDraft.totalNoteCount ?? 0) > 0,
+      ),
+    [trackState.trackOrder, derivedTracks],
   );
 
   const hasIsolatedStem = Boolean(isolatedStem && isolatedStemUrl);
@@ -570,6 +612,18 @@ export function AudioToTabWorkbench({
     }
   }, [trimmerExpanded, stopAudition]);
 
+  const handleSelectTrack = useCallback(
+    (nextInstrument: TranscribeInstrument) => {
+      if (nextInstrument === activeTrack) return;
+      // Stop active playback cleanly via AudioCoordinator without fetching soundfonts
+      stopAudition(true);
+      setStatusNotice(null);
+      setPendingSettingsConfirm(null);
+      setTrackState((prev) => switchActiveStage3Track(prev, nextInstrument));
+    },
+    [activeTrack, stopAudition],
+  );
+
   const applySettingsImmediate = useCallback(
     (
       next: MusicalTranscribeSettings,
@@ -579,20 +633,17 @@ export function AudioToTabWorkbench({
         if (isPlayingRef.current) {
           stopAudition(false);
         }
-        setCommittedCleanup(null);
-        setLastSavedRevision(0);
       }
-      setSettings(next);
-      onSyncSourceSettings?.({
-        instrument: next.instrument,
-        tuningId: next.tuningId,
-        customTuning: next.customTuning,
-      });
+      setTrackState((prev) =>
+        updateActiveStage3TrackSettings(prev, next, Boolean(options?.nonDestructive)),
+      );
       if (options?.persistPrefs) {
-        writeAudioToTabPrefs(extractPrefsFromSettings(next, guitarTone, recordingMode));
+        writeAudioToTabPrefs(
+          extractPrefsFromSettings(next, guitarTone, recordingMode, fullMixInstruments),
+        );
       }
     },
-    [stopAudition, onSyncSourceSettings, guitarTone, recordingMode],
+    [stopAudition, guitarTone, recordingMode, fullMixInstruments],
   );
 
   const handleChangeSettings = useCallback(
@@ -624,31 +675,24 @@ export function AudioToTabWorkbench({
   }, [stopAudition]);
 
   const handleExportCompleted = useCallback(() => {
-    if (committedCleanup) {
-      setLastSavedRevision(committedCleanup.revision);
-    }
-  }, [committedCleanup]);
+    setTrackState((prev) => markStage3TracksSaved(prev, [activeTrack]));
+  }, [activeTrack]);
 
-  const handleSavedToWhipleash = useCallback(
-    (result: SaveDraftToWhipleashResult) => {
-      setSaveModalOpen(false);
-      if (committedCleanup) {
-        setLastSavedRevision(committedCleanup.revision);
-      }
-      setSavedToast({
-        songId: result.songId,
-        songTitle: result.songTitle,
-      });
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
-      }
-      toastTimerRef.current = window.setTimeout(() => {
-        toastTimerRef.current = null;
-        setSavedToast(null);
-      }, 6500);
-    },
-    [committedCleanup],
-  );
+  const handleSavedToWhipleash = useCallback((result: SaveDraftToWhipleashResult) => {
+    setSaveModalOpen(false);
+    setTrackState((prev) => markStage3TracksSaved(prev, result.savedInstruments));
+    setSavedToast({
+      songId: result.songId,
+      songTitle: result.songTitle,
+    });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setSavedToast(null);
+    }, 6500);
+  }, []);
 
   // Clamp bar readout when re-tuning reduces bar count
   useEffect(() => {
@@ -1082,6 +1126,9 @@ export function AudioToTabWorkbench({
             scoreNotation={previewScoreNotation}
             asciiTab={effectiveAsciiTab}
             selectionDurationSec={timeline.selectionDurationSec}
+            activeTrack={activeTrack}
+            availableTracks={trackState.trackOrder}
+            onSelectTrack={handleSelectTrack}
             onBarClick={handleBarClick}
             onTabPositionChanged={handleTabPositionChanged}
             onTabPlaybackStateChanged={handleTabPlaybackStateChanged}
@@ -1095,7 +1142,10 @@ export function AudioToTabWorkbench({
         <div className="order-5 lg:order-none">
           <Stage3ExportBar
             disabled={effectiveDraft.totalNoteCount === 0}
+            saveDisabled={!hasAnyTrackWithNotes}
             isSongHandoff={isSongHandoff}
+            isMultiTrack={isMultiTrack}
+            activeTrackInstrument={activeTrack}
             sourceFileName={source.fileName}
             scoreNotation={effectiveScoreNotation}
             asciiTab={effectiveAsciiTab}
@@ -1109,7 +1159,7 @@ export function AudioToTabWorkbench({
       {cleanUpOpen && (
         <CleanUpNotesSheet
           open
-          baselineDraft={pipelineOut.draft}
+          baselineDraft={activeDerived.baselineDraft}
           committedCleanup={committedCleanup}
           raw={raw}
           settings={settings}
@@ -1119,7 +1169,7 @@ export function AudioToTabWorkbench({
           initialBarIndex={Math.max(0, currentBar - 1)}
           onCancel={() => setCleanUpOpen(false)}
           onCommit={(nextCommitted) => {
-            setCommittedCleanup(nextCommitted);
+            setTrackState((prev) => commitActiveStage3TrackCleanup(prev, nextCommitted));
             setCleanUpOpen(false);
           }}
         />
@@ -1131,6 +1181,7 @@ export function AudioToTabWorkbench({
           draft={effectiveDraft}
           scoreNotation={effectiveScoreNotation}
           asciiTab={effectiveAsciiTab}
+          multiTracks={isMultiTrack ? multiTrackSavePayloads : undefined}
           sourceFileName={source.fileName}
           fromSongId={source.songContext?.songId ?? fromSongId}
           onClose={() => setSaveModalOpen(false)}

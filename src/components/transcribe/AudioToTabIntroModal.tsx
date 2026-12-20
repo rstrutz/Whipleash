@@ -15,8 +15,8 @@ const INTRO_BULLETS = [
     body: 'Results are not 100% accurate. Use the live preview and Clean Up tools to refine notes by ear.',
   },
   {
-    lead: 'Best with solo tracks:',
-    body: 'Clean solo guitar or bass recordings work best. Full-band mixes and heavy distortion will be rougher.',
+    lead: 'Solo or desktop full mix:',
+    body: 'Clean solo guitar or bass recordings work best. On desktop, switch to Full mix to extract guitar, bass, or both together.',
   },
   {
     lead: 'Trim to one section:',
@@ -24,7 +24,7 @@ const INTRO_BULLETS = [
   },
   {
     lead: 'Private on your device:',
-    body: 'Your audio stays on your device and is never uploaded.',
+    body: 'Your audio stays on your device and is never uploaded. Audio models download once on demand (about 33 to 44 MB on mobile, 63 to 87 MB on desktop solo, or 150 to 450 MB on desktop full mix) and stay cached offline.',
   },
 ] as const;
 

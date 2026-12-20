@@ -150,6 +150,11 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
 
     const previewCard = page.getByTestId('live-tab-preview-card');
     await expect(previewCard).toHaveAttribute('data-display-mode', 'tab');
+    // Single-track Preview Header shows quiet passive label (zero Track dropdown) & Stage 3 has zero Instrument switcher
+    await expect(page.getByTestId('preview-track-label')).toHaveText('Guitar (6)');
+    await expect(page.getByTestId('preview-track-select')).toHaveCount(0);
+    await expect(page.getByTestId('control-instrument-guitar-6')).toHaveCount(0);
+    await expect(page.getByTestId('control-instrument-bass-4')).toHaveCount(0);
 
     // Switch Tab -> Tab + Staff -> Text -> Tab
     await page.getByTestId('preview-mode-tab-staff').click();
@@ -167,6 +172,8 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     if (isMobileViewport) {
       await page.getByTestId('mobile-adjust-tab-toggle').click();
       await expect(page.getByTestId('mobile-adjust-tab-body')).toBeVisible();
+      await expect(page.getByTestId('control-instrument-guitar-6')).toHaveCount(0);
+      await expect(page.getByTestId('control-instrument-bass-4')).toHaveCount(0);
     }
 
     await page.getByTestId('control-tuning-select').selectOption('guitar-drop-d');
@@ -640,28 +647,27 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('8. Phase 2.2-8: Desktop Full-mix Guitar & Bass stem separation, Isolated stem audition, Cancel, offline reload & Mobile desktop-only gate', async ({
+  test('8. Phase 2.2-11: Desktop Multi-Instrument Full-Mix (Guitar + Bass) -> Track Dropdown -> Separated Export & Add to Whipleash, plus Mobile Solo passive header & gate', async ({
     page,
-    context,
   }, testInfo) => {
     test.setTimeout(300_000);
     const isMobileViewport = testInfo.project.name.includes('mobile');
     const pageErrors: string[] = [];
+    const soundfontRequests: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('request', (req) => {
+      if (req.url().includes('sonivox.sf2')) soundfontRequests.push(req.url());
+    });
 
+    await instrumentMainThreadIndexedDb(page);
     await page.addInitScript(() => {
       localStorage.setItem('whipleash:audioToTabIntroSeen', '1');
+      localStorage.setItem('whipleash:guideSeen', '1');
     });
 
     await page.goto('/audio-to-tab');
-    await page.evaluate(async () => {
-      if ('serviceWorker' in navigator) {
-        await navigator.serviceWorker.ready;
-      }
-    });
-    await page.reload();
 
-    // Synthesize a realistic 4.5s stereo 44.1 kHz multi-instrument WAV in-memory (guitar + bass + drums)
+    // Synthesize a realistic 4.5s stereo 44.1 kHz multi-instrument WAV in-memory (guitar + bass + kick)
     const sampleRate = 44100;
     const durationSec = 4.5;
     const frames = Math.floor(sampleRate * durationSec);
@@ -698,7 +704,10 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
       const bass =
         bEnv *
         (0.28 * Math.sin(2 * Math.PI * bf * t) + 0.1 * Math.sin(2 * Math.PI * bf * 2 * t));
-      const kick = Math.exp(-beatLocal * 28) * 0.22 * Math.sin(2 * Math.PI * (55 + 60 * Math.exp(-beatLocal * 30)) * beatLocal);
+      const kick =
+        Math.exp(-beatLocal * 28) *
+        0.22 *
+        Math.sin(2 * Math.PI * (55 + 60 * Math.exp(-beatLocal * 30)) * beatLocal);
       const l = Math.max(-1, Math.min(1, gtr * 0.9 + bass * 0.7 + kick));
       const r = Math.max(-1, Math.min(1, gtr * 0.5 + bass * 0.7 + kick));
       wavBuf.writeInt16LE(Math.round(l * 32767), 44 + i * 4);
@@ -740,18 +749,64 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
         expect(m.w, `${m.id} width >= 44px`).toBeGreaterThanOrEqual(44);
         expect(m.h, `${m.id} height >= 44px`).toBeGreaterThanOrEqual(44);
       }
+
+      // Mobile Solo -> Stage 3 single-track passive header & zero Stage 3 Instrument switcher
+      await page.getByTestId('trimmer-transcribe-cta').click();
+      await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 120_000 });
+      await expect(page.getByTestId('preview-track-label')).toHaveText('Guitar (6)');
+      await expect(page.getByTestId('preview-track-select')).toHaveCount(0);
+      await page.getByTestId('mobile-adjust-tab-toggle').click();
+      await expect(page.getByTestId('control-instrument-guitar-6')).toHaveCount(0);
+      await expect(page.getByTestId('control-instrument-bass-4')).toHaveCount(0);
+
       await assertNoHorizontalOverflow(page);
+      expect(soundfontRequests).toEqual([]);
       expect(pageErrors).toEqual([]);
       return;
     }
 
-    // Desktop: Full mix enabled & zero desktop-only note
+    // Desktop: load synthetic stereo band mix and verify Full mix multi-select Instruments + min-1 guard
+    await page.getByTestId('audio-to-tab-file-input').setInputFiles({
+      name: 'band-rehearsal-mix.wav',
+      mimeType: 'audio/wav',
+      buffer: wavBuf,
+    });
+    await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible({ timeout: 20_000 });
     await expect(fullMixBtn).toBeEnabled();
     await expect(page.getByTestId('trimmer-full-mix-note')).toHaveCount(0);
     await fullMixBtn.click();
     await expect(fullMixBtn).toHaveAttribute('aria-checked', 'true');
 
-    // 1. Desktop Full-mix Guitar pass (htdemucs_6s -> Guitab + Beat This + Chord Model)
+    const gtrToggle = page.getByTestId('trimmer-instrument-guitar-6');
+    const bassToggle = page.getByTestId('trimmer-instrument-bass-4');
+
+    // Default Guitar active alone -> clicking Guitar again is blocked by min-1 guard
+    await expect(gtrToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(bassToggle).toHaveAttribute('aria-pressed', 'false');
+    await gtrToggle.click();
+    await expect(gtrToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('trimmer-tone-group')).toBeVisible();
+
+    // Activate Bass alongside Guitar -> both active, Guitar tone stays visible
+    await bassToggle.click();
+    await expect(gtrToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(bassToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('trimmer-tone-group')).toBeVisible();
+
+    // Toggle Guitar off -> Bass-only hides Guitar tone & blocks deselecting last active Bass
+    await gtrToggle.click();
+    await expect(gtrToggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(bassToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('trimmer-tone-group')).toHaveCount(0);
+    await bassToggle.click();
+    await expect(bassToggle).toHaveAttribute('aria-pressed', 'true');
+
+    // Re-enable Guitar so BOTH Guitar + Bass run in ONE single-pass 6-stem separation
+    await gtrToggle.click();
+    await expect(gtrToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(bassToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('trimmer-tone-group')).toBeVisible();
+
     await page.getByTestId('trimmer-transcribe-cta').click();
     await expect(page.getByTestId('transcribe-progress-rack')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 240_000 });
@@ -759,43 +814,182 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
       timeout: 25_000,
     });
 
-    // Stage 3 Isolated stem vs Original mix audition toggle visible & defaults to Isolated stem
+    // Stage 3 Left Rail has ZERO Instrument toggle; Preview Header has neutral Track dropdown
+    await expect(page.getByTestId('control-instrument-guitar-6')).toHaveCount(0);
+    await expect(page.getByTestId('control-instrument-bass-4')).toHaveCount(0);
+    await expect(page.getByTestId('preview-track-label')).toHaveCount(0);
+    const trackSelect = page.getByTestId('preview-track-select');
+    await expect(trackSelect).toBeVisible();
+    await expect(trackSelect).toHaveValue('guitar-6');
+
+    // Independent Guitar Left Rail controls + Isolated stem audio
+    await expect(page.getByTestId('control-capo-section')).toBeVisible();
     await expect(page.getByTestId('audition-source-strip')).toBeVisible();
     await expect(page.getByTestId('audition-source-isolated-stem')).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByTestId('isolated-stem-audio-el')).toHaveCount(1);
+    const guitarStemSrc = await page.getByTestId('isolated-stem-audio-el').getAttribute('src');
+    expect(guitarStemSrc).toBeTruthy();
 
-    await page.getByTestId('audition-source-original-mix').click();
-    await expect(page.getByTestId('audition-source-original-mix')).toHaveAttribute('aria-checked', 'true');
-    await page.getByTestId('audition-source-isolated-stem').click();
-    await expect(page.getByTestId('audition-source-isolated-stem')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('control-tuning-select').selectOption('guitar-drop-d');
+    await page.getByTestId('control-show-chords-toggle').click();
+    await expect(page.getByTestId('control-show-chords-toggle')).toHaveAttribute('aria-checked', 'false');
 
-    // Verify ? modal reports cached MB including upgraded 6-stem model (>= 100 MB on WASM fallback, >= 380 MB on WebGPU)
-    await page.getByTestId('audio-to-tab-help-btn').click();
-    const introModal = page.getByTestId('audio-to-tab-intro-modal');
-    await expect(introModal.getByTestId('audio-to-tab-cached-models-size')).toContainText('MB');
-    const cachedText = await introModal.getByTestId('audio-to-tab-cached-models-size').innerText();
-    const cachedMb = Number((cachedText.match(/\d+/) ?? ['0'])[0]);
-    expect(cachedMb).toBeGreaterThanOrEqual(100);
-    await introModal.getByTestId('audio-to-tab-intro-got-it').click();
+    // Export Guitar -> band-rehearsal-mix-guitar.gp & -guitar.txt (0 Dexie opens)
+    await page.getByTestId('stage3-export-btn').click();
+    await expect(page.getByTestId('export-menu-track-header')).toHaveText('Exporting Guitar (6)');
+    const [gtrGpDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-download-gp-btn').click(),
+    ]);
+    expect(gtrGpDownload.suggestedFilename()).toBe('band-rehearsal-mix-guitar.gp');
 
-    // 2. Desktop Full-mix Bass pass on multi-instrument stereo mix (SCNet Base multi-threaded WASM -> Okarina bass head)
+    // Switch Track dropdown to Bass (4): independent Left Rail controls + swapped Isolated stem WAV + 0 soundfont
+    await trackSelect.selectOption('bass-4');
+    await expect(trackSelect).toHaveValue('bass-4');
+    await expect(page.getByTestId('control-capo-section')).toHaveCount(0);
+    await expect(page.getByTestId('control-tuning-select')).toHaveValue('bass-standard');
+    await expect(page.getByTestId('control-show-chords-toggle')).toHaveAttribute('aria-checked', 'true');
+    const bassStemSrc = await page.getByTestId('isolated-stem-audio-el').getAttribute('src');
+    expect(bassStemSrc).toBeTruthy();
+    expect(bassStemSrc).not.toBe(guitarStemSrc);
+
+    // Export Bass -> band-rehearsal-mix-bass.txt
+    await page.getByTestId('stage3-export-btn').click();
+    await expect(page.getByTestId('export-menu-track-header')).toHaveText('Exporting Bass (4)');
+    const [bassTxtDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-download-txt-btn').click(),
+    ]);
+    expect(bassTxtDownload.suggestedFilename()).toBe('band-rehearsal-mix-bass.txt');
+
+    // Switch back to Guitar (6): confirms Guitar settings were preserved independently
+    await trackSelect.selectOption('guitar-6');
+    await expect(page.getByTestId('control-tuning-select')).toHaveValue('guitar-drop-d');
+    await expect(page.getByTestId('control-show-chords-toggle')).toHaveAttribute('aria-checked', 'false');
+
+    // Zero main-thread Dexie opens before clicking Add to Whipleash, zero premature soundfont
+    expect(await getMainThreadIdbCalls(page)).toEqual([]);
+    expect(soundfontRequests).toEqual([]);
+
+    // Open Add to Whipleash: verify Tracks checkboxes (Guitar + Bass), min-1 Save disable, and separated SongPage blocks
+    await page.getByTestId('stage3-add-to-whipleash-btn').click();
+    const saveModal = page.getByTestId('add-to-whipleash-modal');
+    await expect(saveModal).toBeVisible();
+    await expect(saveModal.getByTestId('save-tracks-section')).toBeVisible();
+    const gtrCheck = saveModal.getByTestId('save-track-guitar-6-checkbox');
+    const bassCheck = saveModal.getByTestId('save-track-bass-4-checkbox');
+    await expect(gtrCheck).toBeChecked();
+    await expect(bassCheck).toBeChecked();
+
+    await gtrCheck.uncheck();
+    await bassCheck.uncheck();
+    await expect(saveModal.getByTestId('save-modal-submit-btn')).toBeDisabled();
+
+    await gtrCheck.check();
+    await bassCheck.check();
+    await saveModal.getByTestId('save-format-text-checkbox').check();
+    await saveModal.getByTestId('save-new-title-input').fill('Dual Band Mix');
+    await saveModal.getByTestId('save-modal-submit-btn').click();
+    await expect(saveModal).toHaveCount(0);
+
+    const toast = page.getByTestId('saved-to-whipleash-toast');
+    await expect(toast).toBeVisible();
+    await toast.getByTestId('saved-toast-open-song-link').click();
+    await expect(page).toHaveURL(/\/songs\/.+/);
+
+    // Strictly separate Guitar & Bass ScoreBlocks and TabBlocks (never merged)
+    await expect(page.locator('input[aria-label="Element title"][value="Guitar"]')).toBeVisible({
+      timeout: 25_000,
+    });
+    await expect(page.locator('input[aria-label="Element title"][value="Bass"]')).toBeVisible();
+    await expect(page.locator('input[aria-label="Element title"][value="Guitar (Tab)"]')).toBeVisible();
+    await expect(page.locator('input[aria-label="Element title"][value="Bass (Tab)"]')).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('9. Desktop Full-Mix Bass-only (SCNet Base), Cancel recovery & Offline reload', async ({
+    page,
+    context,
+  }, testInfo) => {
+    test.setTimeout(300_000);
+    if (testInfo.project.name.includes('mobile')) {
+      test.skip();
+      return;
+    }
+
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.addInitScript(() => {
+      localStorage.setItem('whipleash:audioToTabIntroSeen', '1');
+    });
+
+    await page.goto('/audio-to-tab');
+    await page.evaluate(async () => {
+      if ('serviceWorker' in navigator) {
+        await navigator.serviceWorker.ready;
+      }
+    });
+    await page.reload();
+
+    // Synthesize 3.5s stereo WAV with bass + kick
+    const sampleRate = 44100;
+    const frames = Math.floor(sampleRate * 3.5);
+    const wavBuf = Buffer.alloc(44 + frames * 4);
+    wavBuf.write('RIFF', 0);
+    wavBuf.writeUInt32LE(36 + frames * 4, 4);
+    wavBuf.write('WAVE', 8);
+    wavBuf.write('fmt ', 12);
+    wavBuf.writeUInt32LE(16, 16);
+    wavBuf.writeUInt16LE(1, 20);
+    wavBuf.writeUInt16LE(2, 22);
+    wavBuf.writeUInt32LE(sampleRate, 24);
+    wavBuf.writeUInt32LE(sampleRate * 4, 28);
+    wavBuf.writeUInt16LE(4, 32);
+    wavBuf.writeUInt16LE(16, 34);
+    wavBuf.write('data', 36);
+    wavBuf.writeUInt32LE(frames * 4, 40);
+    const bassNotes = [98.0, 98.0, 73.42, 82.41, 73.42, 98.0, 110.0];
+    for (let i = 0; i < frames; i += 1) {
+      const t = i / sampleRate;
+      const beatIdx = Math.min(bassNotes.length - 1, Math.floor(t / 0.5));
+      const beatLocal = t - beatIdx * 0.5;
+      const bf = bassNotes[beatIdx];
+      const bass =
+        Math.exp(-beatLocal * 3.0) *
+        (0.32 * Math.sin(2 * Math.PI * bf * t) + 0.12 * Math.sin(2 * Math.PI * bf * 2 * t));
+      const kick =
+        Math.exp(-beatLocal * 28) *
+        0.22 *
+        Math.sin(2 * Math.PI * (55 + 60 * Math.exp(-beatLocal * 30)) * beatLocal);
+      const v = Math.max(-1, Math.min(1, bass + kick));
+      wavBuf.writeInt16LE(Math.round(v * 32767), 44 + i * 4);
+      wavBuf.writeInt16LE(Math.round(v * 32767), 44 + i * 4 + 2);
+    }
+
     await page.getByTestId('audio-to-tab-file-input').setInputFiles({
-      name: 'band-rehearsal-mix.wav',
+      name: 'bass-groove-mix.wav',
       mimeType: 'audio/wav',
       buffer: wavBuf,
     });
     await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible({ timeout: 20_000 });
+
+    // Select Full mix + Bass only (SCNet Base fast path)
+    await page.getByTestId('trimmer-recording-full-mix').click();
     await page.getByTestId('trimmer-instrument-bass-4').click();
-    await expect(page.getByTestId('trimmer-recording-full-mix')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('trimmer-instrument-guitar-6').click();
+    await expect(page.getByTestId('trimmer-instrument-guitar-6')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('trimmer-instrument-bass-4')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('trimmer-tone-group')).toHaveCount(0);
+
     await page.getByTestId('trimmer-transcribe-cta').click();
     await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 240_000 });
-    await expect(page.locator('[data-testid="preview-engraver-container"] svg').first()).toBeVisible({
-      timeout: 25_000,
-    });
+    await expect(page.getByTestId('preview-track-label')).toHaveText('Bass (4)');
+    await expect(page.getByTestId('preview-track-select')).toHaveCount(0);
     await expect(page.getByTestId('audition-source-strip')).toBeVisible();
     await expect(page.getByTestId('audition-source-isolated-stem')).toHaveAttribute('aria-checked', 'true');
 
-    // 3. Cancel recovery: start re-run, cancel immediately, confirm UI recovers cleanly
+    // Cancel recovery
     await page.getByTestId('stage3-edit-trim-btn').click();
     await page.getByTestId('trimmer-transcribe-cta').click();
     await expect(page.getByTestId('transcribe-cancel-btn')).toBeVisible({ timeout: 10_000 });
@@ -803,18 +997,19 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     await expect(page.getByTestId('transcribe-progress-rack')).toHaveCount(0);
     await expect(page.getByTestId('trimmer-transcribe-cta')).toBeEnabled();
 
-    // 4. Offline Full-mix Bass reload after caching (0 network calls)
+    // Offline Full-mix Bass reload after caching (0 network calls)
     await context.setOffline(true);
     await page.reload();
     await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible({ timeout: 20_000 });
     await page.getByTestId('audio-to-tab-file-input').setInputFiles({
-      name: 'band-rehearsal-mix.wav',
+      name: 'bass-groove-mix.wav',
       mimeType: 'audio/wav',
       buffer: wavBuf,
     });
     await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId('trimmer-instrument-bass-4')).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByTestId('trimmer-recording-full-mix')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('trimmer-instrument-bass-4')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('trimmer-instrument-guitar-6')).toHaveAttribute('aria-pressed', 'false');
     await page.getByTestId('trimmer-transcribe-cta').click();
     await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 240_000 });
     await expect(page.getByTestId('audition-source-strip')).toBeVisible();

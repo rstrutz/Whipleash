@@ -8,11 +8,16 @@ import {
   exportNotationToGp7Binary,
   triggerBrowserDownload,
 } from '../../transcribe/exportDraft';
+import type { TranscribeInstrument } from '../../transcribe/tunings';
+import { getTrackDisplayLabel } from '../../transcribe/workbenchLogic';
 import { Modal } from '../ui/Modal';
 
 interface Stage3ExportBarProps {
   disabled: boolean;
+  saveDisabled?: boolean;
   isSongHandoff: boolean;
+  isMultiTrack?: boolean;
+  activeTrackInstrument?: TranscribeInstrument;
   sourceFileName: string;
   scoreNotation: string;
   asciiTab: string;
@@ -29,7 +34,10 @@ interface Stage3ExportBarProps {
  */
 export function Stage3ExportBar({
   disabled,
+  saveDisabled,
   isSongHandoff,
+  isMultiTrack = false,
+  activeTrackInstrument = 'guitar-6',
   sourceFileName,
   scoreNotation,
   asciiTab,
@@ -47,6 +55,14 @@ export function Stage3ExportBar({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  const activeTrackLabel = getTrackDisplayLabel(activeTrackInstrument);
+  const instrumentSuffix: 'guitar' | 'bass' | undefined = isMultiTrack
+    ? activeTrackInstrument === 'bass-4'
+      ? 'bass'
+      : 'guitar'
+    : undefined;
+  const effectiveSaveDisabled = saveDisabled !== undefined ? saveDisabled : disabled;
 
   // Register Desktop popover on OverlayContext Layer 1 (Mobile uses <Modal mobileSheet>)
   useRegisterDismissibleDropdown(menuId, isDesktop && menuOpen, () => setMenuOpen(false));
@@ -78,7 +94,10 @@ export function Stage3ExportBar({
 
     try {
       const { buffer } = await exportNotationToGp7Binary(scoreNotation);
-      const baseName = buildDraftExportBaseName(sourceFileName);
+      const baseName = buildDraftExportBaseName(
+        sourceFileName,
+        instrumentSuffix ? { instrumentSuffix } : undefined,
+      );
       const file = new Blob([buffer], { type: 'application/x-guitar-pro' });
       triggerBrowserDownload(file, `${baseName}.gp`);
       onExportCompleted?.('gp');
@@ -116,7 +135,10 @@ export function Stage3ExportBar({
     setMenuOpen(false);
     setExportError(null);
 
-    const baseName = buildDraftExportBaseName(sourceFileName);
+    const baseName = buildDraftExportBaseName(
+      sourceFileName,
+      instrumentSuffix ? { instrumentSuffix } : undefined,
+    );
     const file = new Blob([asciiTab], { type: 'text/plain;charset=utf-8' });
     triggerBrowserDownload(file, `${baseName}.txt`);
     onExportCompleted?.('txt');
@@ -207,6 +229,14 @@ export function Stage3ExportBar({
                 data-testid="stage3-export-menu"
                 className="absolute bottom-full right-0 z-50 mb-1.5 w-56 overflow-hidden rounded-xl border border-border-subtle bg-surface-1 py-1.5 shadow-2xl"
               >
+                {isMultiTrack && (
+                  <div
+                    data-testid="export-menu-track-header"
+                    className="border-b border-border-subtle px-3 pb-1.5 pt-0.5 text-[11px] font-medium text-ink-secondary"
+                  >
+                    Exporting {activeTrackLabel}
+                  </div>
+                )}
                 {exportMenuItems.map((item) => (
                   <button
                     key={item.id}
@@ -233,7 +263,7 @@ export function Stage3ExportBar({
           <button
             type="button"
             data-testid="stage3-add-to-whipleash-btn"
-            disabled={disabled}
+            disabled={effectiveSaveDisabled}
             onClick={() => {
               setMenuOpen(false);
               onOpenSaveModal();
@@ -251,7 +281,7 @@ export function Stage3ExportBar({
         <Modal
           open
           onClose={() => setMenuOpen(false)}
-          title="Export"
+          title={isMultiTrack ? `Export ${activeTrackLabel}` : 'Export'}
           size="sm"
           mobileSheet
           modalId="stage3-export-mobile-sheet"

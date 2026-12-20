@@ -35,6 +35,8 @@ export interface TranscribeSelectionPayload {
   durationSec: number;
   songContext?: SongHandoffContext;
   instrument?: TranscribeInstrument;
+  /** Optional multi-instrument selection for desktop `Full mix` single-pass runs. */
+  targets?: TranscribeInstrument[];
   tuningId?: TuningSelectionId;
   customTuning?: string[];
   guitarTone?: GuitarToneMode;

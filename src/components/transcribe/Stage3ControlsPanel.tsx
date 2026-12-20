@@ -12,14 +12,12 @@ import {
   BASS_TUNING_PRESETS,
   GUITAR_TUNING_PRESETS,
   resolveTuning,
-  type TranscribeInstrument,
   type TuningSelectionId,
 } from '../../transcribe/tunings';
 import {
   applyCapoChange,
   applyDirectBpmChange,
   applyHandPositionChange,
-  applyInstrumentChange,
   applyLetNotesRingToggle,
   applyMeterChange,
   applyRestoreDetectedFingerings,
@@ -136,44 +134,6 @@ export function Stage3ControlsPanel({
       data-testid="stage3-controls-panel"
       className="divide-y divide-border-subtle"
     >
-      {/* Instrument Switch */}
-      <div className="px-3.5 py-2.5">
-        <div className="mb-1.5 text-xs font-medium text-ink-secondary">Instrument</div>
-        <div
-          role="radiogroup"
-          aria-label="Instrument"
-          className="grid grid-cols-2 rounded-lg border border-border-subtle bg-canvas p-0.5"
-        >
-          {(
-            [
-              { id: 'guitar-6', label: 'Guitar (6)' },
-              { id: 'bass-4', label: 'Bass (4)' },
-            ] as ReadonlyArray<{ id: TranscribeInstrument; label: string }>
-          ).map((opt) => {
-            const active = settings.instrument === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                data-testid={`control-instrument-${opt.id}`}
-                onClick={() =>
-                  onChangeSettings(applyInstrumentChange(settings, opt.id), {
-                    persistPrefs: true,
-                  })
-                }
-                className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[30px] ${
-                  active ? SEGMENT_ACTIVE_CLASS : NEUTRAL_IDLE_CLASS
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Tuning Dropdown + Inline Custom String Steppers */}
       <div className="px-3.5 py-2.5">
         <label className="block">

@@ -757,6 +757,7 @@ async function verifyOnnxModel(modelDef, buf) {
 
   try {
     const feeds = {};
+    let htdemucsNormStats = null;
     if (modelDef.check.isScnet) {
       // Synthetic 44.1 kHz stereo mix (100 Hz bass + 1200 Hz high tone) to verify STFT/iSTFT parity
       const sr = 44100;
@@ -863,7 +864,9 @@ async function verifyOnnxModel(modelDef, buf) {
         const d = 0.5 * (left[i] + right[i]) - mean;
         varSum += d * d;
       }
-      const invStd = 1 / (Math.sqrt(varSum / len) + 1e-5);
+      const std = Math.sqrt(varSum / len);
+      const invStd = 1 / (std + 1e-5);
+      htdemucsNormStats = { mean, std };
       const normL = new Float32Array(len);
       const normR = new Float32Array(len);
       const planar = new Float32Array(2 * len);
@@ -964,6 +967,14 @@ async function verifyOnnxModel(modelDef, buf) {
         4,
         0,
       );
+      if (htdemucsNormStats) {
+        const scale = htdemucsNormStats.std + 1e-5;
+        const mean = htdemucsNormStats.mean;
+        for (let i = 0; i < bassL.length; i += 1) {
+          bassL[i] = bassL[i] * scale + mean;
+          guitarL[i] = guitarL[i] * scale + mean;
+        }
+      }
       const bassRms = computeRms(bassL);
       const guitarRms = computeRms(guitarL);
       if (bassRms < 1e-4 || guitarRms < 1e-4) {
@@ -972,7 +983,7 @@ async function verifyOnnxModel(modelDef, buf) {
         );
       }
       console.log(
-        `[r2:verify]   htdemucs_6s_fp16 guitar RMS=${guitarRms.toFixed(4)}, bass RMS=${bassRms.toFixed(4)}`,
+        `[r2:verify]   htdemucs_6s_fp16 denorm guitar RMS=${guitarRms.toFixed(4)}, bass RMS=${bassRms.toFixed(4)}`,
       );
     }
 

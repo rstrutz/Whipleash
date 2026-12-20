@@ -14,6 +14,7 @@ import {
   getRequiredModelAssetIds,
   getTranscribeManifestUrl,
   inspectRouteCacheState,
+  resolveQuotaAwareRoute,
   resolveTranscriptionRoute,
   type ModelAssetId,
   type TranscribeModelManifest,
@@ -595,6 +596,96 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
     expect(buckets.get(TRANSCRIBE_CACHE_NAME)?.has(retiredUrl)).toBe(false);
     expect(buckets.get(TRANSCRIBE_CACHE_NAME)?.has(healthyUrl)).toBe(true);
   });
+
+  it('gracefully falls back from 352.8 MB bs_roformer_6s to 55.8 MB Unblend htdemucs_6s when browser storage quota is tight', async () => {
+    const { storage } = createFakeCacheStorage();
+    const payloads = new Map<string, Uint8Array>();
+    const files: TranscribeModelManifest['files'] = {};
+    const specs: Array<{ id: ModelAssetId; sizeBytes: number }> = [
+      { id: 'stem_bs_roformer_6s', sizeBytes: 352_778_874 },
+      { id: 'stem_htdemucs_6s', sizeBytes: 55_845_005 },
+      { id: 'ort_webgpu_bin', sizeBytes: 29_520_971 },
+      { id: 'logmel', sizeBytes: 4_467_499 },
+      { id: 'beat_this_final0', sizeBytes: 22_065_540 },
+      { id: 'guitab_e25', sizeBytes: 21_085_721 },
+      { id: 'chord_model', sizeBytes: 552_555 },
+      { id: 'guitab_dsp', sizeBytes: 73_699 },
+      { id: 'cqt156', sizeBytes: 17_479_436 },
+      { id: 'okarina_l', sizeBytes: 13_141_883 },
+    ];
+    for (let i = 0; i < specs.length; i += 1) {
+      const { id, sizeBytes } = specs[i];
+      const bytes = new Uint8Array([i + 10, 2, 3, 4, 5, 6, 7, 8]);
+      const sha256 = await computeBufferSha256Hex(bytes);
+      const p = `models/v2/${id}.onnx`;
+      files[id] = { path: p, sizeBytes, sha256, license: 'MIT' };
+      payloads.set(`${baseUrl}/${p}`, bytes);
+    }
+    const manifest: TranscribeModelManifest = { version: 2, ortVersion: '1.31.1', files };
+
+    const dualHighGpuRoute = resolveTranscriptionRoute({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'high-gpu',
+      targets: ['guitar-6', 'bass-4'],
+    });
+    expect(dualHighGpuRoute.stemModelId).toBe('stem_bs_roformer_6s');
+    expect(dualHighGpuRoute.fallbackStemModelId).toBe('stem_htdemucs_6s');
+
+    // 1. Pre-flight quota probe: 240 MB available cannot fit 352.8 MB bs_roformer, fits 55.8 MB htdemucs cleanly
+    const tightQuotaEstimate = async () => ({ quota: 250_000_000, usage: 10_000_000 });
+    const quotaCheck = await resolveQuotaAwareRoute({
+      route: dualHighGpuRoute,
+      tier: 'webgpu',
+      baseUrl,
+      cacheStorage: storage,
+      estimateStorage: tightQuotaEstimate,
+    });
+    expect(quotaCheck.downgradedForQuota).toBe(true);
+    expect(quotaCheck.route.stemModelId).toBe('stem_htdemucs_6s');
+
+    // 2. ensureTranscribeAssetsCached automatically downloads 55.8 MB htdemucs_6s instead of throwing storage error
+    const fetchedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      fetchedUrls.push(url);
+      if (url === getTranscribeManifestUrl(baseUrl)) {
+        return new Response(JSON.stringify(manifest), { status: 200 });
+      }
+      const remote = payloads.get(url);
+      if (remote) return new Response(remote.buffer as ArrayBuffer, { status: 200 });
+      return new Response('export default {};', { status: 200 });
+    };
+
+    const res = await ensureTranscribeAssetsCached({
+      route: dualHighGpuRoute,
+      tier: 'webgpu',
+      baseUrl,
+      cacheStorage: storage,
+      fetchImpl: mockFetch,
+      estimateStorage: tightQuotaEstimate,
+    });
+    expect(res.downgradedForQuota).toBe(true);
+    expect(res.effectiveRoute.stemModelId).toBe('stem_htdemucs_6s');
+    expect(fetchedUrls.some((u) => u.includes('stem_htdemucs_6s'))).toBe(true);
+    expect(fetchedUrls.some((u) => u.includes('stem_bs_roformer_6s'))).toBe(false);
+
+    // 3. When quota is too tight for even the 55.8 MB fallback, throws friendly TranscribeStorageSpaceError
+    const { storage: tinyStorage } = createFakeCacheStorage();
+    await expect(
+      ensureTranscribeAssetsCached({
+        route: dualHighGpuRoute,
+        tier: 'webgpu',
+        baseUrl,
+        cacheStorage: tinyStorage,
+        fetchImpl: mockFetch,
+        estimateStorage: async () => ({ quota: 30_000_000, usage: 10_000_000 }),
+      }),
+    ).rejects.toBeInstanceOf(TranscribeStorageSpaceError);
+  });
 });
 
 describe('EngineV2WorkerEngine chunking, AbortSignal, and crash recovery', () => {
@@ -819,5 +910,86 @@ describe('EngineV2WorkerEngine chunking, AbortSignal, and crash recovery', () =>
     expect(res.stemModelId).toBe('stem_htdemucs_6s');
     expect(res.isolatedStemWavBuffer?.byteLength).toBe(64);
     expect(workers[0].received.some((m) => m.type === 'stereo-chunk')).toBe(true);
+  });
+
+  it('orchestrates single-pass dual guitar + bass worker runs returning both tracks and both isolated WAV buffers', async () => {
+    const gtrWav = new Uint8Array(64).fill(1).buffer;
+    const bassWav = new Uint8Array(64).fill(2).buffer;
+    const dualRoute = resolveTranscriptionRoute({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'standard',
+      targets: ['guitar-6', 'bass-4'],
+    });
+    expect(dualRoute.stemTargets).toEqual(['guitar', 'bass']);
+    expect(dualRoute.targets).toEqual(['guitar-6', 'bass-4']);
+
+    const factory: WorkerFactory = {
+      create() {
+        return new MockWorker((msg, selfWorker) => {
+          queueMicrotask(() => {
+            if (msg.type === 'init') {
+              expect(msg.route.targets).toEqual(['guitar-6', 'bass-4']);
+              expect(msg.route.stemTargets).toEqual(['guitar', 'bass']);
+              selfWorker.emit({ type: 'ready', runId: msg.runId, backendUsed: 'wasm' });
+            } else if (msg.type === 'stereo-chunk') {
+              selfWorker.emit({ type: 'chunk-ack', runId: msg.runId, chunkIndex: msg.chunkIndex });
+              if (msg.isFinal) {
+                selfWorker.emit({
+                  type: 'result',
+                  runId: msg.runId,
+                  isolatedStemWav: gtrWav,
+                  isolatedStemWavBuffers: { guitar: gtrWav, bass: bassWav },
+                  result: {
+                    engineId: 'stem_htdemucs_6s+guitab_e25+beat_this_final0+chord_model',
+                    backendUsed: 'wasm',
+                    durationSec: 2,
+                    notes: [{ startSec: 0, endSec: 0.5, midiPitch: 55, confidence: 0.9 }],
+                    beats: { beatsSec: [0, 0.5, 1.0, 1.5], downbeatsSec: [0], estimatedBpm: 120, confidence: 0.9 },
+                    chords: [{ startSec: 0, endSec: 2, label: 'G' }],
+                    elapsedMs: 55,
+                    stemModelId: 'stem_htdemucs_6s',
+                    tracks: {
+                      'guitar-6': {
+                        instrument: 'guitar-6',
+                        noteEngine: 'guitab',
+                        notes: [{ startSec: 0, endSec: 0.5, midiPitch: 55, confidence: 0.9 }],
+                        chords: [{ startSec: 0, endSec: 2, label: 'G' }],
+                      },
+                      'bass-4': {
+                        instrument: 'bass-4',
+                        noteEngine: 'okarina',
+                        notes: [{ startSec: 0, endSec: 0.5, midiPitch: 43, confidence: 0.88 }],
+                        chords: [{ startSec: 0, endSec: 2, label: 'G' }],
+                      },
+                    },
+                  },
+                });
+              }
+            }
+          });
+        }) as unknown as Worker;
+      },
+    };
+
+    const engine = new EngineV2WorkerEngine(factory);
+    const res = await engine.transcribe(
+      {
+        pcm22050Mono: new Float32Array(0),
+        stereo44100: { left: new Float32Array(44100), right: new Float32Array(44100) },
+        sampleRate: 22050,
+        durationSec: 1,
+        route: dualRoute,
+      },
+      { backendTier: 'wasm' },
+    );
+
+    expect(res.tracks?.['guitar-6']?.notes).toHaveLength(1);
+    expect(res.tracks?.['bass-4']?.notes).toHaveLength(1);
+    expect(res.isolatedStemWavBuffers?.guitar?.byteLength).toBe(64);
+    expect(res.isolatedStemWavBuffers?.bass?.byteLength).toBe(64);
   });
 });

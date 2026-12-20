@@ -16,6 +16,7 @@ import {
   cleanSongTitleFromFileName,
   exportNotationToGp7Binary,
 } from './exportDraft';
+import type { TranscribeInstrument } from './tunings';
 
 export interface SaveTargetSongSummary {
   id: string;
@@ -40,6 +41,13 @@ export type SaveDraftTarget =
   | { mode: 'existing'; songId: string }
   | { mode: 'new'; title: string; folderId: string | null };
 
+export interface SaveTrackPayload {
+  instrument: TranscribeInstrument;
+  draft: DraftTabDocument;
+  scoreNotation: string;
+  asciiTab: string;
+}
+
 export interface SaveDraftToWhipleashRequest {
   target: SaveDraftTarget;
   includeGp: boolean;
@@ -48,6 +56,10 @@ export interface SaveDraftToWhipleashRequest {
   scoreNotation: string;
   asciiTab: string;
   sourceFileName: string;
+  /** Optional multi-track payloads (each saved as strictly separate ScoreBlock / TabBlock items). */
+  tracks?: SaveTrackPayload[];
+  /** True when saving from a multi-track session so tracks always receive explicit Guitar/Bass titles and filenames. */
+  isMultiTrack?: boolean;
 }
 
 export interface SaveDraftToWhipleashResult {
@@ -56,6 +68,8 @@ export interface SaveDraftToWhipleashResult {
   createdNewSong: boolean;
   addedBlocks: KnownSongBlock[];
   gpMediaId?: string;
+  gpMediaIds?: string[];
+  savedInstruments: TranscribeInstrument[];
 }
 
 export interface SaveDraftDeps {
@@ -99,8 +113,22 @@ export function buildSongMetadataFromDraft(
     DraftTabDocument,
     'bpm' | 'instrument' | 'tuningId' | 'tuningLabel' | 'shortTuningLowToHigh' | 'meter' | 'capo'
   >,
+  allSelectedTracks?: readonly Pick<DraftTabDocument, 'instrument'>[],
 ): SongMetadata {
   const bpm = Math.max(30, Math.min(300, Math.round(draft.bpm)));
+  const isDualTrack =
+    Boolean(allSelectedTracks) &&
+    allSelectedTracks!.some((t) => t.instrument === 'guitar-6') &&
+    allSelectedTracks!.some((t) => t.instrument === 'bass-4');
+
+  if (isDualTrack) {
+    return {
+      bpm,
+      instrument: 'Guitar & Bass',
+      timeSignature: draft.meter,
+    };
+  }
+
   const metadata: SongMetadata = {
     bpm,
     tuning: mapDraftTuningToSongMetadata(draft),
@@ -115,11 +143,21 @@ export function buildSongMetadataFromDraft(
 
 /**
  * Single passive metadata line shown in the `Create new song` modal tab:
- * e.g. `111 BPM · Guitar · Standard` (plus `· Capo 2` if capo is active).
+ * - Single-track: `111 BPM · Guitar · Standard` (plus `· Capo 2` if capo is active)
+ * - Multi-track (Guitar + Bass): `120 BPM · Guitar & Bass · 4/4`
  */
 export function formatAutoFillMetadataSummary(
-  draft: Pick<DraftTabDocument, 'bpm' | 'instrument' | 'tuningLabel' | 'capo'>,
+  draft: Pick<DraftTabDocument, 'bpm' | 'instrument' | 'tuningLabel' | 'capo' | 'meter'>,
+  allSelectedTracks?: readonly Pick<DraftTabDocument, 'instrument'>[],
 ): string {
+  const isDualTrack =
+    Boolean(allSelectedTracks) &&
+    allSelectedTracks!.some((t) => t.instrument === 'guitar-6') &&
+    allSelectedTracks!.some((t) => t.instrument === 'bass-4');
+  if (isDualTrack) {
+    return [`${Math.round(draft.bpm)} BPM`, 'Guitar & Bass', draft.meter].join(' · ');
+  }
+
   const inst = draft.instrument === 'bass-4' ? 'Bass' : 'Guitar';
   const parts = [`${Math.round(draft.bpm)} BPM`, inst, draft.tuningLabel];
   if (draft.instrument === 'guitar-6' && draft.capo > 0) {
@@ -248,56 +286,109 @@ export async function saveDraftToWhipleash(
     throw new Error('Select at least one format to save.');
   }
 
-  const baseName = buildDraftExportBaseName(request.sourceFileName);
-  const gpFileName = `${baseName}.gp`;
+  const trackPayloads: SaveTrackPayload[] = request.tracks
+    ? request.tracks
+    : [
+        {
+          instrument: request.draft.instrument,
+          draft: request.draft,
+          scoreNotation: request.scoreNotation,
+          asciiTab: request.asciiTab,
+        },
+      ];
+
+  if (trackPayloads.length === 0) {
+    throw new Error('Select at least one track to save.');
+  }
+
+  const isMultiTrack = Boolean(request.isMultiTrack || trackPayloads.length > 1);
   const clipLabel = cleanSongTitleFromFileName(request.sourceFileName);
 
-  // 1. Generate real `.gp` binary & pre-check storage quota BEFORE opening Dexie transaction
-  let gpBuffer: ArrayBuffer | null = null;
-  if (request.includeGp) {
-    const exported = await exportNotationToGp7Binary(request.scoreNotation, deps.alphaTabEngine);
-    gpBuffer = exported.buffer;
-    await precheckQuotaIfAvailable(gpBuffer.byteLength, gpFileName);
+  // 1. Generate separate `.gp` binary per selected track & pre-check total storage quota BEFORE opening Dexie transaction
+  const preparedTracks: Array<{
+    payload: SaveTrackPayload;
+    gpFileName: string;
+    gpBuffer: ArrayBuffer | null;
+    scoreTitle: string;
+    tabTitle: string;
+  }> = [];
+
+  let totalRequiredBytes = 0;
+  for (const tp of trackPayloads) {
+    const instSuffix: 'guitar' | 'bass' = tp.instrument === 'bass-4' ? 'bass' : 'guitar';
+    const instLabel = tp.instrument === 'bass-4' ? 'Bass' : 'Guitar';
+    const baseName = buildDraftExportBaseName(
+      request.sourceFileName,
+      isMultiTrack ? { instrumentSuffix: instSuffix } : undefined,
+    );
+    const gpFileName = `${baseName}.gp`;
+    let gpBuffer: ArrayBuffer | null = null;
+    if (request.includeGp) {
+      const exported = await exportNotationToGp7Binary(tp.scoreNotation, deps.alphaTabEngine);
+      gpBuffer = exported.buffer;
+      totalRequiredBytes += gpBuffer.byteLength;
+    }
+
+    const scoreTitle = isMultiTrack ? instLabel : gpFileName;
+    const tabTitle = isMultiTrack
+      ? `${instLabel} (Tab)`
+      : request.target.mode === 'existing'
+        ? `${clipLabel} (Tab)`
+        : 'Draft Tab';
+
+    preparedTracks.push({
+      payload: tp,
+      gpFileName,
+      gpBuffer,
+      scoreTitle,
+      tabTitle,
+    });
+  }
+
+  if (totalRequiredBytes > 0) {
+    await precheckQuotaIfAvailable(totalRequiredBytes, preparedTracks[0].gpFileName);
   }
 
   const db = await resolveDatabase(deps.database);
   const now = (deps.now ?? (() => Date.now()))();
 
   const addedBlocks: KnownSongBlock[] = [];
-  let gpMediaMeta: MediaMeta | null = null;
-  let gpMediaBlob: MediaBlobRecord | null = null;
+  const gpMediaMetas: MediaMeta[] = [];
+  const gpMediaBlobs: MediaBlobRecord[] = [];
 
-  if (request.includeGp && gpBuffer) {
-    const mediaId = crypto.randomUUID();
-    gpMediaMeta = {
-      mediaId,
-      name: gpFileName,
-      mimeType: GP_MIME_TYPE,
-      size: gpBuffer.byteLength,
-      syncStatus: 'local-only',
-    };
-    gpMediaBlob = {
-      mediaId,
-      data: gpBuffer,
-    };
-    const scoreBlock: ScoreBlock = {
-      id: crypto.randomUUID(),
-      type: 'score',
-      title: gpFileName,
-      mediaId,
-      fileName: gpFileName,
-    };
-    addedBlocks.push(scoreBlock);
-  }
+  for (const item of preparedTracks) {
+    if (request.includeGp && item.gpBuffer) {
+      const mediaId = crypto.randomUUID();
+      gpMediaMetas.push({
+        mediaId,
+        name: item.gpFileName,
+        mimeType: GP_MIME_TYPE,
+        size: item.gpBuffer.byteLength,
+        syncStatus: 'local-only',
+      });
+      gpMediaBlobs.push({
+        mediaId,
+        data: item.gpBuffer,
+      });
+      const scoreBlock: ScoreBlock = {
+        id: crypto.randomUUID(),
+        type: 'score',
+        title: item.scoreTitle,
+        mediaId,
+        fileName: item.gpFileName,
+      };
+      addedBlocks.push(scoreBlock);
+    }
 
-  if (request.includeText) {
-    const tabBlock: TabBlock = {
-      id: crypto.randomUUID(),
-      type: 'tab',
-      title: request.target.mode === 'existing' ? `${clipLabel} (Tab)` : 'Draft Tab',
-      content: request.asciiTab,
-    };
-    addedBlocks.push(tabBlock);
+    if (request.includeText) {
+      const tabBlock: TabBlock = {
+        id: crypto.randomUUID(),
+        type: 'tab',
+        title: item.tabTitle,
+        content: item.payload.asciiTab,
+      };
+      addedBlocks.push(tabBlock);
+    }
   }
 
   let savedSongId = '';
@@ -309,9 +400,9 @@ export async function saveDraftToWhipleash(
     'rw',
     [db.songs, db.mediaMeta, db.mediaBlobs, db.syncKV],
     async () => {
-      if (gpMediaMeta && gpMediaBlob) {
-        await db.mediaMeta.add(gpMediaMeta);
-        await db.mediaBlobs.add(gpMediaBlob);
+      for (let i = 0; i < gpMediaMetas.length; i += 1) {
+        await db.mediaMeta.add(gpMediaMetas[i]);
+        await db.mediaBlobs.add(gpMediaBlobs[i]);
       }
 
       if (request.target.mode === 'existing') {
@@ -334,11 +425,15 @@ export async function saveDraftToWhipleash(
           throw new Error('Song title is required.');
         }
 
+        const primaryDraft = trackPayloads[0].draft;
         const newSong: Song = {
           id: crypto.randomUUID(),
           folderId: request.target.folderId,
           title,
-          metadata: buildSongMetadataFromDraft(request.draft),
+          metadata: buildSongMetadataFromDraft(
+            primaryDraft,
+            trackPayloads.map((tp) => tp.draft),
+          ),
           blocks: addedBlocks,
           tags: [],
           localDirty: 1,
@@ -362,11 +457,14 @@ export async function saveDraftToWhipleash(
     void triggerCoalescedCloudSyncPush(db);
   }
 
+  const gpMediaIds = gpMediaMetas.map((m) => m.mediaId);
   return {
     songId: savedSongId,
     songTitle: savedSongTitle,
     createdNewSong,
     addedBlocks,
-    ...(gpMediaMeta ? { gpMediaId: gpMediaMeta.mediaId } : {}),
+    ...(gpMediaIds[0] ? { gpMediaId: gpMediaIds[0] } : {}),
+    ...(gpMediaIds.length > 0 ? { gpMediaIds } : {}),
+    savedInstruments: trackPayloads.map((tp) => tp.instrument),
   };
 }

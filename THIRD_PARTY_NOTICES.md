@@ -41,9 +41,9 @@ Whipleash is licensed under the **GNU Affero General Public License v3.0 (AGPL-3
 
 ## On-Demand Audio to Tab Runtime Assets (`https://models.whipleash.app`)
 
-Audio to Tab downloads only the runtime and model files required for the active instrument, tone, recording mode, and device tier on first use from `https://models.whipleash.app` (SHA-256 verified against `manifest.json` and cached locally in browser CacheStorage `whipleash-transcribe-v2`). Zero `.onnx` or `.wasm` files are committed to the Git repository or bundled in the static application build.
+Audio to Tab downloads only the runtime and model files required for the active instrument(s), tone, recording mode, and device tier on first use from `https://models.whipleash.app` (15 immutable assets, SHA-256 verified against `manifest.json` v2 and cached locally in browser CacheStorage `whipleash-transcribe-v2`). Zero `.onnx` or `.wasm` files are committed to the Git repository or bundled in the static application build.
 
-### MIT-Licensed Assets (8 R2 Assets)
+### MIT-Licensed Assets (9 R2 Assets)
 
 | Asset Path (`https://models.whipleash.app/...`) | License | Attribution & Source | Purpose |
 | --- | --- | --- | --- |
@@ -53,8 +53,9 @@ Audio to Tab downloads only the runtime and model files required for the active 
 | `models/v2/beat_this_final0_int8.onnx` | **MIT** | Institute of Computational Perception, JKU Linz (`CPJKU/beat_this` via `danmor/guitab`, https://github.com/CPJKU/beat_this, https://huggingface.co/danmor/guitab) | Desktop neural beat and downbeat tracker |
 | `models/v2/beat_this_small0_int8.onnx` | **MIT** | Institute of Computational Perception, JKU Linz (`CPJKU/beat_this` via `danmor/guitab`, https://github.com/CPJKU/beat_this, https://huggingface.co/danmor/guitab) | Mobile neural beat and downbeat tracker |
 | `models/v2/logmel.onnx` | **MIT** | Institute of Computational Perception, JKU Linz (`CPJKU/beat_this` via `mazun/rekord`, https://github.com/CPJKU/beat_this, https://huggingface.co/mazun/rekord) | Slaney log-mel frontend for Beat This! |
-| `models/v2/htdemucs_6s_fp16weights.onnx` | **MIT** | StemSplitio / Meta Research Demucs (`StemSplitio/htdemucs-6s-onnx`, https://huggingface.co/StemSplitio/htdemucs-6s-onnx) | Desktop full-mix 6-stem guitar separation model |
-| `models/v2/scnet_base_fp16.onnx` | **MIT** | elicwhite / ZFTurbo (`elicwhite/scnet-browser-onnx` / `ZFTurbo/SCNet`, https://huggingface.co/elicwhite/scnet-browser-onnx, https://github.com/ZFTurbo/SCNet) | Desktop full-mix 4-stem bass separation model |
+| `models/v2/bs_roformer_sw_6stem_fp16.onnx` | **MIT** (MIT-tagged) | elicwhite / jarredou (`elicwhite/bs-roformer-sw-6stem-onnx` / `jarredou/BS-ROFO-SW-Fixed`, https://huggingface.co/elicwhite/bs-roformer-sw-6stem-onnx) | Desktop WebGPU primary 6-stem guitar and bass separation model (352.8 MB) |
+| `models/v2/htdemucs_6s_fp16.onnx` | **MIT** (MIT repo) | Ryan5453 / Meta Research Demucs (`Ryan5453/unblend` / `facebookresearch/demucs` `htdemucs_6s`, https://huggingface.co/Ryan5453/unblend, https://github.com/facebookresearch/demucs) | Desktop universal fallback 6-stem guitar and bass separation model (55.8 MB) |
+| `models/v2/scnet_base_fp16.onnx` | **MIT** | elicwhite / ZFTurbo (`elicwhite/scnet-browser-onnx` / `ZFTurbo/SCNet`, https://huggingface.co/elicwhite/scnet-browser-onnx, https://github.com/ZFTurbo/SCNet) | Desktop full-mix 4-stem bass fast separation model (22.6 MB) |
 
 ### CC BY-NC-SA 4.0 Non-Commercial Runtime Model Weights (6 R2 Assets)
 

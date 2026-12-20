@@ -6,6 +6,7 @@ import { readAudioToTabPrefs, writeAudioToTabPrefs } from './prefs';
 import { inferDetectedMeter } from './quantizer';
 import {
   ALPHATAB_LONG_SELECTION_DEBOUNCE_MS,
+  aggregateStage3CleanupStatus,
   applyCapoChange,
   applyDirectBpmChange,
   applyHandPositionChange,
@@ -13,12 +14,15 @@ import {
   applyLetNotesRingToggle,
   applyMeterChange,
   applySensitivitySlider,
+  applyShowChordsToggle,
   applyTempoDriftToggle,
   applyTempoHalfOrDouble,
   applyTimingGridChange,
   applyTuningSelection,
   applyTwoVoiceGuitarToggle,
+  commitActiveStage3TrackCleanup,
   createDebouncedTask,
+  createInitialStage3TrackState,
   extractPrefsFromSettings,
   formatAdjustTabSummary,
   formatBar1OffsetLabel,
@@ -26,11 +30,15 @@ import {
   formatFineTuneTimingSummary,
   getEffectiveBpm,
   getNotationUpdateDebounceMs,
+  getTrackDisplayLabel,
+  markStage3TracksSaved,
   resetBar1Offset,
   sensitivityThresholdToSlider,
   sliderToSensitivityThreshold,
   stepBar1Offset,
   stepCustomTuningString,
+  switchActiveStage3Track,
+  updateActiveStage3TrackSettings,
 } from './workbenchLogic';
 
 function makeRawRiff(): RawTranscriptionResult {
@@ -146,10 +154,13 @@ describe('workbenchLogic instant non-re-inference re-tuning', () => {
     settings = stepCustomTuningString(settings, 0, -2);
     expect(settings.customTuning?.[0]).toBe('C2');
 
-    // Persist to whipleash:audioToTabPrefs (including letNotesRing, guitarTone, recordingMode, showChords, twoVoiceGuitar)
+    // Persist to whipleash:audioToTabPrefs (including fullMixInstruments, letNotesRing, guitarTone, recordingMode, showChords, twoVoiceGuitar)
     settings = applyLetNotesRingToggle(settings, true);
     settings = applyTwoVoiceGuitarToggle(settings, false);
-    writeAudioToTabPrefs(extractPrefsFromSettings(settings, 'distorted', 'full-mix'), storage);
+    writeAudioToTabPrefs(
+      extractPrefsFromSettings(settings, 'distorted', 'full-mix', ['guitar-6', 'bass-4']),
+      storage,
+    );
     const saved = readAudioToTabPrefs(storage);
     expect(saved).toEqual({
       instrument: 'guitar-6',
@@ -159,6 +170,7 @@ describe('workbenchLogic instant non-re-inference re-tuning', () => {
       letNotesRing: true,
       guitarTone: 'distorted',
       recordingMode: 'full-mix',
+      fullMixInstruments: ['guitar-6', 'bass-4'],
       showChords: true,
       twoVoiceGuitar: false,
     });
@@ -251,5 +263,95 @@ describe('workbenchLogic instant non-re-inference re-tuning', () => {
     vi.advanceTimersByTime(1);
     expect(debouncedSpy).toHaveBeenCalledTimes(1);
     expect(debouncedSpy).toHaveBeenCalledWith('c');
+  });
+
+  it('maintains completely independent Stage 3 Left Rail settings, Clean Up edits, and saved revisions per track', () => {
+    const guitarInit: MusicalTranscribeSettings = {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      bpm: 120,
+    };
+    const bassInit: MusicalTranscribeSettings = {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'bass-4',
+      tuningId: 'bass-standard',
+      bpm: 120,
+    };
+
+    let state = createInitialStage3TrackState([
+      { instrument: 'guitar-6', initialSettings: guitarInit },
+      { instrument: 'bass-4', initialSettings: bassInit },
+    ]);
+
+    expect(state.trackOrder).toEqual(['guitar-6', 'bass-4']);
+    expect(state.activeTrack).toBe('guitar-6');
+    expect(getTrackDisplayLabel('guitar-6')).toBe('Guitar (6)');
+    expect(getTrackDisplayLabel('bass-4')).toBe('Bass (4)');
+
+    // Edit Guitar tuning, capo, Show chords, and commit 2 manual Clean Up edits
+    state = updateActiveStage3TrackSettings(
+      state,
+      applyShowChordsToggle(applyCapoChange(applyTuningSelection(guitarInit, 'guitar-drop-d'), 2), false),
+      true,
+    );
+    state = commitActiveStage3TrackCleanup(state, {
+      bars: [],
+      barEditCounts: { 0: 2 },
+      perBarGridOverrides: {},
+      editCount: 2,
+      revision: 1,
+    });
+
+    // Switch to Bass: Guitar edits remain preserved, Bass starts at its own defaults
+    state = switchActiveStage3Track(state, 'bass-4');
+    expect(state.activeTrack).toBe('bass-4');
+    expect(state.byInstrument['bass-4']?.settings.tuningId).toBe('bass-standard');
+    expect(state.byInstrument['bass-4']?.settings.showChords).toBe(true);
+    expect(state.byInstrument['bass-4']?.committedCleanup).toBeNull();
+
+    // Edit Bass tuning and commit 1 manual Clean Up edit
+    state = updateActiveStage3TrackSettings(
+      state,
+      applyTuningSelection(bassInit, 'bass-eb-standard'),
+      false,
+    );
+    state = commitActiveStage3TrackCleanup(state, {
+      bars: [],
+      barEditCounts: { 0: 1 },
+      perBarGridOverrides: {},
+      editCount: 1,
+      revision: 1,
+    });
+
+    // Aggregate unsaved status spans BOTH tracks (2 + 1 = 3 edits)
+    expect(aggregateStage3CleanupStatus(state)).toEqual({
+      editCount: 3,
+      hasUnsavedEdits: true,
+    });
+
+    // Destructive setting change on Bass resets ONLY Bass edits (Guitar keeps its 2 edits & Drop D + Capo 2)
+    state = updateActiveStage3TrackSettings(
+      state,
+      applyTimingGridChange(state.byInstrument['bass-4']!.settings, '1/8'),
+      false,
+    );
+    expect(state.byInstrument['bass-4']?.committedCleanup).toBeNull();
+    expect(state.byInstrument['guitar-6']?.committedCleanup?.editCount).toBe(2);
+    expect(state.byInstrument['guitar-6']?.settings.tuningId).toBe('guitar-drop-d');
+    expect(state.byInstrument['guitar-6']?.settings.capo).toBe(2);
+    expect(aggregateStage3CleanupStatus(state)).toEqual({
+      editCount: 2,
+      hasUnsavedEdits: true,
+    });
+
+    // Saving ONLY Bass leaves Guitar's unsaved edits flagged; saving Guitar clears unsaved status
+    state = markStage3TracksSaved(state, ['bass-4']);
+    expect(aggregateStage3CleanupStatus(state).hasUnsavedEdits).toBe(true);
+    state = markStage3TracksSaved(state, ['guitar-6']);
+    expect(aggregateStage3CleanupStatus(state)).toEqual({
+      editCount: 2,
+      hasUnsavedEdits: false,
+    });
   });
 });

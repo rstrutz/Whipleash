@@ -2,11 +2,20 @@ import { loadAlphaTab, type AlphaTabModule } from '../utils/alphaTabLoader';
 
 const AUDIO_EXT_REGEX = /\.(?:mp3|wav|m4a|ogg|flac|aac|webm|opus|mp4|aiff|aif)$/i;
 
+export interface BuildDraftExportBaseNameOptions {
+  /** Explicit instrument suffix appended on multi-track sessions (`guitar` -> `<name>-guitar`, `bass` -> `<name>-bass`). */
+  instrumentSuffix?: 'guitar' | 'bass';
+}
+
 /**
- * Strips known audio extension and sanitizes a clip filename into a clean export base name
- * ending in `-draft` (e.g. `riff-demo.m4a` -> `riff-demo-draft`).
+ * Strips known audio extension and sanitizes a clip filename into a clean export base name:
+ * - Single-track (no `instrumentSuffix`): ends in `-draft` (e.g. `riff-demo.m4a` -> `riff-demo-draft`).
+ * - Multi-track (`instrumentSuffix`): ends in `-guitar` or `-bass` (e.g. `band-mix.wav` -> `band-mix-guitar`).
  */
-export function buildDraftExportBaseName(fileName: string): string {
+export function buildDraftExportBaseName(
+  fileName: string,
+  options?: BuildDraftExportBaseNameOptions,
+): string {
   const stripped = fileName.trim().replace(AUDIO_EXT_REGEX, '');
   const sanitized = stripped
     .replace(/[<>:"/\\|?*]+/g, ' ')
@@ -16,6 +25,10 @@ export function buildDraftExportBaseName(fileName: string): string {
     .toLowerCase();
 
   const stem = sanitized || 'audio-tab';
+  if (options?.instrumentSuffix) {
+    const suffix = `-${options.instrumentSuffix}`;
+    return stem.endsWith(suffix) ? stem : `${stem}${suffix}`;
+  }
   return stem.endsWith('-draft') ? stem : `${stem}-draft`;
 }
 

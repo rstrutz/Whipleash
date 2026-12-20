@@ -23,11 +23,15 @@ export interface AudioToTabPrefs {
   guitarTone: GuitarToneMode;
   /** Default `'solo'` = direct solo recording; `'full-mix'` runs desktop stereo stem separation first. */
   recordingMode: RecordingMode;
+  /** Selected desktop `Full mix` instruments (non-empty, canonical order `guitar-6` before `bass-4`). */
+  fullMixInstruments: TranscribeInstrument[];
   /** Default `true` = show detected chord names above bars in Tab and Text views. */
   showChords: boolean;
   /** Default `true` = emit 2-voice treble/bass notation for fingerstyle guitar when overlapping. */
   twoVoiceGuitar: boolean;
 }
+
+const CANONICAL_INSTRUMENT_ORDER: readonly TranscribeInstrument[] = ['guitar-6', 'bass-4'] as const;
 
 export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.freeze({
   instrument: 'guitar-6',
@@ -36,14 +40,64 @@ export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.free
   letNotesRing: false,
   guitarTone: 'clean',
   recordingMode: 'solo',
+  fullMixInstruments: ['guitar-6'] as TranscribeInstrument[],
   showChords: true,
   twoVoiceGuitar: true,
 });
+
+function cloneDefaultPrefs(): AudioToTabPrefs {
+  return {
+    ...DEFAULT_AUDIO_TO_TAB_PREFS,
+    fullMixInstruments: [...DEFAULT_AUDIO_TO_TAB_PREFS.fullMixInstruments],
+  };
+}
 
 const VALID_INSTRUMENTS = new Set<TranscribeInstrument>(['guitar-6', 'bass-4']);
 const VALID_TIMING_GRIDS = new Set<TimingGrid>(['1/8', '1/16', 'triplets']);
 const VALID_GUITAR_TONES = new Set<GuitarToneMode>(['clean', 'distorted']);
 const VALID_RECORDING_MODES = new Set<RecordingMode>(['solo', 'full-mix']);
+
+/**
+ * Normalizes a candidate list of desktop `Full mix` instruments into a non-empty,
+ * deduplicated array in canonical order (`['guitar-6']`, `['bass-4']`, or `['guitar-6', 'bass-4']`).
+ */
+export function normalizeFullMixInstruments(
+  raw: unknown,
+  fallbackInstrument: TranscribeInstrument = DEFAULT_AUDIO_TO_TAB_PREFS.instrument,
+): TranscribeInstrument[] {
+  if (!Array.isArray(raw)) {
+    return [fallbackInstrument];
+  }
+  const picked = new Set<TranscribeInstrument>();
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_INSTRUMENTS.has(item as TranscribeInstrument)) {
+      picked.add(item as TranscribeInstrument);
+    }
+  }
+  if (picked.size === 0) {
+    return [fallbackInstrument];
+  }
+  return CANONICAL_INSTRUMENT_ORDER.filter((inst) => picked.has(inst));
+}
+
+/**
+ * Multi-select toggle for desktop `Full mix` instruments with a strict min-1 invariant:
+ * attempting to deselect the last remaining active instrument returns the selection unchanged.
+ */
+export function toggleFullMixInstrument(
+  current: readonly TranscribeInstrument[],
+  target: TranscribeInstrument,
+): TranscribeInstrument[] {
+  const normalized = normalizeFullMixInstruments(current);
+  const hasTarget = normalized.includes(target);
+  if (hasTarget) {
+    if (normalized.length <= 1) {
+      return normalized;
+    }
+    return normalized.filter((inst) => inst !== target);
+  }
+  return CANONICAL_INSTRUMENT_ORDER.filter((inst) => inst === target || normalized.includes(inst));
+}
 
 export interface SanitizeAudioToTabPrefsOptions {
   /** When `false` (e.g. mobile / iOS WebKit / non-isolated), forces `recordingMode` safely to `'solo'`. */
@@ -60,7 +114,7 @@ export function sanitizeAudioToTabPrefs(
 ): AudioToTabPrefs {
   const allowFullMix = options?.allowFullMix !== false;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ...DEFAULT_AUDIO_TO_TAB_PREFS };
+    return cloneDefaultPrefs();
   }
 
   const record = raw as Record<string, unknown>;
@@ -92,6 +146,8 @@ export function sanitizeAudioToTabPrefs(
       : DEFAULT_AUDIO_TO_TAB_PREFS.recordingMode;
   const recordingMode: RecordingMode = allowFullMix ? parsedRecordingMode : 'solo';
 
+  const fullMixInstruments = normalizeFullMixInstruments(record.fullMixInstruments, instrument);
+
   const showChords = typeof record.showChords === 'boolean' ? record.showChords : true;
   const twoVoiceGuitar =
     typeof record.twoVoiceGuitar === 'boolean' ? record.twoVoiceGuitar : true;
@@ -112,6 +168,7 @@ export function sanitizeAudioToTabPrefs(
         letNotesRing,
         guitarTone,
         recordingMode,
+        fullMixInstruments,
         showChords,
         twoVoiceGuitar,
       };
@@ -123,6 +180,7 @@ export function sanitizeAudioToTabPrefs(
       letNotesRing,
       guitarTone,
       recordingMode,
+      fullMixInstruments,
       showChords,
       twoVoiceGuitar,
     };
@@ -137,6 +195,7 @@ export function sanitizeAudioToTabPrefs(
       letNotesRing,
       guitarTone,
       recordingMode,
+      fullMixInstruments,
       showChords,
       twoVoiceGuitar,
     };
@@ -149,6 +208,7 @@ export function sanitizeAudioToTabPrefs(
     letNotesRing,
     guitarTone,
     recordingMode,
+    fullMixInstruments,
     showChords,
     twoVoiceGuitar,
   };
@@ -166,18 +226,18 @@ export function readAudioToTabPrefs(
         : null;
 
   if (!target) {
-    return { ...DEFAULT_AUDIO_TO_TAB_PREFS };
+    return cloneDefaultPrefs();
   }
 
   try {
     const raw = target.getItem(AUDIO_TO_TAB_PREFS_KEY);
     if (!raw || raw.length > 2048) {
-      return { ...DEFAULT_AUDIO_TO_TAB_PREFS };
+      return cloneDefaultPrefs();
     }
     const parsed: unknown = JSON.parse(raw);
     return sanitizeAudioToTabPrefs(parsed, options);
   } catch {
-    return { ...DEFAULT_AUDIO_TO_TAB_PREFS };
+    return cloneDefaultPrefs();
   }
 }
 

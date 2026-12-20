@@ -48,10 +48,19 @@ import {
 } from './tunings';
 import type { IsolatedStemAudio, TranscribeSelectionPayload } from './types';
 
+export interface TranscribedTrackData {
+  instrument: TranscribeInstrument;
+  raw: RawTranscriptionResult;
+  initialSettings: MusicalTranscribeSettings;
+  isolatedStem?: IsolatedStemAudio;
+}
+
 export interface RunSelectionTranscriptionResult extends TranscriptionPipelineOutput {
   raw: RawTranscriptionResult;
   settings: MusicalTranscribeSettings;
   isolatedStem?: IsolatedStemAudio;
+  /** Per-track transcription entries sharing the exact same beat grid (length 1 on Solo/single-stem, 2 on dual Guitar+Bass). */
+  tracks: TranscribedTrackData[];
 }
 
 let sharedWorkerEngine: EngineV2WorkerEngine | null = null;
@@ -151,49 +160,69 @@ export async function runSelectionTranscription(
   const backendTier = selectInferenceBackend();
   const modelTier = selectModelSizeTier();
   const fullMixCapability = detectFullMixCapability();
-  const baseSettings = resolveInitialMusicalSettings(payload);
   const prefs = readAudioToTabPrefs(undefined, { allowFullMix: fullMixCapability.supported });
   const guitarTone: GuitarToneMode = payload.guitarTone ?? prefs.guitarTone;
   const requestedRecordingMode: RecordingMode = payload.recordingMode ?? prefs.recordingMode;
   const recordingMode: RecordingMode =
     fullMixCapability.supported && requestedRecordingMode === 'full-mix' ? 'full-mix' : 'solo';
 
+  const requestedTargets: TranscribeInstrument[] =
+    recordingMode === 'full-mix' && payload.targets && payload.targets.length > 0
+      ? (['guitar-6', 'bass-4'] as const).filter((inst) => payload.targets!.includes(inst))
+      : [payload.instrument ?? prefs.instrument];
+  const primaryInstrument: TranscribeInstrument =
+    requestedTargets.length > 0 ? requestedTargets[0] : (payload.instrument ?? prefs.instrument);
+
+  const baseSettings = resolveInitialMusicalSettings({
+    ...payload,
+    instrument: primaryInstrument,
+  });
+
   const separatorTier =
     recordingMode === 'full-mix' ? await detectDesktopSeparatorTier() : 'standard';
 
-  const route = resolveTranscriptionRoute({
+  const initialRoute = resolveTranscriptionRoute({
     instrument: baseSettings.instrument,
     tuningId: baseSettings.tuningId,
     guitarTone,
     modelTier,
     recordingMode,
     separatorTier,
+    ...(recordingMode === 'full-mix' && requestedTargets.length > 0
+      ? { targets: requestedTargets }
+      : {}),
   });
 
   const modelsBaseUrl = getTranscribeModelsBaseUrl();
   const extraRuntimeUrls = [import.meta.url, getTranscribeWorkerScriptUrl()];
 
-  const { manifest } = await ensureTranscribeAssetsCached({
-    route,
-    tier: backendTier,
-    extraRuntimeUrls,
-    baseUrl: modelsBaseUrl,
-    signal,
-    onProgress: (p) => {
-      onProgress?.({
-        phase: 'downloading',
-        percent: p.percent,
-        loadedBytes: p.loadedBytes,
-        totalBytes: p.totalBytes,
-        missingBytes: p.missingBytes,
-        hasUncachedStem: p.hasUncachedStem,
-      });
-    },
-  });
+  const { manifest, effectiveRoute: route, downgradedForQuota } =
+    await ensureTranscribeAssetsCached({
+      route: initialRoute,
+      tier: backendTier,
+      extraRuntimeUrls,
+      baseUrl: modelsBaseUrl,
+      signal,
+      onProgress: (p) => {
+        onProgress?.({
+          phase: 'downloading',
+          percent: p.percent,
+          loadedBytes: p.loadedBytes,
+          totalBytes: p.totalBytes,
+          missingBytes: p.missingBytes,
+          hasUncachedStem: p.hasUncachedStem,
+        });
+      },
+    });
+
+  if (downgradedForQuota) {
+    markDesktopHighGpuSeparatorUnavailable();
+  }
 
   const engine = options.engine ?? getSharedEngine();
   let rawEngineOut: RawTranscriptionResult;
   let isolatedStem: IsolatedStemAudio | undefined;
+  const isolatedStemsByInstrument: Partial<Record<TranscribeInstrument, IsolatedStemAudio>> = {};
 
   if (route.recordingMode === 'full-mix' && route.stemModelId) {
     onProgress?.({ phase: 'separating', percent: 0 });
@@ -221,13 +250,41 @@ export async function runSelectionTranscription(
       },
     );
 
+    if (rawEngineOut.isolatedStemWavBuffers) {
+      const gtrBuf = rawEngineOut.isolatedStemWavBuffers.guitar;
+      if (gtrBuf && gtrBuf.byteLength > 44) {
+        isolatedStemsByInstrument['guitar-6'] = {
+          wavBlob: new Blob([gtrBuf], { type: 'audio/wav' }),
+          sampleRate: 44100,
+          durationSec: stereo.durationSec,
+          targetStem: 'guitar',
+        };
+      }
+      const bassBuf = rawEngineOut.isolatedStemWavBuffers.bass;
+      if (bassBuf && bassBuf.byteLength > 44) {
+        isolatedStemsByInstrument['bass-4'] = {
+          wavBlob: new Blob([bassBuf], { type: 'audio/wav' }),
+          sampleRate: 44100,
+          durationSec: stereo.durationSec,
+          targetStem: 'bass',
+        };
+      }
+    }
+
     if (rawEngineOut.isolatedStemWavBuffer && rawEngineOut.isolatedStemWavBuffer.byteLength > 44) {
-      isolatedStem = {
+      const targetStem = route.stemTarget ?? (baseSettings.instrument === 'bass-4' ? 'bass' : 'guitar');
+      const targetInst: TranscribeInstrument = targetStem === 'bass' ? 'bass-4' : 'guitar-6';
+      isolatedStem = isolatedStemsByInstrument[targetInst] ?? {
         wavBlob: new Blob([rawEngineOut.isolatedStemWavBuffer], { type: 'audio/wav' }),
         sampleRate: 44100,
         durationSec: stereo.durationSec,
-        targetStem: route.stemTarget ?? (baseSettings.instrument === 'bass-4' ? 'bass' : 'guitar'),
+        targetStem,
       };
+      if (!isolatedStemsByInstrument[targetInst]) {
+        isolatedStemsByInstrument[targetInst] = isolatedStem;
+      }
+    } else {
+      isolatedStem = isolatedStemsByInstrument[baseSettings.instrument];
     }
   } else {
     onProgress?.({ phase: 'transcribing', percent: 0 });
@@ -284,25 +341,76 @@ export async function runSelectionTranscription(
   const detectedMeter = inferDetectedMeter(raw.beats);
   const hasConfidentBeats =
     raw.beats.confidence >= BEAT_CONFIDENCE_FLOOR && raw.beats.beatsSec.length >= 4;
-  const hasDetectedFingerings =
-    baseSettings.instrument === 'guitar-6' &&
-    baseSettings.tuningId === 'guitar-standard' &&
-    baseSettings.capo === 0 &&
-    raw.notes.some((n) => n.detectedString !== undefined && n.detectedFret !== undefined);
 
-  const settings: MusicalTranscribeSettings = {
-    ...baseSettings,
-    bpm: detectedBpm,
-    meter: detectedMeter,
-    followTempoDrift: route.recordingMode === 'solo' && hasConfidentBeats,
-    useDetectedFingerings: hasDetectedFingerings,
+  const buildTrackSettings = (
+    inst: TranscribeInstrument,
+    trackNotes: RawTranscriptionResult['notes'],
+  ): MusicalTranscribeSettings => {
+    const instBase =
+      inst === baseSettings.instrument
+        ? baseSettings
+        : resolveInitialMusicalSettings({
+            fileName: payload.fileName,
+            songContext: payload.songContext,
+            instrument: inst,
+          });
+    const hasDetectedFingerings =
+      instBase.instrument === 'guitar-6' &&
+      instBase.tuningId === 'guitar-standard' &&
+      instBase.capo === 0 &&
+      trackNotes.some((n) => n.detectedString !== undefined && n.detectedFret !== undefined);
+
+    return {
+      ...instBase,
+      bpm: detectedBpm,
+      meter: detectedMeter,
+      followTempoDrift: route.recordingMode === 'solo' && hasConfidentBeats,
+      useDetectedFingerings: hasDetectedFingerings,
+    };
   };
-  const pipelineOut = buildDraftTabFromRaw(raw, settings);
+
+  const tracks: TranscribedTrackData[] = [];
+  if (raw.tracks && Object.keys(raw.tracks).length > 1) {
+    const trackOrder = (['guitar-6', 'bass-4'] as const).filter((inst) => Boolean(raw.tracks?.[inst]));
+    for (const inst of trackOrder) {
+      const tr = raw.tracks[inst]!;
+      const trackRaw: RawTranscriptionResult = {
+        ...raw,
+        notes: tr.notes,
+        chords: tr.chords,
+        noteEngine: tr.noteEngine,
+        ...(tr.tuningOffsetCents !== undefined ? { tuningOffsetCents: tr.tuningOffsetCents } : {}),
+        tracks: undefined,
+      };
+      const trackSettings = buildTrackSettings(inst, tr.notes);
+      const trackStem = isolatedStemsByInstrument[inst];
+      tracks.push({
+        instrument: inst,
+        raw: trackRaw,
+        initialSettings: trackSettings,
+        ...(trackStem ? { isolatedStem: trackStem } : {}),
+      });
+    }
+  }
+
+  const settings = buildTrackSettings(baseSettings.instrument, raw.notes);
+  if (tracks.length === 0) {
+    tracks.push({
+      instrument: baseSettings.instrument,
+      raw,
+      initialSettings: settings,
+      ...(isolatedStem ? { isolatedStem } : {}),
+    });
+  }
+
+  const primaryTrack = tracks[0];
+  const pipelineOut = buildDraftTabFromRaw(primaryTrack.raw, primaryTrack.initialSettings);
 
   return {
-    raw,
-    settings,
-    ...(isolatedStem ? { isolatedStem } : {}),
+    raw: primaryTrack.raw,
+    settings: primaryTrack.initialSettings,
+    ...(primaryTrack.isolatedStem ? { isolatedStem: primaryTrack.isolatedStem } : {}),
+    tracks,
     ...pipelineOut,
   };
 }

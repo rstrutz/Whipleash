@@ -52,7 +52,7 @@ const G20_V21_PLUMBING_REGEX =
 const G20_V21_WEBAPI_PLUMBING_REGEX =
   /\b(?:MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker)\b/i;
 const G20_V22_PLUMBING_REGEX =
-  /\b(?:ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer|COOP|COEP|A440|Guitab|Okarina|Harmonica|SCNet|HTDemucs|Demucs|BS-RoFormer|RoFormer|MuScriptor|unblend|STFT|Cloudflare R2)\b/i;
+  /\b(?:ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer|COOP|COEP|A440|Guitab|Okarina|Harmonica|SCNet|HTDemucs|Demucs|BS-RoFormer|RoFormer|MuScriptor|unblend|STFT|iSTFT|Cloudflare R2)\b/i;
 const G20_TRANSCRIBE_UI_CENTS_REGEX = /\bcents\b/i;
 const G20_R2_BYOC_ALLOWLIST = new Set([
   'src/components/sync/SelfHostedStoragePanel.tsx',

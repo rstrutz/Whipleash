@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { extractStereoResampledSlice, STEM_SAMPLE_RATE } from '../audioSlice';
 import {
@@ -19,10 +21,12 @@ import {
   SCNET_SEGMENT_SAMPLES,
   applyHtdemucsGuitarRescueBlend,
   buildHannChunkWindow,
+  clampStereoPeakSafe,
   computeBsRoformerStereoStft,
   computeHtdemucsStereoStft,
   computeScnetChannelIstft,
   computeScnetChannelStft,
+  computeStereoRms,
   denormalizeStereoTrack,
   downmixStereo44100ToMono22050,
   encodeStereoPcmToWavBytes,
@@ -503,4 +507,82 @@ describe('StemSeparator adapters, single-pass dual extraction & WebGPU error-sco
     await sep.dispose();
     expect(releaseSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('preserves unity gain on normal stems and safely peak-scales hot stems exceeding 0.99', () => {
+    const normalL = new Float32Array([0.1, -0.2, 0.35, -0.4]);
+    const normalR = new Float32Array([0.05, -0.15, 0.25, -0.3]);
+    const resNormal = clampStereoPeakSafe(normalL, normalR, 0.99);
+    expect(resNormal.scaled).toBe(false);
+    expect(normalL[2]).toBeCloseTo(0.35, 6);
+
+    const hotL = new Float32Array([0.5, -1.5, 0.75, 0.2]);
+    const hotR = new Float32Array([0.4, -0.8, 0.6, 0.1]);
+    const resHot = clampStereoPeakSafe(hotL, hotR, 0.99);
+    expect(resHot.scaled).toBe(true);
+    expect(resHot.peakBefore).toBeCloseTo(1.5, 5);
+    expect(Math.abs(hotL[1])).toBeCloseTo(0.99, 5);
+    expect(hotR[1]).toBeCloseTo(-0.8 * (0.99 / 1.5), 5);
+  });
 });
+
+const LOCAL_HTDEMUCS_PATH = resolve(process.cwd(), '.cache/r2-models/htdemucs_6s_fp16.onnx');
+const HAS_LOCAL_HTDEMUCS = existsSync(LOCAL_HTDEMUCS_PATH);
+
+describe.skipIf(!HAS_LOCAL_HTDEMUCS)(
+  'real Node ONNX Unblend htdemucs_6s Bass stem gain/peak sanity check',
+  () => {
+    it('denormalizes Bass stem cleanly to match true input mix bass RMS with zero over-amplification or clipping', async () => {
+      const ort = await import('onnxruntime-web/wasm');
+      ort.env.wasm.numThreads = 1;
+      ort.env.logLevel = 'error';
+
+      const modelBuf = readFileSync(LOCAL_HTDEMUCS_PATH);
+      const arrayBuf = modelBuf.buffer.slice(
+        modelBuf.byteOffset,
+        modelBuf.byteOffset + modelBuf.byteLength,
+      );
+      const sep = new Htdemucs6sSeparator(
+        ort as unknown as StemOrtModuleLike,
+        arrayBuf,
+        'wasm',
+      );
+
+      // 4.0s stereo clip containing G3 guitar harmonics + 0.16-peak (0.1131 RMS) 82.41 Hz E2 bass
+      const sr = 44100;
+      const len = sr * 4;
+      const left = new Float32Array(len);
+      const right = new Float32Array(len);
+      for (let i = 0; i < len; i += 1) {
+        const t = i / sr;
+        const beatPos = t % 0.5;
+        const env = Math.exp(-beatPos * 5.5);
+        const f0 = 196;
+        const gtr =
+          env *
+          (0.18 * Math.sin(2 * Math.PI * f0 * t) +
+            0.12 * Math.sin(2 * Math.PI * f0 * 2 * t) +
+            0.08 * Math.sin(2 * Math.PI * f0 * 3 * t));
+        const bass = 0.16 * Math.sin(2 * Math.PI * 82.41 * t);
+        left[i] = gtr * 0.9 + bass;
+        right[i] = gtr * 0.55 + bass;
+      }
+
+      try {
+        const out = await sep.separate(left, right, { targets: ['guitar', 'bass'] });
+        const bassStem = out.stems.bass!;
+        const bassRms = computeStereoRms(bassStem.left, bassStem.right);
+        let bassPeak = 0;
+        for (let i = 0; i < bassStem.left.length; i += 1) {
+          bassPeak = Math.max(bassPeak, Math.abs(bassStem.left[i]), Math.abs(bassStem.right[i]));
+        }
+
+        // True bass sine RMS is 0.1131 (peak 0.16): denormalized Bass must match mix level cleanly (never ~0.90!)
+        expect(bassRms).toBeGreaterThan(0.06);
+        expect(bassRms).toBeLessThan(0.22);
+        expect(bassPeak).toBeLessThan(0.35);
+      } finally {
+        await sep.dispose();
+      }
+    }, 60_000);
+  },
+);

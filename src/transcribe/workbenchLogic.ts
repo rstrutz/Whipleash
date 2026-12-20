@@ -1,3 +1,4 @@
+import type { CommittedCleanupState } from './cleanupEngine';
 import {
   getStepsPerBar,
   type DraftTabDocument,
@@ -6,7 +7,13 @@ import {
   type MusicalTranscribeSettings,
   type TempoMultiplier,
 } from './draftDocument';
-import type { AudioToTabPrefs, GuitarToneMode, RecordingMode, TimingGrid } from './prefs';
+import {
+  normalizeFullMixInstruments,
+  type AudioToTabPrefs,
+  type GuitarToneMode,
+  type RecordingMode,
+  type TimingGrid,
+} from './prefs';
 import {
   clampBpm,
   DEFAULT_FALLBACK_BPM,
@@ -121,10 +128,12 @@ export function extractPrefsFromSettings(
   >,
   guitarTone: GuitarToneMode = 'clean',
   recordingMode: RecordingMode = 'solo',
+  fullMixInstruments?: readonly TranscribeInstrument[],
 ): AudioToTabPrefs {
   const letNotesRing = settings.letNotesRing === true;
   const showChords = settings.showChords !== false;
   const twoVoiceGuitar = settings.twoVoiceGuitar !== false;
+  const normalizedFullMix = normalizeFullMixInstruments(fullMixInstruments, settings.instrument);
   if (settings.tuningId === 'custom') {
     const normalized = normalizeCustomTuning(settings.customTuning, settings.instrument);
     if (normalized) {
@@ -136,6 +145,7 @@ export function extractPrefsFromSettings(
         letNotesRing,
         guitarTone,
         recordingMode,
+        fullMixInstruments: normalizedFullMix,
         showChords,
         twoVoiceGuitar,
       };
@@ -152,6 +162,7 @@ export function extractPrefsFromSettings(
     letNotesRing,
     guitarTone,
     recordingMode,
+    fullMixInstruments: normalizedFullMix,
     showChords,
     twoVoiceGuitar,
   };
@@ -603,4 +614,143 @@ export function createDebouncedTask<T>(
   };
 
   return { schedule, flush, cancel };
+}
+
+// ---------------------------------------------------------------------------
+// Stage 3 Multi-Track Independent State Helpers (pure-TS, zero DOM coupling)
+// ---------------------------------------------------------------------------
+
+export interface Stage3TrackRuntimeState {
+  settings: MusicalTranscribeSettings;
+  committedCleanup: CommittedCleanupState | null;
+  lastSavedRevision: number;
+}
+
+export interface Stage3MultiTrackState {
+  trackOrder: TranscribeInstrument[];
+  activeTrack: TranscribeInstrument;
+  byInstrument: Partial<Record<TranscribeInstrument, Stage3TrackRuntimeState>>;
+}
+
+export function getTrackDisplayLabel(instrument: TranscribeInstrument): string {
+  return instrument === 'bass-4' ? 'Bass (4)' : 'Guitar (6)';
+}
+
+export function getTrackShortName(instrument: TranscribeInstrument): string {
+  return instrument === 'bass-4' ? 'Bass' : 'Guitar';
+}
+
+export function createInitialStage3TrackState(
+  tracks: ReadonlyArray<{
+    instrument: TranscribeInstrument;
+    initialSettings: MusicalTranscribeSettings;
+  }>,
+): Stage3MultiTrackState {
+  const trackOrder: TranscribeInstrument[] = [];
+  const byInstrument: Partial<Record<TranscribeInstrument, Stage3TrackRuntimeState>> = {};
+
+  for (const t of tracks) {
+    if (!byInstrument[t.instrument]) {
+      trackOrder.push(t.instrument);
+      byInstrument[t.instrument] = {
+        settings: t.initialSettings,
+        committedCleanup: null,
+        lastSavedRevision: 0,
+      };
+    }
+  }
+
+  return {
+    trackOrder,
+    activeTrack: trackOrder[0] ?? 'guitar-6',
+    byInstrument,
+  };
+}
+
+export function switchActiveStage3Track(
+  state: Stage3MultiTrackState,
+  nextInstrument: TranscribeInstrument,
+): Stage3MultiTrackState {
+  if (state.activeTrack === nextInstrument || !state.byInstrument[nextInstrument]) {
+    return state;
+  }
+  return {
+    ...state,
+    activeTrack: nextInstrument,
+  };
+}
+
+export function updateActiveStage3TrackSettings(
+  state: Stage3MultiTrackState,
+  nextSettings: MusicalTranscribeSettings,
+  nonDestructive = false,
+): Stage3MultiTrackState {
+  const current = state.byInstrument[state.activeTrack];
+  if (!current) return state;
+  return {
+    ...state,
+    byInstrument: {
+      ...state.byInstrument,
+      [state.activeTrack]: {
+        settings: nextSettings,
+        committedCleanup: nonDestructive ? current.committedCleanup : null,
+        lastSavedRevision: nonDestructive ? current.lastSavedRevision : 0,
+      },
+    },
+  };
+}
+
+export function commitActiveStage3TrackCleanup(
+  state: Stage3MultiTrackState,
+  committed: CommittedCleanupState | null,
+): Stage3MultiTrackState {
+  const current = state.byInstrument[state.activeTrack];
+  if (!current) return state;
+  return {
+    ...state,
+    byInstrument: {
+      ...state.byInstrument,
+      [state.activeTrack]: {
+        ...current,
+        committedCleanup: committed,
+      },
+    },
+  };
+}
+
+export function markStage3TracksSaved(
+  state: Stage3MultiTrackState,
+  instruments: readonly TranscribeInstrument[],
+): Stage3MultiTrackState {
+  let changed = false;
+  const nextByInstrument = { ...state.byInstrument };
+  for (const inst of instruments) {
+    const entry = nextByInstrument[inst];
+    if (entry && entry.committedCleanup && entry.lastSavedRevision !== entry.committedCleanup.revision) {
+      nextByInstrument[inst] = {
+        ...entry,
+        lastSavedRevision: entry.committedCleanup.revision,
+      };
+      changed = true;
+    }
+  }
+  return changed ? { ...state, byInstrument: nextByInstrument } : state;
+}
+
+export function aggregateStage3CleanupStatus(state: Stage3MultiTrackState): {
+  editCount: number;
+  hasUnsavedEdits: boolean;
+} {
+  let editCount = 0;
+  let hasUnsavedEdits = false;
+  for (const inst of state.trackOrder) {
+    const entry = state.byInstrument[inst];
+    if (!entry?.committedCleanup) continue;
+    const count = entry.committedCleanup.editCount;
+    editCount += count;
+    if (count > 0 && entry.committedCleanup.revision !== entry.lastSavedRevision) {
+      hasUnsavedEdits = true;
+    }
+  }
+  return { editCount, hasUnsavedEdits };
 }

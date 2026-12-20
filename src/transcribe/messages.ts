@@ -5,6 +5,7 @@ import type { TranscribeInstrument } from './tunings';
 
 export interface TranscribeCopyParams {
   instrument?: TranscribeInstrument;
+  targets?: readonly TranscribeInstrument[];
   missingBytes?: number;
   hasUncachedStem?: boolean;
 }
@@ -17,12 +18,18 @@ export function formatRoundedDownloadMb(bytes: number): number {
   return Math.max(1, Math.round(bytes / 1_000_000));
 }
 
+function isDualInstrumentTargets(targets?: readonly TranscribeInstrument[]): boolean {
+  return Boolean(targets && targets.includes('guitar-6') && targets.includes('bass-4'));
+}
+
 export function getTranscribeDownloadingMessage(params?: TranscribeCopyParams): string {
   const modelWord = params?.hasUncachedStem
     ? 'track separator'
-    : params?.instrument === 'bass-4'
-      ? 'bass model'
-      : 'guitar model';
+    : isDualInstrumentTargets(params?.targets)
+      ? 'guitar and bass models'
+      : params?.instrument === 'bass-4'
+        ? 'bass model'
+        : 'guitar model';
   if (typeof params?.missingBytes === 'number' && params.missingBytes > 0) {
     const mb = formatRoundedDownloadMb(params.missingBytes);
     return `Downloading ${modelWord} (about ${mb} MB, one time only)...`;
@@ -30,7 +37,13 @@ export function getTranscribeDownloadingMessage(params?: TranscribeCopyParams): 
   return `Downloading ${modelWord} (one time only)...`;
 }
 
-export function getStemSeparatingMessage(instrument?: TranscribeInstrument): string {
+export function getStemSeparatingMessage(
+  instrument?: TranscribeInstrument,
+  targets?: readonly TranscribeInstrument[],
+): string {
+  if (isDualInstrumentTargets(targets)) {
+    return 'Isolating guitar and bass tracks...';
+  }
   return instrument === 'bass-4' ? 'Isolating bass track...' : 'Isolating guitar track...';
 }
 
@@ -42,7 +55,11 @@ export function getTranscribeOfflineMessage(params?: TranscribeCopyParams): stri
     }
     return 'Audio to Tab needs a one-time track separator download before full-mix mode can work offline. Connect once to enable it on this device.';
   }
-  const modelWord = params?.instrument === 'bass-4' ? 'bass' : 'guitar';
+  const modelWord = isDualInstrumentTargets(params?.targets)
+    ? 'guitar and bass'
+    : params?.instrument === 'bass-4'
+      ? 'bass'
+      : 'guitar';
   if (typeof params?.missingBytes === 'number' && params.missingBytes > 0) {
     const mb = formatRoundedDownloadMb(params.missingBytes);
     return `Audio to Tab needs a one-time ${modelWord} download (about ${mb} MB) before it can work offline. Connect once to enable it on this device.`;

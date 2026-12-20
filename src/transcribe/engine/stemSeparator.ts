@@ -21,6 +21,7 @@ import {
   SCNET_SEGMENT_SAMPLES,
   applyHtdemucsGuitarRescueBlend,
   buildScnetInputSpectrogram,
+  clampStereoPeakSafe,
   computeBsRoformerStereoStft,
   computeHtdemucsStereoStft,
   computeStereoRms,
@@ -656,6 +657,7 @@ export class Htdemucs6sSeparator implements StemSeparator {
         denormalizeStereoTrack(stitchedG.left, stitchedG.right, norm.mean, norm.std, HTDEMUCS_NORM_EPSILON);
         denormalizeStereoTrack(stitchedO.left, stitchedO.right, norm.mean, norm.std, HTDEMUCS_NORM_EPSILON);
         const blended = applyHtdemucsGuitarRescueBlend(stitchedG, stitchedO);
+        clampStereoPeakSafe(blended.left, blended.right, 0.99);
         rescuedWithOther = blended.rescuedWithOther;
         stems.guitar = { left: blended.left, right: blended.right };
         producedList.push(stems.guitar);
@@ -664,6 +666,7 @@ export class Htdemucs6sSeparator implements StemSeparator {
       if (wantsBass) {
         const stitchedB = overlapAddStereoChunks(totalSamples, plans, bassChunks);
         denormalizeStereoTrack(stitchedB.left, stitchedB.right, norm.mean, norm.std, HTDEMUCS_NORM_EPSILON);
+        clampStereoPeakSafe(stitchedB.left, stitchedB.right, 0.99);
         stems.bass = stitchedB;
         producedList.push(stitchedB);
       }

@@ -358,6 +358,36 @@ export function computeStereoRms(left: Float32Array, right: Float32Array): numbe
   return Math.sqrt(sq / len);
 }
 
+/**
+ * Unity-preserving peak ceiling guard for denormalized stereo stems:
+ * leaves any stem with `peak <= ceiling` untouched (`1.0x`), and scales both channels
+ * proportionally ONLY when a brickwalled master's sum exceeds `ceiling` (preventing
+ * hard digital clipping during 16-bit WAV audition).
+ */
+export function clampStereoPeakSafe(
+  left: Float32Array,
+  right: Float32Array,
+  ceiling = 0.99,
+): { peakBefore: number; scaled: boolean } {
+  const len = Math.min(left.length, right.length);
+  let peak = 0;
+  for (let i = 0; i < len; i += 1) {
+    const aL = Math.abs(left[i]);
+    const aR = Math.abs(right[i]);
+    if (aL > peak) peak = aL;
+    if (aR > peak) peak = aR;
+  }
+  if (!Number.isFinite(peak) || peak <= ceiling) {
+    return { peakBefore: peak, scaled: false };
+  }
+  const scale = ceiling / peak;
+  for (let i = 0; i < len; i += 1) {
+    left[i] *= scale;
+    right[i] *= scale;
+  }
+  return { peakBefore: peak, scaled: true };
+}
+
 const hannWindowCache = new Map<number, Float32Array>();
 
 function getPeriodicHannWindow(nFft: number): Float32Array {

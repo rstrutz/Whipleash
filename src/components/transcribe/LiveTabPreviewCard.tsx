@@ -14,9 +14,11 @@ import type { AuditionSpeed } from '../../transcribe/auditionSync';
 import type { DraftTabDocument } from '../../transcribe/draftDocument';
 import { applyTranscribeEngraverTheme } from '../../transcribe/engraverTheme';
 import { TRANSCRIBE_NO_NOTES_MESSAGE } from '../../transcribe/messages';
+import type { TranscribeInstrument } from '../../transcribe/tunings';
 import {
   createDebouncedTask,
   getNotationUpdateDebounceMs,
+  getTrackDisplayLabel,
   type DebouncedTask,
 } from '../../transcribe/workbenchLogic';
 import {
@@ -81,6 +83,9 @@ interface LiveTabPreviewCardProps {
   scoreNotation: string;
   asciiTab: string;
   selectionDurationSec: number;
+  activeTrack: TranscribeInstrument;
+  availableTracks: readonly TranscribeInstrument[];
+  onSelectTrack?: (instrument: TranscribeInstrument) => void;
   onBarClick: (barIndex: number) => void;
   onTabPositionChanged: (tabSec: number, barNumber: number) => void;
   onTabPlaybackStateChanged: (playing: boolean) => void;
@@ -96,6 +101,9 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
       scoreNotation,
       asciiTab,
       selectionDurationSec,
+      activeTrack,
+      availableTracks,
+      onSelectTrack,
       onBarClick,
       onTabPositionChanged,
       onTabPlaybackStateChanged,
@@ -615,6 +623,8 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
     };
 
     const isEmpty = draft.totalNoteCount === 0;
+    const isMultiTrack = availableTracks.length > 1;
+    const activeTrackLabel = getTrackDisplayLabel(activeTrack);
     const showVisualEngraver = !isEmpty && displayMode !== 'text' && !engineOffline && !renderError;
 
     return (
@@ -622,17 +632,28 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
         aria-label="Live tab preview"
         data-testid="live-tab-preview-card"
         data-display-mode={displayMode}
+        data-active-track={activeTrack}
         data-note-count={draft.totalNoteCount}
         className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
       >
-        {/* Header: Meta Summary + Neutral 3-Way View Switch */}
+        {/* Header: Passive Track Label (single) + Meta Summary | Track Dropdown (multi) + Neutral 3-Way View Switch */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-3.5 py-2">
           <div
             data-testid="preview-meta-summary"
             className="min-w-0 truncate text-xs text-ink-secondary tabular-nums"
           >
+            {!isMultiTrack && (
+              <>
+                <span data-testid="preview-track-label" className="font-medium text-ink-primary">
+                  {activeTrackLabel}
+                </span>
+                <span className="mx-1.5 text-ink-muted">·</span>
+              </>
+            )}
             {isEmpty ? (
-              <span className="font-medium text-ink-primary">Draft tab</span>
+              <span className={isMultiTrack ? 'font-medium text-ink-primary' : undefined}>
+                Draft tab
+              </span>
             ) : (
               <>
                 <span className="font-medium text-ink-primary">{draft.bpm} BPM</span>
@@ -654,31 +675,49 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
             )}
           </div>
 
-          <div
-            role="radiogroup"
-            aria-label="Preview view mode"
-            className="inline-flex shrink-0 items-center rounded-lg border border-border-subtle bg-canvas p-0.5"
-          >
-            {PREVIEW_MODES.map((opt) => {
-              const active = displayMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  data-testid={`preview-mode-${opt.id}`}
-                  onClick={() => handleChangeDisplayMode(opt.id)}
-                  className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 md:px-2 ${
-                    active
-                      ? 'bg-surface-2 text-ink-primary'
-                      : 'text-ink-secondary hover:text-ink-primary'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {isMultiTrack && onSelectTrack && (
+              <select
+                aria-label="Track"
+                data-testid="preview-track-select"
+                value={activeTrack}
+                onChange={(e) => onSelectTrack(e.target.value as TranscribeInstrument)}
+                className="min-h-[44px] cursor-pointer rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base fine-md:min-h-[30px]"
+              >
+                {availableTracks.map((inst) => (
+                  <option key={inst} value={inst}>
+                    {getTrackDisplayLabel(inst)}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <div
+              role="radiogroup"
+              aria-label="Preview view mode"
+              className="inline-flex shrink-0 items-center rounded-lg border border-border-subtle bg-canvas p-0.5"
+            >
+              {PREVIEW_MODES.map((opt) => {
+                const active = displayMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-testid={`preview-mode-${opt.id}`}
+                    onClick={() => handleChangeDisplayMode(opt.id)}
+                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 md:px-2 ${
+                      active
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
+                        : 'text-ink-secondary hover:text-ink-primary'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 

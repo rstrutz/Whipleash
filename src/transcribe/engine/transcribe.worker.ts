@@ -504,19 +504,24 @@ async function runGuitabTranscription(
   calibratedPcm22050: Float32Array,
   calibratedDurationSec: number,
   route: TranscriptionRoute,
+  progressRange: readonly [number, number] = [5, 72],
 ): Promise<RawNoteCandidate[]> {
   if (!cachedOrt || !noteSession || !cachedGuitabDsp) {
     throw new Error('Guitab session or DSP constants not initialized');
   }
 
-  // 5% -> 18%: Browser CQT spectrogram (exact librosa parity)
+  const [pStart, pEnd] = progressRange;
+  const pSpan = Math.max(1, pEnd - pStart);
+  const cqtEnd = pStart + pSpan * 0.2;
+
+  // First 20% of range: Browser CQT spectrogram (exact librosa parity)
   const cqt = computeGuitabCqt(calibratedPcm22050, cachedGuitabDsp, (frac) => {
-    postProgress(5 + frac * 13);
+    postProgress(pStart + frac * (cqtEnd - pStart));
   });
   if (cqt.frames <= 0) return [];
 
   const inputName = noteSession.inputNames[0] ?? 'x';
-  // 18% -> 72%: Overlapping 432-frame windows (strict batch_size = 1)
+  // Remaining 80% of range: Overlapping 432-frame windows (strict batch_size = 1)
   const probs = await predictGuitabWindows(
     cqt.data,
     cqt.frames,
@@ -547,7 +552,7 @@ async function runGuitabTranscription(
       }
     },
     (frac) => {
-      postProgress(18 + frac * 54);
+      postProgress(cqtEnd + frac * (pEnd - cqtEnd));
     },
   );
 
@@ -566,12 +571,17 @@ async function runOkarinaTranscription(
   calibratedDurationSec: number,
   route: TranscriptionRoute,
   manifest: TranscribeModelManifest,
+  progressRange: readonly [number, number] = [7, 72],
 ): Promise<RawNoteCandidate[]> {
   if (!cachedOrt || !noteSession || !cqt156Session) {
     throw new Error('Okarina sessions not initialized');
   }
 
-  postProgress(7);
+  const [pStart, pEnd] = progressRange;
+  const pSpan = Math.max(1, pEnd - pStart);
+  const winStart = pStart + pSpan * 0.05;
+
+  postProgress(pStart);
   const rawPcm16k = resample22050To16000(calibratedPcm22050);
   if (rawPcm16k.length === 0) return [];
   // Normalize RMS (~0.21, peak <= 0.95) before cqt156.onnx because okarina applies log10(cqt_mag + 1)
@@ -710,7 +720,7 @@ async function runOkarinaTranscription(
       for (const t of Object.values(netOutputs)) t.dispose?.();
     }
 
-    postProgress(10 + ((wIdx + 1) / plans.length) * 62);
+    postProgress(winStart + ((wIdx + 1) / plans.length) * (pEnd - winStart));
   }
 
   decodedFrameNotes.push(...decoder.finish());
@@ -735,13 +745,20 @@ async function runOkarinaTranscription(
   return primaryCandidates;
 }
 
-async function runBeatThisWithLogMel(untouchedPcm22050: Float32Array, durationSec: number) {
+async function runBeatThisWithLogMel(
+  untouchedPcm22050: Float32Array,
+  durationSec: number,
+  progressRange: readonly [number, number] = [74, 92],
+) {
   if (!cachedOrt || !logMelSession || !beatSession) {
     throw new Error('Beat tracker sessions not initialized');
   }
   if (untouchedPcm22050.length === 0) {
     return decodeBeatThisLogits(new Float32Array(0), new Float32Array(0), 0, BEAT_THIS_FPS);
   }
+
+  const [pStart, pEnd] = progressRange;
+  const pMid = pStart + (pEnd - pStart) * 0.22;
 
   // 1. Compute 128-bin Slaney log-mel via `logmel.onnx` on untouched real-time 22,050 Hz PCM
   const padded = padPcmForLogMelOnnx(untouchedPcm22050);
@@ -762,7 +779,7 @@ async function runBeatThisWithLogMel(untouchedPcm22050: Float32Array, durationSe
     melInput.dispose?.();
   }
 
-  postProgress(78);
+  postProgress(pMid);
 
   // 2. Run Beat This! final0 / small0 in [1, 1500, 128] chunks (strict batch_size = 1)
   const beatInputName = beatSession.inputNames[0] ?? 'x';
@@ -792,7 +809,7 @@ async function runBeatThisWithLogMel(untouchedPcm22050: Float32Array, durationSe
       }
     },
     (frac) => {
-      postProgress(78 + frac * 14);
+      postProgress(pMid + frac * (pEnd - pMid));
     },
   );
 
@@ -842,6 +859,7 @@ async function runNotesAndArticulationsForRoute(
   tuningOffsetCents: number,
   route: TranscriptionRoute,
   manifest: TranscribeModelManifest,
+  progressRange: readonly [number, number] = [5, 72],
 ): Promise<RawNoteCandidate[]> {
   const calibrationRate = getPitchCalibrationRate(tuningOffsetCents);
   const calibratedPcm =
@@ -854,8 +872,14 @@ async function runNotesAndArticulationsForRoute(
   // 1. Note transcription (Guitab for clean Standard guitar; Okarina for Bass/Distorted/Alt)
   const rawCalibratedNotes =
     route.noteEngine === 'guitab'
-      ? await runGuitabTranscription(calibratedPcm, calibratedDurationSec, route)
-      : await runOkarinaTranscription(calibratedPcm, calibratedDurationSec, route, manifest);
+      ? await runGuitabTranscription(calibratedPcm, calibratedDurationSec, route, progressRange)
+      : await runOkarinaTranscription(
+          calibratedPcm,
+          calibratedDurationSec,
+          route,
+          manifest,
+          progressRange,
+        );
 
   // 2. Conservative pure-TS guitar pitch-contour articulation pass (bends & legato slides)
   const articulatedNotes =
@@ -1040,15 +1064,22 @@ async function finalizeStereoFullMixRun(): Promise<{
       tuningOffsetCentsByStem,
       stemMeta,
     }) => {
-      // Multi-instrument seam (Phase 2.2-11): single Beat This pass + sequential per-stem note passes
+      // Multi-instrument single-pass seam: Beat This once on original mix + sequential per-stem note passes
       if (route.targets && route.targets.length > 1 && isolatedStemsMono22050) {
-        const beats = await runBeatThisWithLogMel(originalMixMono22050, activeDurationSec);
+        const beats = await runBeatThisWithLogMel(originalMixMono22050, activeDurationSec, [5, 22]);
         const tracks: Partial<Record<TranscribeInstrument, RawTrackTranscription>> = {};
+        const trackCount = route.targets.length;
+        const perTrackSpan = Math.floor(74 / Math.max(1, trackCount));
+        let sharedGuitarChords: RawChordSpan[] = [];
 
-        for (const targetInst of route.targets) {
+        for (let tIdx = 0; tIdx < route.targets.length; tIdx += 1) {
+          const targetInst = route.targets[tIdx];
           const stemKey: StemTargetName = targetInst === 'bass-4' ? 'bass' : 'guitar';
           const stemMono = isolatedStemsMono22050[stemKey];
           if (!stemMono) continue;
+
+          const pStart = 22 + tIdx * perTrackSpan;
+          const pEnd = Math.min(96, pStart + perTrackSpan - 2);
 
           const subRoute =
             targetInst === route.instrument
@@ -1072,16 +1103,28 @@ async function finalizeStereoFullMixRun(): Promise<{
             stemCents,
             subRoute,
             manifest,
+            [pStart, pEnd],
           );
-          const trackChords =
-            targetInst === 'guitar-6'
-              ? await runChordDetection(
-                  trackNotes,
-                  beats.beatsSec,
-                  beats.downbeatsSec,
-                  beats.estimatedBpm,
-                )
-              : [];
+          let trackChords: RawChordSpan[];
+          if (targetInst === 'guitar-6') {
+            trackChords = await runChordDetection(
+              trackNotes,
+              beats.beatsSec,
+              beats.downbeatsSec,
+              beats.estimatedBpm,
+            );
+            sharedGuitarChords = trackChords;
+          } else {
+            trackChords =
+              sharedGuitarChords.length > 0
+                ? sharedGuitarChords
+                : await runChordDetection(
+                    trackNotes,
+                    beats.beatsSec,
+                    beats.downbeatsSec,
+                    beats.estimatedBpm,
+                  );
+          }
           tracks[targetInst] = {
             instrument: targetInst,
             notes: trackNotes,
@@ -1089,6 +1132,7 @@ async function finalizeStereoFullMixRun(): Promise<{
             noteEngine: subRoute.noteEngine,
             ...(stemCents !== 0 ? { tuningOffsetCents: stemCents } : {}),
           };
+          postProgress(Math.min(98, pEnd + 2), 'transcribing');
         }
 
         postProgress(100, 'transcribing');

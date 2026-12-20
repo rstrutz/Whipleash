@@ -46,6 +46,16 @@ describe('dynamic Audio to Tab download, offline, and storage copy', () => {
 
     expect(getStemSeparatingMessage('guitar-6')).toBe('Isolating guitar track...');
     expect(getStemSeparatingMessage('bass-4')).toBe('Isolating bass track...');
+    expect(getStemSeparatingMessage('guitar-6', ['guitar-6', 'bass-4'])).toBe(
+      'Isolating guitar and bass tracks...',
+    );
+    expect(
+      getTranscribeDownloadingMessage({
+        instrument: 'guitar-6',
+        targets: ['guitar-6', 'bass-4'],
+        missingBytes: 31_000_000,
+      }),
+    ).toBe('Downloading guitar and bass models (about 31 MB, one time only)...');
     expect(
       getTranscribeOfflineMessage({
         instrument: 'guitar-6',

@@ -9,7 +9,10 @@ import {
   type SaveDraftToWhipleashResult,
   type SaveTargetFolderSummary,
   type SaveTargetSongSummary,
+  type SaveTrackPayload,
 } from '../../transcribe/saveToWhipleash';
+import type { TranscribeInstrument } from '../../transcribe/tunings';
+import { getTrackShortName } from '../../transcribe/workbenchLogic';
 import { Modal } from '../ui/Modal';
 
 type SaveModalTab = 'existing' | 'new';
@@ -18,6 +21,7 @@ interface AddToWhipleashModalProps {
   draft: DraftTabDocument;
   scoreNotation: string;
   asciiTab: string;
+  multiTracks?: SaveTrackPayload[];
   sourceFileName: string;
   fromSongId?: string | null;
   onClose: () => void;
@@ -38,11 +42,13 @@ export function AddToWhipleashModal({
   draft,
   scoreNotation,
   asciiTab,
+  multiTracks,
   sourceFileName,
   fromSongId,
   onClose,
   onSaved,
 }: AddToWhipleashModalProps) {
+  const isMultiTrack = Boolean(multiTracks && multiTracks.length > 1);
   const [loadingTargets, setLoadingTargets] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [songs, setSongs] = useState<SaveTargetSongSummary[]>([]);
@@ -56,6 +62,17 @@ export function AddToWhipleashModal({
     cleanSongTitleFromFileName(sourceFileName),
   );
   const [newSongFolderId, setNewSongFolderId] = useState<string | null>(null);
+
+  const [selectedTracks, setSelectedTracks] = useState<Record<TranscribeInstrument, boolean>>(() => {
+    const initial: Record<TranscribeInstrument, boolean> = { 'guitar-6': true, 'bass-4': true };
+    if (multiTracks && multiTracks.length > 1) {
+      const anyNonEmpty = multiTracks.some((t) => t.draft.totalNoteCount > 0);
+      for (const t of multiTracks) {
+        initial[t.instrument] = anyNonEmpty ? t.draft.totalNoteCount > 0 : true;
+      }
+    }
+    return initial;
+  });
 
   const [includeGp, setIncludeGp] = useState(true);
   const [includeText, setIncludeText] = useState(false);
@@ -112,12 +129,27 @@ export function AddToWhipleashModal({
     );
   }, [songs, searchQuery]);
 
-  const metadataSummary = useMemo(() => formatAutoFillMetadataSummary(draft), [draft]);
+  const selectedMultiTrackPayloads = useMemo(() => {
+    if (!isMultiTrack || !multiTracks) return [];
+    return multiTracks.filter((t) => selectedTracks[t.instrument]);
+  }, [isMultiTrack, multiTracks, selectedTracks]);
 
+  const metadataSummary = useMemo(() => {
+    if (isMultiTrack && selectedMultiTrackPayloads.length > 0) {
+      return formatAutoFillMetadataSummary(
+        selectedMultiTrackPayloads[0].draft,
+        selectedMultiTrackPayloads.map((t) => t.draft),
+      );
+    }
+    return formatAutoFillMetadataSummary(draft);
+  }, [draft, isMultiTrack, selectedMultiTrackPayloads]);
+
+  const hasValidTracks = !isMultiTrack || selectedMultiTrackPayloads.length > 0;
   const hasValidFormat = includeGp || includeText;
   const hasValidTarget =
     activeTab === 'existing' ? Boolean(selectedSongId) : newSongTitle.trim().length > 0;
-  const canSave = !loadingTargets && !loadError && !saving && hasValidFormat && hasValidTarget;
+  const canSave =
+    !loadingTargets && !loadError && !saving && hasValidTracks && hasValidFormat && hasValidTarget;
 
   const handleSubmit = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -134,9 +166,12 @@ export function AddToWhipleashModal({
             : { mode: 'new', title: newSongTitle.trim(), folderId: newSongFolderId },
         includeGp,
         includeText,
-        draft,
-        scoreNotation,
-        asciiTab,
+        draft: isMultiTrack ? selectedMultiTrackPayloads[0].draft : draft,
+        scoreNotation: isMultiTrack ? selectedMultiTrackPayloads[0].scoreNotation : scoreNotation,
+        asciiTab: isMultiTrack ? selectedMultiTrackPayloads[0].asciiTab : asciiTab,
+        ...(isMultiTrack
+          ? { tracks: selectedMultiTrackPayloads, isMultiTrack: true }
+          : {}),
         sourceFileName,
       });
       onSaved(result);
@@ -360,6 +395,49 @@ export function AddToWhipleashModal({
             >
               {metadataSummary}
             </p>
+          </div>
+        )}
+
+        {/* Multi-Track Selection Checkboxes (Guitar / Bass saved strictly as separate blocks) */}
+        {isMultiTrack && multiTracks && (
+          <div data-testid="save-tracks-section" className="space-y-1.5">
+            <div className="text-xs font-medium text-ink-secondary">Tracks</div>
+            <div className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-canvas">
+              {multiTracks.map((track) => {
+                const isEmptyTrack = track.draft.totalNoteCount === 0;
+                const checked = Boolean(selectedTracks[track.instrument]);
+                return (
+                  <label
+                    key={track.instrument}
+                    className={`flex min-h-[44px] select-none items-center gap-3 px-3 py-2 fine-md:min-h-[38px] ${
+                      isEmptyTrack ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid={`save-track-${track.instrument}-checkbox`}
+                      checked={checked}
+                      disabled={isEmptyTrack}
+                      onChange={(e) =>
+                        setSelectedTracks((prev) => ({
+                          ...prev,
+                          [track.instrument]: e.target.checked,
+                        }))
+                      }
+                      className="h-4 w-4 shrink-0 accent-[var(--accent-bg)]"
+                    />
+                    <span className="min-w-0 flex-1 text-xs font-medium text-ink-primary">
+                      {getTrackShortName(track.instrument)}
+                    </span>
+                    <span className="shrink-0 text-[11px] text-ink-secondary tabular-nums">
+                      {isEmptyTrack
+                        ? 'No notes'
+                        : `${track.draft.totalNoteCount} ${track.draft.totalNoteCount === 1 ? 'note' : 'notes'}`}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
           </div>
         )}
 
