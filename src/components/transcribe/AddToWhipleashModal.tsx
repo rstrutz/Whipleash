@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Check, Loader2, Search } from 'lucide-react';
+import { hasDetectedChords } from '../../transcribe/chordExport';
 import type { DraftTabDocument } from '../../transcribe/draftDocument';
 import { cleanSongTitleFromFileName } from '../../transcribe/exportDraft';
 import {
   formatAutoFillMetadataSummary,
   loadWhipleashSaveTargets,
   saveDraftToWhipleash,
+  type GuitarInstrumentRole,
   type SaveDraftToWhipleashResult,
   type SaveTargetFolderSummary,
   type SaveTargetSongSummary,
   type SaveTrackPayload,
 } from '../../transcribe/saveToWhipleash';
-import type { TranscribeInstrument } from '../../transcribe/tunings';
+import { isGuitarInstrument, type TranscribeInstrument } from '../../transcribe/tunings';
 import { getTrackShortName } from '../../transcribe/workbenchLogic';
 import { Modal } from '../ui/Modal';
 
@@ -53,6 +55,7 @@ export function AddToWhipleashModal({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [songs, setSongs] = useState<SaveTargetSongSummary[]>([]);
   const [folders, setFolders] = useState<SaveTargetFolderSummary[]>([]);
+  const [hasCloudSyncConnected, setHasCloudSyncConnected] = useState(false);
 
   const [activeTab, setActiveTab] = useState<SaveModalTab>('existing');
   const [searchQuery, setSearchQuery] = useState('');
@@ -62,6 +65,8 @@ export function AddToWhipleashModal({
     cleanSongTitleFromFileName(sourceFileName),
   );
   const [newSongFolderId, setNewSongFolderId] = useState<string | null>(null);
+  const [keepLocalOnly, setKeepLocalOnly] = useState(false);
+  const [guitarRole, setGuitarRole] = useState<GuitarInstrumentRole>('lead-guitar');
 
   const [selectedTracks, setSelectedTracks] = useState<
     Partial<Record<TranscribeInstrument, boolean>>
@@ -78,6 +83,7 @@ export function AddToWhipleashModal({
 
   const [includeGp, setIncludeGp] = useState(true);
   const [includeText, setIncludeText] = useState(false);
+  const [includeChords, setIncludeChords] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -93,6 +99,7 @@ export function AddToWhipleashModal({
         if (!active) return;
         setSongs(targets.songs);
         setFolders(targets.folders);
+        setHasCloudSyncConnected(targets.hasCloudSyncConnected);
 
         const matchedFromSong = fromSongId
           ? targets.songs.find((s) => s.id === fromSongId)
@@ -155,14 +162,42 @@ export function AddToWhipleashModal({
     return draft.instrument !== 'vocals' && draft.instrument !== 'piano' && asciiTab.trim().length > 0;
   }, [isMultiTrack, selectedMultiTrackPayloads, draft.instrument, asciiTab]);
 
+  const supportsChordsFormat = useMemo(() => {
+    if (isMultiTrack) {
+      return selectedMultiTrackPayloads.some(
+        (t) => t.instrument !== 'drums' && hasDetectedChords(t.draft),
+      );
+    }
+    return draft.instrument !== 'drums' && hasDetectedChords(draft);
+  }, [isMultiTrack, selectedMultiTrackPayloads, draft]);
+
+  const includesGuitarTrack = useMemo(() => {
+    if (isMultiTrack) {
+      return selectedMultiTrackPayloads.some((t) => isGuitarInstrument(t.instrument));
+    }
+    return isGuitarInstrument(draft.instrument);
+  }, [isMultiTrack, selectedMultiTrackPayloads, draft.instrument]);
+
   useEffect(() => {
     if (!supportsTextFormat && includeText) {
       setIncludeText(false);
-      setIncludeGp(true);
+      if (!includeChords) {
+        setIncludeGp(true);
+      }
     }
-  }, [supportsTextFormat, includeText]);
+  }, [supportsTextFormat, includeText, includeChords]);
+
+  useEffect(() => {
+    if (!supportsChordsFormat && includeChords) {
+      setIncludeChords(false);
+      if (!includeText) {
+        setIncludeGp(true);
+      }
+    }
+  }, [supportsChordsFormat, includeChords, includeText]);
 
   const effectiveIncludeText = supportsTextFormat && includeText;
+  const effectiveIncludeChords = supportsChordsFormat && includeChords;
   const gpCheckboxLabel =
     !isMultiTrack &&
     (draft.instrument === 'piano' ||
@@ -172,7 +207,7 @@ export function AddToWhipleashModal({
       : 'Interactive tab (.gp)';
 
   const hasValidTracks = !isMultiTrack || selectedMultiTrackPayloads.length > 0;
-  const hasValidFormat = includeGp || effectiveIncludeText;
+  const hasValidFormat = includeGp || effectiveIncludeText || effectiveIncludeChords;
   const hasValidTarget =
     activeTab === 'existing' ? Boolean(selectedSongId) : newSongTitle.trim().length > 0;
   const canSave =
@@ -190,9 +225,16 @@ export function AddToWhipleashModal({
         target:
           activeTab === 'existing'
             ? { mode: 'existing', songId: selectedSongId! }
-            : { mode: 'new', title: newSongTitle.trim(), folderId: newSongFolderId },
+            : {
+                mode: 'new',
+                title: newSongTitle.trim(),
+                folderId: newSongFolderId,
+                ...(hasCloudSyncConnected && keepLocalOnly ? { localOnly: true } : {}),
+              },
         includeGp,
         includeText: effectiveIncludeText,
+        includeChords: effectiveIncludeChords,
+        guitarRole,
         draft: isMultiTrack ? selectedMultiTrackPayloads[0].draft : draft,
         scoreNotation: isMultiTrack ? selectedMultiTrackPayloads[0].scoreNotation : scoreNotation,
         asciiTab: isMultiTrack ? selectedMultiTrackPayloads[0].asciiTab : asciiTab,
@@ -422,6 +464,64 @@ export function AddToWhipleashModal({
             >
               {metadataSummary}
             </p>
+
+            {/* Cloud-connected Keep on this device only checkbox (5B1; strictly hidden when no cloud sync is connected) */}
+            {hasCloudSyncConnected && (
+              <div className="overflow-hidden rounded-lg border border-border-subtle bg-canvas">
+                <label className="flex min-h-[44px] cursor-pointer select-none items-center gap-3 px-3 py-2 fine-md:min-h-[38px]">
+                  <input
+                    type="checkbox"
+                    data-testid="save-new-local-only-checkbox"
+                    checked={keepLocalOnly}
+                    onChange={(e) => setKeepLocalOnly(e.target.checked)}
+                    className="h-4 w-4 shrink-0 accent-[var(--accent-bg)]"
+                  />
+                  <span className="min-w-0 flex-1 text-xs font-medium text-ink-primary">
+                    Keep on this device only
+                  </span>
+                </label>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Quiet Inline Lead Guitar | Rhythm Guitar Role Choice (3D1) */}
+        {includesGuitarTrack && !loadingTargets && !loadError && (
+          <div
+            data-testid="save-guitar-role-section"
+            className="flex flex-wrap items-center justify-between gap-2"
+          >
+            <span className="text-xs font-medium text-ink-secondary">Guitar part</span>
+            <div
+              role="radiogroup"
+              aria-label="Guitar part"
+              className="inline-flex shrink-0 items-center rounded-lg border border-border-subtle bg-canvas p-0.5"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={guitarRole === 'lead-guitar'}
+                data-testid="save-guitar-role-lead"
+                onClick={() => setGuitarRole('lead-guitar')}
+                className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[30px] ${
+                  guitarRole === 'lead-guitar' ? ACTIVE_TAB_CLASS : IDLE_TAB_CLASS
+                }`}
+              >
+                Lead Guitar
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={guitarRole === 'rhythm-guitar'}
+                data-testid="save-guitar-role-rhythm"
+                onClick={() => setGuitarRole('rhythm-guitar')}
+                className={`inline-flex min-h-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[30px] ${
+                  guitarRole === 'rhythm-guitar' ? ACTIVE_TAB_CLASS : IDLE_TAB_CLASS
+                }`}
+              >
+                Rhythm Guitar
+              </button>
+            </div>
           </div>
         )}
 
@@ -500,6 +600,21 @@ export function AddToWhipleashModal({
                 />
                 <span className="min-w-0 flex-1 text-xs font-medium text-ink-primary">
                   Editable text tab
+                </span>
+              </label>
+            )}
+
+            {supportsChordsFormat && (
+              <label className="flex min-h-[44px] cursor-pointer select-none items-center gap-3 px-3 py-2 fine-md:min-h-[38px]">
+                <input
+                  type="checkbox"
+                  data-testid="save-format-chords-checkbox"
+                  checked={effectiveIncludeChords}
+                  onChange={(e) => setIncludeChords(e.target.checked)}
+                  className="h-4 w-4 shrink-0 accent-[var(--accent-bg)]"
+                />
+                <span className="min-w-0 flex-1 text-xs font-medium text-ink-primary">
+                  Chord progression
                 </span>
               </label>
             )}

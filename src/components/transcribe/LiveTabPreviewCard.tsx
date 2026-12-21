@@ -708,6 +708,16 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
     const activeTrackLabel = getTrackDisplayLabel(activeTrack);
     const showVisualEngraver = !isEmpty && displayMode !== 'text' && !engineOffline && !renderError;
 
+    const printHeaderMetaParts: string[] = [activeTrackLabel];
+    if (draft.tuningLabel) {
+      printHeaderMetaParts.push(draft.tuningLabel);
+    }
+    if (draft.capo > 0) {
+      printHeaderMetaParts.push(`Capo ${draft.capo}`);
+    }
+    printHeaderMetaParts.push(`${Math.round(draft.bpm)} BPM`);
+    const printHeaderLine = `${draft.title || 'Transcribed Draft'} · ${printHeaderMetaParts.join(' · ')}`;
+
     return (
       <section
         aria-label="Live tab preview"
@@ -715,10 +725,18 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
         data-display-mode={displayMode}
         data-active-track={activeTrack}
         data-note-count={draft.totalNoteCount}
-        className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
+        className="print-flow-root overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
       >
+        {/* Print-Only Compact Monochrome Sheet Header (`Title · Instrument · Tuning/Capo · BPM`) */}
+        <div
+          data-testid="preview-print-header"
+          className="hidden border-b border-border-strong pb-2 mb-3 text-xs font-semibold text-ink-primary tabular-nums print:block"
+        >
+          {printHeaderLine}
+        </div>
+
         {/* Header: Passive Track Label (single) + Meta Summary | Track Dropdown (multi) + Neutral 3-Way View Switch */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-3.5 py-2">
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-3.5 py-2">
           <div
             data-testid="preview-meta-summary"
             className="min-w-0 truncate text-xs text-ink-secondary tabular-nums"
@@ -818,7 +836,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
         </div>
 
         {/* Preview Body */}
-        <div className="bg-canvas">
+        <div className="print-flow-root bg-canvas">
           {/* Empty-Detection Inline State */}
           {isEmpty && (
             <div
@@ -868,14 +886,14 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
           <div
             ref={scrollContainerRef}
             data-testid="preview-engraver-container"
-            className={`alphatab-surface relative min-h-[220px] select-none overflow-x-hidden px-2 py-3 sm:px-4 md:max-h-[68vh] md:overflow-y-auto ${
-              showVisualEngraver ? 'block' : 'hidden'
+            className={`alphatab-surface relative min-h-[220px] select-none overflow-x-hidden px-2 py-3 sm:px-4 md:max-h-[68vh] md:overflow-y-auto print:px-0 print:py-0 ${
+              showVisualEngraver ? 'block' : 'hidden print:hidden'
             }`}
           >
             {engineLoading && (
               <div
                 data-testid="preview-engraver-loading"
-                className="flex items-center justify-center gap-2 py-12 text-xs text-ink-secondary"
+                className="no-print flex items-center justify-center gap-2 py-12 text-xs text-ink-secondary"
               >
                 <Loader2 className="h-4 w-4 animate-spin text-accent" />
                 <span>Preparing tab preview...</span>
@@ -888,7 +906,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
           {!isEmpty && displayMode === 'text' && (
             <div
               data-testid="preview-text-container"
-              className="min-w-0 max-w-full overflow-x-auto px-4 py-4 sm:px-5"
+              className="min-w-0 max-w-full overflow-x-auto px-4 py-4 sm:px-5 print:px-0 print:py-0"
             >
               <pre
                 data-testid="preview-ascii-tab"

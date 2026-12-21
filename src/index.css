@@ -514,8 +514,39 @@ html.theme-switching *::after {
   [data-testid="global-notice-toast"],
   [data-testid="pwa-offline-ready-toast"],
   [data-testid="pwa-update-toast"],
-  [data-testid="db-lifecycle-banner"] {
+  [data-testid="db-lifecycle-banner"],
+  [data-testid="audio-to-tab-nav"],
+  [data-testid="audition-transport-bar"],
+  [data-testid="mobile-adjust-tab-tray"],
+  [data-testid="stage3-export-bar"],
+  [data-testid="recent-drafts-drawer"],
+  [data-testid="saved-to-whipleash-toast"],
+  [data-testid="transcribe-progress-rack"] {
     display: none !important;
+  }
+
+  /* Audio-to-Tab Firefox-safe block-flow print layout (active track + active display mode only) */
+  [data-testid="audio-to-tab-workbench"],
+  [data-testid="live-tab-preview-card"],
+  [data-testid="preview-text-container"] {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+  }
+
+  [data-testid="preview-ascii-tab"] {
+    color: #000000 !important;
+    background: #ffffff !important;
+    white-space: pre !important;
+    overflow: visible !important;
+    font-size: 10pt !important;
+    line-height: 1.4 !important;
   }
 
   /* Native alphaTab score engraving expands cleanly with crisp dark vector ink (zero Dark Studio invert washout) */
@@ -533,11 +564,11 @@ html.theme-switching *::after {
 
   .alphatab-surface svg [fill]:not([fill="none"]):not([fill="transparent"]),
   .alphatab-surface svg text {
-    fill: #111111 !important;
+    fill: #000000 !important;
   }
 
   .alphatab-surface svg [stroke]:not([stroke="none"]):not([stroke="transparent"]) {
-    stroke: #111111 !important;
+    stroke: #000000 !important;
   }
 
   .alphatab-surface .at-cursor-bar,

@@ -1,23 +1,63 @@
 import type { WhipleashDB } from '../db';
-import type {
-  Folder,
-  KnownSongBlock,
-  MediaBlobRecord,
-  MediaMeta,
-  ScoreBlock,
-  Song,
-  SongMetadata,
-  TabBlock,
+import {
+  INSTRUMENT_ROLE_IDS,
+  type ChordsBlock,
+  type Folder,
+  type InstrumentRoleId,
+  type KnownSongBlock,
+  type MediaBlobRecord,
+  type MediaMeta,
+  type ScoreBlock,
+  type Song,
+  type SongMetadata,
+  type TabBlock,
 } from '../db/schema';
+import { parseSyncKVValue, serializeSyncKVValue } from '../db/syncKV';
+import { normalizeLocalOnlySongIds } from '../sync/localOnlySongs';
 import type { AlphaTabModule } from '../utils/alphaTabLoader';
+import { buildChordsBlockSections, hasDetectedChords } from './chordExport';
 import type { DraftTabDocument } from './draftDocument';
 import {
   buildDraftExportBaseName,
   cleanSongTitleFromFileName,
   exportNotationToGp7Binary,
 } from './exportDraft';
-import { isFrettedInstrument, supportsCapo, type TranscribeInstrument } from './tunings';
+import {
+  isBassInstrument,
+  isFrettedInstrument,
+  isGuitarInstrument,
+  supportsCapo,
+  type TranscribeInstrument,
+} from './tunings';
 import { getInstrumentExportSuffix, getTrackShortName } from './workbenchLogic';
+
+export type GuitarInstrumentRole = 'lead-guitar' | 'rhythm-guitar';
+
+/**
+ * Maps any of the 8 Audio-to-Tab instruments onto Whipleash's frozen V2 `InstrumentRoleId`.
+ * Guitar (6/7) defaults to `'lead-guitar'` unless `'rhythm-guitar'` is selected in `Add to Whipleash`.
+ */
+export function mapTranscribeInstrumentToRoleId(
+  instrument: TranscribeInstrument,
+  guitarRole: GuitarInstrumentRole = 'lead-guitar',
+): InstrumentRoleId {
+  if (isGuitarInstrument(instrument)) {
+    return guitarRole;
+  }
+  if (isBassInstrument(instrument)) {
+    return 'bass';
+  }
+  switch (instrument) {
+    case 'drums':
+      return 'drums';
+    case 'piano':
+      return 'keys';
+    case 'vocals':
+      return 'vocals';
+    case 'ukulele':
+      return 'ukulele';
+  }
+}
 
 export interface SaveTargetSongSummary {
   id: string;
@@ -36,11 +76,12 @@ export interface SaveTargetFolderSummary {
 export interface WhipleashSaveTargets {
   songs: SaveTargetSongSummary[];
   folders: SaveTargetFolderSummary[];
+  hasCloudSyncConnected: boolean;
 }
 
 export type SaveDraftTarget =
   | { mode: 'existing'; songId: string }
-  | { mode: 'new'; title: string; folderId: string | null };
+  | { mode: 'new'; title: string; folderId: string | null; localOnly?: boolean };
 
 export interface SaveTrackPayload {
   instrument: TranscribeInstrument;
@@ -53,6 +94,9 @@ export interface SaveDraftToWhipleashRequest {
   target: SaveDraftTarget;
   includeGp: boolean;
   includeText: boolean;
+  includeChords?: boolean;
+  /** Role tag stamped onto Guitar (6/7) blocks (default `'lead-guitar'`). */
+  guitarRole?: GuitarInstrumentRole;
   draft: DraftTabDocument;
   scoreNotation: string;
   asciiTab: string;
@@ -240,10 +284,17 @@ export async function loadWhipleashSaveTargets(
   database?: WhipleashDB,
 ): Promise<WhipleashSaveTargets> {
   const db = await resolveDatabase(database);
-  const [allSongs, allFolders] = await Promise.all([
+  const [allSongs, allFolders, activeConnectionRow] = await Promise.all([
     db.songs.toArray(),
     db.folders.toArray(),
+    db.syncKV.get('activeConnection'),
   ]);
+
+  let hasCloudSyncConnected = false;
+  if (activeConnectionRow) {
+    const parsed = parseSyncKVValue('activeConnection', activeConnectionRow.value);
+    hasCloudSyncConnected = Boolean(parsed && parsed.provider);
+  }
 
   const songs: SaveTargetSongSummary[] = allSongs
     .filter((s): s is Song => s.deletedAt === null && s.purgedAt == null)
@@ -265,7 +316,7 @@ export async function loadWhipleashSaveTargets(
       sortOrder: f.sortOrder,
     }));
 
-  return { songs, folders };
+  return { songs, folders, hasCloudSyncConnected };
 }
 
 async function precheckQuotaIfAvailable(requiredBytes: number, fileName: string): Promise<void> {
@@ -341,9 +392,12 @@ export async function saveDraftToWhipleash(
   request: SaveDraftToWhipleashRequest,
   deps: SaveDraftDeps = {},
 ): Promise<SaveDraftToWhipleashResult> {
-  if (!request.includeGp && !request.includeText) {
+  const includeChords = Boolean(request.includeChords);
+  if (!request.includeGp && !request.includeText && !includeChords) {
     throw new Error('Select at least one format to save.');
   }
+
+  const guitarRole: GuitarInstrumentRole = request.guitarRole ?? 'lead-guitar';
 
   const trackPayloads: SaveTrackPayload[] = request.tracks
     ? request.tracks
@@ -370,6 +424,7 @@ export async function saveDraftToWhipleash(
     gpBuffer: ArrayBuffer | null;
     scoreTitle: string;
     tabTitle: string;
+    roleId: InstrumentRoleId;
   }> = [];
 
   let totalRequiredBytes = 0;
@@ -406,6 +461,7 @@ export async function saveDraftToWhipleash(
       gpBuffer,
       scoreTitle,
       tabTitle,
+      roleId: mapTranscribeInstrumentToRoleId(tp.instrument, guitarRole),
     });
   }
 
@@ -440,6 +496,7 @@ export async function saveDraftToWhipleash(
         title: item.scoreTitle,
         mediaId,
         fileName: item.gpFileName,
+        instruments: [item.roleId],
       };
       addedBlocks.push(scoreBlock);
     }
@@ -450,8 +507,35 @@ export async function saveDraftToWhipleash(
         type: 'tab',
         title: item.tabTitle,
         content: item.payload.asciiTab,
+        instruments: [item.roleId],
       };
       addedBlocks.push(tabBlock);
+    }
+  }
+
+  if (includeChords) {
+    const chordSource = preparedTracks.find(
+      (item) => item.payload.instrument !== 'drums' && hasDetectedChords(item.payload.draft),
+    );
+    if (chordSource) {
+      const sections = buildChordsBlockSections(chordSource.payload.draft);
+      if (sections.length > 0) {
+        const harmonicRoleSet = new Set<InstrumentRoleId>();
+        for (const item of preparedTracks) {
+          if (item.payload.instrument !== 'drums') {
+            harmonicRoleSet.add(item.roleId);
+          }
+        }
+        const chordInstruments = INSTRUMENT_ROLE_IDS.filter((id) => harmonicRoleSet.has(id));
+        const chordsBlock: ChordsBlock = {
+          id: crypto.randomUUID(),
+          type: 'chords',
+          title: request.target.mode === 'existing' ? `${clipLabel} (Chords)` : 'Chord Progression',
+          sections,
+          ...(chordInstruments.length > 0 ? { instruments: chordInstruments } : {}),
+        };
+        addedBlocks.push(chordsBlock);
+      }
     }
   }
 
@@ -462,6 +546,7 @@ export async function saveDraftToWhipleash(
   let savedSongId = '';
   let savedSongTitle = '';
   const createdNewSong = request.target.mode === 'new';
+  const keepLocalOnly = request.target.mode === 'new' && request.target.localOnly === true;
 
   // 2. Single atomic Dexie rw transaction across songs + mediaMeta + mediaBlobs + syncKV
   await db.transaction(
@@ -511,6 +596,18 @@ export async function saveDraftToWhipleash(
         await db.songs.add(newSong);
         savedSongId = newSong.id;
         savedSongTitle = newSong.title;
+
+        if (keepLocalOnly) {
+          const existingLocalOnlyRow = await db.syncKV.get('localOnlySongIds');
+          const currentLocalOnly = normalizeLocalOnlySongIds(
+            parseSyncKVValue('localOnlySongIds', existingLocalOnlyRow?.value),
+          );
+          const nextLocalOnly = normalizeLocalOnlySongIds([...currentLocalOnly, newSong.id]);
+          await db.syncKV.put({
+            key: 'localOnlySongIds',
+            value: serializeSyncKVValue<'localOnlySongIds'>(nextLocalOnly),
+          });
+        }
       }
 
       await db.syncKV.put({
@@ -520,8 +617,8 @@ export async function saveDraftToWhipleash(
     },
   );
 
-  // 3. Fire-and-forget coalesced cloud sync push when cloud sync is connected
-  if (!deps.skipSyncPush) {
+  // 3. Fire-and-forget coalesced cloud sync push when cloud sync is connected (skipped for local-only new songs)
+  if (!deps.skipSyncPush && !keepLocalOnly) {
     void triggerCoalescedCloudSyncPush(db);
   }
 

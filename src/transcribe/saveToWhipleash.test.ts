@@ -2,8 +2,8 @@ import 'fake-indexeddb/auto';
 import * as alphaTab from '@coderline/alphatab';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WhipleashDB } from '../db';
-import { isScoreBlock, isTabBlock, type Folder, type Song } from '../db/schema';
-import { getSyncKV } from '../db/syncKV';
+import { isChordsBlock, isScoreBlock, isTabBlock, type Folder, type Song } from '../db/schema';
+import { getSyncKV, setSyncKV } from '../db/syncKV';
 import { validateSongBlock } from '../sync/validators';
 import { DEFAULT_MUSICAL_SETTINGS } from './draftDocument';
 import type { RawTranscriptionResult } from './engine/types';
@@ -12,6 +12,7 @@ import { buildDraftTabFromRaw } from './pipeline';
 import {
   formatAutoFillMetadataSummary,
   loadWhipleashSaveTargets,
+  mapTranscribeInstrumentToRoleId,
   saveDraftToWhipleash,
 } from './saveToWhipleash';
 
@@ -491,5 +492,97 @@ describe('saveToWhipleash lazy-Dexie persistence', () => {
     expect(isTabBlock(drumSong!.blocks[1]) && drumSong!.blocks[1].content.includes('BD|')).toBe(
       true,
     );
+    expect(drumSong!.blocks[0].instruments).toEqual(['drums']);
+    expect(drumSong!.blocks[1].instruments).toEqual(['drums']);
+  });
+
+  it('auto-tags SongBlock.instruments across all 8 instruments (3D1), saves ChordsBlock (2B1), and supports cloud-connected Keep on this device only (5B1)', async () => {
+    expect(mapTranscribeInstrumentToRoleId('guitar-6')).toBe('lead-guitar');
+    expect(mapTranscribeInstrumentToRoleId('guitar-6', 'rhythm-guitar')).toBe('rhythm-guitar');
+    expect(mapTranscribeInstrumentToRoleId('guitar-7', 'rhythm-guitar')).toBe('rhythm-guitar');
+    expect(mapTranscribeInstrumentToRoleId('bass-4')).toBe('bass');
+    expect(mapTranscribeInstrumentToRoleId('bass-5')).toBe('bass');
+    expect(mapTranscribeInstrumentToRoleId('drums')).toBe('drums');
+    expect(mapTranscribeInstrumentToRoleId('piano')).toBe('keys');
+    expect(mapTranscribeInstrumentToRoleId('vocals')).toBe('vocals');
+    expect(mapTranscribeInstrumentToRoleId('ukulele')).toBe('ukulele');
+
+    // No cloud sync connected initially
+    const targetsOffline = await loadWhipleashSaveTargets(db);
+    expect(targetsOffline.hasCloudSyncConnected).toBe(false);
+
+    // Connect a cloud provider in syncKV
+    await setSyncKV('activeConnection', { provider: 'dropbox', accountId: 'acc-1' }, db);
+    const targetsConnected = await loadWhipleashSaveTargets(db);
+    expect(targetsConnected.hasCloudSyncConnected).toBe(true);
+
+    const chordedRaw: RawTranscriptionResult = {
+      engineId: 'test',
+      backendUsed: 'wasm',
+      durationSec: 4.0,
+      elapsedMs: 12,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5],
+        downbeatsSec: [0, 2.0],
+        estimatedBpm: 120,
+        confidence: 0.92,
+      },
+      notes: [
+        { startSec: 0.0, endSec: 0.5, midiPitch: 45, confidence: 0.95 },
+        { startSec: 2.0, endSec: 2.5, midiPitch: 52, confidence: 0.92 },
+      ],
+      chords: [
+        { startSec: 0.0, endSec: 2.0, label: 'Bm7' },
+        { startSec: 2.0, endSec: 4.0, label: 'D/F#' },
+      ],
+    };
+    const out = buildDraftTabFromRaw(chordedRaw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'guitar-6',
+      bpm: 120,
+    });
+
+    const saved = await saveDraftToWhipleash(
+      {
+        target: { mode: 'new', title: 'Local Riff Idea', folderId: null, localOnly: true },
+        includeGp: true,
+        includeText: true,
+        includeChords: true,
+        guitarRole: 'rhythm-guitar',
+        draft: out.draft,
+        scoreNotation: out.scoreNotation,
+        asciiTab: out.asciiTab,
+        sourceFileName: 'local-riff.m4a',
+      },
+      { database: db, alphaTabEngine: alphaTab, skipSyncPush: true },
+    );
+
+    const song = await db.songs.get(saved.songId);
+    expect(song).toBeDefined();
+    expect(song!.blocks).toHaveLength(3);
+    expect(isScoreBlock(song!.blocks[0])).toBe(true);
+    expect(isTabBlock(song!.blocks[1])).toBe(true);
+    expect(isChordsBlock(song!.blocks[2])).toBe(true);
+
+    // Every saved block is auto-tagged with Rhythm Guitar and passes validateSongBlock
+    for (const blk of song!.blocks) {
+      expect(blk.instruments).toEqual(['rhythm-guitar']);
+      expect(validateSongBlock(blk)).not.toBeNull();
+    }
+
+    // ChordsBlock stores canonical B/D/F# pitches
+    const chordsBlk = song!.blocks[2];
+    expect(isChordsBlock(chordsBlk)).toBe(true);
+    if (isChordsBlock(chordsBlk)) {
+      const chords = chordsBlk.sections[0].items.filter((i) => i.kind === 'chord');
+      expect(chords.map((c) => `${c.root}${c.suffix}${c.bass ? `/${c.bass}` : ''}`)).toEqual([
+        'Bm7',
+        'D/F#',
+      ]);
+    }
+
+    // Keep on this device only appended songId atomically into syncKV.localOnlySongIds
+    const localOnlyIds = await getSyncKV('localOnlySongIds', db);
+    expect(localOnlyIds).toEqual([saved.songId]);
   });
 });

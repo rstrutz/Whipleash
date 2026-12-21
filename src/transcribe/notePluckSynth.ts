@@ -1,3 +1,4 @@
+import type { DrumPieceId } from './engine/types';
 import {
   ensurePlaybackAudioSession,
   unlockWebAudioContextSync,
@@ -88,6 +89,110 @@ export class NotePluckSynth {
       oscHarm.start(now);
       oscMain.stop(now + decaySec + 0.03);
       oscHarm.stop(now + decaySec + 0.03);
+    } catch {
+      // Ignore transient Web Audio scheduling errors
+    }
+  }
+
+  /**
+   * Lightweight synthesized percussive hit preview for Drums Clean Up taps
+   * (zero bundled samples, strictly zero `sonivox.sf2` fetch).
+   */
+  playDrumPiece(piece: DrumPieceId): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    try {
+      const now = ctx.currentTime;
+
+      if (piece === 'kick') {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(46, now + 0.14);
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(0.36, now + 0.004);
+        env.gain.exponentialRampToValueAtTime(0.0008, now + 0.22);
+        osc.connect(env);
+        env.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.24);
+        return;
+      }
+
+      if (piece === 'tom') {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(185, now);
+        osc.frequency.exponentialRampToValueAtTime(112, now + 0.16);
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(0.28, now + 0.004);
+        env.gain.exponentialRampToValueAtTime(0.0008, now + 0.24);
+        osc.connect(env);
+        env.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.26);
+        return;
+      }
+
+      // Noise buffer for snare, hi-hats, and cymbals
+      const dur =
+        piece === 'cymbal'
+          ? 0.34
+          : piece === 'hihat-open'
+            ? 0.24
+            : piece === 'snare'
+              ? 0.16
+              : 0.07;
+      const sampleRate = ctx.sampleRate || 44100;
+      const length = Math.max(1, Math.floor(sampleRate * dur));
+      const buffer = ctx.createBuffer(1, length, sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i += 1) {
+        data[i] = Math.random() * 2 - 1;
+      }
+
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      if (piece === 'snare') {
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1800, now);
+        filter.Q.setValueAtTime(0.9, now);
+      } else {
+        filter.type = 'highpass';
+        filter.frequency.setValueAtTime(piece === 'cymbal' ? 5200 : 6800, now);
+      }
+
+      const env = ctx.createGain();
+      const peak = piece === 'snare' ? 0.26 : piece === 'cymbal' ? 0.16 : 0.18;
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peak, now + 0.003);
+      env.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+      noise.connect(filter);
+      filter.connect(env);
+      env.connect(ctx.destination);
+      noise.start(now);
+      noise.stop(now + dur + 0.02);
+
+      if (piece === 'snare') {
+        const body = ctx.createOscillator();
+        const bodyEnv = ctx.createGain();
+        body.type = 'triangle';
+        body.frequency.setValueAtTime(210, now);
+        body.frequency.exponentialRampToValueAtTime(145, now + 0.08);
+        bodyEnv.gain.setValueAtTime(0.0001, now);
+        bodyEnv.gain.linearRampToValueAtTime(0.2, now + 0.003);
+        bodyEnv.gain.exponentialRampToValueAtTime(0.0008, now + 0.1);
+        body.connect(bodyEnv);
+        bodyEnv.connect(ctx.destination);
+        body.start(now);
+        body.stop(now + 0.12);
+      }
     } catch {
       // Ignore transient Web Audio scheduling errors
     }

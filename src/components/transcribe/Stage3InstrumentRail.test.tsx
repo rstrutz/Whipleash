@@ -164,7 +164,55 @@ describe('Stage 3 Instrument-Adaptive Rail & Export Bar across all 8 instruments
     });
 
     expect(container!.querySelector('[data-testid="export-download-gp-btn"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="export-print-pdf-btn"]')).not.toBeNull();
     expect(container!.querySelector('[data-testid="export-copy-text-btn"]')).toBeNull();
     expect(container!.querySelector('[data-testid="export-download-txt-btn"]')).toBeNull();
+    expect(container!.querySelector('[data-testid="export-copy-chords-btn"]')).toBeNull();
+  });
+
+  it('shows Copy chords & Print / Save PDF on harmonic tracks and hides Copy chords on Drums', () => {
+    act(() => {
+      root?.render(
+        <OverlayProvider>
+          <Stage3ExportBar
+            disabled={false}
+            isSongHandoff={false}
+            activeTrackInstrument="guitar-6"
+            sourceFileName="riff.m4a"
+            scoreNotation={'\\title "Riff"'}
+            asciiTab="e|----|"
+            chordsText="| Am7 | F | C/G | Gsus4 |"
+            onOpenSaveModal={() => {}}
+          />
+        </OverlayProvider>,
+      );
+    });
+
+    act(() => {
+      container!.querySelector<HTMLButtonElement>('[data-testid="stage3-export-btn"]')!.click();
+    });
+    expect(container!.querySelector('[data-testid="export-copy-chords-btn"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="export-print-pdf-btn"]')).not.toBeNull();
+
+    // Re-render for Drums: Copy chords strictly hidden, Print / Save PDF still present
+    act(() => {
+      root?.render(
+        <OverlayProvider>
+          <Stage3ExportBar
+            disabled={false}
+            isSongHandoff={false}
+            activeTrackInstrument="drums"
+            sourceFileName="groove.wav"
+            scoreNotation={'\\title "Groove"'}
+            asciiTab="BD|-o-|"
+            chordsText="| Am7 |"
+            onOpenSaveModal={() => {}}
+          />
+        </OverlayProvider>,
+      );
+    });
+
+    expect(container!.querySelector('[data-testid="export-copy-chords-btn"]')).toBeNull();
+    expect(container!.querySelector('[data-testid="export-print-pdf-btn"]')).not.toBeNull();
   });
 });

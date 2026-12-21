@@ -8,20 +8,33 @@ import {
   canRedoCleanup,
   canUndoCleanup,
   createCleanupSession,
+  deleteDrumHitInBar,
   deleteNoteInBar,
+  deletePianoNoteInBar,
   extractBarNoteSpans,
+  extractPianoBarSpans,
   getCurrentCleanupSnapshot,
+  getDrumActionAvailability,
   getEditedBarIndices,
   getNoteActionAvailability,
+  getPianoActionAvailability,
   getTuningContextFromDraft,
+  getVocalActionAvailability,
   hasVisitEdits,
+  moveDrumKitPieceInBar,
   moveNoteStringInBar,
+  nudgeDrumHitInBar,
   nudgeNoteBeatInBar,
+  nudgePianoBeatInBar,
   redoCleanupSession,
   resetBarInSession,
   shiftNotePitchInBar,
+  shiftPianoPitchInBar,
+  shiftVocalPitchInBar,
   stepNoteLengthInBar,
+  stepPianoLengthInBar,
   sumEditCounts,
+  switchPianoNoteHandInBar,
   undoCleanupSession,
 } from './cleanupEngine';
 import { DEFAULT_MUSICAL_SETTINGS, type DraftTabBar } from './draftDocument';
@@ -516,5 +529,192 @@ describe('cleanupEngine surgical operations', () => {
       ],
     };
     expect(getNoteActionAvailability(ukeTopBar, 'utop', '4/4', ukeCtx).canPitchUp1).toBe(false);
+  });
+
+  it('supports Drums 5-row kit moves (preserving closed x vs open o hi-hat), beat nudge, delete, and ASCII/alphaTex round-trip', () => {
+    const drumRaw: RawTranscriptionResult = {
+      engineId: 'adtof_drums+beat_this_final0',
+      backendUsed: 'wasm',
+      durationSec: 2.0,
+      elapsedMs: 10,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5],
+        downbeatsSec: [0],
+        estimatedBpm: 120,
+        confidence: 0.92,
+      },
+      notes: [
+        { startSec: 0.0, endSec: 0.1, midiPitch: 42, confidence: 0.95, drumPiece: 'hihat-closed' },
+        { startSec: 0.0, endSec: 0.1, midiPitch: 36, confidence: 0.96, drumPiece: 'kick' },
+        { startSec: 0.5, endSec: 0.6, midiPitch: 38, confidence: 0.93, drumPiece: 'snare' },
+      ],
+    };
+
+    const built = buildDraftTabFromRaw(drumRaw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'drums',
+      bpm: 120,
+      meter: '4/4',
+    });
+
+    const bar0 = built.draft.bars[0];
+    const spans = extractBarNoteSpans(bar0);
+    const hh = spans.find((s) => s.drumPiece === 'hihat-closed')!;
+    expect(hh).toBeDefined();
+
+    // Availability hides pitch & length strictly on Drums
+    const avail = getDrumActionAvailability(bar0, hh.id);
+    expect(avail.canDelete).toBe(true);
+    expect(avail.canMoveStringUp).toBe(true);
+    expect(avail.canMoveStringDown).toBe(true);
+    expect(avail.canPitchUp1).toBe(false);
+    expect(avail.canPitchDown1).toBe(false);
+    expect(avail.canLengthLonger).toBe(false);
+    expect(avail.canLengthShorter).toBe(false);
+
+    // Move closed hi-hat UP -> flips cleanly to open hi-hat (`o`, MIDI 46) on Hi-Hat row
+    const toOpenHat = moveDrumKitPieceInBar(bar0, hh.id, 'up', '4/4')!;
+    expect(toOpenHat.nextPiece).toBe('hihat-open');
+    const openHatSpan = extractBarNoteSpans(toOpenHat.bar).find((s) => s.id === hh.id)!;
+    expect(openHatSpan.drumPiece).toBe('hihat-open');
+    expect(openHatSpan.midiPitch).toBe(46);
+
+    // Move open hi-hat UP again -> Cymbals (`X`, MIDI 49)
+    const toCymbal = moveDrumKitPieceInBar(toOpenHat.bar, hh.id, 'up', '4/4')!;
+    expect(toCymbal.nextPiece).toBe('cymbal');
+
+    // Nudge snare 1 slot later & verify ASCII + alphaTex emission
+    const snare = extractBarNoteSpans(toOpenHat.bar).find((s) => s.drumPiece === 'snare')!;
+    const nudged = nudgeDrumHitInBar(toOpenHat.bar, snare.id, 1, '4/4')!;
+    expect(extractBarNoteSpans(nudged).find((s) => s.id === snare.id)!.startStep).toBe(
+      snare.startStep + 1,
+    );
+
+    const updatedDoc = { ...built.draft, bars: [nudged] };
+    expect(emitAlphaTex(updatedDoc)).toContain('"Hi-Hat (Open)"');
+    expect(emitAsciiTab(updatedDoc)).toContain('HH|-o-');
+
+    // Delete snare cleanly
+    const deleted = deleteDrumHitInBar(nudged, snare.id, '4/4')!;
+    expect(extractBarNoteSpans(deleted).some((s) => s.id === snare.id)).toBe(false);
+  });
+
+  it('supports Vocals pitch (+/-1, +/-8va), beat nudge, length step, and delete cleanly', () => {
+    const vocalRaw: RawTranscriptionResult = {
+      engineId: 'game+beat_this_final0',
+      backendUsed: 'wasm',
+      durationSec: 2.0,
+      elapsedMs: 10,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5],
+        downbeatsSec: [0],
+        estimatedBpm: 120,
+        confidence: 0.9,
+      },
+      notes: [
+        { startSec: 0.0, endSec: 0.25, midiPitch: 64, confidence: 0.95 }, // E4
+        { startSec: 1.0, endSec: 1.5, midiPitch: 67, confidence: 0.92 }, // G4
+      ],
+    };
+
+    const built = buildDraftTabFromRaw(vocalRaw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'vocals',
+      bpm: 120,
+      meter: '4/4',
+    });
+
+    const bar0 = built.draft.bars[0];
+    const first = extractBarNoteSpans(bar0)[0];
+    expect(first.midiPitch).toBe(64);
+
+    const avail = getVocalActionAvailability(bar0, first.id, '4/4');
+    expect(avail.canMoveStringUp).toBe(false);
+    expect(avail.canPitchUp1).toBe(true);
+    expect(avail.canPitchUpOctave).toBe(true);
+    expect(avail.canNudgeRight).toBe(true);
+    expect(avail.canLengthLonger).toBe(true);
+
+    const shifted = shiftVocalPitchInBar(bar0, first.id, 12)!;
+    expect(shifted.nextMidiPitch).toBe(76); // E5
+
+    const nudged = nudgeNoteBeatInBar(shifted.bar, first.id, 1)!;
+    expect(extractBarNoteSpans(nudged)[0].startStep).toBe(1);
+
+    const longer = stepNoteLengthInBar(nudged, first.id, 'longer', '4/4')!;
+    expect(extractBarNoteSpans(longer)[0].durationSteps).toBeGreaterThan(first.durationSteps);
+
+    const afterDelete = deleteNoteInBar(longer, first.id)!;
+    expect(extractBarNoteSpans(afterDelete)).toHaveLength(1);
+  });
+
+  it('supports Piano Switch hand (RH <-> LH), pitch/octave, beat, length, delete, and Grand Staff Gp7 round-trip', async () => {
+    const pianoRaw: RawTranscriptionResult = {
+      engineId: 'transkun+pm2s',
+      backendUsed: 'wasm',
+      durationSec: 2.0,
+      elapsedMs: 15,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5],
+        downbeatsSec: [0],
+        estimatedBpm: 120,
+        confidence: 0.94,
+      },
+      notes: [
+        { startSec: 0.0, endSec: 0.5, midiPitch: 60, confidence: 0.95, hand: 'right' }, // C4 RH
+        { startSec: 0.0, endSec: 0.5, midiPitch: 64, confidence: 0.94, hand: 'right' }, // E4 RH
+        { startSec: 0.0, endSec: 0.5, midiPitch: 48, confidence: 0.93, hand: 'left' }, // C3 LH
+      ],
+    };
+
+    const built = buildDraftTabFromRaw(pianoRaw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'piano',
+      bpm: 120,
+      meter: '4/4',
+    });
+
+    const rh0 = built.draft.bars[0];
+    const lh0 = built.draft.bassStaffBars![0];
+    const spans = extractPianoBarSpans(rh0, lh0);
+    const c4 = spans.find((s) => s.midiPitch === 60)!;
+    expect(c4.hand).toBe('rh');
+
+    const avail = getPianoActionAvailability(rh0, lh0, c4.id, '4/4');
+    expect(avail.canSwitchHand).toBe(true);
+    expect(avail.canPitchUp1).toBe(true);
+    expect(avail.canPitchDownOctave).toBe(true);
+    expect(avail.canNudgeRight).toBe(true);
+
+    // Switch C4 from RH -> LH
+    const switched = switchPianoNoteHandInBar(rh0, lh0, c4.id)!;
+    expect(switched.nextHand).toBe('lh');
+    expect(extractPianoBarSpans(switched.rhBar, switched.lhBar).find((s) => s.id === c4.id)!.hand).toBe(
+      'lh',
+    );
+
+    // Shift pitch +1 (C4 -> C#4 = 61), nudge beat right, shorten length
+    const pitched = shiftPianoPitchInBar(switched.rhBar, switched.lhBar, c4.id, 1)!;
+    expect(pitched.nextMidiPitch).toBe(61);
+    const nudged = nudgePianoBeatInBar(pitched.rhBar, pitched.lhBar, c4.id, 1)!;
+    const shorter = stepPianoLengthInBar(nudged.rhBar, nudged.lhBar, c4.id, 'shorter', '4/4')!;
+
+    // Commit through CleanupSession -> applyCommittedCleanupToDraft -> valid Grand Staff alphaTex & .gp binary
+    let session = createCleanupSession(built.draft, null);
+    session = applyBarEditToSession(session, 0, shorter.rhBar, c4.id, shorter.lhBar);
+    const committed = buildCommittedCleanupState(session, 0);
+    expect(committed?.bassStaffBars).toBeDefined();
+
+    const editedDraft = applyCommittedCleanupToDraft(built.draft, committed);
+    expect(editedDraft.totalNoteCount).toBe(3);
+    const tex = emitAlphaTex(editedDraft);
+    expect(tex).toContain('\\clef G2');
+    expect(tex).toContain('\\clef F4');
+    const gp = await exportNotationToGp7Binary(tex, alphaTab);
+    expect(gp.bytes.byteLength).toBeGreaterThan(200);
+
+    // Delete C#4 from LH cleanly
+    const deleted = deletePianoNoteInBar(shorter.rhBar, shorter.lhBar, c4.id)!;
+    expect(extractPianoBarSpans(deleted.rhBar, deleted.lhBar)).toHaveLength(2);
   });
 });

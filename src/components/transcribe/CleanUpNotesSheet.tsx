@@ -29,6 +29,8 @@ import {
   type AuditionTimeline,
 } from '../../transcribe/auditionSync';
 import {
+  DRUM_KIT_ROWS,
+  DRUM_PIECE_META,
   applyBarEditToSession,
   applyPerBarGridToSession,
   areBarsEqual,
@@ -38,20 +40,34 @@ import {
   canUndoCleanup,
   countDocumentNotes,
   createCleanupSession,
+  deleteDrumHitInBar,
   deleteNoteInBar,
+  deletePianoNoteInBar,
   extractBarNoteSpans,
+  extractPianoBarSpans,
   formatDurationLabel,
   getCurrentCleanupSnapshot,
+  getDrumActionAvailability,
   getEditedBarIndices,
   getNoteActionAvailability,
+  getPianoActionAvailability,
   getTuningContextFromDraft,
+  getVocalActionAvailability,
   hasVisitEdits,
+  moveDrumKitPieceInBar,
   moveNoteStringInBar,
+  nudgeDrumHitInBar,
   nudgeNoteBeatInBar,
+  nudgePianoBeatInBar,
   redoCleanupSession,
   resetBarInSession,
+  resolveDrumPieceForNote,
   shiftNotePitchInBar,
+  shiftPianoPitchInBar,
+  shiftVocalPitchInBar,
   stepNoteLengthInBar,
+  stepPianoLengthInBar,
+  switchPianoNoteHandInBar,
   undoCleanupSession,
   type BarNoteSpan,
   type CleanupSessionState,
@@ -64,7 +80,7 @@ import type {
 } from '../../transcribe/draftDocument';
 import { emitAlphaTex } from '../../transcribe/emitAlphaTex';
 import { applyTranscribeEngraverTheme } from '../../transcribe/engraverTheme';
-import type { RawTranscriptionResult } from '../../transcribe/engine/types';
+import type { DrumPieceId, RawTranscriptionResult } from '../../transcribe/engine/types';
 import { NotePluckSynth } from '../../transcribe/notePluckSynth';
 import type { TimingGrid } from '../../transcribe/prefs';
 import type { SelectionWindow } from '../../transcribe/trimmerLogic';
@@ -150,6 +166,43 @@ function PluckSpeakerIcon({ muted }: { muted: boolean }) {
       )}
     </svg>
   );
+}
+
+const SHARP_PITCH_LABELS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
+const FLAT_PITCH_LABELS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
+
+function formatPlainMidiName(midiPitch: number, preferFlats?: boolean): string {
+  const rounded = Math.max(0, Math.min(127, Math.round(midiPitch)));
+  const pc = ((rounded % 12) + 12) % 12;
+  const octave = Math.floor(rounded / 12) - 1;
+  const table = preferFlats ? FLAT_PITCH_LABELS : SHARP_PITCH_LABELS;
+  return `${table[pc]}${octave}`;
+}
+
+function formatPianoBeatSlotLabel(
+  step: number,
+  meter: MeterId,
+  grid: TimingGrid,
+  rulerLabels: readonly string[],
+): string {
+  const perBeat =
+    meter === '6/8'
+      ? grid === '1/8'
+        ? 3
+        : grid === '1/16'
+          ? 6
+          : 3
+      : grid === '1/8'
+        ? 2
+        : grid === '1/16'
+          ? 4
+          : 3;
+  const beatNum = Math.floor(step / perBeat) + 1;
+  const sub = step % perBeat;
+  if (sub === 0) return `Beat ${beatNum}`;
+  const tok = rulerLabels[step];
+  if (tok && tok !== '·') return `${beatNum} ${tok}`;
+  return `${beatNum}.${sub + 1}`;
 }
 
 function getEngraverAudioContext(api: AlphaTabTypes.AlphaTabApi | null): AudioContext | null {
@@ -258,12 +311,41 @@ export function CleanUpNotesSheet({
   );
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [pluckMuted, setPluckMuted] = useState(false);
+  const [viewportBox, setViewportBox] = useState<{ height: number; offsetTop: number } | null>(
+    null,
+  );
 
   // Active-bar audition state
   const [barAuditionMode, setBarAuditionMode] = useState<AuditionMode>('tab');
   const [isPlayingBar, setIsPlayingBar] = useState(false);
   const [isLoadingBarAudio, setIsLoadingBarAudio] = useState(false);
   const [barAudioNotice, setBarAudioNotice] = useState<string | null>(null);
+
+  const hasSourceAudio = Boolean(audioObjectUrl);
+
+  useEffect(() => {
+    if (!hasSourceAudio && barAuditionMode !== 'tab') {
+      setBarAuditionMode('tab');
+    }
+  }, [hasSourceAudio, barAuditionMode]);
+
+  // Keep mobile fullscreen sheet safely bounded to visualViewport (iOS Safari / mobile browser bars)
+  useEffect(() => {
+    if (!open || typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const sync = () => {
+      if (vv.height > 0) {
+        setViewportBox({ height: Math.round(vv.height), offsetTop: Math.max(0, Math.round(vv.offsetTop)) });
+      }
+    };
+    sync();
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    return () => {
+      vv.removeEventListener('resize', sync);
+      vv.removeEventListener('scroll', sync);
+    };
+  }, [open]);
 
   // Sub-confirm modals (registered LIFO above this sheet on OverlayContext Layer 1)
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
@@ -293,11 +375,23 @@ export function CleanUpNotesSheet({
   const totalBars = snapshot.bars.length;
   const clampedBarIndex = Math.max(0, Math.min(Math.max(0, totalBars - 1), activeBarIndex));
   const activeBar = snapshot.bars[clampedBarIndex];
+  const activeBassBar = snapshot.bassStaffBars?.[clampedBarIndex];
+  const instrumentKind: 'fretted' | 'drums' | 'vocals' | 'piano' =
+    baselineDraft.instrument === 'drums'
+      ? 'drums'
+      : baselineDraft.instrument === 'vocals'
+        ? 'vocals'
+        : baselineDraft.instrument === 'piano'
+          ? 'piano'
+          : 'fretted';
   const editedBars = useMemo(() => getEditedBarIndices(session), [session]);
-  const activeBarSpans = useMemo(
-    () => (activeBar ? extractBarNoteSpans(activeBar) : []),
-    [activeBar],
-  );
+  const activeBarSpans = useMemo(() => {
+    if (!activeBar) return [];
+    if (instrumentKind === 'piano') {
+      return extractPianoBarSpans(activeBar, activeBassBar);
+    }
+    return extractBarNoteSpans(activeBar);
+  }, [activeBar, activeBassBar, instrumentKind]);
   const selectedSpan: BarNoteSpan | null = useMemo(
     () => (selectedNoteId ? activeBarSpans.find((s) => s.id === selectedNoteId) ?? null : null),
     [activeBarSpans, selectedNoteId],
@@ -307,23 +401,36 @@ export function CleanUpNotesSheet({
     return {
       ...baselineDraft,
       bars: snapshot.bars,
-      totalNoteCount: countDocumentNotes(snapshot.bars),
+      ...(snapshot.bassStaffBars ? { bassStaffBars: snapshot.bassStaffBars } : {}),
+      totalNoteCount: countDocumentNotes(snapshot.bars, snapshot.bassStaffBars),
     };
-  }, [baselineDraft, snapshot.bars]);
+  }, [baselineDraft, snapshot.bars, snapshot.bassStaffBars]);
 
   const workingNotation = useMemo(() => emitAlphaTex(workingDraft), [workingDraft]);
   const tuningCtx = useMemo(() => getTuningContextFromDraft(workingDraft), [workingDraft]);
 
-  const availability = useMemo(
-    () => getNoteActionAvailability(activeBar, selectedSpan?.id ?? null, workingDraft.meter, tuningCtx),
-    [activeBar, selectedSpan, workingDraft.meter, tuningCtx],
-  );
+  const availability = useMemo(() => {
+    const id = selectedSpan?.id ?? null;
+    if (instrumentKind === 'drums') {
+      return getDrumActionAvailability(activeBar, id);
+    }
+    if (instrumentKind === 'vocals') {
+      return getVocalActionAvailability(activeBar, id, workingDraft.meter);
+    }
+    if (instrumentKind === 'piano') {
+      return getPianoActionAvailability(activeBar, activeBassBar, id, workingDraft.meter);
+    }
+    return getNoteActionAvailability(activeBar, id, workingDraft.meter, tuningCtx);
+  }, [instrumentKind, activeBar, activeBassBar, selectedSpan, workingDraft.meter, tuningCtx]);
 
-  const isActiveBarAtBaseline = useMemo(
-    () =>
-      activeBar ? areBarsEqual(activeBar, session.baselineBars[clampedBarIndex]) : true,
-    [activeBar, session.baselineBars, clampedBarIndex],
-  );
+  const isActiveBarAtBaseline = useMemo(() => {
+    const mainEq = activeBar ? areBarsEqual(activeBar, session.baselineBars[clampedBarIndex]) : true;
+    if (!mainEq) return false;
+    if (instrumentKind === 'piano') {
+      return areBarsEqual(activeBassBar, session.baselineBassStaffBars?.[clampedBarIndex]);
+    }
+    return true;
+  }, [activeBar, activeBassBar, instrumentKind, session.baselineBars, session.baselineBassStaffBars, clampedBarIndex]);
 
   const [barStripMask, setBarStripMask] = useState<{ left: boolean; right: boolean }>({
     left: false,
@@ -408,14 +515,18 @@ export function CleanUpNotesSheet({
   }, []);
 
   const triggerPluck = useCallback(
-    (midiPitch: number) => {
+    (midiPitch: number, drumPiece?: DrumPieceId) => {
       if (pluckMuted) return;
       if (!pluckSynthRef.current) {
         pluckSynthRef.current = new NotePluckSynth();
       }
+      if (instrumentKind === 'drums' && drumPiece) {
+        pluckSynthRef.current.playDrumPiece(drumPiece);
+        return;
+      }
       pluckSynthRef.current.playMidi(midiPitch, isBassInstrument(workingDraft.instrument));
     },
-    [pluckMuted, workingDraft.instrument],
+    [pluckMuted, instrumentKind, workingDraft.instrument],
   );
 
   // Scroll active bar pill into view smoothly inside the top bar selector strip
@@ -510,7 +621,8 @@ export function CleanUpNotesSheet({
       atSettings.core.fontDirectory = ALPHATAB_FONT_DIR;
       atSettings.core.includeNoteBounds = false;
       atSettings.display.scale = 0.82;
-      atSettings.display.staveProfile = engine.StaveProfile.Tab;
+      atSettings.display.staveProfile =
+        instrumentKind === 'fretted' ? engine.StaveProfile.Tab : engine.StaveProfile.Score;
       atSettings.display.barsPerRow = 3;
       const win = getBarWindowParams(activeBarIndexRef.current, totalBarsRef.current);
       atSettings.display.startBar = win.startBar1Based;
@@ -603,7 +715,7 @@ export function CleanUpNotesSheet({
       api.tex(initialTex);
       return api;
     },
-    [getBarWindowParams, pauseOriginalBarAudio, selection],
+    [instrumentKind, getBarWindowParams, pauseOriginalBarAudio, selection],
   );
 
   // Mount visual-first Desktop compact preview strip (>= 1024px ONLY; zero soundfont fetch)
@@ -960,64 +1072,143 @@ export function CleanUpNotesSheet({
   const handleSelectNote = useCallback(
     (span: BarNoteSpan) => {
       setSelectedNoteId(span.id);
-      triggerPluck(span.midiPitch);
+      if (instrumentKind === 'drums') {
+        triggerPluck(span.midiPitch, resolveDrumPieceForNote(span));
+      } else {
+        triggerPluck(span.midiPitch);
+      }
     },
-    [triggerPluck],
+    [instrumentKind, triggerPluck],
   );
 
   const handleDeleteSelected = useCallback(() => {
     if (!activeBar || !selectedSpan) return;
-    const nextBar = deleteNoteInBar(activeBar, selectedSpan.id);
+    if (instrumentKind === 'piano') {
+      const res = deletePianoNoteInBar(activeBar, activeBassBar, selectedSpan.id);
+      if (!res) return;
+      if (isPlayingRef.current) stopBarPlayback();
+      setSession((prev) =>
+        applyBarEditToSession(prev, clampedBarIndex, res.rhBar, null, res.lhBar),
+      );
+      setSelectedNoteId(null);
+      return;
+    }
+    const nextBar =
+      instrumentKind === 'drums'
+        ? deleteDrumHitInBar(activeBar, selectedSpan.id, workingDraft.meter)
+        : deleteNoteInBar(activeBar, selectedSpan.id);
     if (!nextBar) return;
     if (isPlayingRef.current) stopBarPlayback();
     setSession((prev) => applyBarEditToSession(prev, clampedBarIndex, nextBar, null));
     setSelectedNoteId(null);
-  }, [activeBar, selectedSpan, clampedBarIndex, stopBarPlayback]);
+  }, [activeBar, activeBassBar, instrumentKind, selectedSpan, workingDraft.meter, clampedBarIndex, stopBarPlayback]);
 
   const handleMoveString = useCallback(
     (direction: 'up' | 'down') => {
       if (!activeBar || !selectedSpan) return;
+      if (instrumentKind === 'drums') {
+        const res = moveDrumKitPieceInBar(activeBar, selectedSpan.id, direction, workingDraft.meter);
+        if (!res) return;
+        if (isPlayingRef.current) stopBarPlayback();
+        setSession((prev) =>
+          applyBarEditToSession(prev, clampedBarIndex, res.bar, selectedSpan.id),
+        );
+        triggerPluck(DRUM_PIECE_META[res.nextPiece].midiPitch, res.nextPiece);
+        return;
+      }
       const nextBar = moveNoteStringInBar(activeBar, selectedSpan.id, direction, tuningCtx);
       if (!nextBar) return;
       if (isPlayingRef.current) stopBarPlayback();
       setSession((prev) => applyBarEditToSession(prev, clampedBarIndex, nextBar, selectedSpan.id));
       triggerPluck(selectedSpan.midiPitch);
     },
-    [activeBar, selectedSpan, tuningCtx, clampedBarIndex, stopBarPlayback, triggerPluck],
+    [activeBar, instrumentKind, selectedSpan, workingDraft.meter, tuningCtx, clampedBarIndex, stopBarPlayback, triggerPluck],
   );
+
+  const handleSwitchHand = useCallback(() => {
+    if (instrumentKind !== 'piano' || !activeBar || !selectedSpan) return;
+    const res = switchPianoNoteHandInBar(activeBar, activeBassBar, selectedSpan.id);
+    if (!res) return;
+    if (isPlayingRef.current) stopBarPlayback();
+    setSession((prev) =>
+      applyBarEditToSession(prev, clampedBarIndex, res.rhBar, selectedSpan.id, res.lhBar),
+    );
+    triggerPluck(selectedSpan.midiPitch);
+  }, [instrumentKind, activeBar, activeBassBar, selectedSpan, clampedBarIndex, stopBarPlayback, triggerPluck]);
 
   const handleShiftPitch = useCallback(
     (deltaSemitones: -1 | 1 | -12 | 12) => {
       if (!activeBar || !selectedSpan) return;
-      const res = shiftNotePitchInBar(activeBar, selectedSpan.id, deltaSemitones, tuningCtx);
+      if (instrumentKind === 'drums') return;
+      if (instrumentKind === 'piano') {
+        const res = shiftPianoPitchInBar(activeBar, activeBassBar, selectedSpan.id, deltaSemitones);
+        if (!res) return;
+        if (isPlayingRef.current) stopBarPlayback();
+        setSession((prev) =>
+          applyBarEditToSession(prev, clampedBarIndex, res.rhBar, selectedSpan.id, res.lhBar),
+        );
+        triggerPluck(res.nextMidiPitch);
+        return;
+      }
+      const res =
+        instrumentKind === 'vocals'
+          ? shiftVocalPitchInBar(activeBar, selectedSpan.id, deltaSemitones)
+          : shiftNotePitchInBar(activeBar, selectedSpan.id, deltaSemitones, tuningCtx);
       if (!res) return;
       if (isPlayingRef.current) stopBarPlayback();
       setSession((prev) => applyBarEditToSession(prev, clampedBarIndex, res.bar, selectedSpan.id));
       triggerPluck(res.nextMidiPitch);
     },
-    [activeBar, selectedSpan, tuningCtx, clampedBarIndex, stopBarPlayback, triggerPluck],
+    [activeBar, activeBassBar, instrumentKind, selectedSpan, tuningCtx, clampedBarIndex, stopBarPlayback, triggerPluck],
   );
 
   const handleNudgeBeat = useCallback(
     (deltaStep: -1 | 1) => {
       if (!activeBar || !selectedSpan) return;
-      const nextBar = nudgeNoteBeatInBar(activeBar, selectedSpan.id, deltaStep);
+      if (instrumentKind === 'piano') {
+        const res = nudgePianoBeatInBar(activeBar, activeBassBar, selectedSpan.id, deltaStep);
+        if (!res) return;
+        if (isPlayingRef.current) stopBarPlayback();
+        setSession((prev) =>
+          applyBarEditToSession(prev, clampedBarIndex, res.rhBar, selectedSpan.id, res.lhBar),
+        );
+        return;
+      }
+      const nextBar =
+        instrumentKind === 'drums'
+          ? nudgeDrumHitInBar(activeBar, selectedSpan.id, deltaStep, workingDraft.meter)
+          : nudgeNoteBeatInBar(activeBar, selectedSpan.id, deltaStep);
       if (!nextBar) return;
       if (isPlayingRef.current) stopBarPlayback();
       setSession((prev) => applyBarEditToSession(prev, clampedBarIndex, nextBar, selectedSpan.id));
     },
-    [activeBar, selectedSpan, clampedBarIndex, stopBarPlayback],
+    [activeBar, activeBassBar, instrumentKind, selectedSpan, workingDraft.meter, clampedBarIndex, stopBarPlayback],
   );
 
   const handleStepLength = useCallback(
     (direction: 'shorter' | 'longer') => {
-      if (!activeBar || !selectedSpan) return;
+      if (!activeBar || !selectedSpan || instrumentKind === 'drums') return;
+      if (instrumentKind === 'piano') {
+        const res = stepPianoLengthInBar(
+          activeBar,
+          activeBassBar,
+          selectedSpan.id,
+          direction,
+          workingDraft.meter,
+        );
+        if (!res) return;
+        if (isPlayingRef.current) stopBarPlayback();
+        setSession((prev) =>
+          applyBarEditToSession(prev, clampedBarIndex, res.rhBar, selectedSpan.id, res.lhBar),
+        );
+        return;
+      }
       const nextBar = stepNoteLengthInBar(activeBar, selectedSpan.id, direction, workingDraft.meter);
       if (!nextBar) return;
       if (isPlayingRef.current) stopBarPlayback();
       setSession((prev) => applyBarEditToSession(prev, clampedBarIndex, nextBar, selectedSpan.id));
     },
-    [activeBar, selectedSpan, workingDraft.meter, clampedBarIndex, stopBarPlayback],
+    [activeBar, activeBassBar, instrumentKind, selectedSpan, workingDraft.meter, clampedBarIndex, stopBarPlayback],
   );
 
   const handleUndo = useCallback(() => {
@@ -1214,10 +1405,17 @@ export function CleanUpNotesSheet({
     return getBeatRulerLabels(workingDraft.meter, activeBar.grid, activeBar.stepsPerBar);
   }, [workingDraft.meter, activeBar]);
 
-  // Lookup notes by (stringNumber -> startStep -> span) and sustain coverage for crisp grid rendering
+  // Lookup notes by (lane/string -> startStep -> span) and sustain coverage for crisp grid rendering
   const gridMaps = useMemo(() => {
     const startMap = new Map<string, BarNoteSpan>();
     const sustainSet = new Set<string>();
+    if (instrumentKind === 'drums') {
+      for (const span of activeBarSpans) {
+        const lane = DRUM_PIECE_META[resolveDrumPieceForNote(span)].laneString;
+        startMap.set(`${lane}:${span.startStep}`, span);
+      }
+      return { startMap, sustainSet };
+    }
     for (const span of activeBarSpans) {
       startMap.set(`${span.string}:${span.startStep}`, span);
       for (let s = span.startStep + 1; s < span.startStep + span.durationSteps; s += 1) {
@@ -1225,20 +1423,65 @@ export function CleanUpNotesSheet({
       }
     }
     return { startMap, sustainSet };
-  }, [activeBarSpans]);
+  }, [activeBarSpans, instrumentKind]);
+
+  // Grouped beat-slot entries for Piano Clean Up (`RH` / `LH` chord/note list)
+  const pianoBeatGroups = useMemo(() => {
+    if (instrumentKind !== 'piano') return [];
+    const byStep = new Map<number, BarNoteSpan[]>();
+    for (const span of activeBarSpans) {
+      const list = byStep.get(span.startStep) ?? [];
+      list.push(span);
+      byStep.set(span.startStep, list);
+    }
+    const steps = Array.from(byStep.keys()).sort((a, b) => a - b);
+    return steps.map((step) => ({
+      step,
+      spans: byStep.get(step)!,
+    }));
+  }, [activeBarSpans, instrumentKind]);
 
   if (!open) return null;
 
   const undoEnabled = canUndoCleanup(session);
   const redoEnabled = canRedoCleanup(session);
   const barNumber = clampedBarIndex + 1;
+  const activeGrid = activeBar?.grid ?? workingDraft.timingGrid;
+  const preferFlats = Boolean(workingDraft.preferFlats);
 
-  const selectedReadout = selectedSpan
-    ? `String ${selectedSpan.string} · Fret ${selectedSpan.fret} · ${midiToNoteName(selectedSpan.midiPitch)} · ${formatDurationLabel(selectedSpan.durationSteps, workingDraft.meter, activeBar?.grid ?? workingDraft.timingGrid)}`
-    : null;
+  const selectedReadout = (() => {
+    if (!selectedSpan) return null;
+    if (instrumentKind === 'drums') {
+      const meta = DRUM_PIECE_META[resolveDrumPieceForNote(selectedSpan)];
+      return `${meta.label} · Slot ${selectedSpan.startStep + 1}`;
+    }
+    const durLabel = formatDurationLabel(selectedSpan.durationSteps, workingDraft.meter, activeGrid);
+    if (instrumentKind === 'vocals') {
+      return `${formatPlainMidiName(selectedSpan.midiPitch, preferFlats)} · Slot ${selectedSpan.startStep + 1} · ${durLabel}`;
+    }
+    if (instrumentKind === 'piano') {
+      const handLabel = selectedSpan.hand === 'lh' ? 'LH' : 'RH';
+      return `${handLabel} · ${formatPlainMidiName(selectedSpan.midiPitch, preferFlats)} · Slot ${selectedSpan.startStep + 1} · ${durLabel}`;
+    }
+    return `String ${selectedSpan.string} · Fret ${selectedSpan.fret} · ${midiToNoteName(selectedSpan.midiPitch)} · ${durLabel}`;
+  })();
+
+  const shortcutHint =
+    instrumentKind === 'drums'
+      ? '↑↓ Kit · ←→ Beat · Del Remove · Space Play'
+      : instrumentKind === 'fretted'
+        ? '↑↓ String · ←→ Beat · Del Remove · Space Play'
+        : '←→ Beat · Del Remove · Space Play';
+
+  const emptyHint =
+    instrumentKind === 'drums' ? 'Select a hit to edit' : 'Select a note to edit';
 
   const dockButtonBase =
     'inline-flex select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-surface-2';
+
+  const rootViewportStyle: CSSProperties | undefined = viewportBox
+    ? { height: `${viewportBox.height}px`, top: `${viewportBox.offsetTop}px` }
+    : undefined;
 
   return (
     <div
@@ -1247,9 +1490,11 @@ export function CleanUpNotesSheet({
       aria-modal="true"
       aria-label="Clean up notes"
       data-testid="cleanup-notes-sheet"
+      data-cleanup-mode={instrumentKind}
       tabIndex={-1}
       onKeyDown={handleSheetKeyDown}
-      className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink-primary focus:outline-none"
+      style={rootViewportStyle}
+      className="fixed inset-x-0 top-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink-primary focus:outline-none"
     >
       {/* Hidden <audio> element for active-bar Original / Both looping */}
       <audio
@@ -1459,15 +1704,17 @@ export function CleanUpNotesSheet({
               >
                 {AUDITION_MODES.map((opt) => {
                   const active = barAuditionMode === opt.id;
+                  const modeDisabled = !hasSourceAudio && opt.id !== 'tab';
                   return (
                     <button
                       key={opt.id}
                       type="button"
                       role="radio"
                       aria-checked={active}
+                      disabled={modeDisabled}
                       data-testid={`cleanup-audio-mode-${opt.id}`}
                       onClick={() => handleChangeBarAuditionMode(opt.id)}
-                      className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 ${
+                      className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40 fine-md:min-h-[28px] fine-md:min-w-0 ${
                         active ? ACTIVE_SEG : IDLE_SEG
                       }`}
                     >
@@ -1559,64 +1806,232 @@ export function CleanUpNotesSheet({
           </div>
         )}
 
-        {/* Focused Interactive 6-String / 4-String Beat Grid */}
+        {/* Focused Instrument-Specific Per-Bar Canvas */}
         <div
           data-testid="cleanup-bar-grid-canvas"
           onClick={() => setSelectedNoteId(null)}
           className="flex min-h-0 flex-1 flex-col justify-center px-2 py-4 sm:px-4"
         >
           {activeBar ? (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="mx-auto w-full max-w-5xl overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
-            >
-              <div className="overflow-x-auto">
-                <div
-                  className="grid w-max min-w-full"
-                  style={{
-                    gridTemplateColumns: `44px repeat(${activeBar.stepsPerBar}, minmax(45px, 1fr))`,
-                  }}
-                >
-                  {/* Top Beat Ruler Header */}
-                  <div className="sticky left-0 z-10 flex h-8 items-center justify-center border-b border-r border-border-subtle bg-surface-1 text-[11px] font-medium text-ink-muted tabular-nums">
-                    B{barNumber}
-                  </div>
-                  {ruler.labels.map((lbl, stepIdx) => {
-                    const isBeat = ruler.beatBoundaries.has(stepIdx);
-                    return (
-                      <div
-                        key={`ruler-${stepIdx}`}
-                        className={`flex h-8 items-center justify-center border-b border-border-subtle font-mono text-[11px] tabular-nums ${
-                          isBeat
-                            ? 'border-l border-l-border-strong font-semibold text-ink-primary'
-                            : 'border-l border-l-border-subtle/50 text-ink-muted'
-                        }`}
-                      >
-                        {lbl}
-                      </div>
-                    );
-                  })}
+            instrumentKind === 'piano' ? (
+              /* Piano: Compact per-bar chord/note list grouped by beat slot (RH / LH tags) */
+              <div
+                data-testid="cleanup-piano-list"
+                onClick={(e) => e.stopPropagation()}
+                className="mx-auto w-full max-w-4xl overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
+              >
+                <div className="flex items-center justify-between border-b border-border-subtle px-3.5 py-2 text-xs text-ink-secondary">
+                  <span className="font-medium text-ink-primary tabular-nums">
+                    Bar {barNumber} · Piano
+                  </span>
+                  <span className="tabular-nums">
+                    {activeBarSpans.length}{' '}
+                    {activeBarSpans.length === 1 ? 'note' : 'notes'}
+                  </span>
+                </div>
 
-                  {/* String Rows (String 1 highest at top -> String N lowest at bottom) */}
-                  {workingDraft.asciiLabelsHighToLow.map((stringLabel, sIdx) => {
-                    const stringNum = sIdx + 1;
-                    return (
-                      <div key={`row-${stringNum}`} className="contents">
-                        {/* Sticky Left String Tuning Label */}
+                {pianoBeatGroups.length > 0 ? (
+                  <div className="divide-y divide-border-subtle bg-canvas">
+                    {pianoBeatGroups.map((group) => {
+                      const slotLabel = formatPianoBeatSlotLabel(
+                        group.step,
+                        workingDraft.meter,
+                        activeBar.grid,
+                        ruler.labels,
+                      );
+                      return (
                         <div
-                          data-testid={`cleanup-string-label-${stringNum}`}
-                          className="sticky left-0 z-10 flex h-11 items-center justify-center border-b border-r border-border-subtle bg-surface-1 font-mono text-xs font-semibold text-ink-secondary last:border-b-0 fine-md:h-10"
+                          key={`piano-slot-${group.step}`}
+                          data-testid={`cleanup-piano-slot-${group.step}`}
+                          className="flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:gap-3"
                         >
-                          {stringLabel}
+                          <div className="w-20 shrink-0 font-mono text-xs font-medium text-ink-secondary tabular-nums">
+                            {slotLabel}
+                          </div>
+
+                          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                            {group.spans.map((span) => {
+                              const isSelected = selectedSpan?.id === span.id;
+                              const handTag = span.hand === 'lh' ? 'LH' : 'RH';
+                              const pitchName = formatPlainMidiName(span.midiPitch, preferFlats);
+                              const durText = formatDurationLabel(
+                                span.durationSteps,
+                                workingDraft.meter,
+                                activeBar.grid,
+                              );
+                              return (
+                                <button
+                                  key={span.id}
+                                  type="button"
+                                  data-testid={`cleanup-note-${span.id}`}
+                                  data-note-id={span.id}
+                                  data-hand={span.hand ?? 'rh'}
+                                  data-pitch={span.midiPitch}
+                                  data-step={span.startStep}
+                                  data-duration={span.durationSteps}
+                                  aria-pressed={isSelected}
+                                  aria-label={`${handTag}, ${pitchName}, ${durText}, ${slotLabel}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSelectNote(span);
+                                  }}
+                                  className={`inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[34px] ${
+                                    isSelected
+                                      ? 'bg-accent-soft text-accent ring-2 ring-accent'
+                                      : 'bg-surface-2 text-ink-primary ring-1 ring-border-strong hover:bg-surface-hover'
+                                  }`}
+                                >
+                                  <span
+                                    data-testid={`cleanup-piano-hand-tag-${span.id}`}
+                                    className="rounded-md border border-border-subtle bg-canvas px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-secondary"
+                                  >
+                                    {handTag}
+                                  </span>
+                                  <span className="font-mono font-semibold tabular-nums">
+                                    {pitchName}
+                                  </span>
+                                  <span className="text-[11px] text-ink-secondary tabular-nums">
+                                    {durText}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div
+                    data-testid="cleanup-bar-empty"
+                    className="bg-canvas px-4 py-6 text-center text-xs text-ink-secondary"
+                  >
+                    No notes in Bar {barNumber}. Switch bars or use Undo / Reset bar.
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Fretted 4/5/6/7-string grid, Drums 5-row Kit Grid, or Vocals single-row beat-slot strip */
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="mx-auto w-full max-w-5xl overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
+              >
+                <div className="overflow-x-auto">
+                  <div
+                    className="grid w-max min-w-full"
+                    style={{
+                      gridTemplateColumns: `${instrumentKind === 'drums' ? '72px' : instrumentKind === 'vocals' ? '56px' : '44px'} repeat(${activeBar.stepsPerBar}, minmax(${instrumentKind === 'vocals' ? '48px' : '45px'}, 1fr))`,
+                    }}
+                  >
+                    {/* Top Beat Ruler Header */}
+                    <div className="sticky left-0 z-10 flex h-8 items-center justify-center border-b border-r border-border-subtle bg-surface-1 text-[11px] font-medium text-ink-muted tabular-nums">
+                      B{barNumber}
+                    </div>
+                    {ruler.labels.map((lbl, stepIdx) => {
+                      const isBeat = ruler.beatBoundaries.has(stepIdx);
+                      return (
+                        <div
+                          key={`ruler-${stepIdx}`}
+                          className={`flex h-8 items-center justify-center border-b border-border-subtle font-mono text-[11px] tabular-nums ${
+                            isBeat
+                              ? 'border-l border-l-border-strong font-semibold text-ink-primary'
+                              : 'border-l border-l-border-subtle/50 text-ink-muted'
+                          }`}
+                        >
+                          {lbl}
+                        </div>
+                      );
+                    })}
+
+                    {instrumentKind === 'drums' ? (
+                      /* Drums 5-Row Kit Grid: Cymbals, Hi-Hat (closed x / open o), Toms, Snare, Kick */
+                      DRUM_KIT_ROWS.map((row) => (
+                        <div key={`drum-row-${row.id}`} className="contents">
+                          <div
+                            data-testid={`cleanup-drum-row-label-${row.id}`}
+                            className="sticky left-0 z-10 flex h-11 items-center justify-start border-b border-r border-border-subtle bg-surface-1 px-2 text-xs font-medium text-ink-secondary last:border-b-0 fine-md:h-10"
+                          >
+                            <span className="truncate">{row.label}</span>
+                          </div>
+
+                          {Array.from({ length: activeBar.stepsPerBar }, (_, stepIdx) => {
+                            const cellKey = `${row.laneString}:${stepIdx}`;
+                            const span = gridMaps.startMap.get(cellKey);
+                            const isBeat = ruler.beatBoundaries.has(stepIdx);
+                            const isSelected = Boolean(span && selectedSpan?.id === span.id);
+                            const piece = span ? resolveDrumPieceForNote(span) : null;
+                            const meta = piece ? DRUM_PIECE_META[piece] : null;
+                            const isOpenHat = piece === 'hihat-open';
+
+                            return (
+                              <div
+                                key={cellKey}
+                                onClick={() => {
+                                  if (!span) setSelectedNoteId(null);
+                                }}
+                                className={`relative flex h-11 items-center justify-center border-b border-border-subtle/60 bg-canvas fine-md:h-10 ${
+                                  isBeat
+                                    ? 'border-l border-l-border-strong'
+                                    : 'border-l border-l-border-subtle/40'
+                                }`}
+                              >
+                                <div
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border-subtle"
+                                />
+
+                                {span && meta && (
+                                  <button
+                                    type="button"
+                                    data-testid={`cleanup-note-${span.id}`}
+                                    data-note-id={span.id}
+                                    data-drum-piece={piece ?? undefined}
+                                    data-step={span.startStep}
+                                    aria-pressed={isSelected}
+                                    aria-label={`${meta.label}, beat slot ${span.startStep + 1}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleSelectNote(span);
+                                    }}
+                                    className="relative z-[1] inline-flex h-11 w-full select-none items-center justify-center focus-visible:outline-none fine-md:h-10"
+                                  >
+                                    <span
+                                      className={`inline-flex h-8 min-w-[30px] items-center justify-center px-1.5 font-mono text-xs font-semibold transition-colors ${
+                                        isOpenHat ? 'rounded-full' : 'rounded-md'
+                                      } ${
+                                        isSelected
+                                          ? 'bg-accent-soft text-accent ring-2 ring-accent'
+                                          : 'bg-surface-2 text-ink-primary ring-1 ring-border-strong hover:bg-surface-hover'
+                                      }`}
+                                    >
+                                      {meta.symbol}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ))
+                    ) : instrumentKind === 'vocals' ? (
+                      /* Vocals: Focused single-row per-bar beat-slot strip showing plain note names (E4, G4, A4) */
+                      <div className="contents" data-testid="cleanup-vocals-strip">
+                        <div
+                          data-testid="cleanup-vocals-row-label"
+                          className="sticky left-0 z-10 flex h-12 items-center justify-center border-r border-border-subtle bg-surface-1 px-1.5 text-xs font-medium text-ink-secondary fine-md:h-11"
+                        >
+                          Note
                         </div>
 
-                        {/* Beat Slots across the Bar */}
                         {Array.from({ length: activeBar.stepsPerBar }, (_, stepIdx) => {
-                          const cellKey = `${stringNum}:${stepIdx}`;
+                          const cellKey = `1:${stepIdx}`;
                           const span = gridMaps.startMap.get(cellKey);
                           const isSustain = gridMaps.sustainSet.has(cellKey);
                           const isBeat = ruler.beatBoundaries.has(stepIdx);
                           const isSelected = Boolean(span && selectedSpan?.id === span.id);
+                          const pitchLabel = span
+                            ? formatPlainMidiName(span.midiPitch, preferFlats)
+                            : '';
 
                           return (
                             <div
@@ -1624,53 +2039,49 @@ export function CleanUpNotesSheet({
                               onClick={() => {
                                 if (!span) setSelectedNoteId(null);
                               }}
-                              className={`relative flex h-11 items-center justify-center border-b border-border-subtle/60 bg-canvas fine-md:h-10 ${
+                              className={`relative flex h-12 items-center justify-center bg-canvas fine-md:h-11 ${
                                 isBeat
                                   ? 'border-l border-l-border-strong'
                                   : 'border-l border-l-border-subtle/40'
                               }`}
                             >
-                              {/* Horizontal String Hairline */}
                               <div
                                 aria-hidden="true"
                                 className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border-subtle"
                               />
 
-                              {/* Sustain Continuation Bar */}
                               {isSustain && (
                                 <div
                                   aria-hidden="true"
-                                  data-testid={`cleanup-sustain-s${stringNum}-t${stepIdx}`}
+                                  data-testid={`cleanup-sustain-v-t${stepIdx}`}
                                   className="pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 bg-surface-2 ring-1 ring-border-strong/50"
                                 />
                               )}
 
-                              {/* Tactile Note Fret Button (>= 44x44px hit target on Mobile) */}
                               {span && (
                                 <button
                                   type="button"
                                   data-testid={`cleanup-note-${span.id}`}
                                   data-note-id={span.id}
-                                  data-string={span.string}
-                                  data-fret={span.fret}
+                                  data-pitch={span.midiPitch}
                                   data-step={span.startStep}
                                   data-duration={span.durationSteps}
                                   aria-pressed={isSelected}
-                                  aria-label={`String ${span.string}, fret ${span.fret}, beat slot ${span.startStep + 1}`}
+                                  aria-label={`${pitchLabel}, beat slot ${span.startStep + 1}`}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     handleSelectNote(span);
                                   }}
-                                  className={`relative z-[1] inline-flex h-11 w-full select-none items-center justify-center focus-visible:outline-none fine-md:h-10`}
+                                  className="relative z-[1] inline-flex h-12 w-full select-none items-center justify-center px-0.5 focus-visible:outline-none fine-md:h-11"
                                 >
                                   <span
-                                    className={`inline-flex h-8 min-w-[30px] items-center justify-center rounded-md px-1.5 font-mono text-xs font-semibold tabular-nums transition-colors ${
+                                    className={`inline-flex h-8 min-w-[36px] items-center justify-center rounded-md px-1.5 font-mono text-xs font-semibold tabular-nums transition-colors ${
                                       isSelected
                                         ? 'bg-accent-soft text-accent ring-2 ring-accent'
                                         : 'bg-surface-2 text-ink-primary ring-1 ring-border-strong hover:bg-surface-hover'
                                     }`}
                                   >
-                                    {span.fret}
+                                    {pitchLabel}
                                   </span>
                                 </button>
                               )}
@@ -1678,20 +2089,101 @@ export function CleanUpNotesSheet({
                           );
                         })}
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
+                    ) : (
+                      /* Fretted String Rows (String 1 highest at top -> String N lowest at bottom) */
+                      workingDraft.asciiLabelsHighToLow.map((stringLabel, sIdx) => {
+                        const stringNum = sIdx + 1;
+                        return (
+                          <div key={`row-${stringNum}`} className="contents">
+                            <div
+                              data-testid={`cleanup-string-label-${stringNum}`}
+                              className="sticky left-0 z-10 flex h-11 items-center justify-center border-b border-r border-border-subtle bg-surface-1 font-mono text-xs font-semibold text-ink-secondary last:border-b-0 fine-md:h-10"
+                            >
+                              {stringLabel}
+                            </div>
 
-              {activeBarSpans.length === 0 && (
-                <div
-                  data-testid="cleanup-bar-empty"
-                  className="border-t border-border-subtle bg-canvas px-4 py-3 text-center text-xs text-ink-secondary"
-                >
-                  No notes in Bar {barNumber}. Switch bars or use Undo / Reset bar.
+                            {Array.from({ length: activeBar.stepsPerBar }, (_, stepIdx) => {
+                              const cellKey = `${stringNum}:${stepIdx}`;
+                              const span = gridMaps.startMap.get(cellKey);
+                              const isSustain = gridMaps.sustainSet.has(cellKey);
+                              const isBeat = ruler.beatBoundaries.has(stepIdx);
+                              const isSelected = Boolean(span && selectedSpan?.id === span.id);
+
+                              return (
+                                <div
+                                  key={cellKey}
+                                  onClick={() => {
+                                    if (!span) setSelectedNoteId(null);
+                                  }}
+                                  className={`relative flex h-11 items-center justify-center border-b border-border-subtle/60 bg-canvas fine-md:h-10 ${
+                                    isBeat
+                                      ? 'border-l border-l-border-strong'
+                                      : 'border-l border-l-border-subtle/40'
+                                  }`}
+                                >
+                                  <div
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border-subtle"
+                                  />
+
+                                  {isSustain && (
+                                    <div
+                                      aria-hidden="true"
+                                      data-testid={`cleanup-sustain-s${stringNum}-t${stepIdx}`}
+                                      className="pointer-events-none absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 bg-surface-2 ring-1 ring-border-strong/50"
+                                    />
+                                  )}
+
+                                  {span && (
+                                    <button
+                                      type="button"
+                                      data-testid={`cleanup-note-${span.id}`}
+                                      data-note-id={span.id}
+                                      data-string={span.string}
+                                      data-fret={span.fret}
+                                      data-step={span.startStep}
+                                      data-duration={span.durationSteps}
+                                      aria-pressed={isSelected}
+                                      aria-label={`String ${span.string}, fret ${span.fret}, beat slot ${span.startStep + 1}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleSelectNote(span);
+                                      }}
+                                      className="relative z-[1] inline-flex h-11 w-full select-none items-center justify-center focus-visible:outline-none fine-md:h-10"
+                                    >
+                                      <span
+                                        className={`inline-flex h-8 min-w-[30px] items-center justify-center rounded-md px-1.5 font-mono text-xs font-semibold tabular-nums transition-colors ${
+                                          isSelected
+                                            ? 'bg-accent-soft text-accent ring-2 ring-accent'
+                                            : 'bg-surface-2 text-ink-primary ring-1 ring-border-strong hover:bg-surface-hover'
+                                        }`}
+                                      >
+                                        {span.fret}
+                                      </span>
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
+
+                {activeBarSpans.length === 0 && (
+                  <div
+                    data-testid="cleanup-bar-empty"
+                    className="border-t border-border-subtle bg-canvas px-4 py-3 text-center text-xs text-ink-secondary"
+                  >
+                    {instrumentKind === 'drums'
+                      ? `No hits in Bar ${barNumber}. Switch bars or use Undo / Reset bar.`
+                      : `No notes in Bar ${barNumber}. Switch bars or use Undo / Reset bar.`}
+                  </div>
+                )}
+              </div>
+            )
           ) : (
             <div className="mx-auto max-w-md text-center text-xs text-ink-secondary">
               No bars available to clean up.
@@ -1700,7 +2192,7 @@ export function CleanUpNotesSheet({
         </div>
       </div>
 
-      {/* Fixed Bottom 4-Action Note Dock (STRICTLY 4 ACTIONS ONLY, zero layout jump) */}
+      {/* Fixed Bottom Instrument-Aware Note Dock (STRICTLY anti-DAW, zero layout jump) */}
       <footer
         data-testid="cleanup-note-dock"
         className="shrink-0 border-t border-border-subtle bg-surface-1"
@@ -1720,84 +2212,136 @@ export function CleanUpNotesSheet({
                 : 'text-ink-secondary'
             }`}
           >
-            {selectedReadout ?? 'Select a note to edit'}
+            {selectedReadout ?? emptyHint}
           </span>
 
           <span className="hidden shrink-0 text-[11px] text-ink-muted lg:inline">
-            ↑↓ String · ←→ Beat · Del Remove · Space Play
+            {shortcutHint}
           </span>
         </div>
 
-        {/* Desktop (>= 768px): Single Hairline-Divided 4-Action Bottom Bar */}
+        {/* Desktop (>= 768px): Single Hairline-Divided Instrument-Specific Bottom Bar */}
         <div className="hidden items-center justify-between gap-2 px-4 py-2 md:flex">
           <div className="flex flex-wrap items-center divide-x divide-border-subtle">
-            {/* Action 1: String ↑ / ↓ */}
-            <div className="flex items-center gap-1.5 pr-3">
-              <span className="text-[11px] font-medium text-ink-secondary">String</span>
-              <button
-                type="button"
-                data-testid="cleanup-action-string-up"
-                disabled={!availability.canMoveStringUp}
-                onClick={() => handleMoveString('up')}
-                aria-label="Move note up one string"
-                className={`${dockButtonBase} h-9 px-2.5`}
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                data-testid="cleanup-action-string-down"
-                disabled={!availability.canMoveStringDown}
-                onClick={() => handleMoveString('down')}
-                aria-label="Move note down one string"
-                className={`${dockButtonBase} h-9 px-2.5`}
-              >
-                ↓
-              </button>
-            </div>
+            {/* Fretted: String ↑ / ↓ */}
+            {instrumentKind === 'fretted' && (
+              <div className="flex items-center gap-1.5 pr-3">
+                <span className="text-[11px] font-medium text-ink-secondary">String</span>
+                <button
+                  type="button"
+                  data-testid="cleanup-action-string-up"
+                  disabled={!availability.canMoveStringUp}
+                  onClick={() => handleMoveString('up')}
+                  aria-label="Move note up one string"
+                  className={`${dockButtonBase} h-9 px-2.5`}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-action-string-down"
+                  disabled={!availability.canMoveStringDown}
+                  onClick={() => handleMoveString('down')}
+                  aria-label="Move note down one string"
+                  className={`${dockButtonBase} h-9 px-2.5`}
+                >
+                  ↓
+                </button>
+              </div>
+            )}
 
-            {/* Action 2: Pitch -1 / +1 and -8va / +8va */}
-            <div className="flex items-center gap-1.5 px-3">
-              <span className="text-[11px] font-medium text-ink-secondary">Pitch</span>
-              <button
-                type="button"
-                data-testid="cleanup-action-pitch-down1"
-                disabled={!availability.canPitchDown1}
-                onClick={() => handleShiftPitch(-1)}
-                className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
-              >
-                −1
-              </button>
-              <button
-                type="button"
-                data-testid="cleanup-action-pitch-up1"
-                disabled={!availability.canPitchUp1}
-                onClick={() => handleShiftPitch(1)}
-                className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
-              >
-                +1
-              </button>
-              <button
-                type="button"
-                data-testid="cleanup-action-pitch-down8va"
-                disabled={!availability.canPitchDownOctave}
-                onClick={() => handleShiftPitch(-12)}
-                className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
-              >
-                −8va
-              </button>
-              <button
-                type="button"
-                data-testid="cleanup-action-pitch-up8va"
-                disabled={!availability.canPitchUpOctave}
-                onClick={() => handleShiftPitch(12)}
-                className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
-              >
-                +8va
-              </button>
-            </div>
+            {/* Drums: Move kit piece ↑ / ↓ */}
+            {instrumentKind === 'drums' && (
+              <div className="flex items-center gap-1.5 pr-3">
+                <span className="text-[11px] font-medium text-ink-secondary">Move kit piece</span>
+                <button
+                  type="button"
+                  data-testid="cleanup-action-kit-up"
+                  disabled={!availability.canMoveStringUp}
+                  onClick={() => handleMoveString('up')}
+                  aria-label="Move kit piece up"
+                  className={`${dockButtonBase} h-9 px-2.5`}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-action-kit-down"
+                  disabled={!availability.canMoveStringDown}
+                  onClick={() => handleMoveString('down')}
+                  aria-label="Move kit piece down"
+                  className={`${dockButtonBase} h-9 px-2.5`}
+                >
+                  ↓
+                </button>
+              </div>
+            )}
 
-            {/* Action 3: Rhythm (Beat ‹ / › and Length − / +) */}
+            {/* Piano: Switch hand (RH <-> LH) */}
+            {instrumentKind === 'piano' && (
+              <div className="flex items-center gap-1.5 pr-3">
+                <span className="text-[11px] font-medium text-ink-secondary">Hand</span>
+                <button
+                  type="button"
+                  data-testid="cleanup-action-switch-hand"
+                  disabled={!availability.canSwitchHand}
+                  onClick={handleSwitchHand}
+                  aria-label="Switch hand between right hand and left hand"
+                  className={`${dockButtonBase} h-9 px-2.5`}
+                >
+                  Switch hand
+                </button>
+              </div>
+            )}
+
+            {/* Pitch -1 / +1 and -8va / +8va (Fretted, Vocals, Piano; strictly hidden on Drums) */}
+            {instrumentKind !== 'drums' && (
+              <div
+                className={`flex items-center gap-1.5 ${
+                  instrumentKind === 'vocals' ? 'pr-3' : 'px-3'
+                }`}
+              >
+                <span className="text-[11px] font-medium text-ink-secondary">Pitch</span>
+                <button
+                  type="button"
+                  data-testid="cleanup-action-pitch-down1"
+                  disabled={!availability.canPitchDown1}
+                  onClick={() => handleShiftPitch(-1)}
+                  className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
+                >
+                  −1
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-action-pitch-up1"
+                  disabled={!availability.canPitchUp1}
+                  onClick={() => handleShiftPitch(1)}
+                  className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
+                >
+                  +1
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-action-pitch-down8va"
+                  disabled={!availability.canPitchDownOctave}
+                  onClick={() => handleShiftPitch(-12)}
+                  className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
+                >
+                  −8va
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-action-pitch-up8va"
+                  disabled={!availability.canPitchUpOctave}
+                  onClick={() => handleShiftPitch(12)}
+                  className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
+                >
+                  +8va
+                </button>
+              </div>
+            )}
+
+            {/* Rhythm: Beat ‹ / › (all) + Length − / + (strictly hidden on Drums) */}
             <div className="flex items-center gap-1.5 px-3">
               <span className="text-[11px] font-medium text-ink-secondary">Beat</span>
               <button
@@ -1805,7 +2349,7 @@ export function CleanUpNotesSheet({
                 data-testid="cleanup-action-beat-left"
                 disabled={!availability.canNudgeLeft}
                 onClick={() => handleNudgeBeat(-1)}
-                aria-label="Move note one slot earlier"
+                aria-label="Move one slot earlier"
                 className={`${dockButtonBase} h-9 px-2.5`}
               >
                 ‹
@@ -1815,37 +2359,41 @@ export function CleanUpNotesSheet({
                 data-testid="cleanup-action-beat-right"
                 disabled={!availability.canNudgeRight}
                 onClick={() => handleNudgeBeat(1)}
-                aria-label="Move note one slot later"
+                aria-label="Move one slot later"
                 className={`${dockButtonBase} h-9 px-2.5`}
               >
                 ›
               </button>
 
-              <span className="ml-2 text-[11px] font-medium text-ink-secondary">Length</span>
-              <button
-                type="button"
-                data-testid="cleanup-action-length-shorter"
-                disabled={!availability.canLengthShorter}
-                onClick={() => handleStepLength('shorter')}
-                aria-label="Shorten note length"
-                className={`${dockButtonBase} h-9 px-2.5`}
-              >
-                −
-              </button>
-              <button
-                type="button"
-                data-testid="cleanup-action-length-longer"
-                disabled={!availability.canLengthLonger}
-                onClick={() => handleStepLength('longer')}
-                aria-label="Lengthen note length"
-                className={`${dockButtonBase} h-9 px-2.5`}
-              >
-                +
-              </button>
+              {instrumentKind !== 'drums' && (
+                <>
+                  <span className="ml-2 text-[11px] font-medium text-ink-secondary">Length</span>
+                  <button
+                    type="button"
+                    data-testid="cleanup-action-length-shorter"
+                    disabled={!availability.canLengthShorter}
+                    onClick={() => handleStepLength('shorter')}
+                    aria-label="Shorten note length"
+                    className={`${dockButtonBase} h-9 px-2.5`}
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="cleanup-action-length-longer"
+                    disabled={!availability.canLengthLonger}
+                    onClick={() => handleStepLength('longer')}
+                    aria-label="Lengthen note length"
+                    className={`${dockButtonBase} h-9 px-2.5`}
+                  >
+                    +
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
-          {/* Action 4: Delete */}
+          {/* Delete */}
           <button
             type="button"
             data-testid="cleanup-action-delete"
@@ -1858,120 +2406,202 @@ export function CleanUpNotesSheet({
           </button>
         </div>
 
-        {/* Mobile (< 768px): Safe-Area 2-Row 44px Even-Grid Dock (each cell >= 56x44px at 375px) */}
+        {/* Mobile (< 768px): Safe-Area 44px Even-Grid Instrument-Specific Dock */}
         <div className="space-y-1.5 px-2 pt-2 md:hidden">
-          {/* Row 1: String ↑ / ↓ + Pitch −1 / +1 + −8va / +8va */}
-          <div className="grid grid-cols-6 gap-1">
-            <button
-              type="button"
-              data-testid="cleanup-mobile-string-up"
-              disabled={!availability.canMoveStringUp}
-              onClick={() => handleMoveString('up')}
-              aria-label="Move note up one string"
-              className={`${dockButtonBase} h-11`}
-            >
-              Str ↑
-            </button>
-            <button
-              type="button"
-              data-testid="cleanup-mobile-string-down"
-              disabled={!availability.canMoveStringDown}
-              onClick={() => handleMoveString('down')}
-              aria-label="Move note down one string"
-              className={`${dockButtonBase} h-11`}
-            >
-              Str ↓
-            </button>
-            <button
-              type="button"
-              data-testid="cleanup-mobile-pitch-down1"
-              disabled={!availability.canPitchDown1}
-              onClick={() => handleShiftPitch(-1)}
-              className={`${dockButtonBase} h-11 tabular-nums`}
-            >
-              −1
-            </button>
-            <button
-              type="button"
-              data-testid="cleanup-mobile-pitch-up1"
-              disabled={!availability.canPitchUp1}
-              onClick={() => handleShiftPitch(1)}
-              className={`${dockButtonBase} h-11 tabular-nums`}
-            >
-              +1
-            </button>
-            <button
-              type="button"
-              data-testid="cleanup-mobile-pitch-down8va"
-              disabled={!availability.canPitchDownOctave}
-              onClick={() => handleShiftPitch(-12)}
-              className={`${dockButtonBase} h-11 tabular-nums`}
-            >
-              −8va
-            </button>
-            <button
-              type="button"
-              data-testid="cleanup-mobile-pitch-up8va"
-              disabled={!availability.canPitchUpOctave}
-              onClick={() => handleShiftPitch(12)}
-              className={`${dockButtonBase} h-11 tabular-nums`}
-            >
-              +8va
-            </button>
-          </div>
+          {instrumentKind === 'drums' ? (
+            <div className="grid grid-cols-5 gap-1">
+              <button
+                type="button"
+                data-testid="cleanup-mobile-kit-up"
+                disabled={!availability.canMoveStringUp}
+                onClick={() => handleMoveString('up')}
+                aria-label="Move kit piece up"
+                className={`${dockButtonBase} h-11`}
+              >
+                Kit ↑
+              </button>
+              <button
+                type="button"
+                data-testid="cleanup-mobile-kit-down"
+                disabled={!availability.canMoveStringDown}
+                onClick={() => handleMoveString('down')}
+                aria-label="Move kit piece down"
+                className={`${dockButtonBase} h-11`}
+              >
+                Kit ↓
+              </button>
+              <button
+                type="button"
+                data-testid="cleanup-mobile-beat-left"
+                disabled={!availability.canNudgeLeft}
+                onClick={() => handleNudgeBeat(-1)}
+                aria-label="Move one slot earlier"
+                className={`${dockButtonBase} h-11`}
+              >
+                Beat ‹
+              </button>
+              <button
+                type="button"
+                data-testid="cleanup-mobile-beat-right"
+                disabled={!availability.canNudgeRight}
+                onClick={() => handleNudgeBeat(1)}
+                aria-label="Move one slot later"
+                className={`${dockButtonBase} h-11`}
+              >
+                Beat ›
+              </button>
+              <button
+                type="button"
+                data-testid="cleanup-mobile-delete"
+                disabled={!availability.canDelete}
+                onClick={handleDeleteSelected}
+                className="inline-flex h-11 select-none items-center justify-center rounded-lg border border-danger-border bg-danger-soft text-xs font-medium text-danger transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                Delete
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Row 1: Fretted (Str ↑/↓ + Pitch) | Piano (RH↔LH + Pitch) | Vocals (Pitch) */}
+              <div
+                className={`grid gap-1 ${
+                  instrumentKind === 'fretted'
+                    ? 'grid-cols-6'
+                    : instrumentKind === 'piano'
+                      ? 'grid-cols-5'
+                      : 'grid-cols-4'
+                }`}
+              >
+                {instrumentKind === 'fretted' && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="cleanup-mobile-string-up"
+                      disabled={!availability.canMoveStringUp}
+                      onClick={() => handleMoveString('up')}
+                      aria-label="Move note up one string"
+                      className={`${dockButtonBase} h-11`}
+                    >
+                      Str ↑
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="cleanup-mobile-string-down"
+                      disabled={!availability.canMoveStringDown}
+                      onClick={() => handleMoveString('down')}
+                      aria-label="Move note down one string"
+                      className={`${dockButtonBase} h-11`}
+                    >
+                      Str ↓
+                    </button>
+                  </>
+                )}
 
-          {/* Row 2: Beat ‹ / › + Length − / + + Delete */}
-          <div className="grid grid-cols-5 gap-1">
-            <button
-              type="button"
-              data-testid="cleanup-mobile-beat-left"
-              disabled={!availability.canNudgeLeft}
-              onClick={() => handleNudgeBeat(-1)}
-              aria-label="Move note one slot earlier"
-              className={`${dockButtonBase} h-11`}
-            >
-              Beat ‹
-            </button>
-            <button
-              type="button"
-              data-testid="cleanup-mobile-beat-right"
-              disabled={!availability.canNudgeRight}
-              onClick={() => handleNudgeBeat(1)}
-              aria-label="Move note one slot later"
-              className={`${dockButtonBase} h-11`}
-            >
-              Beat ›
-            </button>
-            <button
-              type="button"
-              data-testid="cleanup-mobile-length-shorter"
-              disabled={!availability.canLengthShorter}
-              onClick={() => handleStepLength('shorter')}
-              aria-label="Shorten note length"
-              className={`${dockButtonBase} h-11`}
-            >
-              Len −
-            </button>
-            <button
-              type="button"
-              data-testid="cleanup-mobile-length-longer"
-              disabled={!availability.canLengthLonger}
-              onClick={() => handleStepLength('longer')}
-              aria-label="Lengthen note length"
-              className={`${dockButtonBase} h-11`}
-            >
-              Len +
-            </button>
-            <button
-              type="button"
-              data-testid="cleanup-mobile-delete"
-              disabled={!availability.canDelete}
-              onClick={handleDeleteSelected}
-              className="inline-flex h-11 select-none items-center justify-center rounded-lg border border-danger-border bg-danger-soft text-xs font-medium text-danger transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              Delete
-            </button>
-          </div>
+                {instrumentKind === 'piano' && (
+                  <button
+                    type="button"
+                    data-testid="cleanup-mobile-switch-hand"
+                    disabled={!availability.canSwitchHand}
+                    onClick={handleSwitchHand}
+                    aria-label="Switch hand between right hand and left hand"
+                    className={`${dockButtonBase} h-11`}
+                  >
+                    RH↔LH
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-testid="cleanup-mobile-pitch-down1"
+                  disabled={!availability.canPitchDown1}
+                  onClick={() => handleShiftPitch(-1)}
+                  className={`${dockButtonBase} h-11 tabular-nums`}
+                >
+                  −1
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-mobile-pitch-up1"
+                  disabled={!availability.canPitchUp1}
+                  onClick={() => handleShiftPitch(1)}
+                  className={`${dockButtonBase} h-11 tabular-nums`}
+                >
+                  +1
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-mobile-pitch-down8va"
+                  disabled={!availability.canPitchDownOctave}
+                  onClick={() => handleShiftPitch(-12)}
+                  className={`${dockButtonBase} h-11 tabular-nums`}
+                >
+                  −8va
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-mobile-pitch-up8va"
+                  disabled={!availability.canPitchUpOctave}
+                  onClick={() => handleShiftPitch(12)}
+                  className={`${dockButtonBase} h-11 tabular-nums`}
+                >
+                  +8va
+                </button>
+              </div>
+
+              {/* Row 2: Beat ‹ / › + Length − / + + Delete */}
+              <div className="grid grid-cols-5 gap-1">
+                <button
+                  type="button"
+                  data-testid="cleanup-mobile-beat-left"
+                  disabled={!availability.canNudgeLeft}
+                  onClick={() => handleNudgeBeat(-1)}
+                  aria-label="Move note one slot earlier"
+                  className={`${dockButtonBase} h-11`}
+                >
+                  Beat ‹
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-mobile-beat-right"
+                  disabled={!availability.canNudgeRight}
+                  onClick={() => handleNudgeBeat(1)}
+                  aria-label="Move note one slot later"
+                  className={`${dockButtonBase} h-11`}
+                >
+                  Beat ›
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-mobile-length-shorter"
+                  disabled={!availability.canLengthShorter}
+                  onClick={() => handleStepLength('shorter')}
+                  aria-label="Shorten note length"
+                  className={`${dockButtonBase} h-11`}
+                >
+                  Len −
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-mobile-length-longer"
+                  disabled={!availability.canLengthLonger}
+                  onClick={() => handleStepLength('longer')}
+                  aria-label="Lengthen note length"
+                  className={`${dockButtonBase} h-11`}
+                >
+                  Len +
+                </button>
+                <button
+                  type="button"
+                  data-testid="cleanup-mobile-delete"
+                  disabled={!availability.canDelete}
+                  onClick={handleDeleteSelected}
+                  className="inline-flex h-11 select-none items-center justify-center rounded-lg border border-danger-border bg-danger-soft text-xs font-medium text-danger transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35"
+                >
+                  Delete
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </footer>
 
