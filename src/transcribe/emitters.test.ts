@@ -543,4 +543,141 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
     expect(ukeStaff.map((l) => l.slice(0, 2))).toEqual(['A|', 'E|', 'C|', 'G|']);
     expect(new Set(ukeStaff.map((l) => l.length)).size).toBe(1);
   });
+
+  it('round-trips Vocal Staff (Treble & Treble 8vb, \\ks, ties, chords) through alphaTab 1.9 + Gp7Exporter + ScoreLoader', () => {
+    const rawVocals: RawTranscriptionResult = {
+      engineId: 'game_small+beat_this_final0+chords_lvc',
+      backendUsed: 'wasm',
+      durationSec: 4.0,
+      elapsedMs: 14,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5],
+        downbeatsSec: [0, 2.0],
+        estimatedBpm: 120,
+        confidence: 0.92,
+      },
+      notes: [
+        { startSec: 0.0, endSec: 0.5, midiPitch: 60, confidence: 0.9 }, // C4
+        { startSec: 0.5, endSec: 1.0, midiPitch: 64, confidence: 0.9 }, // E4
+        { startSec: 1.0, endSec: 1.5, midiPitch: 67, confidence: 0.9 }, // G4
+        { startSec: 1.5, endSec: 2.5, midiPitch: 69, confidence: 0.9 }, // A4 tied across barline
+        { startSec: 2.5, endSec: 3.5, midiPitch: 72, confidence: 0.9 }, // C5
+      ],
+      chords: [
+        { startSec: 0.0, endSec: 2.0, label: 'C' },
+        { startSec: 2.0, endSec: 4.0, label: 'Am' },
+      ],
+    };
+
+    const trebleOut = buildDraftTabFromRaw(rawVocals, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'vocals',
+      vocalClef: 'treble',
+      bpm: 120,
+      timingGrid: '1/8',
+      letNotesRing: true,
+      showChords: true,
+    });
+
+    expect(trebleOut.asciiTab).toBe('');
+    expect(trebleOut.scoreNotation).toContain('\\staff {score}');
+    expect(trebleOut.scoreNotation).toContain('\\instrument 52');
+    expect(trebleOut.scoreNotation).toContain('\\tuning none');
+    expect(trebleOut.scoreNotation).toContain('\\clef G2');
+    expect(trebleOut.scoreNotation).not.toContain('\\ottava 8vb');
+    expect(trebleOut.scoreNotation).toContain('{t}');
+    expect(trebleOut.scoreNotation).toContain('ch "C"');
+    const trebleScore = assertAlphaTabRoundTrip(trebleOut.scoreNotation, trebleOut.draft.bars.length, 0);
+    const trebleGp7 = new alphaTab.exporter.Gp7Exporter().export(trebleScore, new alphaTab.Settings());
+    const reloadedTreble = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+      trebleGp7,
+      new alphaTab.Settings(),
+    );
+    expect(reloadedTreble.masterBars.length).toBe(2);
+
+    const clef8vbOut = buildDraftTabFromRaw(rawVocals, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'vocals',
+      vocalClef: 'treble-8vb',
+      bpm: 120,
+      timingGrid: '1/8',
+      showChords: true,
+    });
+    expect(clef8vbOut.scoreNotation).toContain('\\clef G2 \\ottava 8vb');
+    const score8vb = assertAlphaTabRoundTrip(clef8vbOut.scoreNotation, clef8vbOut.draft.bars.length, 0);
+    const gp78vb = new alphaTab.exporter.Gp7Exporter().export(score8vb, new alphaTab.Settings());
+    const reloaded8vb = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+      gp78vb,
+      new alphaTab.Settings(),
+    );
+    expect(reloaded8vb.tracks[0].staves[0].bars[0].clefOttava).toBe(alphaTab.model.Ottavia._8vb);
+  });
+
+  it('round-trips Drum Staff (\\instrument percussion) through alphaTab 1.9 + Gp7Exporter and emits aligned 5-row ASCII Drum Tab (CC | HH | SN | T1 | BD)', () => {
+    const rawDrums: RawTranscriptionResult = {
+      engineId: 'adtof_drums+beat_this_final0',
+      backendUsed: 'wasm',
+      durationSec: 2.0,
+      elapsedMs: 12,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5],
+        downbeatsSec: [0],
+        estimatedBpm: 120,
+        confidence: 0.94,
+      },
+      notes: [
+        // Beat 1: Crash + Kick + High Tom (48 = Kick 36 + 12: must NOT be dropped by overtone ghost filter!)
+        { startSec: 0.0, endSec: 0.1, midiPitch: 49, confidence: 0.9, drumPiece: 'cymbal' },
+        { startSec: 0.0, endSec: 0.1, midiPitch: 36, confidence: 0.95, drumPiece: 'kick' },
+        { startSec: 0.0, endSec: 0.1, midiPitch: 48, confidence: 0.85, drumPiece: 'tom' },
+        // Beat 1.5: Closed Hi-Hat
+        { startSec: 0.25, endSec: 0.35, midiPitch: 42, confidence: 0.88, drumPiece: 'hihat-closed' },
+        // Beat 2: Snare + Closed Hi-Hat
+        { startSec: 0.5, endSec: 0.6, midiPitch: 38, confidence: 0.92, drumPiece: 'snare' },
+        { startSec: 0.5, endSec: 0.6, midiPitch: 42, confidence: 0.86, drumPiece: 'hihat-closed' },
+        // Beat 3.5: Open Hi-Hat
+        { startSec: 1.25, endSec: 1.45, midiPitch: 46, confidence: 0.87, drumPiece: 'hihat-open' },
+      ],
+    };
+
+    const drumOut = buildDraftTabFromRaw(rawDrums, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'drums',
+      bpm: 120,
+      timingGrid: '1/8',
+      showChords: false,
+    });
+
+    expect(drumOut.draft.keySignature).toBeUndefined();
+    expect(drumOut.scoreNotation).toContain('\\instrument percussion');
+    expect(drumOut.scoreNotation).toContain('\\articulation defaults');
+    expect(drumOut.scoreNotation).toContain('\\clef neutral');
+    expect(drumOut.scoreNotation).toContain('"Kick (Hit)"');
+    expect(drumOut.scoreNotation).toContain('"High Tom (Hit)"');
+    expect(drumOut.scoreNotation).toContain('"Hi-Hat (Closed)"');
+    expect(drumOut.scoreNotation).toContain('"Hi-Hat (Open)"');
+    expect(drumOut.scoreNotation).toContain('"Crash High (Hit)"');
+
+    const drumScore = assertAlphaTabRoundTrip(drumOut.scoreNotation, drumOut.draft.bars.length, 0);
+    const drumGp7 = new alphaTab.exporter.Gp7Exporter().export(drumScore, new alphaTab.Settings());
+    const reloadedDrums = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+      drumGp7,
+      new alphaTab.Settings(),
+    );
+    expect(reloadedDrums.tracks[0].staves[0].isPercussion).toBe(true);
+    expect(reloadedDrums.tracks[0].staves[0].bars[0].clef).toBe(alphaTab.model.Clef.Neutral);
+
+    const blocks = drumOut.asciiTab.split('\n\n');
+    expect(blocks[0]).toBe('Drums | 120 BPM | 4/4');
+    const lines = blocks[1].split('\n');
+    expect(lines).toHaveLength(5);
+    expect(lines.map((l) => l.slice(0, 3))).toEqual(['CC|', 'HH|', 'SN|', 'T1|', 'BD|']);
+    expect(new Set(lines.map((l) => l.length)).size).toBe(1);
+    expect(lines[0]).toContain('X'); // Crash
+    expect(lines[1]).toContain('x'); // Closed hi-hat
+    expect(lines[1]).toContain('o'); // Open hi-hat
+    expect(lines[2]).toContain('o'); // Snare
+    expect(lines[3]).toContain('o'); // Tom (survived +12 over Kick!)
+    expect(lines[4]).toContain('o'); // Kick
+  });
 });

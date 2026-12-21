@@ -89,6 +89,7 @@ describe('whipleash:audioToTabPrefs defensive parsing & v2.2 -> v2.3 migration',
       fullMixInstruments: ['guitar-6', 'bass-4'],
       showChords: false,
       twoVoiceGuitar: false,
+      vocalClef: 'treble',
     });
   });
 
@@ -120,9 +121,21 @@ describe('whipleash:audioToTabPrefs defensive parsing & v2.2 -> v2.3 migration',
       fullMixInstruments: ['ukulele', 'bass-5'],
       showChords: true,
       twoVoiceGuitar: true,
+      vocalClef: 'treble',
     });
     expect(readAudioToTabPrefs(storage)).toEqual(saved);
     expect(storage.getItem(AUDIO_TO_TAB_PREFS_KEY)).not.toContain('perFileMap');
+
+    // Persists vocalClef ('treble-8vb') and sanitizes invalid clef strings back to 'treble'
+    const vocalPrefSaved = writeAudioToTabPrefs(
+      { ...saved, instrument: 'vocals', vocalClef: 'treble-8vb' },
+      storage,
+    );
+    expect(vocalPrefSaved.vocalClef).toBe('treble-8vb');
+    expect(readAudioToTabPrefs(storage).vocalClef).toBe('treble-8vb');
+    expect(
+      sanitizeAudioToTabPrefs({ instrument: 'vocals', vocalClef: 'alto' }).vocalClef,
+    ).toBe('treble');
 
     // Mobile / unsupported environment safely coerces full-mix -> solo on read
     const fullMixSaved = writeAudioToTabPrefs(

@@ -22,6 +22,12 @@ export function formatRoundedDownloadMb(bytes: number): number {
   return Math.max(1, Math.round(bytes / 1_000_000));
 }
 
+function joinListNatural(words: readonly string[]): string {
+  if (words.length <= 1) return words[0] ?? 'guitar';
+  if (words.length === 2) return `${words[0]} and ${words[1]}`;
+  return `${words.slice(0, -1).join(', ')}, and ${words[words.length - 1]}`;
+}
+
 function formatInstrumentPhrase(
   instrument?: TranscribeInstrument,
   targets?: readonly TranscribeInstrument[],
@@ -30,23 +36,25 @@ function formatInstrumentPhrase(
   const hasGuitar = effective.some((i) => i === 'guitar-6' || i === 'guitar-7');
   const hasUkulele = effective.some((i) => i === 'ukulele');
   const hasBass = effective.some((i) => isBassInstrument(i));
+  const hasPiano = effective.some((i) => i === 'piano');
+  const hasDrums = effective.some((i) => i === 'drums');
+  const hasVocals = effective.some((i) => i === 'vocals');
 
   const words: string[] = [];
   if (hasGuitar) words.push('guitar');
   if (hasUkulele) words.push('ukulele');
   if (hasBass) words.push('bass');
+  if (hasPiano) words.push('piano');
+  if (hasDrums) words.push('drum');
+  if (hasVocals) words.push('vocal');
   if (words.length === 0) {
-    const first = effective[0];
-    if (first === 'piano') words.push('piano');
-    else if (first === 'drums') words.push('drums');
-    else if (first === 'vocals') words.push('vocals');
-    else words.push('guitar');
+    words.push('guitar');
   }
 
-  if (words.length > 1) {
-    return { noun: words.join(' and '), isPlural: true };
-  }
-  return { noun: words[0], isPlural: false };
+  return {
+    noun: joinListNatural(words),
+    isPlural: words.length > 1,
+  };
 }
 
 export function getTranscribeDownloadingMessage(params?: TranscribeCopyParams): string {
@@ -68,14 +76,27 @@ export function getStemSeparatingMessage(
   const effective = targets && targets.length > 0 ? targets : instrument ? [instrument] : ['guitar-6' as const];
   const hasGuitarStem = effective.some((i) => getStemForInstrument(i) === 'guitar');
   const hasBassStem = effective.some((i) => getStemForInstrument(i) === 'bass');
-  const guitarStemWord = effective.includes('ukulele') && !effective.includes('guitar-6') && !effective.includes('guitar-7')
-    ? 'ukulele'
-    : 'guitar';
+  const hasPianoStem = effective.some((i) => getStemForInstrument(i) === 'piano');
+  const hasDrumsStem = effective.some((i) => getStemForInstrument(i) === 'drums');
+  const hasVocalsStem = effective.some((i) => getStemForInstrument(i) === 'vocals');
 
-  if (hasGuitarStem && hasBassStem) {
-    return `Isolating ${guitarStemWord} and bass tracks...`;
+  const guitarStemWord =
+    effective.includes('ukulele') && !effective.includes('guitar-6') && !effective.includes('guitar-7')
+      ? 'ukulele'
+      : 'guitar';
+
+  const stems: string[] = [];
+  if (hasGuitarStem) stems.push(guitarStemWord);
+  if (hasBassStem) stems.push('bass');
+  if (hasPianoStem) stems.push('piano');
+  if (hasDrumsStem) stems.push('drum');
+  if (hasVocalsStem) stems.push('vocal');
+  if (stems.length === 0) stems.push('guitar');
+
+  if (stems.length === 1) {
+    return `Isolating ${stems[0]} track...`;
   }
-  return hasBassStem ? 'Isolating bass track...' : `Isolating ${guitarStemWord} track...`;
+  return `Isolating ${joinListNatural(stems)} tracks...`;
 }
 
 export function getTranscribeOfflineMessage(params?: TranscribeCopyParams): string {

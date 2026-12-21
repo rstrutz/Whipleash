@@ -15,6 +15,7 @@ import {
   type GuitarToneMode,
   type RecordingMode,
   type TimingGrid,
+  type VocalClef,
 } from './prefs';
 import type { ExportInstrumentSuffix } from './exportDraft';
 import {
@@ -140,6 +141,7 @@ export function extractPrefsFromSettings(
     | 'letNotesRing'
     | 'showChords'
     | 'twoVoiceGuitar'
+    | 'vocalClef'
   >,
   guitarTone: GuitarToneMode = 'clean',
   recordingMode: RecordingMode = 'solo',
@@ -149,6 +151,7 @@ export function extractPrefsFromSettings(
   const letNotesRing = settings.letNotesRing === true;
   const showChords = settings.showChords !== false;
   const twoVoiceGuitar = settings.twoVoiceGuitar !== false;
+  const vocalClef: VocalClef = settings.vocalClef === 'treble-8vb' ? 'treble-8vb' : 'treble';
   const normalizedFullMix = normalizeFullMixInstruments(fullMixInstruments, settings.instrument);
 
   const derivedGuitarVariant: GuitarFamilyVariant =
@@ -187,6 +190,7 @@ export function extractPrefsFromSettings(
         fullMixInstruments: finalFullMixInstruments,
         showChords,
         twoVoiceGuitar,
+        vocalClef,
       };
     }
   }
@@ -207,6 +211,7 @@ export function extractPrefsFromSettings(
     fullMixInstruments: finalFullMixInstruments,
     showChords,
     twoVoiceGuitar,
+    vocalClef,
   };
 }
 
@@ -392,6 +397,16 @@ export function applyTwoVoiceGuitarToggle(
   };
 }
 
+export function applyVocalClefChange(
+  settings: MusicalTranscribeSettings,
+  vocalClef: VocalClef,
+): MusicalTranscribeSettings {
+  return {
+    ...settings,
+    vocalClef,
+  };
+}
+
 export function applySensitivitySlider(
   settings: MusicalTranscribeSettings,
   sliderValue: number,
@@ -553,14 +568,24 @@ export function formatTimingGridLabel(grid: TimingGrid): string {
 
 /**
  * Passive middot summary for the collapsed Mobile/Tablet `Adjust tab` tray:
- * e.g. `Guitar · E Std · 112 BPM · 1/16`.
+ * e.g. `Guitar · E Std · 112 BPM · 1/16`, `Vocals · Treble · 112 BPM · 1/16`, or `Drums · 112 BPM · 1/16`.
  */
 export function formatAdjustTabSummary(
-  draft: Pick<DraftTabDocument, 'instrument' | 'tuningId' | 'tuningLabel' | 'bpm' | 'timingGrid'>,
+  draft: Pick<
+    DraftTabDocument,
+    'instrument' | 'tuningId' | 'tuningLabel' | 'bpm' | 'timingGrid' | 'vocalClef'
+  >,
 ): string {
   const inst = getTrackShortName(draft.instrument);
-  const tuning = formatCompactTuningShort(draft);
   const grid = formatTimingGridLabel(draft.timingGrid);
+  if (draft.instrument === 'vocals') {
+    const clefLabel = draft.vocalClef === 'treble-8vb' ? 'Treble 8vb' : 'Treble';
+    return `${inst} · ${clefLabel} · ${draft.bpm} BPM · ${grid}`;
+  }
+  if (draft.instrument === 'drums') {
+    return `${inst} · ${draft.bpm} BPM · ${grid}`;
+  }
+  const tuning = formatCompactTuningShort(draft);
   return `${inst} · ${tuning} · ${draft.bpm} BPM · ${grid}`;
 }
 

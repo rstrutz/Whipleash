@@ -176,7 +176,29 @@ describe('workbenchLogic instant non-re-inference re-tuning', () => {
       fullMixInstruments: ['guitar-6', 'bass-4'],
       showChords: true,
       twoVoiceGuitar: false,
+      vocalClef: 'treble',
     });
+
+    // Vocals & Drums Adjust tab summary formatting (no guitar tuning string)
+    expect(
+      formatAdjustTabSummary({
+        instrument: 'vocals',
+        tuningId: 'guitar-standard',
+        tuningLabel: 'Standard',
+        bpm: 112,
+        timingGrid: '1/8',
+        vocalClef: 'treble-8vb',
+      }),
+    ).toBe('Vocals · Treble 8vb · 112 BPM · 1/8');
+    expect(
+      formatAdjustTabSummary({
+        instrument: 'drums',
+        tuningId: 'guitar-standard',
+        tuningLabel: 'Standard',
+        bpm: 128,
+        timingGrid: '1/16',
+      }),
+    ).toBe('Drums · 128 BPM · 1/16');
 
     // Switch Guitar -> Bass resets capo to 0 and maps equivalent preset cleanly
     const dropDGuitar = applyTuningSelection(

@@ -34,6 +34,7 @@ interface AuditionTransportBarProps {
   onChangeSpeed: (speed: AuditionSpeed) => void;
   onChangeAudioSource?: (source: AuditionAudioSource) => void;
   onOpenCleanUp?: () => void;
+  hideCleanUp?: boolean;
   cleanUpEditCount?: number;
 }
 
@@ -61,6 +62,7 @@ export function AuditionTransportBar({
   onChangeSpeed,
   onChangeAudioSource,
   onOpenCleanUp,
+  hideCleanUp = false,
   cleanUpEditCount = 0,
 }: AuditionTransportBarProps) {
   const playDisabled = isLoadingAudio || (mode === 'tab' && !canPlayTab);
@@ -177,7 +179,7 @@ export function AuditionTransportBar({
           </span>
         </div>
 
-        {cleanUpButton}
+        {!hideCleanUp && cleanUpButton}
       </div>
 
       {/* Mobile: Two >= 44px Rows (Row 1: Play + Mode + Readout | Row 2: Speed + Clean up notes) */}
@@ -197,7 +199,7 @@ export function AuditionTransportBar({
 
         <div className="flex min-h-[44px] items-center justify-between gap-2 px-2.5 py-1.5">
           {speedSwitch}
-          {cleanUpButton}
+          {!hideCleanUp && cleanUpButton}
         </div>
       </div>
 

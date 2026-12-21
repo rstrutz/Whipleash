@@ -146,8 +146,30 @@ export function AddToWhipleashModal({
     return formatAutoFillMetadataSummary(draft);
   }, [draft, isMultiTrack, selectedMultiTrackPayloads]);
 
+  const supportsTextFormat = useMemo(() => {
+    if (isMultiTrack) {
+      return selectedMultiTrackPayloads.some(
+        (t) => t.instrument !== 'vocals' && t.asciiTab.trim().length > 0,
+      );
+    }
+    return draft.instrument !== 'vocals' && asciiTab.trim().length > 0;
+  }, [isMultiTrack, selectedMultiTrackPayloads, draft.instrument, asciiTab]);
+
+  useEffect(() => {
+    if (!supportsTextFormat && includeText) {
+      setIncludeText(false);
+      setIncludeGp(true);
+    }
+  }, [supportsTextFormat, includeText]);
+
+  const effectiveIncludeText = supportsTextFormat && includeText;
+  const gpCheckboxLabel =
+    !isMultiTrack && (draft.instrument === 'vocals' || draft.instrument === 'drums')
+      ? 'Interactive score (.gp)'
+      : 'Interactive tab (.gp)';
+
   const hasValidTracks = !isMultiTrack || selectedMultiTrackPayloads.length > 0;
-  const hasValidFormat = includeGp || includeText;
+  const hasValidFormat = includeGp || effectiveIncludeText;
   const hasValidTarget =
     activeTab === 'existing' ? Boolean(selectedSongId) : newSongTitle.trim().length > 0;
   const canSave =
@@ -167,7 +189,7 @@ export function AddToWhipleashModal({
             ? { mode: 'existing', songId: selectedSongId! }
             : { mode: 'new', title: newSongTitle.trim(), folderId: newSongFolderId },
         includeGp,
-        includeText,
+        includeText: effectiveIncludeText,
         draft: isMultiTrack ? selectedMultiTrackPayloads[0].draft : draft,
         scoreNotation: isMultiTrack ? selectedMultiTrackPayloads[0].scoreNotation : scoreNotation,
         asciiTab: isMultiTrack ? selectedMultiTrackPayloads[0].asciiTab : asciiTab,
@@ -433,8 +455,12 @@ export function AddToWhipleashModal({
                     </span>
                     <span className="shrink-0 text-[11px] text-ink-secondary tabular-nums">
                       {isEmptyTrack
-                        ? 'No notes'
-                        : `${track.draft.totalNoteCount} ${track.draft.totalNoteCount === 1 ? 'note' : 'notes'}`}
+                        ? track.instrument === 'drums'
+                          ? 'No hits'
+                          : 'No notes'
+                        : track.instrument === 'drums'
+                          ? `${track.draft.totalNoteCount} ${track.draft.totalNoteCount === 1 ? 'hit' : 'hits'}`
+                          : `${track.draft.totalNoteCount} ${track.draft.totalNoteCount === 1 ? 'note' : 'notes'}`}
                     </span>
                   </label>
                 );
@@ -456,22 +482,24 @@ export function AddToWhipleashModal({
                 className="h-4 w-4 shrink-0 accent-[var(--accent-bg)]"
               />
               <span className="min-w-0 flex-1 text-xs font-medium text-ink-primary">
-                Interactive tab (.gp)
+                {gpCheckboxLabel}
               </span>
             </label>
 
-            <label className="flex min-h-[44px] cursor-pointer select-none items-center gap-3 px-3 py-2 fine-md:min-h-[38px]">
-              <input
-                type="checkbox"
-                data-testid="save-format-text-checkbox"
-                checked={includeText}
-                onChange={(e) => setIncludeText(e.target.checked)}
-                className="h-4 w-4 shrink-0 accent-[var(--accent-bg)]"
-              />
-              <span className="min-w-0 flex-1 text-xs font-medium text-ink-primary">
-                Editable text tab
-              </span>
-            </label>
+            {supportsTextFormat && (
+              <label className="flex min-h-[44px] cursor-pointer select-none items-center gap-3 px-3 py-2 fine-md:min-h-[38px]">
+                <input
+                  type="checkbox"
+                  data-testid="save-format-text-checkbox"
+                  checked={effectiveIncludeText}
+                  onChange={(e) => setIncludeText(e.target.checked)}
+                  className="h-4 w-4 shrink-0 accent-[var(--accent-bg)]"
+                />
+                <span className="min-w-0 flex-1 text-xs font-medium text-ink-primary">
+                  Editable text tab
+                </span>
+              </label>
+            )}
           </div>
         </div>
 

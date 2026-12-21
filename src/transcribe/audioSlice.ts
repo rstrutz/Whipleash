@@ -10,6 +10,12 @@ export interface SlicedMonoAudio {
   durationSec: number;
 }
 
+export interface SlicedMono44100Audio {
+  pcm44100Mono: Float32Array;
+  sampleRate: typeof STEM_SAMPLE_RATE;
+  durationSec: number;
+}
+
 export interface SlicedStereoAudio {
   left: Float32Array;
   right: Float32Array;
@@ -208,6 +214,120 @@ export async function sliceAudioFileToMono22050(
     pcm22050Mono: mono,
     sampleRate: TRANSCRIBE_SAMPLE_RATE,
     durationSec: mono.length / TRANSCRIBE_SAMPLE_RATE,
+  };
+}
+
+/**
+ * Decodes `file` and extracts strictly `[startSec, endSec]` into a full-bandwidth 44,100 Hz
+ * mono Float32Array (preserving hi-hat shimmer for ADTOF and full vocal spectrum for GAME 1.0 Small).
+ */
+export async function sliceAudioFileToMono44100(
+  file: Blob,
+  startSec: number,
+  endSec: number,
+  signal?: AbortSignal,
+): Promise<SlicedMono44100Audio> {
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
+  let arrayBuffer: ArrayBuffer;
+  try {
+    arrayBuffer = await file.arrayBuffer();
+  } catch {
+    throw new Error(SLICE_DECODE_ERROR_MESSAGE);
+  }
+
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
+  const w = window as Window & {
+    webkitOfflineAudioContext?: typeof OfflineAudioContext;
+    webkitAudioContext?: typeof AudioContext;
+  };
+  const OfflineCtor = window.OfflineAudioContext ?? w.webkitOfflineAudioContext;
+  const AudioCtor = window.AudioContext ?? w.webkitAudioContext;
+
+  let decoded: AudioBuffer | null = null;
+
+  if (OfflineCtor) {
+    try {
+      const decodeCtx = new OfflineCtor(1, 1, STEM_SAMPLE_RATE);
+      decoded = await decodeCtx.decodeAudioData(arrayBuffer.slice(0));
+    } catch {
+      decoded = null;
+    }
+  }
+
+  if (!decoded && AudioCtor) {
+    const ctx = new AudioCtor();
+    try {
+      decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    } finally {
+      try {
+        await ctx.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+
+  if (!decoded || !Number.isFinite(decoded.duration) || decoded.duration <= 0) {
+    throw new Error(SLICE_DECODE_ERROR_MESSAGE);
+  }
+
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
+  const clampedStart = Math.max(0, Math.min(decoded.duration, startSec));
+  const clampedEnd = Math.max(clampedStart, Math.min(decoded.duration, endSec));
+  const sliceDuration = Math.max(0, clampedEnd - clampedStart);
+
+  if (sliceDuration <= 0.05) {
+    return {
+      pcm44100Mono: new Float32Array(0),
+      sampleRate: STEM_SAMPLE_RATE,
+      durationSec: 0,
+    };
+  }
+
+  if (OfflineCtor) {
+    try {
+      const targetFrames = Math.max(1, Math.ceil(sliceDuration * STEM_SAMPLE_RATE));
+      const renderCtx = new OfflineCtor(1, targetFrames, STEM_SAMPLE_RATE);
+      const src = renderCtx.createBufferSource();
+      src.buffer = decoded;
+      src.connect(renderCtx.destination);
+      src.start(0, clampedStart, sliceDuration);
+      const rendered = await renderCtx.startRendering();
+      const mono = new Float32Array(rendered.getChannelData(0));
+      return {
+        pcm44100Mono: mono,
+        sampleRate: STEM_SAMPLE_RATE,
+        durationSec: mono.length / STEM_SAMPLE_RATE,
+      };
+    } catch {
+      // Fall back to pure-TS resampler below
+    }
+  }
+
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < decoded.numberOfChannels; c += 1) {
+    channels.push(decoded.getChannelData(c));
+  }
+  const mono = downmixAndResampleSlice(
+    channels,
+    decoded.sampleRate,
+    clampedStart,
+    clampedEnd,
+    STEM_SAMPLE_RATE,
+  );
+  return {
+    pcm44100Mono: mono,
+    sampleRate: STEM_SAMPLE_RATE,
+    durationSec: mono.length / STEM_SAMPLE_RATE,
   };
 }
 

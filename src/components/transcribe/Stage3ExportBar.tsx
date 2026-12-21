@@ -60,9 +60,12 @@ export function Stage3ExportBar({
   const copyTimerRef = useRef<number | null>(null);
 
   const activeTrackLabel = getTrackDisplayLabel(activeTrackInstrument);
-  const instrumentSuffix = isMultiTrack
-    ? getInstrumentExportSuffix(activeTrackInstrument)
-    : undefined;
+  const supportsTextExport =
+    activeTrackInstrument !== 'vocals' && asciiTab.trim().length > 0;
+  const instrumentSuffix =
+    isMultiTrack || activeTrackInstrument === 'vocals' || activeTrackInstrument === 'drums'
+      ? getInstrumentExportSuffix(activeTrackInstrument)
+      : undefined;
   const effectiveSaveDisabled = saveDisabled !== undefined ? saveDisabled : disabled;
 
   // Register Desktop popover on OverlayContext Layer 1 (Mobile uses <Modal mobileSheet>)
@@ -103,7 +106,11 @@ export function Stage3ExportBar({
       triggerBrowserDownload(file, `${baseName}.gp`);
       onExportCompleted?.('gp');
     } catch {
-      setExportError('Could not generate the .gp file. Try downloading the .txt tab instead.');
+      setExportError(
+        supportsTextExport
+          ? 'Could not generate the .gp file. Try downloading the .txt tab instead.'
+          : 'Could not generate the .gp file. Please try again.',
+      );
     } finally {
       setExportingGp(false);
     }
@@ -147,34 +154,43 @@ export function Stage3ExportBar({
 
   const primaryCtaLabel = isSongHandoff ? 'Add to song' : 'Add to Whipleash';
 
+  const gpDescription =
+    activeTrackInstrument === 'vocals' || activeTrackInstrument === 'drums'
+      ? 'Guitar Pro interactive score file'
+      : 'Guitar Pro interactive tab file';
+
   const exportMenuItems = [
     {
       id: 'download-gp',
       label: 'Download .gp',
-      description: 'Guitar Pro interactive tab file',
+      description: gpDescription,
       trailing: null,
       testId: 'export-download-gp-btn',
       onClick: () => void handleDownloadGp(),
     },
-    {
-      id: 'copy-text',
-      label: copiedFeedback ? 'Copied' : 'Copy text tab',
-      description: 'Plain-text tab to clipboard',
-      trailing: copiedFeedback ? (
-        <Check className="h-4 w-4 text-success" aria-hidden="true" />
-      ) : null,
-      testId: 'export-copy-text-btn',
-      onClick: () => void handleCopyTextTab(),
-    },
-    {
-      id: 'download-txt',
-      label: 'Download .txt',
-      description: 'Plain-text tab document',
-      trailing: null,
-      testId: 'export-download-txt-btn',
-      onClick: handleDownloadTxt,
-    },
-  ] as const;
+    ...(supportsTextExport
+      ? [
+          {
+            id: 'copy-text',
+            label: copiedFeedback ? 'Copied' : 'Copy text tab',
+            description: 'Plain-text tab to clipboard',
+            trailing: copiedFeedback ? (
+              <Check className="h-4 w-4 text-success" aria-hidden="true" />
+            ) : null,
+            testId: 'export-copy-text-btn',
+            onClick: () => void handleCopyTextTab(),
+          },
+          {
+            id: 'download-txt',
+            label: 'Download .txt',
+            description: 'Plain-text tab document',
+            trailing: null,
+            testId: 'export-download-txt-btn',
+            onClick: handleDownloadTxt,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <>

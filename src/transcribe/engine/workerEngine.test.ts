@@ -330,6 +330,114 @@ describe('Engine V2 hardware tiering & model routing matrix', () => {
     });
     expect(mobileFullMixCoerced.recordingMode).toBe('solo');
     expect(mobileFullMixCoerced.stemModelId).toBeUndefined();
+
+    // Engine V3b: Vocals (Desktop GAME 1.0 Small / Mobile SwiftF0), Drums (ADTOF, skips chords_lvc),
+    // and Smart Multi-Stem Routing ({Bass, Drums, Vocals} -> single-pass SCNet Base; Guitar inclusion -> 6-stem)
+    const desktopVocalsSolo = resolveTranscriptionRoute({
+      instrument: 'vocals',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+    });
+    expect(desktopVocalsSolo.noteEngine).toBe('game');
+    expect(desktopVocalsSolo.noteModelId).toBe('game_encoder');
+    expect(desktopVocalsSolo.skipChordsLvc).toBeFalsy();
+    const desktopVocalAssets = getRequiredModelAssetIds(desktopVocalsSolo, 'wasm');
+    expect(desktopVocalAssets).toContain('game_encoder');
+    expect(desktopVocalAssets).toContain('game_segmenter');
+    expect(desktopVocalAssets).toContain('game_estimator');
+    expect(desktopVocalAssets).toContain('game_dur2bd');
+    expect(desktopVocalAssets).toContain('game_bd2dur');
+    expect(desktopVocalAssets).toContain('game_config');
+    expect(desktopVocalAssets).toContain('chords_lvc');
+    expect(desktopVocalAssets).not.toContain('swift_f0');
+
+    const mobileVocalsSolo = resolveTranscriptionRoute({
+      instrument: 'vocals',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'mobile',
+    });
+    expect(mobileVocalsSolo.noteEngine).toBe('swift_f0');
+    expect(mobileVocalsSolo.noteModelId).toBe('swift_f0');
+    const mobileVocalAssets = getRequiredModelAssetIds(mobileVocalsSolo, 'wasm');
+    expect(mobileVocalAssets).toContain('swift_f0');
+    expect(mobileVocalAssets).not.toContain('game_encoder');
+
+    // Drums-only (Solo & Full-mix) skips chords_lvc completely
+    const drumsSolo = resolveTranscriptionRoute({
+      instrument: 'drums',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+    });
+    expect(drumsSolo.noteEngine).toBe('adtof');
+    expect(drumsSolo.noteModelId).toBe('adtof_drums');
+    expect(drumsSolo.skipChordsLvc).toBe(true);
+    const drumsSoloAssets = getRequiredModelAssetIds(drumsSolo, 'wasm');
+    expect(drumsSoloAssets).toContain('adtof_drums');
+    expect(drumsSoloAssets).not.toContain('chords_lvc');
+    expect(drumsSoloAssets).not.toContain('chords_lvc_vocab');
+    expect(drumsSoloAssets).not.toContain('chord_model');
+
+    // {Bass, Drums, Vocals} stays on fast single-pass 22.6 MB SCNet Base (zero 6-stem download)
+    const fullMixBdv = resolveTranscriptionRoute({
+      instrument: 'bass-4',
+      tuningId: 'bass-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'high-gpu',
+      targets: ['bass-4', 'drums', 'vocals'],
+    });
+    expect(fullMixBdv.stemModelId).toBe('stem_scnet_base');
+    expect(fullMixBdv.stemTargets).toEqual(['bass', 'drums', 'vocals']);
+    expect(fullMixBdv.skipChordsLvc).toBeFalsy();
+    const bdvAssets = getRequiredModelAssetIds(fullMixBdv, 'wasm');
+    expect(bdvAssets).toContain('stem_scnet_base');
+    expect(bdvAssets).toContain('okarina_l');
+    expect(bdvAssets).toContain('adtof_drums');
+    expect(bdvAssets).toContain('game_encoder');
+    expect(bdvAssets).toContain('chords_lvc');
+    expect(bdvAssets).not.toContain('stem_bs_roformer_6s');
+    expect(bdvAssets).not.toContain('stem_htdemucs_6s');
+
+    // Drums-only Full-mix stays on SCNet Base and skips chords_lvc
+    const fullMixDrumsOnly = resolveTranscriptionRoute({
+      instrument: 'drums',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'high-gpu',
+      targets: ['drums'],
+    });
+    expect(fullMixDrumsOnly.stemModelId).toBe('stem_scnet_base');
+    expect(fullMixDrumsOnly.stemTargets).toEqual(['drums']);
+    expect(fullMixDrumsOnly.skipChordsLvc).toBe(true);
+    expect(getRequiredModelAssetIds(fullMixDrumsOnly, 'wasm')).not.toContain('chords_lvc');
+
+    // Any combination including Guitar runs single-pass 6-stem extractor across all selected stems
+    const fullMixAll4 = resolveTranscriptionRoute({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'high-gpu',
+      targets: ['guitar-6', 'bass-4', 'drums', 'vocals'],
+    });
+    expect(fullMixAll4.stemModelId).toBe('stem_bs_roformer_6s');
+    expect(fullMixAll4.fallbackStemModelId).toBe('stem_htdemucs_6s');
+    expect(fullMixAll4.stemTargets).toEqual(['guitar', 'bass', 'drums', 'vocals']);
+    expect(fullMixAll4.skipChordsLvc).toBeFalsy();
+    const all4Assets = getRequiredModelAssetIds(fullMixAll4, 'webgpu');
+    expect(all4Assets).toContain('stem_bs_roformer_6s');
+    expect(all4Assets).toContain('guitab_e25');
+    expect(all4Assets).toContain('okarina_l');
+    expect(all4Assets).toContain('adtof_drums');
+    expect(all4Assets).toContain('game_encoder');
+    expect(all4Assets).toContain('chords_lvc');
   });
 
   it('gates Full mix strictly to capable isolated desktops (blocking mobile, iOS WebKit, non-isolated, and < 4 GB RAM)', () => {
@@ -732,6 +840,26 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
         estimateStorage: async () => ({ quota: 30_000_000, usage: 10_000_000 }),
       }),
     ).rejects.toBeInstanceOf(TranscribeStorageSpaceError);
+
+    // 4. Tight-quota Desktop Vocals downgrades cleanly from GAME 1.0 Small (~51 MB) to SwiftF0 (~135 KB)
+    const desktopVocalsRoute = resolveTranscriptionRoute({
+      instrument: 'vocals',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+    });
+    const { storage: vocalTightStorage } = createFakeCacheStorage();
+    const vocalQuotaCheck = await resolveQuotaAwareRoute({
+      route: desktopVocalsRoute,
+      tier: 'wasm',
+      baseUrl,
+      cacheStorage: vocalTightStorage,
+      // 75 MB free: cannot fit ~97 MB (GAME + Beat This! + chords_lvc + ORT), CAN fit ~46 MB (SwiftF0 + Beat This! + chords_lvc + ORT)
+      estimateStorage: async () => ({ quota: 85_000_000, usage: 10_000_000 }),
+    });
+    expect(vocalQuotaCheck.downgradedForQuota).toBe(true);
+    expect(vocalQuotaCheck.route.noteEngine).toBe('swift_f0');
+    expect(vocalQuotaCheck.route.noteModelId).toBe('swift_f0');
   });
 });
 

@@ -390,4 +390,106 @@ describe('saveToWhipleash lazy-Dexie persistence', () => {
       ),
     ).rejects.toThrow(/Select at least one track/i);
   });
+
+  it('persists Vocals (-vocals.gp ScoreBlock only) and Drums (-drums.gp + -drums.txt) cleanly without guitar tuning metadata', async () => {
+    expect(buildDraftExportBaseName('song-demo.wav', { instrumentSuffix: 'vocals' })).toBe(
+      'song-demo-vocals',
+    );
+    expect(buildDraftExportBaseName('song-demo.wav', { instrumentSuffix: 'drums' })).toBe(
+      'song-demo-drums',
+    );
+
+    const steadyBeats = {
+      beatsSec: [0, 0.5, 1.0, 1.5],
+      downbeatsSec: [0],
+      estimatedBpm: 120,
+      confidence: 0.92,
+    };
+
+    const vocalOut = buildDraftTabFromRaw(
+      {
+        engineId: 'game_small+beat_this_final0+chords_lvc',
+        backendUsed: 'wasm',
+        durationSec: 2.0,
+        elapsedMs: 10,
+        beats: steadyBeats,
+        notes: [
+          { startSec: 0.0, endSec: 0.5, midiPitch: 64, confidence: 0.9 },
+          { startSec: 0.5, endSec: 1.0, midiPitch: 67, confidence: 0.9 },
+        ],
+        chords: [{ startSec: 0.0, endSec: 2.0, label: 'C' }],
+      },
+      {
+        ...DEFAULT_MUSICAL_SETTINGS,
+        instrument: 'vocals',
+        vocalClef: 'treble-8vb',
+        bpm: 120,
+      },
+    );
+    expect(formatAutoFillMetadataSummary(vocalOut.draft)).toContain('120 BPM · Vocals · Treble 8vb');
+
+    const vocalSave = await saveDraftToWhipleash(
+      {
+        target: { mode: 'new', title: 'Vocal Take', folderId: null },
+        includeGp: true,
+        includeText: true, // Vocals has empty asciiTab -> must NOT emit an empty TabBlock
+        draft: vocalOut.draft,
+        scoreNotation: vocalOut.scoreNotation,
+        asciiTab: vocalOut.asciiTab,
+        sourceFileName: 'vocal-take.wav',
+      },
+      { database: db, alphaTabEngine: alphaTab, skipSyncPush: true },
+    );
+    const vocalSong = await db.songs.get(vocalSave.songId);
+    expect(vocalSong!.metadata.tuning).toBeUndefined();
+    expect(vocalSong!.metadata.instrument).toBe('Vocals');
+    expect(vocalSong!.blocks).toHaveLength(1);
+    expect(
+      isScoreBlock(vocalSong!.blocks[0]) && vocalSong!.blocks[0].fileName === 'vocal-take-vocals.gp',
+    ).toBe(true);
+
+    const drumOut = buildDraftTabFromRaw(
+      {
+        engineId: 'adtof_drums+beat_this_final0',
+        backendUsed: 'wasm',
+        durationSec: 2.0,
+        elapsedMs: 10,
+        beats: steadyBeats,
+        notes: [
+          { startSec: 0.0, endSec: 0.1, midiPitch: 36, confidence: 0.95, drumPiece: 'kick' },
+          { startSec: 0.5, endSec: 0.6, midiPitch: 38, confidence: 0.92, drumPiece: 'snare' },
+        ],
+      },
+      {
+        ...DEFAULT_MUSICAL_SETTINGS,
+        instrument: 'drums',
+        bpm: 120,
+      },
+    );
+    expect(formatAutoFillMetadataSummary(drumOut.draft)).toBe('120 BPM · Drums · 4/4');
+
+    const drumSave = await saveDraftToWhipleash(
+      {
+        target: { mode: 'new', title: 'Drum Groove', folderId: null },
+        includeGp: true,
+        includeText: true,
+        draft: drumOut.draft,
+        scoreNotation: drumOut.scoreNotation,
+        asciiTab: drumOut.asciiTab,
+        sourceFileName: 'drum-groove.wav',
+      },
+      { database: db, alphaTabEngine: alphaTab, skipSyncPush: true },
+    );
+    const drumSong = await db.songs.get(drumSave.songId);
+    expect(drumSong!.metadata.tuning).toBeUndefined();
+    expect(drumSong!.metadata.key).toBeUndefined();
+    expect(drumSong!.metadata.instrument).toBe('Drums');
+    expect(drumSong!.blocks).toHaveLength(2);
+    expect(
+      isScoreBlock(drumSong!.blocks[0]) && drumSong!.blocks[0].fileName === 'drum-groove-drums.gp',
+    ).toBe(true);
+    expect(isTabBlock(drumSong!.blocks[1]) && drumSong!.blocks[1].content.includes('BD|')).toBe(
+      true,
+    );
+  });
 });

@@ -36,13 +36,39 @@ import {
 } from '../../utils/soundfontCache';
 import { ErrorBoundary } from '../ErrorBoundary';
 
-export type PreviewDisplayMode = 'tab' | 'tab-staff' | 'text';
+export type PreviewDisplayMode = 'tab' | 'tab-staff' | 'staff' | 'text';
 
-const PREVIEW_MODES: ReadonlyArray<{ id: PreviewDisplayMode; label: string }> = [
+const FRETTED_PREVIEW_MODES: ReadonlyArray<{ id: PreviewDisplayMode; label: string }> = [
   { id: 'tab', label: 'Tab' },
   { id: 'tab-staff', label: 'Tab + Staff' },
   { id: 'text', label: 'Text' },
 ];
+
+const DRUM_PREVIEW_MODES: ReadonlyArray<{ id: PreviewDisplayMode; label: string }> = [
+  { id: 'staff', label: 'Staff' },
+  { id: 'text', label: 'Text' },
+];
+
+function getAllowedPreviewModes(
+  instrument: TranscribeInstrument,
+): ReadonlyArray<{ id: PreviewDisplayMode; label: string }> {
+  if (instrument === 'vocals') return [];
+  if (instrument === 'drums') return DRUM_PREVIEW_MODES;
+  return FRETTED_PREVIEW_MODES;
+}
+
+function getDefaultPreviewMode(instrument: TranscribeInstrument): PreviewDisplayMode {
+  return instrument === 'vocals' || instrument === 'drums' ? 'staff' : 'tab';
+}
+
+function normalizePreviewModeForInstrument(
+  current: PreviewDisplayMode,
+  instrument: TranscribeInstrument,
+): PreviewDisplayMode {
+  if (instrument === 'vocals') return 'staff';
+  if (instrument === 'drums') return current === 'text' ? 'text' : 'staff';
+  return current === 'staff' ? 'tab' : current;
+}
 
 const RESIZE_DEBOUNCE_MS = 180;
 const MONOSPACE_STACK =
@@ -50,6 +76,8 @@ const MONOSPACE_STACK =
 
 const OFFLINE_ENGINE_MESSAGE =
   'Connect online once to load the tab view on this device. You can still view the Text tab now.';
+const OFFLINE_VOCAL_ENGINE_MESSAGE =
+  'Connect online once to load the score view on this device.';
 const OFFLINE_SOUNDBANK_MESSAGE =
   'Connect online once to download instrument audio for tab playback. Original audio still works offline.';
 
@@ -64,7 +92,9 @@ function getStaveProfile(
   engine: AlphaTabModule,
   mode: PreviewDisplayMode,
 ): AlphaTabTypes.StaveProfile {
-  return mode === 'tab-staff' ? engine.StaveProfile.ScoreTab : engine.StaveProfile.Tab;
+  if (mode === 'staff') return engine.StaveProfile.Score;
+  if (mode === 'tab-staff') return engine.StaveProfile.ScoreTab;
+  return engine.StaveProfile.Tab;
 }
 
 export interface LiveTabPreviewHandle {
@@ -116,7 +146,9 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
     const { theme } = useTheme();
     const isDesktop = useIsDesktop();
 
-    const [displayMode, setDisplayMode] = useState<PreviewDisplayMode>('tab');
+    const [displayMode, setDisplayMode] = useState<PreviewDisplayMode>(() =>
+      getDefaultPreviewMode(activeTrack),
+    );
     const [engineLoading, setEngineLoading] = useState(true);
     const [engineOffline, setEngineOffline] = useState(false);
     const [renderError, setRenderError] = useState<string | null>(null);
@@ -520,10 +552,18 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
       const debounceMs = getNotationUpdateDebounceMs(selectionDurationSec);
       const task = createDebouncedTask<string>((nextNotation) => {
         const api = apiRef.current;
+        const engine = engineRef.current;
         if (!api) return;
         if (nextNotation === lastPushedNotationRef.current) return;
         lastPushedNotationRef.current = nextNotation;
         try {
+          if (engine && displayModeRef.current !== 'text') {
+            const targetProfile = getStaveProfile(engine, displayModeRef.current);
+            if (api.settings.display.staveProfile !== targetProfile) {
+              api.settings.display.staveProfile = targetProfile;
+              api.updateSettings();
+            }
+          }
           api.tex(nextNotation);
         } catch {
           // Ignore transient notation update errors
@@ -537,6 +577,28 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
         }
       };
     }, [selectionDurationSec]);
+
+    // Normalize displayMode & sync alphaTab StaveProfile immediately when switching active tracks
+    useEffect(() => {
+      const nextMode = normalizePreviewModeForInstrument(displayModeRef.current, activeTrack);
+      displayModeRef.current = nextMode;
+      setDisplayMode(nextMode);
+      if (nextMode === 'text') return;
+
+      const api = apiRef.current;
+      const engine = engineRef.current;
+      if (!api || !engine) return;
+      const nextProfile = getStaveProfile(engine, nextMode);
+      if (api.settings.display.staveProfile !== nextProfile) {
+        api.settings.display.staveProfile = nextProfile;
+        api.updateSettings();
+        try {
+          api.render();
+        } catch {
+          // Ignore transient reflow errors
+        }
+      }
+    }, [activeTrack]);
 
     useEffect(() => {
       if (!apiRef.current) return;
@@ -624,6 +686,9 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
 
     const isEmpty = draft.totalNoteCount === 0;
     const isMultiTrack = availableTracks.length > 1;
+    const isDrums = activeTrack === 'drums';
+    const isVocals = activeTrack === 'vocals';
+    const allowedModes = getAllowedPreviewModes(activeTrack);
     const activeTrackLabel = getTrackDisplayLabel(activeTrack);
     const showVisualEngraver = !isEmpty && displayMode !== 'text' && !engineOffline && !renderError;
 
@@ -663,7 +728,14 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
                 </span>
                 <span className="mx-1.5 text-ink-muted">·</span>
                 <span>
-                  {draft.totalNoteCount} {draft.totalNoteCount === 1 ? 'note' : 'notes'}
+                  {draft.totalNoteCount}{' '}
+                  {isDrums
+                    ? draft.totalNoteCount === 1
+                      ? 'hit'
+                      : 'hits'
+                    : draft.totalNoteCount === 1
+                      ? 'note'
+                      : 'notes'}
                 </span>
                 {draft.keySignature && (
                   <>
@@ -698,32 +770,34 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
               </select>
             )}
 
-            <div
-              role="radiogroup"
-              aria-label="Preview view mode"
-              className="inline-flex shrink-0 items-center rounded-lg border border-border-subtle bg-canvas p-0.5"
-            >
-              {PREVIEW_MODES.map((opt) => {
-                const active = displayMode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    data-testid={`preview-mode-${opt.id}`}
-                    onClick={() => handleChangeDisplayMode(opt.id)}
-                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 md:px-2 ${
-                      active
-                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
-                        : 'text-ink-secondary hover:text-ink-primary'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+            {allowedModes.length > 0 && (
+              <div
+                role="radiogroup"
+                aria-label="Preview view mode"
+                className="inline-flex shrink-0 items-center rounded-lg border border-border-subtle bg-canvas p-0.5"
+              >
+                {allowedModes.map((opt) => {
+                  const active = displayMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-testid={`preview-mode-${opt.id}`}
+                      onClick={() => handleChangeDisplayMode(opt.id)}
+                      className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 md:px-2 ${
+                        active
+                          ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
+                          : 'text-ink-secondary hover:text-ink-primary'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -749,15 +823,17 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
             >
               <WifiOff className="h-5 w-5 text-ink-muted" aria-hidden="true" />
               <p className="max-w-md text-xs leading-relaxed text-ink-secondary">
-                {OFFLINE_ENGINE_MESSAGE}
+                {isVocals ? OFFLINE_VOCAL_ENGINE_MESSAGE : OFFLINE_ENGINE_MESSAGE}
               </p>
-              <button
-                type="button"
-                onClick={() => setDisplayMode('text')}
-                className="mt-1 inline-flex min-h-[44px] select-none items-center rounded-lg border border-border-strong bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
-              >
-                Switch to Text
-              </button>
+              {!isVocals && (
+                <button
+                  type="button"
+                  onClick={() => setDisplayMode('text')}
+                  className="mt-1 inline-flex min-h-[44px] select-none items-center rounded-lg border border-border-strong bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
+                >
+                  Switch to Text
+                </button>
+              )}
             </div>
           )}
 

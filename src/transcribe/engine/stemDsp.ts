@@ -18,7 +18,9 @@ export const BS_ROFORMER_N_FRAMES = Math.floor(BS_ROFORMER_SEGMENT_SAMPLES / BS_
 export const BS_ROFORMER_NUM_STEMS = 6;
 /** BS-RoFormer-SW stem order: `[bass, drums, other, vocals, guitar, piano]`. */
 export const BS_ROFORMER_BASS_STEM_INDEX = 0;
+export const BS_ROFORMER_DRUMS_STEM_INDEX = 1;
 export const BS_ROFORMER_OTHER_STEM_INDEX = 2;
+export const BS_ROFORMER_VOCALS_STEM_INDEX = 3;
 export const BS_ROFORMER_GUITAR_STEM_INDEX = 4;
 
 export const HTDEMUCS_SEGMENT_SAMPLES = 343_980; // 7.8s @ 44.1 kHz
@@ -30,8 +32,10 @@ export const HTDEMUCS_N_FRAMES = Math.ceil(HTDEMUCS_SEGMENT_SAMPLES / HTDEMUCS_H
 export const HTDEMUCS_DEMUCS_PAD = Math.floor(HTDEMUCS_HOP / 2) * 3; // 1536
 export const HTDEMUCS_DEMUCS_PAD_RIGHT =
   HTDEMUCS_DEMUCS_PAD + HTDEMUCS_N_FRAMES * HTDEMUCS_HOP - HTDEMUCS_SEGMENT_SAMPLES; // 1620
+export const HTDEMUCS_DRUMS_STEM_INDEX = 0;
 export const HTDEMUCS_BASS_STEM_INDEX = 1;
 export const HTDEMUCS_OTHER_STEM_INDEX = 2;
+export const HTDEMUCS_VOCALS_STEM_INDEX = 3;
 export const HTDEMUCS_GUITAR_STEM_INDEX = 4; // [drums, bass, other, vocals, guitar, piano]
 export const HTDEMUCS_NUM_STEMS = 6;
 export const HTDEMUCS_NORM_EPSILON = 1e-5;
@@ -44,7 +48,9 @@ export const SCNET_HOP = 1024;
 export const SCNET_N_FREQS = SCNET_N_FFT / 2 + 1; // 2049
 export const SCNET_N_FRAMES = 476;
 export const SCNET_OVERLAP_SAMPLES = Math.floor(SCNET_SEGMENT_SAMPLES / 4); // 121,275 (25%)
+export const SCNET_DRUMS_STEM_INDEX = 0;
 export const SCNET_BASS_STEM_INDEX = 1; // [drums, bass, other, vocals]
+export const SCNET_VOCALS_STEM_INDEX = 3;
 
 export interface OverlapAddChunkPlan {
   readonly index: number;
@@ -930,21 +936,26 @@ const DECIM_TAPS = (() => {
 })();
 
 /**
- * Downmixes a 44.1 kHz stereo isolated stem to 22,050 Hz mono using an anti-aliased
- * 15-tap windowed-sinc FIR lowpass filter strictly AFTER stem separation.
+ * Averages stereo 44.1 kHz channels into a full-bandwidth 44.1 kHz mono Float32Array
+ * (preserving 10-20 kHz hi-hat shimmer and vocal sibilance for ADTOF & GAME 1.0 Small).
  */
-export function downmixStereo44100ToMono22050(
-  left: Float32Array,
-  right: Float32Array,
-): Float32Array {
+export function downmixStereoToMono44100(left: Float32Array, right: Float32Array): Float32Array {
   const len = Math.min(left.length, right.length);
   if (len === 0) return new Float32Array(0);
-
-  const mono44 = new Float32Array(len);
+  const out = new Float32Array(len);
   for (let i = 0; i < len; i += 1) {
-    mono44[i] = 0.5 * (left[i] + right[i]);
+    out[i] = 0.5 * (left[i] + right[i]);
   }
+  return out;
+}
 
+/**
+ * Decimates a 44.1 kHz mono Float32Array to 22,050 Hz mono using the anti-aliased
+ * 15-tap windowed-sinc FIR lowpass filter.
+ */
+export function decimateMono44100To22050(mono44: Float32Array): Float32Array {
+  const len = mono44.length;
+  if (len === 0) return new Float32Array(0);
   const outLen = Math.ceil(len / 2);
   const out = new Float32Array(outLen);
   const half = (DECIM_TAPS.length - 1) >> 1;
@@ -961,8 +972,19 @@ export function downmixStereo44100ToMono22050(
     }
     out[o] = acc;
   }
-
   return out;
+}
+
+/**
+ * Downmixes a 44.1 kHz stereo isolated stem to 22,050 Hz mono using an anti-aliased
+ * 15-tap windowed-sinc FIR lowpass filter strictly AFTER stem separation.
+ */
+export function downmixStereo44100ToMono22050(
+  left: Float32Array,
+  right: Float32Array,
+): Float32Array {
+  const mono44 = downmixStereoToMono44100(left, right);
+  return decimateMono44100To22050(mono44);
 }
 
 // ---------------------------------------------------------------------------

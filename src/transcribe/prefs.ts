@@ -18,6 +18,7 @@ export const AUDIO_TO_TAB_PREFS_KEY = 'whipleash:audioToTabPrefs';
 export type TimingGrid = '1/8' | '1/16' | 'triplets';
 export type GuitarToneMode = 'clean' | 'distorted';
 export type RecordingMode = 'solo' | 'full-mix';
+export type VocalClef = 'treble' | 'treble-8vb';
 
 export interface AudioToTabPrefs {
   instrument: TranscribeInstrument;
@@ -42,6 +43,8 @@ export interface AudioToTabPrefs {
   showChords: boolean;
   /** Default `true` = emit 2-voice treble/bass notation for fingerstyle guitar when overlapping. */
   twoVoiceGuitar: boolean;
+  /** Default `'treble'` = standard vocal Treble clef (`'treble-8vb'` = octave-down Treble 8vb). */
+  vocalClef: VocalClef;
 }
 
 export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.freeze({
@@ -57,6 +60,7 @@ export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.free
   fullMixInstruments: ['guitar-6'] as TranscribeInstrument[],
   showChords: true,
   twoVoiceGuitar: true,
+  vocalClef: 'treble',
 });
 
 function cloneDefaultPrefs(): AudioToTabPrefs {
@@ -74,6 +78,7 @@ const VALID_BASS_VARIANTS = new Set<BassFamilyVariant>(['bass-4', 'bass-5']);
 const VALID_TIMING_GRIDS = new Set<TimingGrid>(['1/8', '1/16', 'triplets']);
 const VALID_GUITAR_TONES = new Set<GuitarToneMode>(['clean', 'distorted']);
 const VALID_RECORDING_MODES = new Set<RecordingMode>(['solo', 'full-mix']);
+const VALID_VOCAL_CLEFS = new Set<VocalClef>(['treble', 'treble-8vb']);
 
 export function resolveFullMixTargets(
   stems: readonly FullMixStemId[],
@@ -286,6 +291,10 @@ export function sanitizeAudioToTabPrefs(
   const showChords = typeof record.showChords === 'boolean' ? record.showChords : true;
   const twoVoiceGuitar =
     typeof record.twoVoiceGuitar === 'boolean' ? record.twoVoiceGuitar : true;
+  const vocalClef: VocalClef =
+    typeof record.vocalClef === 'string' && VALID_VOCAL_CLEFS.has(record.vocalClef as VocalClef)
+      ? (record.vocalClef as VocalClef)
+      : DEFAULT_AUDIO_TO_TAB_PREFS.vocalClef;
 
   const rawTuningId = typeof record.tuningId === 'string' ? record.tuningId.trim() : '';
 
@@ -301,6 +310,7 @@ export function sanitizeAudioToTabPrefs(
     fullMixInstruments,
     showChords,
     twoVoiceGuitar,
+    vocalClef,
   };
 
   if (rawTuningId === 'custom' && isFrettedInstrument(instrument)) {

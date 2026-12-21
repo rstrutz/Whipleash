@@ -259,6 +259,7 @@ export function AudioToTabWorkbench({
   }, [tracks, trackState.byInstrument]);
 
   const activeTrack = trackState.activeTrack;
+  const hideCleanUp = activeTrack === 'drums' || activeTrack === 'vocals';
   const activeDerived =
     derivedTracks[activeTrack] ?? derivedTracks[tracks[0].instrument]!;
   const raw = activeDerived.track.raw;
@@ -630,6 +631,9 @@ export function AudioToTabWorkbench({
       stopAudition(true);
       setStatusNotice(null);
       setPendingSettingsConfirm(null);
+      if (nextInstrument === 'drums' || nextInstrument === 'vocals') {
+        setCleanUpOpen(false);
+      }
       setTrackState((prev) => switchActiveStage3Track(prev, nextInstrument));
     },
     [activeTrack, stopAudition],
@@ -1012,6 +1016,7 @@ export function AudioToTabWorkbench({
           src={isolatedStemUrl}
           preload="metadata"
           data-testid="isolated-stem-audio-el"
+          data-stem-target={isolatedStem?.targetStem}
           onTimeUpdate={(e) => {
             if (
               auditionModeRef.current !== 'original' ||
@@ -1081,8 +1086,9 @@ export function AudioToTabWorkbench({
             onChangeSpeed={handleChangeSpeed}
             onChangeAudioSource={handleChangeAudioSource}
             onOpenCleanUp={
-              effectiveDraft.bars.length > 0 ? handleOpenCleanUpSheet : undefined
+              !hideCleanUp && effectiveDraft.bars.length > 0 ? handleOpenCleanUpSheet : undefined
             }
+            hideCleanUp={hideCleanUp}
             cleanUpEditCount={committedEditCount}
           />
         </div>
@@ -1178,8 +1184,8 @@ export function AudioToTabWorkbench({
         </div>
       </div>
 
-      {/* Dedicated Fullscreen 4-Action Surgical Clean Up Sheet (mounted only when open) */}
-      {cleanUpOpen && (
+      {/* Dedicated Fullscreen 4-Action Surgical Clean Up Sheet (fretted tracks only; mounted only when open) */}
+      {cleanUpOpen && !hideCleanUp && (
         <CleanUpNotesSheet
           open
           baselineDraft={activeDerived.baselineDraft}

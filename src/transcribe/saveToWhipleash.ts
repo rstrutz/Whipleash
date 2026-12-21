@@ -16,7 +16,7 @@ import {
   cleanSongTitleFromFileName,
   exportNotationToGp7Binary,
 } from './exportDraft';
-import { supportsCapo, type TranscribeInstrument } from './tunings';
+import { isFrettedInstrument, supportsCapo, type TranscribeInstrument } from './tunings';
 import { getInstrumentExportSuffix, getTrackShortName } from './workbenchLogic';
 
 export interface SaveTargetSongSummary {
@@ -144,7 +144,7 @@ export function buildSongMetadataFromDraft(
     | 'capo'
     | 'keySignature'
   >,
-  allSelectedTracks?: readonly Pick<DraftTabDocument, 'instrument'>[],
+  allSelectedTracks?: readonly Pick<DraftTabDocument, 'instrument' | 'keySignature'>[],
 ): SongMetadata {
   const bpm = Math.max(30, Math.min(300, Math.round(draft.bpm)));
   const multiLabel = formatMultiTrackInstrumentMetadataLabel(allSelectedTracks);
@@ -155,18 +155,24 @@ export function buildSongMetadataFromDraft(
       instrument: multiLabel,
       timeSignature: draft.meter,
     };
-    if (draft.keySignature) {
-      metadata.key = draft.keySignature;
+    const sharedKey =
+      draft.keySignature ??
+      allSelectedTracks?.find((t) => Boolean(t.keySignature))?.keySignature ??
+      null;
+    if (sharedKey) {
+      metadata.key = sharedKey;
     }
     return metadata;
   }
 
   const metadata: SongMetadata = {
     bpm,
-    tuning: mapDraftTuningToSongMetadata(draft),
     instrument: getTrackShortName(draft.instrument),
     timeSignature: draft.meter,
   };
+  if (isFrettedInstrument(draft.instrument)) {
+    metadata.tuning = mapDraftTuningToSongMetadata(draft);
+  }
   if (draft.keySignature) {
     metadata.key = draft.keySignature;
   }
@@ -178,27 +184,40 @@ export function buildSongMetadataFromDraft(
 
 /**
  * Single passive metadata line shown in the `Create new song` modal tab:
- * - Single-track: `111 BPM · Guitar · Standard` (plus `· Capo 2` if capo is active)
+ * - Single-track fretted: `111 BPM · Guitar · Standard` (plus `· Capo 2` if capo is active)
+ * - Single-track vocals: `111 BPM · Vocals · Treble · Key C`
+ * - Single-track drums: `111 BPM · Drums · 4/4`
  * - Multi-track: `120 BPM · Guitar & Bass · 4/4`
  */
 export function formatAutoFillMetadataSummary(
   draft: Pick<
     DraftTabDocument,
-    'bpm' | 'instrument' | 'tuningLabel' | 'capo' | 'meter' | 'keySignature'
+    'bpm' | 'instrument' | 'tuningLabel' | 'capo' | 'meter' | 'keySignature' | 'vocalClef'
   >,
-  allSelectedTracks?: readonly Pick<DraftTabDocument, 'instrument'>[],
+  allSelectedTracks?: readonly Pick<DraftTabDocument, 'instrument' | 'keySignature'>[],
 ): string {
   const multiLabel = formatMultiTrackInstrumentMetadataLabel(allSelectedTracks);
   if (multiLabel) {
     const parts = [`${Math.round(draft.bpm)} BPM`, multiLabel, draft.meter];
-    if (draft.keySignature) parts.push(`Key ${draft.keySignature}`);
+    const sharedKey =
+      draft.keySignature ??
+      allSelectedTracks?.find((t) => Boolean(t.keySignature))?.keySignature ??
+      null;
+    if (sharedKey) parts.push(`Key ${sharedKey}`);
     return parts.join(' · ');
   }
 
   const inst = getTrackShortName(draft.instrument);
-  const parts = [`${Math.round(draft.bpm)} BPM`, inst, draft.tuningLabel];
-  if (supportsCapo(draft.instrument) && draft.capo > 0) {
-    parts.push(`Capo ${draft.capo}`);
+  const parts = [`${Math.round(draft.bpm)} BPM`, inst];
+  if (isFrettedInstrument(draft.instrument)) {
+    parts.push(draft.tuningLabel);
+    if (supportsCapo(draft.instrument) && draft.capo > 0) {
+      parts.push(`Capo ${draft.capo}`);
+    }
+  } else if (draft.instrument === 'vocals') {
+    parts.push(draft.vocalClef === 'treble-8vb' ? 'Treble 8vb' : 'Treble');
+  } else {
+    parts.push(draft.meter);
   }
   if (draft.keySignature) {
     parts.push(`Key ${draft.keySignature}`);
@@ -357,9 +376,11 @@ export async function saveDraftToWhipleash(
   for (const tp of trackPayloads) {
     const instSuffix = getInstrumentExportSuffix(tp.instrument);
     const instLabel = getTrackShortName(tp.instrument);
+    const includeExplicitSuffix =
+      isMultiTrack || tp.instrument === 'vocals' || tp.instrument === 'drums';
     const baseName = buildDraftExportBaseName(
       request.sourceFileName,
-      isMultiTrack ? { instrumentSuffix: instSuffix } : undefined,
+      includeExplicitSuffix ? { instrumentSuffix: instSuffix } : undefined,
     );
     const gpFileName = `${baseName}.gp`;
     let gpBuffer: ArrayBuffer | null = null;
@@ -420,7 +441,7 @@ export async function saveDraftToWhipleash(
       addedBlocks.push(scoreBlock);
     }
 
-    if (request.includeText) {
+    if (request.includeText && item.payload.asciiTab.trim().length > 0) {
       const tabBlock: TabBlock = {
         id: crypto.randomUUID(),
         type: 'tab',
@@ -429,6 +450,10 @@ export async function saveDraftToWhipleash(
       };
       addedBlocks.push(tabBlock);
     }
+  }
+
+  if (addedBlocks.length === 0) {
+    throw new Error('Select Interactive score (.gp) to save vocal tracks.');
   }
 
   let savedSongId = '';

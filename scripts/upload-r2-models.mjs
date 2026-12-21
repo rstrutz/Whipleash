@@ -226,6 +226,81 @@ const UPSTREAM_MODELS = [
       isChordsLvc: true,
     },
   },
+  {
+    id: 'game_encoder',
+    r2Key: 'models/v3/game_encoder.onnx',
+    localName: 'game_encoder.onnx',
+    url: 'https://huggingface.co/aaatmy/game-small-onnx/resolve/da403f8b7740260d2833cad59a429439805fab53/encoder.onnx',
+    expectedSha256: 'a6868a702d9c88ccc06b19e54f49d88b7f8cba4a68517f20806bd81ef6f94e06',
+    license: 'CC-BY-NC-SA-4.0',
+    source: 'aaatmy/game-small-onnx (openvpi/GAME v1.0.3)',
+    contentType: 'application/octet-stream',
+    check: { isGamePart: 'encoder' },
+  },
+  {
+    id: 'game_segmenter',
+    r2Key: 'models/v3/game_segmenter.onnx',
+    localName: 'game_segmenter.onnx',
+    url: 'https://huggingface.co/aaatmy/game-small-onnx/resolve/da403f8b7740260d2833cad59a429439805fab53/segmenter.onnx',
+    expectedSha256: '7724db4ba59a388fff5aba2f08f0ac025d4ca59caef80e7f474053a1455c88e5',
+    license: 'CC-BY-NC-SA-4.0',
+    source: 'aaatmy/game-small-onnx (openvpi/GAME v1.0.3)',
+    contentType: 'application/octet-stream',
+    check: { isGamePart: 'segmenter' },
+  },
+  {
+    id: 'game_estimator',
+    r2Key: 'models/v3/game_estimator.onnx',
+    localName: 'game_estimator.onnx',
+    url: 'https://huggingface.co/aaatmy/game-small-onnx/resolve/da403f8b7740260d2833cad59a429439805fab53/estimator.onnx',
+    expectedSha256: 'a84738b2504472a1f22773cc6b0eccad1353a8f36229ad490b8fea85388bb5e1',
+    license: 'CC-BY-NC-SA-4.0',
+    source: 'aaatmy/game-small-onnx (openvpi/GAME v1.0.3)',
+    contentType: 'application/octet-stream',
+    check: { isGamePart: 'estimator' },
+  },
+  {
+    id: 'game_dur2bd',
+    r2Key: 'models/v3/game_dur2bd.onnx',
+    localName: 'game_dur2bd.onnx',
+    url: 'https://huggingface.co/aaatmy/game-small-onnx/resolve/da403f8b7740260d2833cad59a429439805fab53/dur2bd.onnx',
+    expectedSha256: '49d10d1ea186e43c51fd2c51cedb01a3852d363f1c7056ae77df50f7e8dd0996',
+    license: 'CC-BY-NC-SA-4.0',
+    source: 'aaatmy/game-small-onnx (openvpi/GAME v1.0.3)',
+    contentType: 'application/octet-stream',
+    check: { isGamePart: 'dur2bd' },
+  },
+  {
+    id: 'game_bd2dur',
+    r2Key: 'models/v3/game_bd2dur.onnx',
+    localName: 'game_bd2dur.onnx',
+    url: 'https://huggingface.co/aaatmy/game-small-onnx/resolve/da403f8b7740260d2833cad59a429439805fab53/bd2dur.onnx',
+    expectedSha256: '6672d56b00f27a20e9bfaa92801c15e394bb520e49031d3ed2515b0a6cf27402',
+    license: 'CC-BY-NC-SA-4.0',
+    source: 'aaatmy/game-small-onnx (openvpi/GAME v1.0.3)',
+    contentType: 'application/octet-stream',
+    check: { isGamePart: 'bd2dur' },
+  },
+  {
+    id: 'swift_f0',
+    r2Key: 'models/v3/swift_f0.onnx',
+    localName: 'swift_f0.onnx',
+    url: 'https://raw.githubusercontent.com/lars76/swift-f0/9495fd31a532c28aa799fb24b93df77dd8bd7d31/swift_f0/model.onnx',
+    license: 'MIT',
+    source: 'lars76/swift-f0 (v0.3.0)',
+    contentType: 'application/octet-stream',
+    check: { isSwiftF0: true },
+  },
+  {
+    id: 'adtof_drums',
+    r2Key: 'models/v3/adtof_drums.onnx',
+    localName: 'adtof_drums.onnx',
+    url: 'https://huggingface.co/thebluescreen/adtof-drums-onnx/resolve/d0e809bb1c1b6fe8a4a00c576852117a0636ab5a/adtof_frame_rnn.onnx',
+    license: 'CC-BY-NC-SA-4.0',
+    source: 'thebluescreen/adtof-drums-onnx (MZehren/ADTOF)',
+    contentType: 'application/octet-stream',
+    check: { isAdtofDrums: true },
+  },
 ];
 
 const RETIRED_R2_KEYS = ['models/v2/htdemucs_6s_fp16weights.onnx'];
@@ -247,6 +322,17 @@ const CHORDS_LVC_VOCAB_ASSET = {
   url: 'https://huggingface.co/d0d0d9/prisjam-models/resolve/main/chords_lvc.json',
   license: 'MIT',
   source: 'd0d0d9/prisjam-models (Music X Lab submission_chord_list.txt)',
+  contentType: 'application/json; charset=utf-8',
+};
+
+const GAME_CONFIG_ASSET = {
+  id: 'game_config',
+  r2Key: 'models/v3/game_config.json',
+  localName: 'game_config.json',
+  url: 'https://huggingface.co/aaatmy/game-small-onnx/resolve/da403f8b7740260d2833cad59a429439805fab53/config.json',
+  expectedSha256: '60dfe7e7b57db29475604eeea9b2abf5f8cd2a49326f1f4bc0e1c14ed151a55e',
+  license: 'CC-BY-NC-SA-4.0',
+  source: 'aaatmy/game-small-onnx (openvpi/GAME v1.0.3)',
   contentType: 'application/json; charset=utf-8',
 };
 
@@ -441,6 +527,27 @@ async function ensureChordsLvcVocabJson(forceDownload) {
     throw new Error(
       'chords_lvc.json validation failed: unexpected sample_rate/hop/slice/chords/heads schema',
     );
+  }
+  return buf;
+}
+
+async function ensureGameConfigJson(forceDownload) {
+  const dstPath = path.join(CACHE_DIR, GAME_CONFIG_ASSET.localName);
+  const buf = await downloadFile(GAME_CONFIG_ASSET.url, dstPath, forceDownload);
+  const gotSha = sha256Hex(buf);
+  if (gotSha !== GAME_CONFIG_ASSET.expectedSha256) {
+    throw new Error(
+      `game_config.json: SHA-256 mismatch (got ${gotSha}, expected ${GAME_CONFIG_ASSET.expectedSha256})`,
+    );
+  }
+  const parsed = JSON.parse(buf.toString('utf8'));
+  if (
+    parsed.samplerate !== 44100 ||
+    parsed.timestep !== 0.01 ||
+    parsed.loop !== true ||
+    parsed.embedding_dim !== 128
+  ) {
+    throw new Error('game_config.json validation failed: unexpected GAME Small config schema');
   }
   return buf;
 }
@@ -803,6 +910,23 @@ async function verifyOnnxModel(modelDef, buf) {
     }
   }
 
+  if (modelDef.check.isGamePart) {
+    // Verified together in chained verifyGamePipeline() after all 5 GAME graphs load
+    const t0 = Date.now();
+    const session = await ort.InferenceSession.create(new Uint8Array(buf), {
+      executionProviders: ['wasm'],
+      graphOptimizationLevel: 'all',
+    });
+    const inNames = [...session.inputNames];
+    const outNames = [...session.outputNames];
+    await session.release();
+    const ms = Date.now() - t0;
+    console.log(
+      `[r2:verify] LOAD ${modelDef.localName} (${(buf.length / 1048576).toFixed(2)} MiB, ${ms} ms) inputs=[${inNames.join(',')}] outputs=[${outNames.join(',')}]`,
+    );
+    return null;
+  }
+
   const t0 = Date.now();
   const session = await ort.InferenceSession.create(new Uint8Array(buf), {
     executionProviders: ['wasm'],
@@ -812,7 +936,97 @@ async function verifyOnnxModel(modelDef, buf) {
   try {
     const feeds = {};
     let htdemucsNormStats = null;
-    if (modelDef.check.isScnet) {
+    if (modelDef.check.isSwiftF0) {
+      // Synthetic 1.0s 440 Hz vocal tone at 16 kHz mono -> verify pitch ~440 Hz and confidence > 0.8
+      const sr = 16000;
+      const pcm = new Float32Array(sr);
+      for (let i = 0; i < sr; i += 1) {
+        pcm[i] = 0.7 * Math.sin((2 * Math.PI * 440 * i) / sr);
+      }
+      feeds.audio = new ort.Tensor('float32', pcm, [1, sr]);
+      feeds.fmin = new ort.Tensor('float32', new Float32Array([46.875]), []);
+      feeds.fmax = new ort.Tensor('float32', new Float32Array([2093.75]), []);
+      const outputs = await session.run(feeds);
+      const pitchArr = outputs.pitch?.data;
+      const confArr = outputs.confidence?.data;
+      if (!pitchArr || !confArr || pitchArr.length < 50) {
+        throw new Error(`${modelDef.localName}: unexpected SwiftF0 outputs (${Object.keys(outputs).join(',')})`);
+      }
+      let voicedCount = 0;
+      let pitchSum = 0;
+      for (let i = 10; i < pitchArr.length - 10; i += 1) {
+        if (confArr[i] >= 0.8) {
+          voicedCount += 1;
+          pitchSum += Number(pitchArr[i]);
+        }
+      }
+      const meanHz = voicedCount > 0 ? pitchSum / voicedCount : 0;
+      if (voicedCount < 20 || Math.abs(meanHz - 440) > 12) {
+        throw new Error(`${modelDef.localName}: expected ~440 Hz tone, got mean=${meanHz.toFixed(1)} Hz (voiced=${voicedCount})`);
+      }
+      console.log(`[r2:verify]   swift_f0 440 Hz parity: mean=${meanHz.toFixed(2)} Hz, voiced=${voicedCount}/${pitchArr.length}`);
+      for (const t of Object.values(outputs)) t.dispose?.();
+      for (const t of Object.values(feeds)) t.dispose?.();
+      const ms = Date.now() - t0;
+      console.log(`[r2:verify] PASS ${modelDef.localName} (${(buf.length / 1048576).toFixed(2)} MiB, ${ms} ms)`);
+      return null;
+    } else if (modelDef.check.isAdtofDrums) {
+      // Synthetic 2.0s 44.1 kHz kick/snare/hi-hat pulse -> verify [1, 200, 5] finite probabilities
+      const sr = 44100;
+      const len = sr * 2;
+      const pcm = new Float32Array(len);
+      let seed = 1337;
+      for (let i = 0; i < len; i += 1) {
+        const t = i / sr;
+        const beat = t % 0.5;
+        let sample = 0;
+        // Kick thump on 0.0s, 1.0s
+        if (t % 1.0 < 0.12) {
+          const kt = t % 1.0;
+          const freq = 110 * Math.exp(-kt * 25) + 48;
+          sample += 0.75 * Math.exp(-kt * 24) * Math.sin(2 * Math.PI * freq * kt);
+        }
+        // Snare crack on 0.5s, 1.5s
+        if ((t + 0.5) % 1.0 < 0.08) {
+          const st = (t + 0.5) % 1.0;
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const noise = (seed / 0xffffffff) * 2 - 1;
+          sample += 0.5 * Math.exp(-st * 30) * (noise * 0.7 + Math.sin(2 * Math.PI * 190 * st) * 0.3);
+        }
+        // Hi-hat tick every 0.25s
+        if (beat % 0.25 < 0.03) {
+          const ht = beat % 0.25;
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          const noise = (seed / 0xffffffff) * 2 - 1;
+          sample += 0.22 * Math.exp(-ht * 90) * noise;
+        }
+        pcm[i] = Math.max(-1, Math.min(1, sample));
+      }
+      feeds.waveform = new ort.Tensor('float32', pcm, [1, len]);
+      const outputs = await session.run(feeds);
+      const act = outputs.activations ?? outputs[session.outputNames[0]];
+      const gotDims = Array.from(act.dims).map(Number);
+      if (gotDims.length !== 3 || gotDims[0] !== 1 || gotDims[1] < 195 || gotDims[2] !== 5) {
+        throw new Error(`${modelDef.localName}: unexpected activations shape [${gotDims.join(',')}]`);
+      }
+      const arr = act.data;
+      let maxVal = 0;
+      for (let i = 0; i < arr.length; i += 1) {
+        if (!Number.isFinite(arr[i]) || arr[i] < -1e-4 || arr[i] > 1.0001) {
+          throw new Error(`${modelDef.localName}: out-of-range activation ${arr[i]} at ${i}`);
+        }
+        if (arr[i] > maxVal) maxVal = arr[i];
+      }
+      if (maxVal < 0.2) {
+        throw new Error(`${modelDef.localName}: peak drum activation unexpectedly low (${maxVal.toFixed(4)})`);
+      }
+      console.log(`[r2:verify]   adtof_drums shape=[${gotDims.join(',')}] maxActivation=${maxVal.toFixed(4)}`);
+      for (const t of Object.values(outputs)) t.dispose?.();
+      for (const t of Object.values(feeds)) t.dispose?.();
+      const ms = Date.now() - t0;
+      console.log(`[r2:verify] PASS ${modelDef.localName} (${(buf.length / 1048576).toFixed(2)} MiB, ${ms} ms)`);
+      return null;
+    } else if (modelDef.check.isScnet) {
       // Synthetic 44.1 kHz stereo mix (100 Hz bass + 1200 Hz high tone) to verify STFT/iSTFT parity
       const sr = 44100;
       const len = 485100;
@@ -1106,6 +1320,120 @@ async function verifyOnnxModel(modelDef, buf) {
   return null;
 }
 
+async function verifyGamePipeline() {
+  const t0 = Date.now();
+  const loadSess = (fileName) =>
+    ort.InferenceSession.create(new Uint8Array(fs.readFileSync(path.join(CACHE_DIR, fileName))), {
+      executionProviders: ['wasm'],
+      graphOptimizationLevel: 'all',
+    });
+
+  const encSess = await loadSess('game_encoder.onnx');
+  const dur2bdSess = await loadSess('game_dur2bd.onnx');
+  const segSess = await loadSess('game_segmenter.onnx');
+  const bd2durSess = await loadSess('game_bd2dur.onnx');
+  const estSess = await loadSess('game_estimator.onnx');
+
+  try {
+    const sr = 44100;
+    const durSec = 2.0;
+    const len = sr * 2;
+    const pcm = new Float32Array(len);
+    for (let i = 0; i < len; i += 1) {
+      const t = i / sr;
+      // Two sung notes: A4 (440 Hz) on 0.1..0.9s, C5 (523.25 Hz) on 1.0..1.8s with harmonic overtones
+      const f0 = t >= 0.1 && t < 0.9 ? 440 : t >= 1.0 && t < 1.8 ? 523.25 : 0;
+      if (f0 > 0) {
+        pcm[i] =
+          0.45 * Math.sin(2 * Math.PI * f0 * t) +
+          0.2 * Math.sin(2 * Math.PI * f0 * 2 * t) +
+          0.1 * Math.sin(2 * Math.PI * f0 * 3 * t);
+      }
+    }
+
+    const encOut = await encSess.run({
+      waveform: new ort.Tensor('float32', pcm, [1, len]),
+      duration: new ort.Tensor('float32', new Float32Array([durSec]), [1]),
+    });
+    const xSeg = encOut.x_seg;
+    const xEst = encOut.x_est;
+    const maskT = encOut.maskT;
+
+    const durOut = await dur2bdSess.run({
+      durations: new ort.Tensor('float32', new Float32Array([durSec]), [1, 1]),
+      maskT,
+    });
+    const knownBoundaries = durOut.boundaries;
+
+    let prevBoundaries = knownBoundaries;
+    const nSteps = 8;
+    const langTensor = new ort.Tensor('int64', BigInt64Array.from([0n]), [1]);
+    const segThTensor = new ort.Tensor('float32', new Float32Array([0.2]), []);
+    const segRadTensor = new ort.Tensor('int64', BigInt64Array.from([2n]), []);
+
+    for (let step = 0; step < nSteps; step += 1) {
+      const tVal = step / nSteps;
+      const segOut = await segSess.run({
+        x_seg: xSeg,
+        language: langTensor,
+        known_boundaries: knownBoundaries,
+        prev_boundaries: prevBoundaries,
+        t: new ort.Tensor('float32', new Float32Array([tVal]), [1]),
+        maskT,
+        threshold: segThTensor,
+        radius: segRadTensor,
+      });
+      if (prevBoundaries !== knownBoundaries) prevBoundaries.dispose?.();
+      prevBoundaries = segOut.boundaries;
+    }
+
+    const bdOut = await bd2durSess.run({
+      boundaries: prevBoundaries,
+      maskT,
+    });
+
+    const estOut = await estSess.run({
+      x_est: xEst,
+      boundaries: prevBoundaries,
+      maskT,
+      maskN: bdOut.maskN,
+      threshold: new ort.Tensor('float32', new Float32Array([0.2]), []),
+    });
+
+    const durs = bdOut.durations.data;
+    const maskN = bdOut.maskN.data;
+    const pres = estOut.presence.data;
+    const scores = estOut.scores.data;
+
+    let voiced = 0;
+    const pitches = [];
+    for (let i = 0; i < durs.length; i += 1) {
+      if (maskN[i] && pres[i]) {
+        voiced += 1;
+        pitches.push(Number(scores[i]).toFixed(1));
+      }
+    }
+    if (voiced < 1) {
+      throw new Error(`GAME 1.0 Small chained check produced 0 voiced notes (regions=${durs.length})`);
+    }
+    console.log(
+      `[r2:verify] PASS GAME 1.0 Small chained 5-graph check (${Date.now() - t0} ms): regions=${durs.length}, voiced=${voiced}, midi=[${pitches.join(', ')}]`,
+    );
+
+    if (prevBoundaries !== knownBoundaries) prevBoundaries.dispose?.();
+    knownBoundaries.dispose?.();
+    for (const t of Object.values(encOut)) t.dispose?.();
+    for (const t of Object.values(bdOut)) t.dispose?.();
+    for (const t of Object.values(estOut)) t.dispose?.();
+  } finally {
+    await encSess.release();
+    await dur2bdSess.release();
+    await segSess.release();
+    await bd2durSess.release();
+    await estSess.release();
+  }
+}
+
 async function r2SignedFetch({
   endpoint,
   bucket,
@@ -1285,7 +1613,10 @@ async function main() {
     });
   }
 
-  // 2. Download & trim guitab-dsp.json + verify chords_lvc.json
+  // 1b. Run chained 5-graph ONNX verification on GAME 1.0 Small
+  await verifyGamePipeline();
+
+  // 2. Download & trim guitab-dsp.json + verify chords_lvc.json + verify game_config.json
   const dspBuf = await ensureGuitabDspJson(forceDownload);
   manifestFiles[GUITAB_DSP_ASSET.id] = {
     path: GUITAB_DSP_ASSET.r2Key,
@@ -1315,6 +1646,22 @@ async function main() {
     localPath: path.join(CACHE_DIR, CHORDS_LVC_VOCAB_ASSET.localName),
     sizeBytes: chordsLvcVocabBuf.length,
     contentType: CHORDS_LVC_VOCAB_ASSET.contentType,
+    cacheControl: IMMUTABLE_CACHE_CONTROL,
+  });
+
+  const gameConfigBuf = await ensureGameConfigJson(forceDownload);
+  manifestFiles[GAME_CONFIG_ASSET.id] = {
+    path: GAME_CONFIG_ASSET.r2Key,
+    sizeBytes: gameConfigBuf.length,
+    sha256: sha256Hex(gameConfigBuf),
+    license: GAME_CONFIG_ASSET.license,
+    source: GAME_CONFIG_ASSET.source,
+  };
+  uploadQueue.push({
+    r2Key: GAME_CONFIG_ASSET.r2Key,
+    localPath: path.join(CACHE_DIR, GAME_CONFIG_ASSET.localName),
+    sizeBytes: gameConfigBuf.length,
+    contentType: GAME_CONFIG_ASSET.contentType,
     cacheControl: IMMUTABLE_CACHE_CONTROL,
   });
 
@@ -1441,6 +1788,12 @@ async function main() {
   for (const checkId of [
     'chords_lvc',
     'chords_lvc_vocab',
+    'game_encoder',
+    'game_segmenter',
+    'game_estimator',
+    'game_config',
+    'swift_f0',
+    'adtof_drums',
     'stem_bs_roformer_6s',
     'stem_htdemucs_6s',
     'stem_scnet_base',

@@ -442,7 +442,7 @@ function getMaxAvailableDurationSteps(
 }
 
 export interface CleanupTuningContext {
-  stringCount: 4 | 5 | 6 | 7;
+  stringCount: 0 | 4 | 5 | 6 | 7;
   stringMidiHighToLow: readonly number[];
   capo: number;
   /** Optional instrument-specific highest neck fret (defaults to `24`; `18` on Ukulele). */

@@ -21,12 +21,14 @@ export const ALL_TRANSCRIBE_INSTRUMENTS: readonly TranscribeInstrument[] = [
   'vocals',
 ] as const;
 
-export const IMPLEMENTED_TRANSCRIBE_INSTRUMENTS: readonly FrettedInstrument[] = [
+export const IMPLEMENTED_TRANSCRIBE_INSTRUMENTS: readonly TranscribeInstrument[] = [
   'guitar-6',
   'guitar-7',
   'bass-4',
   'bass-5',
   'ukulele',
+  'drums',
+  'vocals',
 ] as const;
 
 export const ALL_FULL_MIX_STEMS: readonly FullMixStemId[] = [
@@ -40,6 +42,8 @@ export const ALL_FULL_MIX_STEMS: readonly FullMixStemId[] = [
 export const IMPLEMENTED_FULL_MIX_STEMS: readonly FullMixStemId[] = [
   'guitar',
   'bass',
+  'drums',
+  'vocals',
 ] as const;
 
 export function isGuitarInstrument(
@@ -66,21 +70,27 @@ export function isFrettedInstrument(
   );
 }
 
+export function isVocalInstrument(instrument: TranscribeInstrument | undefined): boolean {
+  return instrument === 'vocals';
+}
+
+export function isDrumInstrument(instrument: TranscribeInstrument | undefined): boolean {
+  return instrument === 'drums';
+}
+
 export function isHarmonicInstrument(instrument: TranscribeInstrument): boolean {
   return instrument !== 'drums';
 }
 
 /**
- * Staging guard for Phase 2.3-3: Piano, Drums, and Vocals engines land in Phases 2.3-4/2.3-5.
+ * Staging guard for Phase 2.3-4: Guitar/Bass/Ukulele/Drums/Vocals are active; Piano lands in Phase 2.3-5.
  */
-export function isInstrumentImplemented(
-  instrument: TranscribeInstrument,
-): instrument is FrettedInstrument {
-  return isFrettedInstrument(instrument);
+export function isInstrumentImplemented(instrument: TranscribeInstrument): boolean {
+  return isFrettedInstrument(instrument) || instrument === 'drums' || instrument === 'vocals';
 }
 
 export function isFullMixStemImplemented(stem: FullMixStemId): boolean {
-  return stem === 'guitar' || stem === 'bass';
+  return stem === 'guitar' || stem === 'bass' || stem === 'drums' || stem === 'vocals';
 }
 
 export function supportsCapo(instrument: TranscribeInstrument): boolean {

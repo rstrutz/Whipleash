@@ -24,7 +24,7 @@ export interface IsolatedStemAudio {
   wavBlob: Blob;
   sampleRate: 44100;
   durationSec: number;
-  targetStem: 'guitar' | 'bass';
+  targetStem: 'guitar' | 'bass' | 'drums' | 'vocals';
 }
 
 export interface TranscribeSelectionPayload {
