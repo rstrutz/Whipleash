@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -9,16 +10,23 @@ import {
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
-  AudioWaveform,
   ChevronDown,
   ChevronRight,
   GripVertical,
   Maximize2,
   MoreHorizontal,
+  Music2,
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import { isFileBlock, isMediaBlock, isUnknownSongBlock, type SongBlock } from '../../db/schema';
+import {
+  INSTRUMENT_ROLE_IDS,
+  isFileBlock,
+  isMediaBlock,
+  isUnknownSongBlock,
+  type InstrumentRoleId,
+  type SongBlock,
+} from '../../db/schema';
 import { updateSongBlock } from '../../db/mutations';
 import { getElementMeta } from '../../config/elementMeta';
 import {
@@ -29,7 +37,15 @@ import {
   MAX_CARD_HEIGHT_PX,
   MIN_CARD_HEIGHT_PX,
 } from '../../utils/cardHeights';
+import {
+  formatBlockInstrumentLabels,
+  getBlockInstrumentRoles,
+} from '../../utils/songInstrumentFilter';
 import { DropdownMenu, type DropdownMenuItem } from '../ui/DropdownMenu';
+import {
+  DesktopInstrumentPopover,
+  MobileInstrumentSheet,
+} from './BlockInstrumentPicker';
 
 interface SortableBlockCardProps {
   songId: string;
@@ -50,11 +66,6 @@ interface SortableBlockCardProps {
   onFocusPoppedOut: (blockId: string) => void;
   onDockBlock: (blockId: string) => void;
   onInteract: (blockId: string) => void;
-  getAudioDraftTabState?: (blockId: string) => {
-    disabled: boolean;
-    disabledHint?: string;
-    onSelect: () => void;
-  };
   renderBody: (headerSlotEl: HTMLElement | null, customHeightActive: boolean) => ReactNode;
 }
 
@@ -77,7 +88,6 @@ export function SortableBlockCard({
   onFocusPoppedOut,
   onDockBlock,
   onInteract,
-  getAudioDraftTabState,
   renderBody,
 }: SortableBlockCardProps) {
   const {
@@ -96,11 +106,8 @@ export function SortableBlockCard({
   const [titleDraft, setTitleDraft] = useState(block.title);
   const [headerSlotEl, setHeaderSlotEl] = useState<HTMLDivElement | null>(null);
   const [resizingHeight, setResizingHeight] = useState(false);
-  const [audioDraftAction, setAudioDraftAction] = useState<{
-    disabled: boolean;
-    disabledHint?: string;
-    onSelect: () => void;
-  } | null>(null);
+  const [instrumentPopoverOpen, setInstrumentPopoverOpen] = useState(false);
+  const [instrumentSheetOpen, setInstrumentSheetOpen] = useState(false);
   const titleDirtyRef = useRef(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const resizeDragRef = useRef<{
@@ -108,6 +115,50 @@ export function SortableBlockCard({
     startHeight: number;
     latestHeight: number;
   } | null>(null);
+
+  const blockInstruments = useMemo(() => getBlockInstrumentRoles(block), [block]);
+  const instrumentLabelText = useMemo(
+    () => formatBlockInstrumentLabels(blockInstruments),
+    [blockInstruments],
+  );
+  const canEditInstruments = !readOnly && !isUnknown;
+
+  const handleToggleInstrumentRole = (role: InstrumentRoleId) => {
+    if (!canEditInstruments) return;
+    const nextSet = new Set<InstrumentRoleId>(blockInstruments);
+    if (nextSet.has(role)) {
+      nextSet.delete(role);
+    } else {
+      nextSet.add(role);
+    }
+    const nextRoles = INSTRUMENT_ROLE_IDS.filter((id) => nextSet.has(id));
+    void updateSongBlock(songId, block.id, { instruments: nextRoles }).catch((err) => {
+      console.error('Failed to update element instruments:', err);
+    });
+  };
+
+  const handleClearInstruments = () => {
+    if (!canEditInstruments) return;
+    void updateSongBlock(songId, block.id, { instruments: [] }).catch((err) => {
+      console.error('Failed to clear element instruments:', err);
+    });
+  };
+
+  // Strict Stage Mode read-only lockout + viewport-switch cleanup for instrument pickers
+  useEffect(() => {
+    if (!canEditInstruments) {
+      setInstrumentPopoverOpen(false);
+      setInstrumentSheetOpen(false);
+    }
+  }, [canEditInstruments]);
+
+  useEffect(() => {
+    if (isDesktop) {
+      setInstrumentSheetOpen(false);
+    } else {
+      setInstrumentPopoverOpen(false);
+    }
+  }, [isDesktop]);
 
   useEffect(() => {
     if (!titleDirtyRef.current) {
@@ -219,19 +270,17 @@ export function SortableBlockCard({
     }
   };
 
-  const isAudioCard = !isUnknown && block.type === 'audio' && Boolean(getAudioDraftTabState);
+  const showMobileInstrumentMenuItem = !isDesktop && canEditInstruments;
   const showResetHeightItem = isDesktop && !isPoppedOut && resizable && customHeight !== undefined;
   const cardMoreItems: DropdownMenuItem[] = [];
-  if (isAudioCard) {
-    const resolvedAction = audioDraftAction ?? getAudioDraftTabState!(block.id);
+  if (showMobileInstrumentMenuItem) {
     cardMoreItems.push({
-      id: 'draft-tab-from-audio',
-      label: 'Draft tab from audio',
-      description: resolvedAction.disabled ? resolvedAction.disabledHint : undefined,
-      icon: <AudioWaveform className="h-3.5 w-3.5 text-ink-secondary" />,
-      disabled: resolvedAction.disabled,
-      onSelect: resolvedAction.onSelect,
-      testId: `block-draft-tab-${block.id}`,
+      id: 'assign-instruments',
+      label: blockInstruments.length > 0 ? 'Edit instruments' : 'Assign instruments',
+      description: blockInstruments.length > 0 ? instrumentLabelText : undefined,
+      icon: <Music2 className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => setInstrumentSheetOpen(true),
+      testId: `block-assign-instruments-${block.id}`,
     });
   }
   if (showResetHeightItem) {
@@ -248,7 +297,7 @@ export function SortableBlockCard({
     label: 'Delete element',
     icon: <Trash2 className="h-3.5 w-3.5" />,
     danger: true,
-    separatorBefore: isAudioCard || showResetHeightItem,
+    separatorBefore: showMobileInstrumentMenuItem || showResetHeightItem,
     onSelect: () => onDelete(block.id),
     testId: `block-delete-btn-${block.id}`,
   });
@@ -305,34 +354,106 @@ export function SortableBlockCard({
           <span className="hidden sm:inline">{label}</span>
         </span>
 
-        {isUnknown || readOnly ? (
-          <span className="min-w-0 flex-1 truncate px-1.5 py-0.5 text-sm font-semibold text-ink-primary">
-            {block.title || defaultLabel}
-          </span>
-        ) : (
-          <input
-            type="text"
-            value={titleDraft}
-            onChange={(e) => {
-              titleDirtyRef.current = true;
-              setTitleDraft(e.target.value);
-            }}
-            onBlur={commitTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.currentTarget.blur();
-              }
-            }}
-            placeholder={defaultLabel}
-            aria-label="Element title"
-            className="min-w-[80px] flex-1 truncate rounded-md bg-transparent px-1.5 py-0.5 text-sm font-medium text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base"
-          />
-        )}
+        <div className="flex min-w-[80px] flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          {isUnknown || readOnly ? (
+            <span className="min-w-0 truncate px-1.5 py-0.5 text-sm font-semibold text-ink-primary">
+              {block.title || defaultLabel}
+            </span>
+          ) : (
+            <input
+              type="text"
+              value={titleDraft}
+              onChange={(e) => {
+                titleDirtyRef.current = true;
+                setTitleDraft(e.target.value);
+              }}
+              onBlur={commitTitle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.currentTarget.blur();
+                }
+              }}
+              placeholder={defaultLabel}
+              aria-label="Element title"
+              className="min-w-[80px] flex-1 truncate rounded-md bg-transparent px-1.5 py-0.5 text-sm font-medium text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base"
+            />
+          )}
 
-        {/* Merged Right Controls: Portaled Element Controls + Pop-Out + Desktop Fullscreen + Collapse + ... */}
+          {/* Muted Inline Instrument Role Label (passive in Stage Mode; 1-tap edit when editable) */}
+          {blockInstruments.length > 0 && (
+            !canEditInstruments ? (
+              <span
+                data-testid={`block-instruments-label-${block.id}`}
+                title={instrumentLabelText}
+                className="inline-flex min-w-0 max-w-[180px] shrink-0 items-center truncate px-1 text-[11px] font-medium text-ink-secondary sm:max-w-[240px] print:text-black"
+              >
+                · {instrumentLabelText}
+              </span>
+            ) : isDesktop ? (
+              <DesktopInstrumentPopover
+                blockId={block.id}
+                selectedRoles={blockInstruments}
+                open={instrumentPopoverOpen}
+                align="left"
+                onClose={() => setInstrumentPopoverOpen(false)}
+                onToggleRole={handleToggleInstrumentRole}
+                onClear={handleClearInstruments}
+                trigger={(ariaProps) => (
+                  <button
+                    type="button"
+                    data-testid={`block-instruments-label-${block.id}`}
+                    onClick={() => setInstrumentPopoverOpen((v) => !v)}
+                    title={`Instruments: ${instrumentLabelText}`}
+                    {...ariaProps}
+                    className="no-print inline-flex min-h-[24px] max-w-[220px] shrink-0 select-none items-center rounded-md bg-surface-2/70 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <span className="truncate">{instrumentLabelText}</span>
+                  </button>
+                )}
+              />
+            ) : (
+              <button
+                type="button"
+                data-testid={`block-instruments-label-${block.id}`}
+                onClick={() => setInstrumentSheetOpen(true)}
+                title={`Instruments: ${instrumentLabelText}`}
+                className="no-print inline-flex min-h-[44px] max-w-full shrink-0 select-none items-center rounded-md px-2 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <span className="max-w-[180px] truncate">{instrumentLabelText}</span>
+              </button>
+            )
+          )}
+        </div>
+
+        {/* Merged Right Controls: Portaled Element Controls + Desktop Instrument Trigger + Pop-Out + Desktop Fullscreen + Collapse + ... */}
         <div className="no-print ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
           {!collapsed && !isPoppedOut && (
             <div ref={setHeaderSlotEl} className="flex min-w-0 max-w-full flex-wrap items-center gap-1" />
+          )}
+
+          {isDesktop && canEditInstruments && blockInstruments.length === 0 && (
+            <DesktopInstrumentPopover
+              blockId={block.id}
+              selectedRoles={blockInstruments}
+              open={instrumentPopoverOpen}
+              align="right"
+              onClose={() => setInstrumentPopoverOpen(false)}
+              onToggleRole={handleToggleInstrumentRole}
+              onClear={handleClearInstruments}
+              trigger={(ariaProps) => (
+                <button
+                  type="button"
+                  data-testid={`block-instrument-trigger-${block.id}`}
+                  onClick={() => setInstrumentPopoverOpen((v) => !v)}
+                  title="Assign instruments"
+                  aria-label={`Assign instruments for ${block.title || defaultLabel}`}
+                  {...ariaProps}
+                  className="inline-flex min-h-[28px] select-none items-center rounded-md px-2 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <span>Instrument</span>
+                </button>
+              )}
+            />
           )}
 
           {!isPoppedOut && (
@@ -380,14 +501,9 @@ export function SortableBlockCard({
             <DropdownMenu
               align="right"
               menuLabel={`Actions for ${block.title || defaultLabel}`}
-              menuWidthClass={isAudioCard ? 'w-52' : 'w-44'}
+              menuWidthClass={showMobileInstrumentMenuItem ? 'w-52' : 'w-44'}
               menuTestId={`block-more-menu-${block.id}`}
               items={cardMoreItems}
-              onOpenChange={(isOpen) => {
-                if (isOpen && isAudioCard && getAudioDraftTabState) {
-                  setAudioDraftAction(getAudioDraftTabState(block.id));
-                }
-              }}
               trigger={({ toggle, ariaProps }) => (
                 <button
                   type="button"
@@ -491,6 +607,17 @@ export function SortableBlockCard({
             )}
           </>
         )
+      )}
+      {/* Conditionally Mounted Mobile Instrument Bottom Sheet (zero closed-modal queries) */}
+      {instrumentSheetOpen && !isDesktop && canEditInstruments && (
+        <MobileInstrumentSheet
+          blockId={block.id}
+          elementTitle={block.title || defaultLabel}
+          selectedRoles={blockInstruments}
+          onClose={() => setInstrumentSheetOpen(false)}
+          onToggleRole={handleToggleInstrumentRole}
+          onClear={handleClearInstruments}
+        />
       )}
     </article>
   );

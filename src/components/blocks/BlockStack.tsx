@@ -12,6 +12,7 @@ import { useOptimisticSortable } from '../../hooks/useOptimisticSortable';
 import type { BlockReaderState } from '../../types/readerState';
 import { formatUserError } from '../../utils/errors';
 import { buildFindOnlineLinks } from '../../utils/intake/findOnlineLinks';
+import { mergeFilteredBlockOrder } from '../../utils/songInstrumentFilter';
 import { getElementDisplayTitle, getElementMeta } from '../../config/elementMeta';
 import { ElementRenderer } from '../song/ElementRenderer';
 import { SortableBlockCard } from './SortableBlockCard';
@@ -28,6 +29,8 @@ interface PendingUndoSnapshot {
 
 interface BlockStackProps {
   song: Song;
+  /** Optional filtered block slice to display (defaults to `song.blocks`). */
+  visibleBlocks?: SongBlock[];
   isDesktop: boolean;
   readOnly?: boolean;
   isCollapsed: (blockId: string) => boolean;
@@ -51,6 +54,7 @@ interface BlockStackProps {
 
 export function BlockStack({
   song,
+  visibleBlocks,
   isDesktop,
   readOnly = false,
   isCollapsed,
@@ -71,7 +75,7 @@ export function BlockStack({
   onClearActionError,
   onRequestAddElement,
 }: BlockStackProps) {
-  const { disposeChannel, getSnapshot } = useSongAudioPool();
+  const { disposeChannel } = useSongAudioPool();
   const { defaultInstrument } = useMusicPrefs();
   const isOnline = useOnlineStatus();
   const { getHeight, previewHeight, commitHeight, resetHeight } = useCardHeights();
@@ -97,8 +101,15 @@ export function BlockStack({
     };
   }, [song.id, clearUndoTimer]);
 
+  const blocksToRender = visibleBlocks ?? song.blocks;
+  const fullBlockIdsRef = useRef<string[]>([]);
+  fullBlockIdsRef.current = song.blocks.map((b) => b.id);
+
   const commitOrder = useCallback(
-    (nextIds: string[]) => reorderSongBlocks(song.id, nextIds),
+    (nextVisibleIds: string[]) => {
+      const mergedIds = mergeFilteredBlockOrder(fullBlockIdsRef.current, nextVisibleIds);
+      return reorderSongBlocks(song.id, mergedIds);
+    },
     [song.id],
   );
 
@@ -113,12 +124,12 @@ export function BlockStack({
     handleDragStart,
     handleDragEnd,
     handleDragCancel,
-  } = useOptimisticSortable(song.blocks, song.id, commitOrder, handleReorderError);
+  } = useOptimisticSortable(blocksToRender, song.id, commitOrder, handleReorderError);
 
   const handleDeleteBlock = async (blockId: string) => {
     setLocalError(null);
-    const index = orderedBlocks.findIndex((b) => b.id === blockId);
-    const target = index >= 0 ? orderedBlocks[index] : undefined;
+    const index = song.blocks.findIndex((b) => b.id === blockId);
+    const target = index >= 0 ? song.blocks[index] : undefined;
     if (!target) return;
 
     // If an earlier audio delete toast was pending, permanently release its pooled channel now
@@ -181,40 +192,9 @@ export function BlockStack({
     }
   };
 
-  const getAudioDraftTabState = useCallback(
-    (blockId: string) => {
-      const snap = getSnapshot(blockId);
-      const isRemoteOnly =
-        snap?.mediaMeta?.syncStatus === 'remote-only' ||
-        (snap?.blobExists === false && snap?.loading === false);
-
-      return {
-        disabled: isRemoteOnly,
-        disabledHint: isRemoteOnly ? 'Download audio first' : undefined,
-        onSelect: () => {
-          const live = getSnapshot(blockId);
-          const params = new URLSearchParams();
-          params.set('fromSong', song.id);
-          params.set('block', blockId);
-          if (
-            live?.loopEnabled &&
-            live.loopA !== null &&
-            live.loopB !== null &&
-            live.loopB > live.loopA
-          ) {
-            params.set('start', String(Math.round(live.loopA * 10) / 10));
-            params.set('end', String(Math.round(live.loopB * 10) / 10));
-          }
-          window.location.assign(`/audio-to-tab?${params.toString()}`);
-        },
-      };
-    },
-    [getSnapshot, song.id],
-  );
-
   const visibleError = localError || actionError;
   const findOnlineLinks = useMemo(() => {
-    if (readOnly || !isOnline || orderedBlocks.length > 0 || !song.title.trim()) {
+    if (readOnly || !isOnline || song.blocks.length > 0 || !song.title.trim()) {
       return [];
     }
     return buildFindOnlineLinks({
@@ -222,7 +202,7 @@ export function BlockStack({
       artist: song.metadata.artist,
       defaultInstrument,
     });
-  }, [readOnly, isOnline, orderedBlocks.length, song.title, song.metadata.artist, defaultInstrument]);
+  }, [readOnly, isOnline, song.blocks.length, song.title, song.metadata.artist, defaultInstrument]);
 
   return (
     <section
@@ -347,7 +327,6 @@ export function BlockStack({
                     onFocusPoppedOut={onFocusPoppedOut}
                     onDockBlock={onDockBlock}
                     onInteract={onInteractBlock}
-                    getAudioDraftTabState={getAudioDraftTabState}
                     renderBody={(headerSlotEl, customHeightActive) => (
                       <ElementRenderer
                         song={song}

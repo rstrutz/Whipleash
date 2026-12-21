@@ -410,4 +410,47 @@ describe('Phase 3: Pure V2 Full .zip Backup Export & Dual-Mode Restore', () => {
       breakMinutes: 20,
     });
   });
+
+  it('round-trips SongBlock.instruments across full .zip backup and restore', async () => {
+    await sourceDb.songs.add(
+      makeSong({
+        id: 's-inst-backup',
+        title: 'Tagged Backup Song',
+        blocks: [
+          {
+            id: 'b-keys',
+            type: 'chords',
+            title: 'Piano Chords',
+            sections: [],
+            instruments: ['keys', 'vocals'],
+          },
+          {
+            id: 'b-untagged',
+            type: 'notes',
+            title: 'Band Notes',
+            content: 'Ending fermata',
+          },
+        ],
+      }),
+    );
+
+    const built = await buildLocalBackupZip({ database: sourceDb });
+    const zipFile = new File(
+      [await built.blob.arrayBuffer()],
+      'backup-instruments.zip',
+      { type: 'application/zip' },
+    );
+    const inspected = await inspectBackupZip(zipFile);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+
+    await restoreBackupZip(inspected.backup, {
+      mode: 'merge',
+      database: targetDb,
+    });
+
+    const restored = await targetDb.songs.get('s-inst-backup');
+    expect(restored?.blocks[0].instruments).toEqual(['vocals', 'keys']);
+    expect('instruments' in (restored?.blocks[1] ?? {})).toBe(false);
+  });
 });

@@ -20,6 +20,7 @@ import {
   type YoutubeBlock,
 } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
+import { normalizeBlockInstruments } from '../../sync/validators';
 import { pruneCardHeights } from '../../utils/cardHeights';
 import {
   blockWalKey,
@@ -61,6 +62,14 @@ export async function addSongBlock(
     ...input,
     id: crypto.randomUUID(),
   };
+  if ('instruments' in input) {
+    const normalized = normalizeBlockInstruments(input.instruments);
+    if (normalized) {
+      newBlock.instruments = normalized;
+    } else {
+      delete newBlock.instruments;
+    }
+  }
   const now = nextWalTimestamp();
 
   await database.transaction('rw', database.songs, database.syncKV, async () => {
@@ -135,7 +144,16 @@ export async function updateSongBlock(
     if (isUnknownSongBlock(current)) return;
 
     const nextBlocks = song.blocks.slice();
-    nextBlocks[idx] = { ...current, ...patch } as SongBlock;
+    const updatedBlock = { ...current, ...patch } as SongBlock;
+    if ('instruments' in patch) {
+      const normalized = normalizeBlockInstruments(patch.instruments);
+      if (normalized) {
+        updatedBlock.instruments = normalized;
+      } else {
+        delete updatedBlock.instruments;
+      }
+    }
+    nextBlocks[idx] = updatedBlock;
 
     await database.songs.update(songId, {
       blocks: nextBlocks,

@@ -455,9 +455,8 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
       'true',
     );
 
-    // Trigger AudioBlock ... -> Draft tab from audio
-    await page.getByTestId('block-more-btn-sample-block-ws-audio').click();
-    await page.getByTestId('block-draft-tab-sample-block-ws-audio').click();
+    // Trigger inline AudioBlock Audio to Tab button
+    await page.getByTestId('audio-to-tab-btn-sample-block-ws-audio').click();
 
     await expect(page).toHaveURL(
       /\/audio-to-tab\?fromSong=sample-song-wayfaring-stranger&block=sample-block-ws-audio&start=[\d.]+&end=[\d.]+/,
@@ -523,12 +522,11 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     await page.goto('/songs/sample-song-wayfaring-stranger');
     expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(false);
 
-    // 2. Full-document navigation via AudioBlock ... -> Draft tab from audio enters crossOriginIsolated === true
+    // 2. Full-document navigation via inline AudioBlock Audio to Tab button enters crossOriginIsolated === true
     await expect(page.getByTestId('audio-player-sample-block-ws-audio')).toBeVisible({
       timeout: 20_000,
     });
-    await page.getByTestId('block-more-btn-sample-block-ws-audio').click();
-    await page.getByTestId('block-draft-tab-sample-block-ws-audio').click();
+    await page.getByTestId('audio-to-tab-btn-sample-block-ws-audio').click();
     await expect(page).toHaveURL(/\/audio-to-tab\?fromSong=sample-song-wayfaring-stranger/);
     expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(true);
 

@@ -399,4 +399,53 @@ describe('Phase 3: 3-Tier Serverless Sharing (.whipleash.zip) & Importer', () =>
       breakMinutes: 15,
     });
   });
+
+  it('round-trips SongBlock.instruments across .whipleash.zip export and import while keeping untagged blocks clean', async () => {
+    await testDb.songs.add({
+      id: 'song-tagged-share',
+      folderId: null,
+      title: 'Multi-Role Chart',
+      metadata: {},
+      blocks: [
+        {
+          id: 'blk-1',
+          type: 'lyrics',
+          title: 'Lead Vox & Rhythm',
+          content: 'Hello stage',
+          instruments: ['rhythm-guitar', 'vocals'],
+        },
+        {
+          id: 'blk-2',
+          type: 'notes',
+          title: 'General Cues',
+          content: 'Count 4 in',
+        },
+      ],
+      tags: [],
+      localDirty: 0,
+      updatedAt: 2_000,
+      deletedAt: null,
+    });
+
+    const built = await buildShareBundleZip(
+      { kind: 'song', songId: 'song-tagged-share' },
+      { skipAudio: false, database: testDb },
+    );
+    const file = new File(
+      [await built.blob.arrayBuffer()],
+      built.fileName,
+      { type: 'application/zip' },
+    );
+
+    const inspected = await inspectShareBundle(file);
+    expect(inspected.ok).toBe(true);
+    if (!inspected.ok) return;
+    expect(inspected.bundle.songs[0].blocks[0].instruments).toEqual(['vocals', 'rhythm-guitar']);
+    expect('instruments' in inspected.bundle.songs[0].blocks[1]).toBe(false);
+
+    const imported = await importShareBundle(inspected.bundle, { database: testDb });
+    const importedSong = await testDb.songs.get(imported.importedSongIds[0]);
+    expect(importedSong?.blocks[0].instruments).toEqual(['vocals', 'rhythm-guitar']);
+    expect('instruments' in (importedSong?.blocks[1] ?? {})).toBe(false);
+  });
 });

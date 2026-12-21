@@ -220,8 +220,7 @@ export function ShortcutsModal() {
                   fingerstyle bass-voice splitting, and separate Guitar and Bass song elements
                   directly on your device from the{' '}
                   <strong className="text-ink-primary">Tools</strong> menu, any song&apos;s Audio
-                  element <code className="text-ink-primary">⋯</code> →{' '}
-                  <strong className="text-ink-primary">Draft tab from audio</strong>, or directly at{' '}
+                  card <strong className="text-ink-primary">Audio to Tab</strong> button, or directly at{' '}
                   <code className="text-ink-primary">/audio-to-tab</code>.
                 </p>
               </div>

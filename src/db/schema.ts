@@ -118,7 +118,31 @@ export interface SavedAudioLoop {
   end: number;
 }
 
-export interface BaseBlock { id: string; title: string; }
+export const INSTRUMENT_ROLE_IDS = [
+  'vocals',
+  'lead-guitar',
+  'rhythm-guitar',
+  'bass',
+  'drums',
+  'keys',
+  'ukulele',
+  'other',
+] as const;
+
+export type InstrumentRoleId = (typeof INSTRUMENT_ROLE_IDS)[number];
+
+export const INSTRUMENT_ROLE_LABELS: Record<InstrumentRoleId, string> = {
+  vocals: 'Vocals',
+  'lead-guitar': 'Lead Guitar',
+  'rhythm-guitar': 'Rhythm Guitar',
+  bass: 'Bass',
+  drums: 'Drums',
+  keys: 'Keys / Piano',
+  ukulele: 'Ukulele',
+  other: 'Other',
+};
+
+export interface BaseBlock { id: string; title: string; instruments?: InstrumentRoleId[]; }
 export interface LyricsBlock extends BaseBlock { type: 'lyrics'; content: string; }
 export interface NotesBlock extends BaseBlock { type: 'notes'; content: string; }
 export interface ChordsBlock extends BaseBlock { type: 'chords'; sections: ChordSection[]; }

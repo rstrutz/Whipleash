@@ -45,6 +45,8 @@ const AUTO_SCROLLABLE_BLOCK_TYPES = new Set([
 
 interface UniversalPopOutProps {
   song: Song;
+  /** Optional filtered block pool for Switch / Split pickers (defaults to `song.blocks`). */
+  availableBlocks?: SongBlock[];
   activeItemId?: string | null;
   state: PopOutState;
   isDesktop: boolean;
@@ -442,6 +444,7 @@ function PopOutPane({
  */
 export function UniversalPopOut({
   song,
+  availableBlocks,
   activeItemId = null,
   state,
   isDesktop,
@@ -496,10 +499,12 @@ export function UniversalPopOut({
   useRegisterDualSplitPaneB(layer4Active, onClosePaneB);
   useRegisterSideReader(layer5Active, onDockAll);
 
+  const resolvedAvailableBlocks = availableBlocks ?? song.blocks;
+
   // Mobile Portrait (< 768px & portrait) splits Vertically Top/Bottom for full 375px readability;
   // Mobile Landscape & Desktop (>= 768px) split Horizontally Left/Right
   const isVerticalSplit = !isDesktop && !isLandscape;
-  const canSplit = song.blocks.length >= 2;
+  const canSplit = resolvedAvailableBlocks.length >= 2;
 
   // Dual Split Divider Dragging
   const updateDualFromPointer = useCallback(
@@ -621,7 +626,7 @@ export function UniversalPopOut({
         autoScrollMultiplier={autoScrollMultiplier}
         onAutoScrollMultiplierChange={onAutoScrollMultiplierChange}
         pedalYieldToken={pedalYieldToken}
-        availableBlocks={song.blocks}
+        availableBlocks={resolvedAvailableBlocks}
         onSwitchBlock={onSelectPrimary}
         onOpenDualWith={onSelectSecondary}
         onEnterFullscreen={onEnterFullscreen}
@@ -696,7 +701,7 @@ export function UniversalPopOut({
             autoScrollMultiplier={autoScrollMultiplier}
             onAutoScrollMultiplierChange={onAutoScrollMultiplierChange}
             pedalYieldToken={pedalYieldToken}
-            availableBlocks={song.blocks}
+            availableBlocks={resolvedAvailableBlocks}
             onSwitchBlock={onSelectSecondary}
             onOpenDualWith={onSelectSecondary}
             onEnterFullscreen={onEnterFullscreen}

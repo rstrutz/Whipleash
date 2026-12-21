@@ -74,6 +74,12 @@ import {
   shouldFreezeBeatCursor,
   type ScoreCountInState,
 } from '../../utils/scoreCountIn';
+import {
+  clampMultiBarRestBeatX,
+  installMultiBarRestBoundsHook,
+  isSyntheticMultiBarRestBeatBounds,
+  resolveMultiBarRestCursorRange,
+} from '../../utils/scoreMultiBarRest';
 import { isDemoMediaId } from '../../db/demoPack';
 import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
@@ -569,8 +575,13 @@ export function ScoreViewerCore({
         apiRef.current = api;
         api.masterVolume = masterVolumeRef.current;
 
+        // Restore BeatBounds for collapsed multi-bar rests before alphaTab refreshes
+        // cursor visibility & selection highlights on postRenderFinished.
+        installMultiBarRestBoundsHook(api, alphaTab);
+
         // Pin .at-cursor-beat stationary during 1-bar MIDI count-in so racing seek/reflow
-        // frames never animate the playhead forward and snap it back when notes start.
+        // frames never animate the playhead forward and snap it back when notes start,
+        // and keep collapsed multi-bar rest sweeps bounded cleanly inside the rest bar.
         const defaultCursorHandler = new alphaTab.ToNextBeatAnimatingCursorHandler();
         api.customCursorHandler = {
           onAttach(cursors) {
@@ -583,7 +594,10 @@ export function ScoreViewerCore({
             defaultCursorHandler.placeBarCursor(barCursor, beatBounds);
           },
           placeBeatCursor(beatCursor, beatBounds, startBeatX) {
-            defaultCursorHandler.placeBeatCursor(beatCursor, beatBounds, startBeatX);
+            const targetX = isSyntheticMultiBarRestBeatBounds(beatBounds)
+              ? clampMultiBarRestBeatX(beatBounds, startBeatX)
+              : startBeatX;
+            defaultCursorHandler.placeBeatCursor(beatCursor, beatBounds, targetX);
           },
           transitionBeatCursor(
             beatCursor,
@@ -593,8 +607,31 @@ export function ScoreViewerCore({
             duration,
             cursorMode,
           ) {
+            const isMultiBarRest = isSyntheticMultiBarRestBeatBounds(beatBounds);
             if (shouldFreezeBeatCursor(countInStateRef.current)) {
-              defaultCursorHandler.placeBeatCursor(beatCursor, beatBounds, startBeatX);
+              const frozenX = isMultiBarRest
+                ? resolveMultiBarRestCursorRange(beatBounds, startBeatX, nextBeatX).startX
+                : startBeatX;
+              defaultCursorHandler.placeBeatCursor(beatCursor, beatBounds, frozenX);
+              return;
+            }
+            if (isMultiBarRest) {
+              const { startX, endX } = resolveMultiBarRestCursorRange(
+                beatBounds,
+                startBeatX,
+                nextBeatX,
+              );
+              if (Math.abs(startX - startBeatX) > 0.5) {
+                defaultCursorHandler.placeBeatCursor(beatCursor, beatBounds, startX);
+              }
+              defaultCursorHandler.transitionBeatCursor(
+                beatCursor,
+                beatBounds,
+                startX,
+                endX,
+                duration,
+                alphaTab.midi.MidiTickLookupFindBeatResultCursorMode.ToEndOfBeat,
+              );
               return;
             }
             defaultCursorHandler.transitionBeatCursor(

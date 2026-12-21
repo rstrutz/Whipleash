@@ -40,7 +40,7 @@ import {
   Video,
 } from 'lucide-react';
 import { useAllTags, useFolders, useSetlist, useSong, useSongs } from '../db/hooks';
-import type { Setlist, Song, SongBlock } from '../db/schema';
+import type { InstrumentRoleId, Setlist, Song, SongBlock } from '../db/schema';
 import {
   addSongBlock,
   deleteSong,
@@ -103,6 +103,14 @@ import {
 } from '../utils/libraryState';
 import { readStagePedalMode, writeStagePedalMode, type StagePedalMode } from '../utils/stagePrefs';
 import type { StageScrollSurface } from '../utils/stagePedal';
+import {
+  filterSongBlocksByInstrument,
+  readSongInstrumentFilter,
+  resolveEffectiveSongInstrumentFilter,
+  toggleSongInstrumentRole,
+  writeSongInstrumentFilter,
+  type StoredSongInstrumentFilter,
+} from '../utils/songInstrumentFilter';
 import { wakeLockController } from '../utils/wakeLock';
 import {
   computeLibraryTraversal,
@@ -139,6 +147,7 @@ import {
   type PendingMetadataSuggestion,
   type PendingScoreLyricsSuggestion,
 } from '../components/song/SongSuggestionStrip';
+import { SongInstrumentFilterBar } from '../components/song/SongInstrumentFilterBar';
 import { UniversalPopOut } from '../components/song/UniversalPopOut';
 import { VoiceMemoModal } from '../components/song/VoiceMemoModal';
 import { inferMetadataFromSongBlocks } from '../music/intakeInference';
@@ -269,6 +278,8 @@ export function SongPage() {
   );
   const [mobileStageScrollBarOpen, setMobileStageScrollBarOpen] = useState(false);
   const [pedalYieldToken, setPedalYieldToken] = useState(0);
+  const [storedInstrumentFilter, setStoredInstrumentFilter] =
+    useState<StoredSongInstrumentFilter>(readSongInstrumentFilter);
 
   const handleAutoScrollMultiplierChange = useCallback(
     (next: number) => {
@@ -693,20 +704,69 @@ export function SongPage() {
     }
   }, [autoCollapsedByPopOut, toggleSidebar]);
 
-  // Shortcut `P`: Toggle Side Pop-Out (last-interacted -> top element)
+  const effectiveInstrumentFilter = useMemo(
+    () => resolveEffectiveSongInstrumentFilter(song?.blocks ?? [], storedInstrumentFilter),
+    [song?.blocks, storedInstrumentFilter],
+  );
+
+  const visibleBlocks = useMemo(
+    () => (song ? filterSongBlocksByInstrument(song.blocks, effectiveInstrumentFilter) : []),
+    [song, effectiveInstrumentFilter],
+  );
+
+  const popOutAvailableBlocks = useMemo(() => {
+    if (!song) return [];
+    if (popOut.mode === 'closed') return visibleBlocks;
+    const visibleIdSet = new Set(visibleBlocks.map((b) => b.id));
+    const openIds = new Set<string>();
+    if (popOut.primaryId) openIds.add(popOut.primaryId);
+    if (popOut.mode === 'dual' && popOut.secondaryId) openIds.add(popOut.secondaryId);
+    const hasHiddenOpen = Array.from(openIds).some((openId) => !visibleIdSet.has(openId));
+    if (!hasHiddenOpen) return visibleBlocks;
+    return song.blocks.filter((b) => visibleIdSet.has(b.id) || openIds.has(b.id));
+  }, [song, visibleBlocks, popOut]);
+
+  const handleSelectAllInstruments = useCallback(() => {
+    setStoredInstrumentFilter((prev) =>
+      writeSongInstrumentFilter({ roles: [], hideUntagged: prev.hideUntagged }),
+    );
+  }, []);
+
+  const handleToggleInstrumentFilterRole = useCallback(
+    (role: InstrumentRoleId) => {
+      setStoredInstrumentFilter((prev) =>
+        writeSongInstrumentFilter(
+          toggleSongInstrumentRole(prev, effectiveInstrumentFilter.activeRoles, role),
+        ),
+      );
+    },
+    [effectiveInstrumentFilter.activeRoles],
+  );
+
+  const handleToggleHideUntagged = useCallback(() => {
+    setStoredInstrumentFilter((prev) =>
+      writeSongInstrumentFilter({
+        roles: effectiveInstrumentFilter.activeRoles,
+        hideUntagged: !prev.hideUntagged,
+      }),
+    );
+  }, [effectiveInstrumentFilter.activeRoles]);
+
+  // Shortcut `P`: Toggle Side Pop-Out (last-interacted visible -> top visible element)
   const handleTogglePopOutShortcut = useCallback(() => {
     if (!song || song.blocks.length === 0) return;
     if (popOut.mode !== 'closed') {
       handleDockAll();
       return;
     }
+    const candidates = visibleBlocks.length > 0 ? visibleBlocks : song.blocks;
     const lastId = lastInteractedBlockIdRef.current;
     const preferred =
-      (lastId ? song.blocks.find((b) => b.id === lastId) : undefined) ?? song.blocks[0];
+      (lastId ? candidates.find((b) => b.id === lastId) : undefined) ?? candidates[0];
     if (preferred) {
       handlePopOutBlock(preferred.id);
     }
-  }, [song, popOut.mode, handleDockAll, handlePopOutBlock]);
+  }, [song, visibleBlocks, popOut.mode, handleDockAll, handlePopOutBlock]);
 
   // Traversal honoring Setlist order or whipleash:libraryContext
   const activeSongMap = useMemo(() => {
@@ -891,7 +951,7 @@ export function SongPage() {
       activeMediaId: audioCoordinator.getActiveId('media'),
       popOut,
       lastTargetId: lastMediaTargetIdRef.current,
-      blocks: song.blocks,
+      blocks: popOutAvailableBlocks,
     });
 
     if (resolution.action === 'noop') {
@@ -911,7 +971,7 @@ export function SongPage() {
       setCollapsed(resolution.targetId, false);
     }
     return true;
-  }, [song, popOut, isCollapsed, setCollapsed]);
+  }, [song, popOut, popOutAvailableBlocks, isCollapsed, setCollapsed]);
 
   // Frozen V2 Song Workspace shortcuts (`N` and `S` retired!)
   useShortcuts({
@@ -923,10 +983,10 @@ export function SongPage() {
       }
     },
     COLLAPSE_ALL_BLOCKS: () => {
-      if (song) collapseAll(song.blocks.map((b) => b.id));
+      if (song) collapseAll(visibleBlocks.map((b) => b.id));
     },
     EXPAND_ALL_BLOCKS: () => {
-      if (song) expandAll(song.blocks.map((b) => b.id));
+      if (song) expandAll(visibleBlocks.map((b) => b.id));
     },
     TOGGLE_POP_OUT: handleTogglePopOutShortcut,
     TOGGLE_METRONOME: handleToggleMetronomeShortcut,
@@ -982,14 +1042,31 @@ export function SongPage() {
   };
 
   // Top-of-Stack Element Insertion (always index 0 + smooth scroll to top + auto-focus)
-  const focusTopAfterInsert = useCallback((blockId: string) => {
-    setCollapsed(blockId, false);
-    setNewlyAddedBlockId(blockId);
-    lastInteractedBlockIdRef.current = blockId;
-    window.requestAnimationFrame(() => {
-      mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-    });
-  }, [setCollapsed]);
+  const focusTopAfterInsert = useCallback(
+    (blockId: string) => {
+      // Keep newly added untagged elements immediately visible if Hide untagged was active
+      if (effectiveInstrumentFilter.isFiltering && effectiveInstrumentFilter.hideUntagged) {
+        setStoredInstrumentFilter(
+          writeSongInstrumentFilter({
+            roles: effectiveInstrumentFilter.activeRoles,
+            hideUntagged: false,
+          }),
+        );
+      }
+      setCollapsed(blockId, false);
+      setNewlyAddedBlockId(blockId);
+      lastInteractedBlockIdRef.current = blockId;
+      window.requestAnimationFrame(() => {
+        mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    },
+    [
+      effectiveInstrumentFilter.isFiltering,
+      effectiveInstrumentFilter.hideUntagged,
+      effectiveInstrumentFilter.activeRoles,
+      setCollapsed,
+    ],
+  );
 
   const handleAddInlineElement = async (
     type: 'lyrics' | 'chords' | 'tab' | 'notes' | 'youtube',
@@ -1558,15 +1635,15 @@ export function SongPage() {
           id: 'collapse-all',
           label: 'Collapse All Elements ([)',
           icon: <ChevronsDownUp className="h-3.5 w-3.5 text-ink-secondary" />,
-          disabled: song.blocks.length === 0,
-          onSelect: () => collapseAll(song.blocks.map((b) => b.id)),
+          disabled: visibleBlocks.length === 0,
+          onSelect: () => collapseAll(visibleBlocks.map((b) => b.id)),
         },
         {
           id: 'expand-all',
           label: 'Expand All Elements (])',
           icon: <ChevronsUpDown className="h-3.5 w-3.5 text-ink-secondary" />,
-          disabled: song.blocks.length === 0,
-          onSelect: () => expandAll(song.blocks.map((b) => b.id)),
+          disabled: visibleBlocks.length === 0,
+          onSelect: () => expandAll(visibleBlocks.map((b) => b.id)),
         },
         {
           id: 'add-to-setlist',
@@ -2118,6 +2195,15 @@ export function SongPage() {
                     </div>
                   )}
 
+                  {(!stageModeActive || !stageHudHidden) && (
+                    <SongInstrumentFilterBar
+                      filter={effectiveInstrumentFilter}
+                      onSelectAll={handleSelectAllInstruments}
+                      onToggleRole={handleToggleInstrumentFilterRole}
+                      onToggleHideUntagged={handleToggleHideUntagged}
+                    />
+                  )}
+
                   {!stageModeActive && (
                     <SongSuggestionStrip
                       songMetadata={song.metadata}
@@ -2134,6 +2220,7 @@ export function SongPage() {
 
                   <BlockStack
                     song={song}
+                    visibleBlocks={visibleBlocks}
                     isDesktop={isDesktop}
                     readOnly={stageModeActive}
                     isCollapsed={isCollapsed}
@@ -2168,6 +2255,7 @@ export function SongPage() {
 
               <UniversalPopOut
                 song={song}
+                availableBlocks={popOutAvailableBlocks}
                 activeItemId={activeItemId}
                 state={popOut}
                 isDesktop={isDesktop}
@@ -2406,9 +2494,9 @@ export function SongPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={song.blocks.length === 0}
+                    disabled={visibleBlocks.length === 0}
                     onClick={() => {
-                      collapseAll(song.blocks.map((b) => b.id));
+                      collapseAll(visibleBlocks.map((b) => b.id));
                       setMobileMoreSheetOpen(false);
                     }}
                     className="flex min-h-[46px] w-full items-center rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2 disabled:opacity-40"
@@ -2417,9 +2505,9 @@ export function SongPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={song.blocks.length === 0}
+                    disabled={visibleBlocks.length === 0}
                     onClick={() => {
-                      expandAll(song.blocks.map((b) => b.id));
+                      expandAll(visibleBlocks.map((b) => b.id));
                       setMobileMoreSheetOpen(false);
                     }}
                     className="flex min-h-[46px] w-full items-center rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2 disabled:opacity-40"
