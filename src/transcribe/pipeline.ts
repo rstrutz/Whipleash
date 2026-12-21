@@ -1,10 +1,12 @@
-import type { DrumPieceId, RawTranscriptionResult } from './engine/types';
-import type {
-  DraftTabBar,
-  DraftTabDocument,
-  DraftTabEvent,
-  DraftTabNote,
-  MusicalTranscribeSettings,
+import { assignPianoHandsFallback } from './engine/pm2sDsp';
+import type { DrumPieceId, RawNoteCandidate, RawTranscriptionResult } from './engine/types';
+import {
+  getStepsPerBar,
+  type DraftTabBar,
+  type DraftTabDocument,
+  type DraftTabEvent,
+  type DraftTabNote,
+  type MusicalTranscribeSettings,
 } from './draftDocument';
 import { emitAlphaTex } from './emitAlphaTex';
 import { emitAsciiTab } from './emitAsciiTab';
@@ -187,15 +189,174 @@ function buildDrumDraftDocument(
   };
 }
 
+function convertQuantizedPianoStaffBars(
+  quantized: QuantizationResult,
+  staffTag: 'rh' | 'lh',
+): { bars: DraftTabBar[]; noteCount: number } {
+  let noteCount = 0;
+  const bars: DraftTabBar[] = quantized.bars.map((qb) => {
+    const events: DraftTabEvent[] = [];
+    for (const slot of qb.slots) {
+      if (slot.notes.length === 0) continue;
+      const seenPitches = new Set<number>();
+      const notes: DraftTabNote[] = [];
+      const sorted = [...slot.notes].sort((a, b) => a.midiPitch - b.midiPitch);
+      for (const n of sorted) {
+        const pitch = Math.max(21, Math.min(108, Math.round(n.midiPitch)));
+        if (seenPitches.has(pitch)) continue;
+        seenPitches.add(pitch);
+        const note: DraftTabNote = {
+          id: `b${qb.barIndex}-e${events.length}-${staffTag}-${pitch}`,
+          midiPitch: pitch,
+          string: notes.length + 1,
+          fret: 0,
+          confidence: n.confidence,
+          ...(n.tieFromPrev ? { tieFromPrev: true } : {}),
+          ...(n.tieToNext ? { tieToNext: true } : {}),
+        };
+        if (!note.tieFromPrev) noteCount += 1;
+        notes.push(note);
+      }
+      if (notes.length === 0) continue;
+      events.push({
+        id: `b${qb.barIndex}-e${events.length}-${staffTag}`,
+        step: slot.step,
+        durationSteps: slot.durationSteps,
+        notes,
+      });
+    }
+    return {
+      barIndex: qb.barIndex,
+      grid: qb.grid,
+      stepsPerBar: qb.stepsPerBar,
+      events,
+      ...(staffTag === 'rh' && qb.chords && qb.chords.length > 0
+        ? { chords: qb.chords.map((c) => ({ ...c })) }
+        : {}),
+    };
+  });
+
+  return { bars, noteCount };
+}
+
+function buildPianoDraftDocument(
+  raw: RawTranscriptionResult,
+  settings: MusicalTranscribeSettings,
+): DraftTabDocument {
+  const needsFallbackHands = raw.notes.some((n) => n.hand !== 'right' && n.hand !== 'left');
+  const fallbackHands = needsFallbackHands ? assignPianoHandsFallback(raw.notes) : null;
+
+  const rightHandNotes: RawNoteCandidate[] = [];
+  const leftHandNotes: RawNoteCandidate[] = [];
+  for (let i = 0; i < raw.notes.length; i += 1) {
+    const n = raw.notes[i];
+    const hand = n.hand === 'left' || n.hand === 'right' ? n.hand : (fallbackHands?.[i] ?? 'right');
+    if (hand === 'left') {
+      leftHandNotes.push(n);
+    } else {
+      rightHandNotes.push(n);
+    }
+  }
+
+  const rhQuantized = quantizeRawNotes(
+    rightHandNotes,
+    raw.beats,
+    raw.durationSec,
+    settings,
+    raw.chords,
+    { noteEngine: raw.noteEngine, instrument: 'piano' },
+  );
+  const lhQuantized = quantizeRawNotes(
+    leftHandNotes,
+    raw.beats,
+    raw.durationSec,
+    settings,
+    undefined,
+    { noteEngine: raw.noteEngine, instrument: 'piano' },
+  );
+
+  const rh = convertQuantizedPianoStaffBars(rhQuantized, 'rh');
+  const lh = convertQuantizedPianoStaffBars(lhQuantized, 'lh');
+  const totalNoteCount = rh.noteCount + lh.noteCount;
+
+  const barCount = totalNoteCount > 0 ? Math.max(rh.bars.length, lh.bars.length, 1) : 0;
+  const makeEmptyBar = (barIndex: number): DraftTabBar => {
+    const grid = settings.perBarGridOverrides?.[barIndex] ?? rhQuantized.timingGrid;
+    return {
+      barIndex,
+      grid,
+      stepsPerBar: getStepsPerBar(rhQuantized.meter, grid),
+      events: [],
+    };
+  };
+
+  let finalRhBars: DraftTabBar[] = [];
+  let finalLhBars: DraftTabBar[] = [];
+  for (let i = 0; i < barCount; i += 1) {
+    finalRhBars.push(rh.bars[i] ?? makeEmptyBar(i));
+    finalLhBars.push(lh.bars[i] ?? makeEmptyBar(i));
+  }
+
+  while (
+    finalRhBars.length > 1 &&
+    finalRhBars[finalRhBars.length - 1].events.length === 0 &&
+    finalLhBars[finalLhBars.length - 1].events.length === 0
+  ) {
+    finalRhBars = finalRhBars.slice(0, -1);
+    finalLhBars = finalLhBars.slice(0, -1);
+  }
+
+  const detectedKey = raw.detectedKeySignature ?? estimateKeySignature(raw.notes, raw.chords);
+
+  return {
+    version: 1,
+    title: settings.title?.trim() || 'Transcribed Draft',
+    instrument: 'piano',
+    tuningId: settings.tuningId,
+    tuningLabel: 'Grand Staff',
+    shortTuningLowToHigh: '',
+    stringCount: 0,
+    stringNotesHighToLow: [],
+    stringMidiHighToLow: [],
+    asciiLabelsHighToLow: [],
+    capo: 0,
+    bpm: rhQuantized.bpm,
+    meter: rhQuantized.meter,
+    ...(detectedKey
+      ? {
+          keySignature: detectedKey.label,
+          keySignatureAlphaTex: detectedKey.alphaTexToken,
+          preferFlats: detectedKey.preferFlats,
+        }
+      : {}),
+    timingGrid: rhQuantized.timingGrid,
+    usedTempoDrift: rhQuantized.usedTempoDrift,
+    showChords: settings.showChords !== false,
+    twoVoiceGuitar: false,
+    bars: finalRhBars,
+    bassStaffBars: finalLhBars,
+    totalNoteCount,
+  };
+}
+
 /**
  * Pure-TS deterministic musical post-processing pipeline (`< 5 ms`, zero DOM, zero ML coupling).
- * Re-runs quantizer -> instrument solver (Fretboard / Vocal Staff / Drum Kit) -> alphaTex + ASCII emitters
+ * Re-runs quantizer -> instrument solver (Fretboard / Grand Staff / Vocal Staff / Drum Kit) -> alphaTex + ASCII emitters
  * from cached raw worker detections whenever any musical setting changes.
  */
 export function buildDraftTabFromRaw(
   raw: RawTranscriptionResult,
   settings: MusicalTranscribeSettings,
 ): TranscriptionPipelineOutput {
+  if (settings.instrument === 'piano') {
+    const draft = buildPianoDraftDocument(raw, settings);
+    return {
+      draft,
+      scoreNotation: emitAlphaTex(draft),
+      asciiTab: '',
+    };
+  }
+
   const quantized = quantizeRawNotes(raw.notes, raw.beats, raw.durationSec, settings, raw.chords, {
     noteEngine: raw.noteEngine,
     instrument: settings.instrument,

@@ -22,6 +22,7 @@ export const BS_ROFORMER_DRUMS_STEM_INDEX = 1;
 export const BS_ROFORMER_OTHER_STEM_INDEX = 2;
 export const BS_ROFORMER_VOCALS_STEM_INDEX = 3;
 export const BS_ROFORMER_GUITAR_STEM_INDEX = 4;
+export const BS_ROFORMER_PIANO_STEM_INDEX = 5;
 
 export const HTDEMUCS_SEGMENT_SAMPLES = 343_980; // 7.8s @ 44.1 kHz
 export const HTDEMUCS_OVERLAP_SAMPLES = Math.floor(HTDEMUCS_SEGMENT_SAMPLES / 4); // 85,995 (25%)
@@ -37,6 +38,7 @@ export const HTDEMUCS_BASS_STEM_INDEX = 1;
 export const HTDEMUCS_OTHER_STEM_INDEX = 2;
 export const HTDEMUCS_VOCALS_STEM_INDEX = 3;
 export const HTDEMUCS_GUITAR_STEM_INDEX = 4; // [drums, bass, other, vocals, guitar, piano]
+export const HTDEMUCS_PIANO_STEM_INDEX = 5;
 export const HTDEMUCS_NUM_STEMS = 6;
 export const HTDEMUCS_NORM_EPSILON = 1e-5;
 

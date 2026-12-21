@@ -582,7 +582,7 @@ export function formatAdjustTabSummary(
     const clefLabel = draft.vocalClef === 'treble-8vb' ? 'Treble 8vb' : 'Treble';
     return `${inst} · ${clefLabel} · ${draft.bpm} BPM · ${grid}`;
   }
-  if (draft.instrument === 'drums') {
+  if (draft.instrument === 'drums' || draft.instrument === 'piano') {
     return `${inst} · ${draft.bpm} BPM · ${grid}`;
   }
   const tuning = formatCompactTuningShort(draft);

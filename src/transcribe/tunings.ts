@@ -27,6 +27,7 @@ export const IMPLEMENTED_TRANSCRIBE_INSTRUMENTS: readonly TranscribeInstrument[]
   'bass-4',
   'bass-5',
   'ukulele',
+  'piano',
   'drums',
   'vocals',
 ] as const;
@@ -42,6 +43,7 @@ export const ALL_FULL_MIX_STEMS: readonly FullMixStemId[] = [
 export const IMPLEMENTED_FULL_MIX_STEMS: readonly FullMixStemId[] = [
   'guitar',
   'bass',
+  'piano',
   'drums',
   'vocals',
 ] as const;
@@ -70,6 +72,10 @@ export function isFrettedInstrument(
   );
 }
 
+export function isPianoInstrument(instrument: TranscribeInstrument | undefined): boolean {
+  return instrument === 'piano';
+}
+
 export function isVocalInstrument(instrument: TranscribeInstrument | undefined): boolean {
   return instrument === 'vocals';
 }
@@ -83,14 +89,26 @@ export function isHarmonicInstrument(instrument: TranscribeInstrument): boolean 
 }
 
 /**
- * Staging guard for Phase 2.3-4: Guitar/Bass/Ukulele/Drums/Vocals are active; Piano lands in Phase 2.3-5.
+ * Engine V3C: all 8 instruments (`guitar-6`, `guitar-7`, `bass-4`, `bass-5`, `ukulele`,
+ * `piano`, `drums`, `vocals`) and all 5 Full-mix stems are live.
  */
 export function isInstrumentImplemented(instrument: TranscribeInstrument): boolean {
-  return isFrettedInstrument(instrument) || instrument === 'drums' || instrument === 'vocals';
+  return (
+    isFrettedInstrument(instrument) ||
+    instrument === 'piano' ||
+    instrument === 'drums' ||
+    instrument === 'vocals'
+  );
 }
 
 export function isFullMixStemImplemented(stem: FullMixStemId): boolean {
-  return stem === 'guitar' || stem === 'bass' || stem === 'drums' || stem === 'vocals';
+  return (
+    stem === 'guitar' ||
+    stem === 'bass' ||
+    stem === 'piano' ||
+    stem === 'drums' ||
+    stem === 'vocals'
+  );
 }
 
 export function supportsCapo(instrument: TranscribeInstrument): boolean {
@@ -724,6 +742,9 @@ export function resolveTuningFromSongMetadata(options: {
   const combinedText = `${rawInst} ${rawTuning}`;
 
   const hasExplicitUkulele = /\b(?:ukulele|uke)\b/i.test(combinedText);
+  const hasExplicitPiano = /\b(?:piano|keys|keyboard)\b/i.test(combinedText);
+  const hasExplicitDrums = /\b(?:drums?|percussion)\b/i.test(combinedText);
+  const hasExplicitVocals = /\b(?:vocals?|voice|singing)\b/i.test(combinedText);
   const hasExplicitBass5 = /\b5[- ]?string\b/i.test(combinedText) && /\bbass\b/i.test(combinedText) || /\bbass\s*\(5\)/i.test(combinedText);
   const hasExplicitGuitar7 = /\b7[- ]?string\b/i.test(combinedText) || /\bguitar\s*\(7\)/i.test(combinedText);
   const hasExplicitBass = /\bbass\b/i.test(combinedText);
@@ -731,21 +752,30 @@ export function resolveTuningFromSongMetadata(options: {
 
   const inferredInstrument: TranscribeInstrument = hasExplicitUkulele
     ? 'ukulele'
-    : hasExplicitBass5
-      ? 'bass-5'
-      : hasExplicitGuitar7
-        ? 'guitar-7'
-        : hasExplicitBass
-          ? 'bass-4'
-          : hasExplicitGuitar
-            ? 'guitar-6'
-            : options.fallbackInstrument ?? 'guitar-6';
+    : hasExplicitPiano
+      ? 'piano'
+      : hasExplicitDrums
+        ? 'drums'
+        : hasExplicitVocals
+          ? 'vocals'
+          : hasExplicitBass5
+            ? 'bass-5'
+            : hasExplicitGuitar7
+              ? 'guitar-7'
+              : hasExplicitBass
+                ? 'bass-4'
+                : hasExplicitGuitar
+                  ? 'guitar-6'
+                  : options.fallbackInstrument ?? 'guitar-6';
 
   const capo = clampCapoForInstrument(options.capo, inferredInstrument);
 
   if (!rawTuning) {
     if (
       hasExplicitUkulele ||
+      hasExplicitPiano ||
+      hasExplicitDrums ||
+      hasExplicitVocals ||
       hasExplicitBass5 ||
       hasExplicitGuitar7 ||
       hasExplicitBass ||

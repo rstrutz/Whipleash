@@ -259,7 +259,8 @@ export function AudioToTabWorkbench({
   }, [tracks, trackState.byInstrument]);
 
   const activeTrack = trackState.activeTrack;
-  const hideCleanUp = activeTrack === 'drums' || activeTrack === 'vocals';
+  const hideCleanUp =
+    activeTrack === 'drums' || activeTrack === 'vocals' || activeTrack === 'piano';
   const activeDerived =
     derivedTracks[activeTrack] ?? derivedTracks[tracks[0].instrument]!;
   const raw = activeDerived.track.raw;
@@ -631,7 +632,11 @@ export function AudioToTabWorkbench({
       stopAudition(true);
       setStatusNotice(null);
       setPendingSettingsConfirm(null);
-      if (nextInstrument === 'drums' || nextInstrument === 'vocals') {
+      if (
+        nextInstrument === 'drums' ||
+        nextInstrument === 'vocals' ||
+        nextInstrument === 'piano'
+      ) {
         setCleanUpOpen(false);
       }
       setTrackState((prev) => switchActiveStage3Track(prev, nextInstrument));

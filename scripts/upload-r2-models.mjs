@@ -301,6 +301,92 @@ const UPSTREAM_MODELS = [
     contentType: 'application/octet-stream',
     check: { isAdtofDrums: true },
   },
+  {
+    id: 'transkun_model',
+    r2Key: 'models/v3/transkun.onnx',
+    localName: 'transkun.onnx',
+    url: 'https://huggingface.co/TuesdayCrowd/transkun-onnx/resolve/main/transkun.onnx',
+    license: 'CC-BY-NC-SA-4.0',
+    source: 'TuesdayCrowd/transkun-onnx (Yujia-Yan/Skipping-The-Frame-Level 2.0, MIT export / CC-BY-NC-SA-4.0 MAESTRO weights)',
+    contentType: 'application/octet-stream',
+    check: {
+      inputs: { featuresBatch: [1, 32, 229, 6] },
+      outputs: { S: [32, 32, 90], ctx: [90, 32, 256] },
+    },
+  },
+  {
+    id: 'transkun_heads',
+    r2Key: 'models/v3/transkun-heads.onnx',
+    localName: 'transkun-heads.onnx',
+    url: 'https://huggingface.co/TuesdayCrowd/transkun-onnx/resolve/main/transkun-heads.onnx',
+    license: 'CC-BY-NC-SA-4.0',
+    source: 'TuesdayCrowd/transkun-onnx (Yujia-Yan/Skipping-The-Frame-Level 2.0)',
+    contentType: 'application/octet-stream',
+    check: {
+      inputs: { attr: [4, 768] },
+      outputs: { velLogits: [4, 128], ofRaw: [4, 4] },
+    },
+  },
+  {
+    id: 'pm2s_hand',
+    r2Key: 'models/v3/pm2s-hand.onnx',
+    localName: 'pm2s-hand.onnx',
+    url: 'https://huggingface.co/bulpara/piano-to-score-onnx/resolve/main/pm2s-hand.onnx',
+    expectedSha256: 'e32f473b7d83f04ecdf49962f18dbb4e2b1e50a7eab88c14729e58098a765dc3',
+    license: 'CC-BY-4.0',
+    source: 'bulpara/piano-to-score-onnx (cheriell/PM2S RNNHandPartModel)',
+    contentType: 'application/octet-stream',
+    check: {
+      inputs: { feat: [1, 16, 531] },
+      outputs: { hand: [1, 16, 1] },
+      isPm2s: true,
+    },
+  },
+  {
+    id: 'pm2s_timesig',
+    r2Key: 'models/v3/pm2s-timesig.onnx',
+    localName: 'pm2s-timesig.onnx',
+    url: 'https://huggingface.co/bulpara/piano-to-score-onnx/resolve/main/pm2s-timesig.onnx',
+    expectedSha256: 'edf7296e3df0f860485c6ff3b5213c6b4757ecbd74a23cdf231a2bf4ca650792',
+    license: 'CC-BY-4.0',
+    source: 'bulpara/piano-to-score-onnx (cheriell/PM2S CNNTimeSignatureModel)',
+    contentType: 'application/octet-stream',
+    check: {
+      inputs: { feat: [1, 16, 531] },
+      outputs: { timesig: [1, 16, 1] },
+      isPm2s: true,
+    },
+  },
+  {
+    id: 'pm2s_key',
+    r2Key: 'models/v3/pm2s-key.onnx',
+    localName: 'pm2s-key.onnx',
+    url: 'https://huggingface.co/bulpara/piano-to-score-onnx/resolve/main/pm2s-key.onnx',
+    expectedSha256: '4f038529e1e92afd8091c0b56889fce5c1af72b01a0dc5d169ac11e3ab204cb5',
+    license: 'CC-BY-4.0',
+    source: 'bulpara/piano-to-score-onnx (cheriell/PM2S RNNKeySignatureModel)',
+    contentType: 'application/octet-stream',
+    check: {
+      inputs: { feat: [1, 16, 531] },
+      outputs: { key: [1, 16, 12] },
+      isPm2s: true,
+    },
+  },
+  {
+    id: 'pm2s_beat',
+    r2Key: 'models/v3/pm2s-beat.onnx',
+    localName: 'pm2s-beat.onnx',
+    url: 'https://huggingface.co/bulpara/piano-to-score-onnx/resolve/main/pm2s-beat.onnx',
+    expectedSha256: 'c113726d91585f5880cb158f3c0cafdacc7bd5c4b5ba70d75c5802e5efe80900',
+    license: 'CC-BY-4.0',
+    source: 'bulpara/piano-to-score-onnx (cheriell/PM2S RNNJointBeatModel)',
+    contentType: 'application/octet-stream',
+    check: {
+      inputs: { feat: [1, 16, 531] },
+      outputs: { beat: [1, 16], downbeat: [1, 16] },
+      isPm2s: true,
+    },
+  },
 ];
 
 const RETIRED_R2_KEYS = ['models/v2/htdemucs_6s_fp16weights.onnx'];
@@ -335,6 +421,29 @@ const GAME_CONFIG_ASSET = {
   source: 'aaatmy/game-small-onnx (openvpi/GAME v1.0.3)',
   contentType: 'application/json; charset=utf-8',
 };
+
+const TRANSKUN_BINARY_ASSETS = [
+  {
+    id: 'transkun_freq2mels',
+    r2Key: 'models/v3/transkun_freq2mels.f32',
+    localName: 'transkun_freq2mels.f32',
+    url: 'https://huggingface.co/TuesdayCrowd/transkun-onnx/resolve/main/freq2mels.f32',
+    expectedBytes: 2049 * 229 * 4,
+    license: 'MIT',
+    source: 'TuesdayCrowd/transkun-onnx (torchaudio melscale_fbanks 30-8000 Hz)',
+    contentType: 'application/octet-stream',
+  },
+  {
+    id: 'transkun_windows',
+    r2Key: 'models/v3/transkun_windows.f32',
+    localName: 'transkun_windows.f32',
+    url: 'https://huggingface.co/TuesdayCrowd/transkun-onnx/resolve/main/windows.f32',
+    expectedBytes: 6 * 4096 * 4,
+    license: 'CC-BY-NC-SA-4.0',
+    source: 'TuesdayCrowd/transkun-onnx (Hann + 5 learned Gaussian analysis windows)',
+    contentType: 'application/octet-stream',
+  },
+];
 
 const ORT_WASM_ASSETS = [
   {
@@ -1665,6 +1774,37 @@ async function main() {
     cacheControl: IMMUTABLE_CACHE_CONTROL,
   });
 
+  // 2b. Download & verify Transkun v2 frozen mel/window float32 buffers
+  for (const binAsset of TRANSKUN_BINARY_ASSETS) {
+    const dstPath = path.join(CACHE_DIR, binAsset.localName);
+    const buf = await downloadFile(binAsset.url, dstPath, forceDownload);
+    if (buf.length !== binAsset.expectedBytes) {
+      throw new Error(
+        `${binAsset.localName}: unexpected byte length ${buf.length} !== ${binAsset.expectedBytes}`,
+      );
+    }
+    const f32 = new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4);
+    for (let i = 0; i < f32.length; i += 257) {
+      if (!Number.isFinite(f32[i])) {
+        throw new Error(`${binAsset.localName}: non-finite float at index ${i}`);
+      }
+    }
+    manifestFiles[binAsset.id] = {
+      path: binAsset.r2Key,
+      sizeBytes: buf.length,
+      sha256: sha256Hex(buf),
+      license: binAsset.license,
+      source: binAsset.source,
+    };
+    uploadQueue.push({
+      r2Key: binAsset.r2Key,
+      localPath: dstPath,
+      sizeBytes: buf.length,
+      contentType: binAsset.contentType,
+      cacheControl: IMMUTABLE_CACHE_CONTROL,
+    });
+  }
+
   // 3. Collect ORT 1.31.1 WASM binaries (hosted on R2 to stay strictly under Cloudflare Pages 25 MiB cap)
   for (const wasmAsset of ORT_WASM_ASSETS) {
     if (!fs.existsSync(wasmAsset.srcPath)) {
@@ -1794,6 +1934,14 @@ async function main() {
     'game_config',
     'swift_f0',
     'adtof_drums',
+    'transkun_model',
+    'transkun_heads',
+    'transkun_freq2mels',
+    'transkun_windows',
+    'pm2s_hand',
+    'pm2s_timesig',
+    'pm2s_key',
+    'pm2s_beat',
     'stem_bs_roformer_6s',
     'stem_htdemucs_6s',
     'stem_scnet_base',

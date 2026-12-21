@@ -141,7 +141,15 @@ export async function runFullMixTwoStagePipeline(
   // and drop the separated stereo Float32Arrays.
   const resolvePrimaryStem = (): StemTargetName => {
     const raw = deps.instrument ? getStemForInstrument(deps.instrument) : 'guitar';
-    if (raw === 'bass' || raw === 'drums' || raw === 'vocals' || raw === 'guitar') return raw;
+    if (
+      raw === 'bass' ||
+      raw === 'piano' ||
+      raw === 'drums' ||
+      raw === 'vocals' ||
+      raw === 'guitar'
+    ) {
+      return raw;
+    }
     return isBassInstrument(deps.instrument) ? 'bass' : 'guitar';
   };
   const primaryStemName: StemTargetName = resolvePrimaryStem();
@@ -152,12 +160,13 @@ export async function runFullMixTwoStagePipeline(
       return deps.instrument;
     }
     if (stemKey === 'bass') return 'bass-4';
+    if (stemKey === 'piano') return 'piano';
     if (stemKey === 'drums') return 'drums';
     if (stemKey === 'vocals') return 'vocals';
     return 'guitar-6';
   };
   const needsFullBandwidth44k = (stemKey: StemTargetName): boolean =>
-    stemKey === 'drums' || stemKey === 'vocals';
+    stemKey === 'piano' || stemKey === 'drums' || stemKey === 'vocals';
   const needsA440Calibration = (stemKey: StemTargetName): boolean =>
     stemKey === 'guitar' || stemKey === 'bass';
 

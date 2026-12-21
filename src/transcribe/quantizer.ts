@@ -207,6 +207,44 @@ export function cleanRawNoteCandidates(
     return outDrums;
   }
 
+  // Piano: polyphonic 88-key pass (bypass guitar strum-window mangling and +12/+19 overtone
+  // pruning since pianos routinely play deliberate octaves, 12ths, and rolled chords).
+  if (options.instrument === 'piano') {
+    const minDur = 0.025;
+    const byPitch = new Map<number, RawNoteCandidate[]>();
+    for (const n of rawNotes) {
+      if (n.endSec - n.startSec < minDur - 1e-6) continue;
+      const pitch = Math.max(21, Math.min(108, Math.round(n.midiPitch)));
+      const list = byPitch.get(pitch) ?? [];
+      list.push({ ...n, midiPitch: pitch });
+      byPitch.set(pitch, list);
+    }
+    const outPiano: RawNoteCandidate[] = [];
+    for (const list of byPitch.values()) {
+      list.sort((a, b) => a.startSec - b.startSec || b.confidence - a.confidence);
+      const deduped: RawNoteCandidate[] = [];
+      for (const cur of list) {
+        const prev = deduped[deduped.length - 1];
+        if (prev && cur.startSec - prev.startSec <= 0.03 + 1e-6) {
+          prev.endSec = Math.max(prev.endSec, cur.endSec);
+          if (cur.sustainedEndSec !== undefined) {
+            prev.sustainedEndSec = Math.max(prev.sustainedEndSec ?? prev.endSec, cur.sustainedEndSec);
+          }
+          if (cur.confidence > prev.confidence) {
+            prev.confidence = cur.confidence;
+            if (cur.hand) prev.hand = cur.hand;
+            if (cur.velocity !== undefined) prev.velocity = cur.velocity;
+          }
+          continue;
+        }
+        deduped.push(cur);
+      }
+      outPiano.push(...deduped);
+    }
+    outPiano.sort((a, b) => a.startSec - b.startSec || a.midiPitch - b.midiPitch);
+    return outPiano;
+  }
+
   // Vocals: strictly monophonic melody pass (skip guitar strum alignment and +12 harmonic pruning)
   if (options.instrument === 'vocals') {
     const minDur = Math.min(options.minNoteDurationSec ?? MIN_NOTE_DURATION_SEC, 0.03);
@@ -780,7 +818,15 @@ export function quantizeRawNotes(
 
   for (const n of filtered) {
     const startQ = Math.max(0, timeToQuarter(n.startSec));
-    const endQ = Math.max(startQ + 0.05, timeToQuarter(n.endSec));
+    const effectiveEndSec =
+      instrument === 'piano' &&
+      letNotesRing &&
+      typeof n.sustainedEndSec === 'number' &&
+      Number.isFinite(n.sustainedEndSec) &&
+      n.sustainedEndSec > n.endSec
+        ? n.sustainedEndSec
+        : n.endSec;
+    const endQ = Math.max(startQ + 0.05, timeToQuarter(effectiveEndSec));
     const effectiveEndForBars = letNotesRing
       ? endQ
       : Math.min(endQ, (Math.floor(startQ / quartersPerBar) + 1) * quartersPerBar);

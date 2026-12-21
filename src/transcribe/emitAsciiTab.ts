@@ -161,7 +161,7 @@ export function emitAsciiTab(
   doc: DraftTabDocument,
   options: EmitAsciiTabOptions = {},
 ): string {
-  if (doc.instrument === 'vocals') {
+  if (doc.instrument === 'vocals' || doc.instrument === 'piano') {
     return '';
   }
 

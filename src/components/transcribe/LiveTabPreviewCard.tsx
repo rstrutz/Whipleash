@@ -52,20 +52,22 @@ const DRUM_PREVIEW_MODES: ReadonlyArray<{ id: PreviewDisplayMode; label: string 
 function getAllowedPreviewModes(
   instrument: TranscribeInstrument,
 ): ReadonlyArray<{ id: PreviewDisplayMode; label: string }> {
-  if (instrument === 'vocals') return [];
+  if (instrument === 'vocals' || instrument === 'piano') return [];
   if (instrument === 'drums') return DRUM_PREVIEW_MODES;
   return FRETTED_PREVIEW_MODES;
 }
 
 function getDefaultPreviewMode(instrument: TranscribeInstrument): PreviewDisplayMode {
-  return instrument === 'vocals' || instrument === 'drums' ? 'staff' : 'tab';
+  return instrument === 'vocals' || instrument === 'piano' || instrument === 'drums'
+    ? 'staff'
+    : 'tab';
 }
 
 function normalizePreviewModeForInstrument(
   current: PreviewDisplayMode,
   instrument: TranscribeInstrument,
 ): PreviewDisplayMode {
-  if (instrument === 'vocals') return 'staff';
+  if (instrument === 'vocals' || instrument === 'piano') return 'staff';
   if (instrument === 'drums') return current === 'text' ? 'text' : 'staff';
   return current === 'staff' ? 'tab' : current;
 }
@@ -173,6 +175,8 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
     isDesktopRef.current = isDesktop;
     const displayModeRef = useRef(displayMode);
     displayModeRef.current = displayMode;
+    const activeTrackRef = useRef(activeTrack);
+    activeTrackRef.current = activeTrack;
     const scoreNotationRef = useRef(scoreNotation);
     scoreNotationRef.current = scoreNotation;
 
@@ -447,7 +451,13 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
             ) {
               setEngineOffline(true);
             } else {
-              setRenderError('Could not render tab preview. Switch to Text view to inspect the tab.');
+              const scoreOnly =
+                activeTrackRef.current === 'vocals' || activeTrackRef.current === 'piano';
+              setRenderError(
+                scoreOnly
+                  ? 'Could not render score preview. Please try again.'
+                  : 'Could not render tab preview. Switch to Text view to inspect the tab.',
+              );
             }
             setEngineLoading(false);
           });
@@ -520,7 +530,13 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
           if (isOffline && typeof navigator !== 'undefined' && !navigator.onLine) {
             setEngineOffline(true);
           } else {
-            setRenderError('Could not load tab preview. Switch to Text view to inspect the tab.');
+            const scoreOnly =
+              activeTrackRef.current === 'vocals' || activeTrackRef.current === 'piano';
+            setRenderError(
+              scoreOnly
+                ? 'Could not load score preview. Please try again.'
+                : 'Could not load tab preview. Switch to Text view to inspect the tab.',
+            );
           }
           setEngineLoading(false);
         }
@@ -687,7 +703,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
     const isEmpty = draft.totalNoteCount === 0;
     const isMultiTrack = availableTracks.length > 1;
     const isDrums = activeTrack === 'drums';
-    const isVocals = activeTrack === 'vocals';
+    const isScoreOnly = activeTrack === 'vocals' || activeTrack === 'piano';
     const allowedModes = getAllowedPreviewModes(activeTrack);
     const activeTrackLabel = getTrackDisplayLabel(activeTrack);
     const showVisualEngraver = !isEmpty && displayMode !== 'text' && !engineOffline && !renderError;
@@ -823,9 +839,9 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
             >
               <WifiOff className="h-5 w-5 text-ink-muted" aria-hidden="true" />
               <p className="max-w-md text-xs leading-relaxed text-ink-secondary">
-                {isVocals ? OFFLINE_VOCAL_ENGINE_MESSAGE : OFFLINE_ENGINE_MESSAGE}
+                {isScoreOnly ? OFFLINE_VOCAL_ENGINE_MESSAGE : OFFLINE_ENGINE_MESSAGE}
               </p>
-              {!isVocals && (
+              {!isScoreOnly && (
                 <button
                   type="button"
                   onClick={() => setDisplayMode('text')}

@@ -6,6 +6,7 @@ import {
   BS_ROFORMER_N_FRAMES,
   BS_ROFORMER_N_FREQS,
   BS_ROFORMER_OVERLAP_SAMPLES,
+  BS_ROFORMER_PIANO_STEM_INDEX,
   BS_ROFORMER_SEGMENT_SAMPLES,
   BS_ROFORMER_VOCALS_STEM_INDEX,
   HTDEMUCS_BASS_STEM_INDEX,
@@ -16,6 +17,7 @@ import {
   HTDEMUCS_NORM_EPSILON,
   HTDEMUCS_OTHER_STEM_INDEX,
   HTDEMUCS_OVERLAP_SAMPLES,
+  HTDEMUCS_PIANO_STEM_INDEX,
   HTDEMUCS_SEGMENT_SAMPLES,
   HTDEMUCS_VOCALS_STEM_INDEX,
   SCNET_BASS_STEM_INDEX,
@@ -40,7 +42,7 @@ import {
   planOverlapAddChunks,
 } from './stemDsp';
 
-export type StemTargetName = 'guitar' | 'bass' | 'drums' | 'vocals';
+export type StemTargetName = 'guitar' | 'bass' | 'piano' | 'drums' | 'vocals';
 
 export interface StereoStemTrack {
   left: Float32Array;
@@ -273,7 +275,7 @@ function normalizeSeparateOptions(
 export class BsRoformer6sSeparator implements StemSeparator {
   readonly id: StemModelAssetId = 'stem_bs_roformer_6s';
   readonly targetStem: StemTargetName = 'guitar';
-  readonly supportedStems: readonly StemTargetName[] = ['guitar', 'bass', 'drums', 'vocals'];
+  readonly supportedStems: readonly StemTargetName[] = ['guitar', 'bass', 'piano', 'drums', 'vocals'];
 
   private readonly ort: StemOrtModuleLike;
   private modelBytes: ArrayBuffer | null;
@@ -339,12 +341,14 @@ export class BsRoformer6sSeparator implements StemSeparator {
     const perTargetChunks: Record<StemTargetName, StereoStemTrack[]> = {
       guitar: [],
       bass: [],
+      piano: [],
       drums: [],
       vocals: [],
     };
     const bsStemIndexMap: Record<StemTargetName, number> = {
       guitar: BS_ROFORMER_GUITAR_STEM_INDEX,
       bass: BS_ROFORMER_BASS_STEM_INDEX,
+      piano: BS_ROFORMER_PIANO_STEM_INDEX,
       drums: BS_ROFORMER_DRUMS_STEM_INDEX,
       vocals: BS_ROFORMER_VOCALS_STEM_INDEX,
     };
@@ -456,7 +460,7 @@ export class BsRoformer6sSeparator implements StemSeparator {
 export class Htdemucs6sSeparator implements StemSeparator {
   readonly id: StemModelAssetId = 'stem_htdemucs_6s';
   readonly targetStem: StemTargetName = 'guitar';
-  readonly supportedStems: readonly StemTargetName[] = ['guitar', 'bass', 'drums', 'vocals'];
+  readonly supportedStems: readonly StemTargetName[] = ['guitar', 'bass', 'piano', 'drums', 'vocals'];
 
   private readonly ort: StemOrtModuleLike;
   private modelBytes: ArrayBuffer | null;
@@ -544,6 +548,7 @@ export class Htdemucs6sSeparator implements StemSeparator {
     const audioPlanar = new Float32Array(2 * segLen);
     const wantsGuitar = targets.includes('guitar');
     const wantsBass = targets.includes('bass');
+    const wantsPiano = targets.includes('piano');
     const wantsDrums = targets.includes('drums');
     const wantsVocals = targets.includes('vocals');
 
@@ -552,6 +557,7 @@ export class Htdemucs6sSeparator implements StemSeparator {
       const guitarChunks: StereoStemTrack[] = [];
       const otherChunks: StereoStemTrack[] = [];
       const bassChunks: StereoStemTrack[] = [];
+      const pianoChunks: StereoStemTrack[] = [];
       const drumsChunks: StereoStemTrack[] = [];
       const vocalsChunks: StereoStemTrack[] = [];
 
@@ -642,6 +648,18 @@ export class Htdemucs6sSeparator implements StemSeparator {
               right: b.right.slice(0, plan.copyLen),
             });
           }
+          if (wantsPiano) {
+            const p = extractHtdemucsStereoStem(
+              outReal,
+              outImag,
+              outWave,
+              HTDEMUCS_PIANO_STEM_INDEX,
+            );
+            pianoChunks.push({
+              left: p.left.slice(0, plan.copyLen),
+              right: p.right.slice(0, plan.copyLen),
+            });
+          }
           if (wantsDrums) {
             const d = extractHtdemucsStereoStem(
               outReal,
@@ -691,7 +709,10 @@ export class Htdemucs6sSeparator implements StemSeparator {
         producedList.push(stems.guitar);
       }
 
-      const finalizeSimpleStem = (key: 'bass' | 'drums' | 'vocals', chunks: StereoStemTrack[]) => {
+      const finalizeSimpleStem = (
+        key: 'bass' | 'piano' | 'drums' | 'vocals',
+        chunks: StereoStemTrack[],
+      ) => {
         const stitched = overlapAddStereoChunks(totalSamples, plans, chunks);
         denormalizeStereoTrack(stitched.left, stitched.right, norm.mean, norm.std, HTDEMUCS_NORM_EPSILON);
         clampStereoPeakSafe(stitched.left, stitched.right, 0.99);
@@ -700,6 +721,7 @@ export class Htdemucs6sSeparator implements StemSeparator {
       };
 
       if (wantsBass) finalizeSimpleStem('bass', bassChunks);
+      if (wantsPiano) finalizeSimpleStem('piano', pianoChunks);
       if (wantsDrums) finalizeSimpleStem('drums', drumsChunks);
       if (wantsVocals) finalizeSimpleStem('vocals', vocalsChunks);
 
@@ -843,7 +865,7 @@ export class ScnetBaseSeparator implements StemSeparator {
         const sepTensor = outputs.separated ?? outputs[session.outputNames[0]];
         const sepData = await readFloat32Tensor(sepTensor);
         for (const t of targets) {
-          if (t === 'guitar') continue;
+          if (t === 'guitar' || t === 'piano') continue;
           const stemOut = extractScnetStereoStem(sepData, scnetIndexMap[t]);
           perTargetChunks[t]!.push({
             left: stemOut.left.slice(0, plan.copyLen),

@@ -149,10 +149,10 @@ export function AddToWhipleashModal({
   const supportsTextFormat = useMemo(() => {
     if (isMultiTrack) {
       return selectedMultiTrackPayloads.some(
-        (t) => t.instrument !== 'vocals' && t.asciiTab.trim().length > 0,
+        (t) => t.instrument !== 'vocals' && t.instrument !== 'piano' && t.asciiTab.trim().length > 0,
       );
     }
-    return draft.instrument !== 'vocals' && asciiTab.trim().length > 0;
+    return draft.instrument !== 'vocals' && draft.instrument !== 'piano' && asciiTab.trim().length > 0;
   }, [isMultiTrack, selectedMultiTrackPayloads, draft.instrument, asciiTab]);
 
   useEffect(() => {
@@ -164,7 +164,10 @@ export function AddToWhipleashModal({
 
   const effectiveIncludeText = supportsTextFormat && includeText;
   const gpCheckboxLabel =
-    !isMultiTrack && (draft.instrument === 'vocals' || draft.instrument === 'drums')
+    !isMultiTrack &&
+    (draft.instrument === 'piano' ||
+      draft.instrument === 'vocals' ||
+      draft.instrument === 'drums')
       ? 'Interactive score (.gp)'
       : 'Interactive tab (.gp)';
 

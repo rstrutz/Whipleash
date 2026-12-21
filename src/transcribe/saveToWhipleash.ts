@@ -377,7 +377,10 @@ export async function saveDraftToWhipleash(
     const instSuffix = getInstrumentExportSuffix(tp.instrument);
     const instLabel = getTrackShortName(tp.instrument);
     const includeExplicitSuffix =
-      isMultiTrack || tp.instrument === 'vocals' || tp.instrument === 'drums';
+      isMultiTrack ||
+      tp.instrument === 'piano' ||
+      tp.instrument === 'vocals' ||
+      tp.instrument === 'drums';
     const baseName = buildDraftExportBaseName(
       request.sourceFileName,
       includeExplicitSuffix ? { instrumentSuffix: instSuffix } : undefined,
@@ -453,7 +456,7 @@ export async function saveDraftToWhipleash(
   }
 
   if (addedBlocks.length === 0) {
-    throw new Error('Select Interactive score (.gp) to save vocal tracks.');
+    throw new Error('Select Interactive score (.gp) to save this track.');
   }
 
   let savedSongId = '';

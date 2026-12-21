@@ -31,7 +31,7 @@ export type ModelSizeTier = 'desktop' | 'mobile';
 
 export type StemModelAssetId = 'stem_bs_roformer_6s' | 'stem_htdemucs_6s' | 'stem_scnet_base';
 
-export type ActiveStemTarget = 'guitar' | 'bass' | 'drums' | 'vocals';
+export type ActiveStemTarget = 'guitar' | 'bass' | 'piano' | 'drums' | 'vocals';
 
 /** Retired remote asset paths evicted automatically from `whipleash-transcribe-v2` on upgrade. */
 export const RETIRED_REMOTE_ASSET_PATHS: ReadonlySet<string> = new Set([
@@ -45,6 +45,26 @@ export const GAME_VOCAL_ASSET_IDS = [
   'game_dur2bd',
   'game_bd2dur',
   'game_config',
+] as const;
+
+export const TRANSKUN_ASSET_IDS = [
+  'transkun_model',
+  'transkun_heads',
+  'transkun_freq2mels',
+  'transkun_windows',
+] as const;
+
+export const PM2S_ENGRAVING_ASSET_IDS = [
+  'pm2s_hand',
+  'pm2s_timesig',
+  'pm2s_key',
+] as const;
+
+export const PM2S_ALL_ASSET_IDS = [
+  'pm2s_hand',
+  'pm2s_timesig',
+  'pm2s_key',
+  'pm2s_beat',
 ] as const;
 
 export type ModelAssetId =
@@ -68,6 +88,14 @@ export type ModelAssetId =
   | 'game_config'
   | 'swift_f0'
   | 'adtof_drums'
+  | 'transkun_model'
+  | 'transkun_heads'
+  | 'transkun_freq2mels'
+  | 'transkun_windows'
+  | 'pm2s_hand'
+  | 'pm2s_timesig'
+  | 'pm2s_key'
+  | 'pm2s_beat'
   | 'ort_wasm_bin'
   | 'ort_webgpu_bin'
   | StemModelAssetId;
@@ -94,6 +122,14 @@ export const FALLBACK_ASSET_SIZES_BYTES: Readonly<Record<ModelAssetId, number>> 
   game_config: 198,
   swift_f0: 135_090,
   adtof_drums: 2_171_762,
+  transkun_model: 53_391_226,
+  transkun_heads: 3_422_740,
+  transkun_freq2mels: 1_876_884,
+  transkun_windows: 98_304,
+  pm2s_hand: 20_989_208,
+  pm2s_timesig: 1_354_204,
+  pm2s_key: 20_999_600,
+  pm2s_beat: 37_802_062,
   ort_wasm_bin: 14_848_852,
   ort_webgpu_bin: 29_520_971,
   stem_bs_roformer_6s: 352_778_874,
@@ -144,15 +180,18 @@ export interface TranscriptionRouteInput {
   targets?: readonly TranscribeInstrument[];
   /** When true (tight browser quota or low-memory fallback), routes Desktop vocals to lightweight SwiftF0. */
   forceSwiftF0?: boolean;
+  /** When true (tight browser quota fallback), skips PM2S symbolic engraving models in favor of pure-TS C4/BeatThis/Krumhansl. */
+  skipPm2s?: boolean;
 }
 
 export interface TranscriptionRoute {
-  noteEngine: 'guitab' | 'okarina' | 'game' | 'swift_f0' | 'adtof';
+  noteEngine: 'guitab' | 'okarina' | 'transkun' | 'game' | 'swift_f0' | 'adtof';
   noteModelId:
     | 'guitab_e25'
     | 'guitab_e24'
     | 'okarina_l'
     | 'okarina_m'
+    | 'transkun_model'
     | 'game_encoder'
     | 'swift_f0'
     | 'adtof_drums';
@@ -173,6 +212,8 @@ export interface TranscriptionRoute {
   skipChordsLvc?: boolean;
   /** When true (tight browser quota / low-memory fallback), uses SwiftF0 instead of GAME 1.0 Small for vocals. */
   forceSwiftF0?: boolean;
+  /** When true (tight browser quota fallback), skips optional PM2S symbolic engraving models (~43–81 MB). */
+  skipPm2s?: boolean;
   /** Optional lightweight fallback vocal engine for Desktop GAME runs. */
   fallbackVocalEngine?: 'swift_f0';
 }
@@ -275,15 +316,17 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
     input.targets && input.targets.length > 0 ? Array.from(new Set(input.targets)) : [safeFallbackInst];
   const implementedTargets = rawTargets.filter((inst) => isInstrumentImplemented(inst));
 
-  // Canonical order: guitar -> bass -> drums -> vocals (max 1 per stem family)
+  // Canonical order: guitar -> bass -> piano -> drums -> vocals (max 1 per stem family)
   const guitarTarget = implementedTargets.find((inst) => getStemForInstrument(inst) === 'guitar');
   const bassTarget = implementedTargets.find((inst) => getStemForInstrument(inst) === 'bass');
+  const pianoTarget = implementedTargets.find((inst) => inst === 'piano');
   const drumsTarget = implementedTargets.find((inst) => inst === 'drums');
   const vocalsTarget = implementedTargets.find((inst) => inst === 'vocals');
 
   const normalizedTargets: TranscribeInstrument[] = [
     ...(guitarTarget ? [guitarTarget] : []),
     ...(bassTarget ? [bassTarget] : []),
+    ...(pianoTarget ? [pianoTarget] : []),
     ...(drumsTarget ? [drumsTarget] : []),
     ...(vocalsTarget ? [vocalsTarget] : []),
   ];
@@ -294,7 +337,11 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
   for (const inst of normalizedTargets.length > 0 ? normalizedTargets : [primaryInstrument]) {
     const stem = getStemForInstrument(inst);
     if (
-      (stem === 'guitar' || stem === 'bass' || stem === 'drums' || stem === 'vocals') &&
+      (stem === 'guitar' ||
+        stem === 'bass' ||
+        stem === 'piano' ||
+        stem === 'drums' ||
+        stem === 'vocals') &&
       !selectedStemTargets.includes(stem)
     ) {
       selectedStemTargets.push(stem);
@@ -303,7 +350,8 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
   const primaryStemTarget: ActiveStemTarget = selectedStemTargets[0] ?? 'guitar';
 
   const hasGuitarFamily = selectedStemTargets.includes('guitar');
-  const wantsSixStem = recordingMode === 'full-mix' && hasGuitarFamily;
+  const hasPianoStem = selectedStemTargets.includes('piano');
+  const wantsSixStem = recordingMode === 'full-mix' && (hasGuitarFamily || hasPianoStem);
   const preferHighGpu6Stem = input.separatorTier === 'high-gpu';
 
   const stemFields: Pick<
@@ -331,6 +379,24 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       ? { customTuning: input.customTuning }
       : {};
   const forceSwiftField = input.forceSwiftF0 ? { forceSwiftF0: true } : {};
+  const skipPm2sField = input.skipPm2s ? { skipPm2s: true } : {};
+
+  if (primaryInstrument === 'piano') {
+    return {
+      noteEngine: 'transkun',
+      noteModelId: 'transkun_model',
+      beatModelId,
+      modelTier: input.modelTier,
+      instrument: primaryInstrument,
+      guitarTone: input.guitarTone,
+      tuningId: input.tuningId,
+      recordingMode,
+      ...stemFields,
+      ...targetField,
+      ...forceSwiftField,
+      ...skipPm2sField,
+    };
+  }
 
   if (primaryInstrument === 'drums') {
     const hasHarmonic = normalizedTargets.some((t) => t !== 'drums');
@@ -347,6 +413,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       ...stemFields,
       ...targetField,
       ...forceSwiftField,
+      ...skipPm2sField,
     };
   }
 
@@ -365,6 +432,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       ...stemFields,
       ...targetField,
       ...forceSwiftField,
+      ...skipPm2sField,
     };
   }
 
@@ -387,6 +455,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       ...stemFields,
       ...targetField,
       ...forceSwiftField,
+      ...skipPm2sField,
     };
   }
 
@@ -404,13 +473,14 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
     ...stemFields,
     ...targetField,
     ...forceSwiftField,
+    ...skipPm2sField,
   };
 }
 
 /**
  * Exact set of R2 asset IDs required for one `(route, backendTier)` transcription run.
  * Guarantees each device downloads strictly ONE ORT WASM binary (never both) and ONLY
- * the note/beat/stem/chord weights needed for the active instrument(s), tone, tuning, recording mode, and tier.
+ * the note/beat/stem/chord/symbolic weights needed for the active instrument(s), tone, tuning, recording mode, and tier.
  */
 export function getRequiredModelAssetIds(
   route: TranscriptionRoute,
@@ -421,15 +491,38 @@ export function getRequiredModelAssetIds(
     if (!ids.includes(id)) ids.push(id);
   };
 
+  const allTargets = route.targets && route.targets.length > 0 ? route.targets : [route.instrument];
+  const usesSoloPm2sBeatOnly =
+    route.recordingMode === 'solo' &&
+    allTargets.length === 1 &&
+    allTargets[0] === 'piano' &&
+    !route.skipPm2s;
+
   if (route.stemModelId) {
     pushUnique(route.stemModelId);
   }
   pushUnique(tier === 'webgpu' ? 'ort_webgpu_bin' : 'ort_wasm_bin');
-  pushUnique('logmel');
-  pushUnique(route.beatModelId);
+  if (!usesSoloPm2sBeatOnly) {
+    pushUnique('logmel');
+    pushUnique(route.beatModelId);
+  }
 
-  const allTargets = route.targets && route.targets.length > 0 ? route.targets : [route.instrument];
   for (const inst of allTargets) {
+    if (inst === 'piano') {
+      for (const tid of TRANSKUN_ASSET_IDS) {
+        pushUnique(tid);
+      }
+      if (!route.skipPm2s) {
+        for (const pid of PM2S_ENGRAVING_ASSET_IDS) {
+          pushUnique(pid);
+        }
+        // Solo Piano uses symbolic `pm2s-beat`; Full-mix Piano stays bar-locked to original-mix Beat This!
+        if (route.recordingMode === 'solo') {
+          pushUnique('pm2s_beat');
+        }
+      }
+      continue;
+    }
     if (inst === 'drums') {
       pushUnique('adtof_drums');
       continue;
@@ -887,6 +980,16 @@ export function downgradeRouteToSwiftF0(route: TranscriptionRoute): Transcriptio
   };
 }
 
+export function downgradeRouteSkipPm2s(route: TranscriptionRoute): TranscriptionRoute | null {
+  if (route.skipPm2s) return null;
+  const allTargets = route.targets && route.targets.length > 0 ? route.targets : [route.instrument];
+  if (!allTargets.includes('piano')) return null;
+  return {
+    ...route,
+    skipPm2s: true,
+  };
+}
+
 /**
  * Inspects available storage quota and gracefully downgrades heavy desktop weights
  * (`352.8 MB` `stem_bs_roformer_6s` -> `55.8 MB` `stem_htdemucs_6s`, and/or `51.1 MB`
@@ -946,6 +1049,18 @@ export async function resolveQuotaAwareRoute(options: {
     const downgradedVocals = downgradeRouteToSwiftF0(currentRoute);
     if (downgradedVocals) {
       currentRoute = downgradedVocals;
+      downgradedForQuota = true;
+      currentState = await inspectRouteCacheState({ ...options, route: currentRoute });
+      if (await checkFits(currentState.missingBytes)) {
+        return { route: currentRoute, downgradedForQuota, cacheState: currentState };
+      }
+    }
+  }
+
+  if (currentState.missingAssetIds.some((id) => (PM2S_ALL_ASSET_IDS as readonly string[]).includes(id))) {
+    const downgradedPiano = downgradeRouteSkipPm2s(currentRoute);
+    if (downgradedPiano) {
+      currentRoute = downgradedPiano;
       downgradedForQuota = true;
       currentState = await inspectRouteCacheState({ ...options, route: currentRoute });
     }
@@ -1155,6 +1270,33 @@ export async function ensureTranscribeAssetsCached(options: {
       }
     }
 
+    if (
+      !recovered &&
+      plan.missingIds.some((id) => (PM2S_ALL_ASSET_IDS as readonly string[]).includes(id))
+    ) {
+      const downgradedPiano = downgradeRouteSkipPm2s(effectiveRoute);
+      if (downgradedPiano) {
+        effectiveRoute = downgradedPiano;
+        downgradedForQuota = true;
+        plan = await computeMissingForRoute(effectiveRoute);
+        initial = await inspectRouteCacheState({
+          route: effectiveRoute,
+          tier,
+          extraRuntimeUrls,
+          baseUrl,
+          cacheStorage,
+        });
+        try {
+          await checkStorageQuotaForDownload(plan.bytes, estimateStorage);
+          recovered = true;
+        } catch (errPm2s) {
+          if (!(errPm2s instanceof TranscribeStorageSpaceError)) {
+            throw errPm2s;
+          }
+        }
+      }
+    }
+
     if (!recovered && !effectiveRoute.skipChordsLvc && plan.missingIds.includes('chords_lvc')) {
       effectiveRoute = { ...effectiveRoute, skipChordsLvc: true };
       plan = await computeMissingForRoute(effectiveRoute);
@@ -1261,13 +1403,15 @@ export async function ensureTranscribeAssetsCached(options: {
           await cache.put(remoteUrl, cleanRes);
         } catch {
           // If caching a heavy desktop checkpoint hit browser storage quota, seamlessly downgrade
-          // (352.8 MB bs_roformer_6s -> 55.8 MB htdemucs_6s, or 51.1 MB GAME vocals -> 135 KB SwiftF0).
+          // (352.8 MB bs_roformer_6s -> 55.8 MB htdemucs_6s, 51.1 MB GAME -> SwiftF0, or PM2S -> pure-TS fallback).
           const downgraded =
             id === 'stem_bs_roformer_6s'
               ? downgradeRouteToFallbackStem(effectiveRoute)
               : (GAME_VOCAL_ASSET_IDS as readonly string[]).includes(id)
                 ? downgradeRouteToSwiftF0(effectiveRoute)
-                : null;
+                : (PM2S_ALL_ASSET_IDS as readonly string[]).includes(id)
+                  ? downgradeRouteSkipPm2s(effectiveRoute)
+                  : null;
           if (downgraded) {
             effectiveRoute = downgraded;
             downgradedForQuota = true;

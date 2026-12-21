@@ -61,9 +61,14 @@ export function Stage3ExportBar({
 
   const activeTrackLabel = getTrackDisplayLabel(activeTrackInstrument);
   const supportsTextExport =
-    activeTrackInstrument !== 'vocals' && asciiTab.trim().length > 0;
+    activeTrackInstrument !== 'vocals' &&
+    activeTrackInstrument !== 'piano' &&
+    asciiTab.trim().length > 0;
   const instrumentSuffix =
-    isMultiTrack || activeTrackInstrument === 'vocals' || activeTrackInstrument === 'drums'
+    isMultiTrack ||
+    activeTrackInstrument === 'piano' ||
+    activeTrackInstrument === 'vocals' ||
+    activeTrackInstrument === 'drums'
       ? getInstrumentExportSuffix(activeTrackInstrument)
       : undefined;
   const effectiveSaveDisabled = saveDisabled !== undefined ? saveDisabled : disabled;
@@ -155,7 +160,9 @@ export function Stage3ExportBar({
   const primaryCtaLabel = isSongHandoff ? 'Add to song' : 'Add to Whipleash';
 
   const gpDescription =
-    activeTrackInstrument === 'vocals' || activeTrackInstrument === 'drums'
+    activeTrackInstrument === 'piano' ||
+    activeTrackInstrument === 'vocals' ||
+    activeTrackInstrument === 'drums'
       ? 'Guitar Pro interactive score file'
       : 'Guitar Pro interactive tab file';
 

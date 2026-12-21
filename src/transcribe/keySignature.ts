@@ -243,3 +243,83 @@ export function estimateKeySignature(
     confidence: Math.round(Math.max(0, Math.min(1, bestScore)) * 1000) / 1000,
   };
 }
+
+/**
+ * Given an authoritative major key-signature accidental count (`fifths` from `-5..+6`, e.g. from
+ * `pm2s-key.onnx`), chooses between the major key and its relative minor (sharing identical
+ * accidentals and `preferFlats`) using Krumhansl-Kessler + `chords_lvc` tonic consensus.
+ */
+export function disambiguateRelativeMajorMinor(
+  majorIndex0To11: number,
+  notes: readonly RawNoteCandidate[],
+  chords?: readonly RawChordSpan[],
+  confidence = 0.85,
+): DetectedKeySignature {
+  const safeMajorIdx = ((Math.trunc(majorIndex0To11) % 12) + 12) % 12;
+  const majorEntry = CANONICAL_KEY_SIGNATURES[safeMajorIdx];
+  const minorTonicPc = (majorEntry.tonicPc + 9) % 12;
+  const minorEntry = CANONICAL_KEY_SIGNATURES.find(
+    (entry) => entry.mode === 'minor' && entry.tonicPc === minorTonicPc,
+  );
+  if (!minorEntry) {
+    return {
+      ...majorEntry,
+      confidence: Math.round(Math.max(0, Math.min(1, confidence)) * 1000) / 1000,
+    };
+  }
+
+  const histogram = new Array<number>(12).fill(0);
+  let totalNoteWeight = 0;
+  for (const n of notes) {
+    if (!Number.isFinite(n.midiPitch) || !Number.isFinite(n.startSec) || !Number.isFinite(n.endSec)) {
+      continue;
+    }
+    const dur = Math.max(0.05, Math.min(4.0, n.endSec - n.startSec));
+    const conf = Math.max(0.15, Math.min(1.0, Number.isFinite(n.confidence) ? n.confidence : 0.5));
+    const pc = ((Math.round(n.midiPitch) % 12) + 12) % 12;
+    histogram[pc] += dur * conf;
+    totalNoteWeight += dur * conf;
+  }
+
+  const chordEvidence = extractChordEvidence(chords);
+  const hasNotes = totalNoteWeight > 0;
+  const hasChords = chordEvidence.length > 0;
+
+  if (!hasNotes && !hasChords) {
+    return {
+      ...majorEntry,
+      confidence: Math.round(Math.max(0, Math.min(1, confidence)) * 1000) / 1000,
+    };
+  }
+
+  const majorNoteScore = hasNotes ? pearsonCorrelation(histogram, MAJOR_PROFILE, majorEntry.tonicPc) : 0;
+  const minorNoteScore = hasNotes ? pearsonCorrelation(histogram, MINOR_PROFILE, minorEntry.tonicPc) : 0;
+  const majorChordScore = hasChords
+    ? scoreChordConsensus(chordEvidence, majorEntry.tonicPc, 'major')
+    : 0;
+  const minorChordScore = hasChords
+    ? scoreChordConsensus(chordEvidence, minorEntry.tonicPc, 'minor')
+    : 0;
+
+  const majorTotal =
+    hasNotes && hasChords
+      ? 0.55 * majorNoteScore + 0.45 * majorChordScore
+      : hasNotes
+        ? majorNoteScore
+        : majorChordScore;
+  const minorTotal =
+    hasNotes && hasChords
+      ? 0.55 * minorNoteScore + 0.45 * minorChordScore
+      : hasNotes
+        ? minorNoteScore
+        : minorChordScore;
+
+  // Require a clear margin to pick relative minor so ambiguous major pieces stay major
+  const picked = minorTotal > majorTotal + 0.06 ? minorEntry : majorEntry;
+  return {
+    ...picked,
+    preferFlats: majorEntry.preferFlats,
+    fifths: majorEntry.fifths,
+    confidence: Math.round(Math.max(0, Math.min(1, confidence)) * 1000) / 1000,
+  };
+}

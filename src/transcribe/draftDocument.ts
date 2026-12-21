@@ -125,6 +125,8 @@ export interface DraftTabDocument {
   /** Controls emit-time 2-voice splitting in `emitAlphaTex` for Guitar (default `true`). */
   twoVoiceGuitar?: boolean;
   bars: DraftTabBar[];
+  /** Optional Left Hand (`\clef F4`) bars for Piano Grand Staff (strictly equal length to `bars`). */
+  bassStaffBars?: DraftTabBar[];
   totalNoteCount: number;
 }
 

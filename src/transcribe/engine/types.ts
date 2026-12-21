@@ -1,5 +1,6 @@
 import { TRANSCRIBE_WORKER_FAILED_MESSAGE } from '../messages';
-import type { NoteArticulation } from '../draftDocument';
+import type { MeterId, NoteArticulation } from '../draftDocument';
+import type { DetectedKeySignature } from '../keySignature';
 import { detectDeviceTier, type DeviceTierEnvironment } from '../deviceTier';
 import type {
   InferenceBackendTier,
@@ -10,7 +11,7 @@ import type {
 } from '../modelCache';
 import type { TranscribeInstrument } from '../tunings';
 
-export type NoteEngineId = 'guitab' | 'okarina' | 'game' | 'swift_f0' | 'adtof';
+export type NoteEngineId = 'guitab' | 'okarina' | 'transkun' | 'game' | 'swift_f0' | 'adtof';
 
 export type DrumPieceId = 'kick' | 'snare' | 'tom' | 'hihat-closed' | 'hihat-open' | 'cymbal';
 
@@ -28,6 +29,12 @@ export interface RawNoteCandidate {
   articulation?: NoteArticulation;
   /** Optional canonical drum kit piece for Drums tracks (with closed/open hi-hat distinction). */
   drumPiece?: DrumPieceId;
+  /** Optional MIDI velocity (`1..127`) predicted by `Transkun v2` for piano notes and `PM2S`. */
+  velocity?: number;
+  /** Optional sustain-pedal (CC64) extended release timestamp in seconds for piano `Let notes ring`. */
+  sustainedEndSec?: number;
+  /** Optional hand-part assignment (`'right'` Treble G2 / `'left'` Bass F4) from `PM2S` or C4 fallback. */
+  hand?: 'right' | 'left';
 }
 
 export interface RawTrackTranscription {
@@ -36,6 +43,10 @@ export interface RawTrackTranscription {
   notes: RawNoteCandidate[];
   chords?: RawChordSpan[];
   tuningOffsetCents?: number;
+  /** Optional symbolic key signature predicted by `PM2S` for Piano tracks. */
+  detectedKeySignature?: DetectedKeySignature;
+  /** Optional symbolic meter predicted by `PM2S` for Piano tracks. */
+  detectedMeter?: MeterId;
 }
 
 export interface RawChordSpan {
@@ -71,12 +82,16 @@ export interface RawTranscriptionResult {
   stemFallbackUsed?: boolean;
   /** True when HTDemucs-6s rescued low-energy guitar stem using the `other` stem. */
   stemRescuedWithOther?: boolean;
+  /** Optional symbolic key signature predicted by `PM2S` for Piano tracks. */
+  detectedKeySignature?: DetectedKeySignature;
+  /** Optional symbolic meter predicted by `PM2S` for Piano tracks. */
+  detectedMeter?: MeterId;
   /** Multi-track transcription seam for single-pass multi-stem extraction. */
   tracks?: Partial<Record<TranscribeInstrument, RawTrackTranscription>>;
   /** Transient 16-bit stereo WAV buffer transferred from worker; stripped before storing `raw`. */
   isolatedStemWavBuffer?: ArrayBuffer;
   /** Transient per-stem 16-bit stereo WAV buffers transferred from worker for multi-stem runs. */
-  isolatedStemWavBuffers?: Partial<Record<'guitar' | 'bass' | 'drums' | 'vocals', ArrayBuffer>>;
+  isolatedStemWavBuffers?: Partial<Record<'guitar' | 'bass' | 'piano' | 'drums' | 'vocals', ArrayBuffer>>;
 }
 
 export type TranscribeProgressPhase = 'downloading' | 'separating' | 'transcribing';
