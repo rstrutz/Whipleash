@@ -1003,6 +1003,7 @@ export async function restoreBackupZip(
           'adapterState',
           'lastSyncAt',
           'activeConnection',
+          'localOnlySongIds',
         ]);
 
         if (foldersToPut.length > 0) await database.folders.bulkPut(foldersToPut);
@@ -1116,6 +1117,7 @@ export async function restoreBackupZip(
       await database.setlists.clear();
       await database.mediaMeta.clear();
       await database.mediaBlobs.clear();
+      await database.syncKV.delete('localOnlySongIds');
 
       await database.folders.bulkPut([...absentFolderStubs, ...restoredFolders]);
       await database.songs.bulkPut([...absentSongStubs, ...restoredSongs]);

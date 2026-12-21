@@ -12,8 +12,10 @@ import { useOptimisticSortable } from '../../hooks/useOptimisticSortable';
 import type { BlockReaderState } from '../../types/readerState';
 import { formatUserError } from '../../utils/errors';
 import { buildFindOnlineLinks } from '../../utils/intake/findOnlineLinks';
+import { getPopOutLeftPreviewReaderKey } from '../../utils/popOutState';
 import { mergeFilteredBlockOrder } from '../../utils/songInstrumentFilter';
 import { getElementDisplayTitle, getElementMeta } from '../../config/elementMeta';
+import type { ScoreTrackSummary } from './ScoreViewerCore';
 import { ElementRenderer } from '../song/ElementRenderer';
 import { SortableBlockCard } from './SortableBlockCard';
 
@@ -36,13 +38,17 @@ interface BlockStackProps {
   isCollapsed: (blockId: string) => boolean;
   toggleCollapsed: (blockId: string) => void;
   poppedOutBlockIds: Set<string>;
+  livePreviewBlockId?: string | null;
+  sideReaderOpen?: boolean;
   getPopOutPaneLabel: (blockId: string) => string | null;
   onPopOut: (blockId: string) => void;
+  onSplitBlock?: (blockId: string) => void;
   onOpenFullscreen: (blockId: string) => void;
   onFocusPoppedOut: (blockId: string) => void;
   onDockBlock: (blockId: string) => void;
   onInteractBlock: (blockId: string) => void;
   onBlockDeleted: (block: SongBlock) => void;
+  onScoreTracksLoaded?: (blockId: string, tracks: ScoreTrackSummary[]) => void;
   getReaderState: (blockId: string) => BlockReaderState | undefined;
   updateReaderState: (blockId: string, patch: Partial<BlockReaderState>) => void;
   newlyAddedBlockId: string | null;
@@ -60,13 +66,17 @@ export function BlockStack({
   isCollapsed,
   toggleCollapsed,
   poppedOutBlockIds,
+  livePreviewBlockId = null,
+  sideReaderOpen = false,
   getPopOutPaneLabel,
   onPopOut,
+  onSplitBlock,
   onOpenFullscreen,
   onFocusPoppedOut,
   onDockBlock,
   onInteractBlock,
   onBlockDeleted,
+  onScoreTracksLoaded,
   getReaderState,
   updateReaderState,
   newlyAddedBlockId,
@@ -306,6 +316,11 @@ export function BlockStack({
               {orderedBlocks.map((block) => {
                 const isNew = newlyAddedBlockId === block.id;
                 const isPoppedOut = poppedOutBlockIds.has(block.id);
+                const isLiveScorePreview =
+                  isPoppedOut && livePreviewBlockId === block.id && block.type === 'score';
+                const readerKey = isLiveScorePreview
+                  ? getPopOutLeftPreviewReaderKey(block.id)
+                  : block.id;
                 return (
                   <SortableBlockCard
                     key={block.id}
@@ -313,6 +328,8 @@ export function BlockStack({
                     block={block}
                     collapsed={isCollapsed(block.id)}
                     isPoppedOut={isPoppedOut}
+                    isLiveScorePreview={isLiveScorePreview}
+                    sideReaderOpen={sideReaderOpen}
                     popOutPaneLabel={getPopOutPaneLabel(block.id)}
                     isDesktop={isDesktop}
                     readOnly={readOnly}
@@ -323,12 +340,14 @@ export function BlockStack({
                     onToggleCollapse={toggleCollapsed}
                     onDelete={(id) => void handleDeleteBlock(id)}
                     onPopOut={onPopOut}
+                    onSplitBlock={onSplitBlock}
                     onOpenFullscreen={onOpenFullscreen}
                     onFocusPoppedOut={onFocusPoppedOut}
                     onDockBlock={onDockBlock}
                     onInteract={onInteractBlock}
                     renderBody={(headerSlotEl, customHeightActive) => (
                       <ElementRenderer
+                        key={isLiveScorePreview ? `${block.id}::preview` : block.id}
                         song={song}
                         block={block}
                         mode="inline"
@@ -336,8 +355,15 @@ export function BlockStack({
                         readOnly={readOnly}
                         customHeightActive={customHeightActive}
                         headerSlotEl={headerSlotEl}
-                        initialReaderState={getReaderState(block.id)}
-                        onReaderStateChange={(patch) => updateReaderState(block.id, patch)}
+                        isolatedPane={isLiveScorePreview}
+                        scoreRole={isLiveScorePreview ? 'preview' : 'standalone'}
+                        onScoreTracksLoaded={
+                          block.type === 'score' && onScoreTracksLoaded
+                            ? (tracks) => onScoreTracksLoaded(block.id, tracks)
+                            : undefined
+                        }
+                        initialReaderState={getReaderState(readerKey)}
+                        onReaderStateChange={(patch) => updateReaderState(readerKey, patch)}
                       />
                     )}
                   />

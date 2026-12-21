@@ -13,6 +13,8 @@ import { LyricsBlock } from '../blocks/LyricsBlock';
 import { NotesBlock } from '../blocks/NotesBlock';
 import { PdfBlock } from '../blocks/PdfBlock';
 import { ScoreBlock } from '../blocks/ScoreBlock';
+import type { ScoreTrackSummary, ScoreViewerRole } from '../blocks/ScoreViewerCore';
+import type { ScoreLockstepBridge } from '../../utils/scoreLockstep';
 import { TabBlock } from '../blocks/TabBlock';
 import { YouTubeBlock } from '../blocks/YouTubeBlock';
 
@@ -45,6 +47,11 @@ interface ElementRendererProps {
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
+  audioRegistrationId?: string;
+  isolatedPane?: boolean;
+  scoreRole?: ScoreViewerRole;
+  lockstepBridge?: ScoreLockstepBridge | null;
+  onScoreTracksLoaded?: (tracks: ScoreTrackSummary[]) => void;
 }
 
 /**
@@ -61,6 +68,11 @@ export function ElementRenderer({
   headerSlotEl = null,
   initialReaderState,
   onReaderStateChange,
+  audioRegistrationId,
+  isolatedPane = false,
+  scoreRole = 'standalone',
+  lockstepBridge = null,
+  onScoreTracksLoaded,
 }: ElementRendererProps) {
   if (isUnknownSongBlock(block)) {
     return <UnknownElementCard block={block} />;
@@ -126,6 +138,11 @@ export function ElementRenderer({
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}
+          audioRegistrationId={audioRegistrationId}
+          isolatedPane={isolatedPane}
+          scoreRole={scoreRole}
+          lockstepBridge={lockstepBridge}
+          onScoreTracksLoaded={onScoreTracksLoaded}
         />
       );
     case 'pdf':

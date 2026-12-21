@@ -23,6 +23,10 @@ export function useIsDesktop(): boolean {
   return useMediaQuery('(min-width: 768px)');
 }
 
+export function useIsWideDesktop(): boolean {
+  return useMediaQuery('(min-width: 1024px)');
+}
+
 export function useIsLandscape(): boolean {
   return useMediaQuery('(orientation: landscape)');
 }

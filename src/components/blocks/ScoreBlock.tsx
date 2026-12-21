@@ -2,6 +2,8 @@ import { lazy, Suspense } from 'react';
 import type { ScoreBlock as ScoreBlockType, Song } from '../../db/schema';
 import type { BlockReaderState } from '../../types/readerState';
 import { ErrorBoundary } from '../ErrorBoundary';
+import type { ScoreTrackSummary, ScoreViewerRole } from './ScoreViewerCore';
+import type { ScoreLockstepBridge } from '../../utils/scoreLockstep';
 
 const ScoreViewerCore = lazy(() => import('./ScoreViewerCore'));
 
@@ -14,6 +16,11 @@ interface ScoreBlockProps {
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
+  audioRegistrationId?: string;
+  isolatedPane?: boolean;
+  scoreRole?: ScoreViewerRole;
+  lockstepBridge?: ScoreLockstepBridge | null;
+  onScoreTracksLoaded?: (tracks: ScoreTrackSummary[]) => void;
 }
 
 /**
@@ -29,6 +36,11 @@ export function ScoreBlock({
   headerSlotEl,
   initialReaderState,
   onReaderStateChange,
+  audioRegistrationId,
+  isolatedPane = false,
+  scoreRole = 'standalone',
+  lockstepBridge = null,
+  onScoreTracksLoaded,
 }: ScoreBlockProps) {
   if (!block.mediaId) {
     return (
@@ -56,6 +68,11 @@ export function ScoreBlock({
           headerSlotEl={headerSlotEl}
           initialReaderState={initialReaderState}
           onReaderStateChange={onReaderStateChange}
+          audioRegistrationId={audioRegistrationId}
+          isolatedPane={isolatedPane}
+          scoreRole={scoreRole}
+          lockstepBridge={lockstepBridge}
+          onScoreTracksLoaded={onScoreTracksLoaded}
         />
       </Suspense>
     </ErrorBoundary>

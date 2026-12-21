@@ -80,6 +80,7 @@ import {
   isSyntheticMultiBarRestBeatBounds,
   resolveMultiBarRestCursorRange,
 } from '../../utils/scoreMultiBarRest';
+import type { ScoreLockstepBridge, ScoreLockstepRange } from '../../utils/scoreLockstep';
 import { isDemoMediaId } from '../../db/demoPack';
 import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
@@ -88,7 +89,13 @@ import { ScoreMixPanel } from './ScoreMixPanel';
 const SPEED_OPTIONS = [0.5, 0.65, 0.75, 0.85, 1.0, 1.1, 1.25] as const;
 const RESIZE_DEBOUNCE_MS = 180;
 
-interface TrackSummary {
+export type ScoreViewerRole =
+  | 'standalone'
+  | 'preview'
+  | 'lockstep-master'
+  | 'lockstep-follower';
+
+export interface ScoreTrackSummary {
   index: number;
   name: string;
   hasTab: boolean;
@@ -102,6 +109,38 @@ function getAlphaTabAudioContext(api: AlphaTabTypes.AlphaTabApi | null): AudioCo
   return output?.context ?? null;
 }
 
+function resolveBeatStartTick(beat: AlphaTabTypes.model.Beat | null | undefined): number | null {
+  if (!beat) return null;
+  const abs = beat.absolutePlaybackStart;
+  if (typeof abs === 'number' && Number.isFinite(abs)) {
+    return Math.max(0, abs);
+  }
+  const mbStart = beat.voice?.bar?.masterBar?.start;
+  const rel = beat.playbackStart ?? 0;
+  if (typeof mbStart === 'number' && Number.isFinite(mbStart)) {
+    return Math.max(0, mbStart + rel);
+  }
+  return null;
+}
+
+function resolveMasterBarNumberForTick(
+  score: AlphaTabTypes.model.Score | null,
+  tick: number,
+): number {
+  if (!score || score.masterBars.length === 0) return 1;
+  let lo = 0;
+  let hi = score.masterBars.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (score.masterBars[mid].start <= tick) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo + 1;
+}
+
 interface ScoreViewerCoreProps {
   songId: string;
   block: ScoreBlockType;
@@ -111,6 +150,11 @@ interface ScoreViewerCoreProps {
   headerSlotEl?: HTMLElement | null;
   initialReaderState?: BlockReaderState;
   onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
+  audioRegistrationId?: string;
+  isolatedPane?: boolean;
+  scoreRole?: ScoreViewerRole;
+  lockstepBridge?: ScoreLockstepBridge | null;
+  onScoreTracksLoaded?: (tracks: ScoreTrackSummary[]) => void;
 }
 
 function mapViewModeToStaveProfile(
@@ -169,10 +213,21 @@ export function ScoreViewerCore({
   headerSlotEl,
   initialReaderState,
   onReaderStateChange,
+  audioRegistrationId,
+  isolatedPane = false,
+  scoreRole = 'standalone',
+  lockstepBridge = null,
+  onScoreTracksLoaded,
 }: ScoreViewerCoreProps) {
   const { theme } = useTheme();
   const isDesktop = useIsDesktop();
   const { scoreScale, setScoreScale, scoreViewMode, setScoreViewMode } = useMusicPrefs();
+  const audioId = audioRegistrationId ?? block.id;
+  const isPreviewRole = scoreRole === 'preview';
+  const isFollowerRole = scoreRole === 'lockstep-follower';
+  const isMasterRole = scoreRole === 'lockstep-master';
+  const isVisualOnlyRole = isPreviewRole || isFollowerRole;
+  const effectiveIsolatedPane = isolatedPane || isVisualOnlyRole;
 
   // Single Dexie media query (Guardrail #7)
   const {
@@ -189,7 +244,7 @@ export function ScoreViewerCore({
   const [ptbError, setPtbError] = useState<string | null>(null);
 
   // Score metadata & practice state (restored across Inline <-> Pop-Out via BlockReaderState)
-  const [tracks, setTracks] = useState<TrackSummary[]>([]);
+  const [tracks, setTracks] = useState<ScoreTrackSummary[]>([]);
   const [activeTrackIndex, setActiveTrackIndex] = useState<number>(
     initialReaderState?.scoreTrackIndex ?? block.defaultTrackIndex ?? 0,
   );
@@ -279,7 +334,33 @@ export function ScoreViewerCore({
   const initialStateRef = useRef(initialReaderState);
   const onReaderStateChangeRef = useRef(onReaderStateChange);
   onReaderStateChangeRef.current = onReaderStateChange;
+  const onScoreTracksLoadedRef = useRef(onScoreTracksLoaded);
+  onScoreTracksLoadedRef.current = onScoreTracksLoaded;
+  const scoreRoleRef = useRef<ScoreViewerRole>(scoreRole);
+  scoreRoleRef.current = scoreRole;
+  const lockstepBridgeRef = useRef<ScoreLockstepBridge | null>(lockstepBridge);
+  lockstepBridgeRef.current = lockstepBridge;
+  const externalCountInFrozenRef = useRef<boolean>(false);
+  const applyingFromMasterRef = useRef<boolean>(false);
+  const lastMasterTimeMsRef = useRef<number>(-1);
+  const pendingSeekTickRef = useRef<number | null>(null);
   const handlePlayPauseRef = useRef<() => Promise<void>>(async () => {});
+  const masterCommandsRef = useRef<{
+    togglePlayPause: () => void | Promise<void>;
+    seekTick: (tick: number, barNumber?: number) => void;
+    setSpeed: (nextSpeed: number) => void;
+    toggleCountIn: () => void;
+    setLoopA: () => void;
+    setLoopB: () => void;
+    toggleLoop: () => void;
+    clearLoop: () => void;
+    setMasterVolume: (nextVolume: number) => void;
+    toggleMasterMute: () => void;
+    setTrackVolume: (trackIdx: number, nextVolume: number) => void;
+    toggleTrackMute: (trackIdx: number) => void;
+    toggleTrackSolo: (trackIdx: number) => void;
+    resetTrackMix: () => void;
+  } | null>(null);
 
   useRegisterDismissibleDropdown(
     `score-track-menu-${reactId}`,
@@ -370,10 +451,12 @@ export function ScoreViewerCore({
     }
   }, []);
 
-  // Register on AudioCoordinator 'media' channel by raw block.id (Guardrail #15)
+  // Register on AudioCoordinator 'media' channel ONLY for audio-capable instances (Guardrail #15).
+  // Live left previews and lockstep Pane B followers are strictly visual-only (0 audio registration).
   useEffect(() => {
+    if (isVisualOnlyRole) return;
     return audioCoordinator.register(
-      block.id,
+      audioId,
       () => {
         try {
           pauseOrStopScore(apiRef.current);
@@ -384,33 +467,53 @@ export function ScoreViewerCore({
       'media',
       () => handlePlayPauseRef.current(),
     );
-  }, [block.id, pauseOrStopScore]);
+  }, [audioId, isVisualOnlyRole, pauseOrStopScore]);
+
+  const computeLoopPlaybackRange = useCallback(
+    (startBar: number | null, endBar: number | null, enabled: boolean): ScoreLockstepRange | null => {
+      const score = scoreRef.current;
+      if (
+        !enabled ||
+        startBar === null ||
+        endBar === null ||
+        !score ||
+        score.masterBars.length === 0
+      ) {
+        return null;
+      }
+      const sIdx = Math.max(0, Math.min(score.masterBars.length - 1, startBar - 1));
+      const eIdx = Math.max(sIdx, Math.min(score.masterBars.length - 1, endBar - 1));
+      const startTick = score.masterBars[sIdx].start;
+      const endMaster = score.masterBars[eIdx];
+      const endTick = endMaster.start + endMaster.calculateDuration();
+      return { startTick, endTick };
+    },
+    [],
+  );
 
   // Helper to apply A-B bar playback range onto alphaTab player (skips redundant seeks)
   const syncLoopRangeToApi = useCallback(
     (startBar: number | null, endBar: number | null, enabled: boolean) => {
       const api = apiRef.current;
-      const score = scoreRef.current;
-      if (!api || !score || !soundfontReadyRef.current) return;
+      const range = computeLoopPlaybackRange(startBar, endBar, enabled);
+      if (scoreRoleRef.current === 'lockstep-master') {
+        lockstepBridgeRef.current?.publishState({
+          loopStartBar: startBar,
+          loopEndBar: endBar,
+          loopEnabled: enabled,
+          playbackRange: range,
+        });
+      }
+      if (!api || !soundfontReadyRef.current) return;
 
-      if (
-        enabled &&
-        startBar !== null &&
-        endBar !== null &&
-        score.masterBars.length > 0
-      ) {
-        const sIdx = Math.max(0, Math.min(score.masterBars.length - 1, startBar - 1));
-        const eIdx = Math.max(sIdx, Math.min(score.masterBars.length - 1, endBar - 1));
-        const startTick = score.masterBars[sIdx].start;
-        const endMaster = score.masterBars[eIdx];
-        const endTick = endMaster.start + endMaster.calculateDuration();
+      if (range) {
         const currentRange = api.playbackRange;
         if (
           !currentRange ||
-          currentRange.startTick !== startTick ||
-          currentRange.endTick !== endTick
+          currentRange.startTick !== range.startTick ||
+          currentRange.endTick !== range.endTick
         ) {
-          api.playbackRange = { startTick, endTick };
+          api.playbackRange = range;
         }
         if (!api.isLooping) {
           api.isLooping = true;
@@ -424,7 +527,7 @@ export function ScoreViewerCore({
         }
       }
     },
-    [],
+    [computeLoopPlaybackRange],
   );
 
   // Flush any speed change deferred while worker was in count-in
@@ -498,6 +601,69 @@ export function ScoreViewerCore({
     [pauseOrStopScore],
   );
 
+  // Apply master transport snapshot onto visual-only lockstep follower without echo loops
+  const applySnapshotToFollowerApi = useCallback(
+    (
+      api: AlphaTabTypes.AlphaTabApi | null,
+      alphaTab: AlphaTabModule | null,
+      snap: ReturnType<ScoreLockstepBridge['getSnapshot']>,
+      syncTick: boolean,
+    ) => {
+      if (!api || !alphaTab) return;
+      applyingFromMasterRef.current = true;
+      try {
+        externalCountInFrozenRef.current = snap.countInFrozen;
+        if (api.countInVolume !== 0) {
+          api.countInVolume = 0;
+        }
+        if (Math.abs(api.playbackSpeed - snap.speed) > 1e-6) {
+          api.playbackSpeed = snap.speed;
+        }
+
+        const currentRange = api.playbackRange;
+        if (snap.playbackRange) {
+          if (
+            !currentRange ||
+            currentRange.startTick !== snap.playbackRange.startTick ||
+            currentRange.endTick !== snap.playbackRange.endTick
+          ) {
+            api.playbackRange = {
+              startTick: snap.playbackRange.startTick,
+              endTick: snap.playbackRange.endTick,
+            };
+          }
+          if (!api.isLooping) {
+            api.isLooping = true;
+          }
+        } else {
+          if (currentRange !== null) {
+            api.playbackRange = null;
+          }
+          if (api.isLooping) {
+            api.isLooping = false;
+          }
+        }
+
+        if (syncTick) {
+          lastMasterTimeMsRef.current = snap.currentTimeMs;
+          api.tickPosition = snap.currentTick;
+        }
+
+        const playingState = alphaTab.synth.PlayerState.Playing;
+        if (snap.isPlaying && api.playerState !== playingState) {
+          api.play();
+        } else if (!snap.isPlaying && api.playerState === playingState) {
+          api.pause();
+        }
+      } catch {
+        // Ignore transient follower sync errors during teardown/load
+      } finally {
+        applyingFromMasterRef.current = false;
+      }
+    },
+    [],
+  );
+
   // Stage 1: Visual-First alphaTab initialization (ZERO SoundFont fetch!)
   useEffect(() => {
     if (!url || !mountNodeRef.current) return;
@@ -513,6 +679,9 @@ export function ScoreViewerCore({
     soundfontReadyRef.current = false;
     stage2ActivatingRef.current = null;
     countInStateRef.current = createInitialScoreCountInState();
+    externalCountInFrozenRef.current = false;
+    lastMasterTimeMsRef.current = -1;
+    pendingSeekTickRef.current = null;
     pendingSpeedRef.current = null;
     restoredScrollRef.current = false;
 
@@ -562,8 +731,14 @@ export function ScoreViewerCore({
           viewModeRef.current,
           true,
         );
-        // Stage 1: player disabled, no soundFont URL until first Play tap
-        settings.player.playerMode = alphaTab.PlayerMode.Disabled;
+        // Follower mounts strictly visual-only via EnabledExternalMedia (0 AudioContext, 0 SoundFont fetch).
+        // Standalone/Master/Preview mount in Stage 1 Disabled (0 SoundFont fetch until explicit Play tap).
+        if (isFollowerRole) {
+          settings.player.playerMode = alphaTab.PlayerMode.EnabledExternalMedia;
+          settings.player.enableCursor = true;
+        } else {
+          settings.player.playerMode = alphaTab.PlayerMode.Disabled;
+        }
         settings.player.soundFont = null;
         settings.player.scrollMode = alphaTab.ScrollMode.OffScreen;
         if (scrollContainerRef.current) {
@@ -573,7 +748,9 @@ export function ScoreViewerCore({
 
         const api = new alphaTab.AlphaTabApi(mountEl, settings);
         apiRef.current = api;
-        api.masterVolume = masterVolumeRef.current;
+        if (!isVisualOnlyRole) {
+          api.masterVolume = masterVolumeRef.current;
+        }
 
         // Restore BeatBounds for collapsed multi-bar rests before alphaTab refreshes
         // cursor visibility & selection highlights on postRenderFinished.
@@ -608,7 +785,10 @@ export function ScoreViewerCore({
             cursorMode,
           ) {
             const isMultiBarRest = isSyntheticMultiBarRestBeatBounds(beatBounds);
-            if (shouldFreezeBeatCursor(countInStateRef.current)) {
+            if (
+              shouldFreezeBeatCursor(countInStateRef.current) ||
+              externalCountInFrozenRef.current
+            ) {
               const frozenX = isMultiBarRest
                 ? resolveMultiBarRestCursorRange(beatBounds, startBeatX, nextBeatX).startX
                 : startBeatX;
@@ -661,13 +841,14 @@ export function ScoreViewerCore({
           scoreRef.current = loadedScore;
           setTotalBars(loadedScore.masterBars.length);
 
-          const summary: TrackSummary[] = loadedScore.tracks.map((t, idx) => ({
+          const summary: ScoreTrackSummary[] = loadedScore.tracks.map((t, idx) => ({
             index: idx,
             name: t.name?.trim() || `Track ${idx + 1}`,
             hasTab: t.staves.some((st) => st.showTablature),
             hasStd: t.staves.some((st) => st.showStandardNotation),
           }));
           setTracks(summary);
+          onScoreTracksLoadedRef.current?.(summary);
 
           const desiredIdx = Math.max(
             0,
@@ -697,6 +878,52 @@ export function ScoreViewerCore({
           }
         });
 
+        if (isFollowerRole) {
+          api.midiLoaded.on(() => {
+            if (cancelled) return;
+            try {
+              api.player?.updateSyncPoints([]);
+            } catch {
+              // Ignore sync point reset errors
+            }
+            const output = api.player?.output as
+              | AlphaTabTypes.synth.IExternalMediaSynthOutput
+              | undefined;
+            if (output && 'handler' in output) {
+              output.handler = {
+                get backingTrackDuration() {
+                  return api.endTime || 0;
+                },
+                get playbackRate() {
+                  return speedRef.current;
+                },
+                set playbackRate(_v: number) {},
+                get masterVolume() {
+                  return masterVolumeRef.current;
+                },
+                set masterVolume(_v: number) {},
+                seekTo(_timeMs: number) {
+                  // Beat clicks forward exact ticks directly via beatMouseDown -> requestSeekTick
+                },
+                play() {
+                  if (!applyingFromMasterRef.current) {
+                    lockstepBridgeRef.current?.requestPlayPause();
+                  }
+                },
+                pause() {
+                  if (!applyingFromMasterRef.current) {
+                    lockstepBridgeRef.current?.requestPlayPause();
+                  }
+                },
+              };
+            }
+            const snap = lockstepBridgeRef.current?.getSnapshot();
+            if (snap) {
+              applySnapshotToFollowerApi(api, alphaTab, snap, true);
+            }
+          });
+        }
+
         api.renderFinished.on(() => {
           if (cancelled) return;
           setEngineLoading(false);
@@ -707,68 +934,103 @@ export function ScoreViewerCore({
               scrollContainerRef.current.scrollTop = savedScroll;
             }
           }
+          if (isFollowerRole) {
+            const snap = lockstepBridgeRef.current?.getSnapshot();
+            if (snap) {
+              applySnapshotToFollowerApi(api, alphaTab, snap, true);
+            }
+          }
         });
 
         api.beatMouseDown.on((beat) => {
           if (cancelled) return;
           const barIdx = beat?.voice?.bar?.index;
-          if (typeof barIdx === 'number' && Number.isFinite(barIdx)) {
-            setCurrentBar(barIdx + 1);
+          const barNumber =
+            typeof barIdx === 'number' && Number.isFinite(barIdx) ? barIdx + 1 : undefined;
+          if (barNumber !== undefined) {
+            setCurrentBar(barNumber);
+          }
+          const beatTick = resolveBeatStartTick(beat);
+          if (beatTick === null) return;
+
+          if (isFollowerRole) {
+            lockstepBridgeRef.current?.requestSeekTick(beatTick, barNumber);
+          } else if (!isVisualOnlyRole && !soundfontReadyRef.current) {
+            pendingSeekTickRef.current = beatTick;
+            if (scoreRoleRef.current === 'lockstep-master') {
+              lockstepBridgeRef.current?.publishPosition({
+                currentTimeMs: 0,
+                currentTick: beatTick,
+                isSeek: true,
+                currentBar: barNumber ?? resolveMasterBarNumberForTick(scoreRef.current, beatTick),
+              });
+            }
           }
         });
 
-        api.playerReady.on(() => {
-          if (cancelled || !soundfontReadyRef.current) return;
-          applyScoreMixToApi(api);
-        });
+        if (!isVisualOnlyRole) {
+          api.playerReady.on(() => {
+            if (cancelled || !soundfontReadyRef.current) return;
+            applyScoreMixToApi(api);
+          });
 
-        api.playerStateChanged.on((args) => {
-          if (cancelled) return;
-          const playing = args.state === alphaTab.synth.PlayerState.Playing;
-          const prevCountInState = countInStateRef.current;
-          const nextCountInState = onPlayerStateChanged(
-            prevCountInState,
-            playing,
-            Boolean(args.stopped),
-          );
-          countInStateRef.current = nextCountInState;
-          if (prevCountInState.phase !== 'playing' && nextCountInState.phase === 'playing') {
-            flushPendingSpeedToApi();
-          }
-          setIsPlaying(playing);
-          if (playing) {
-            audioCoordinator.notifyPlay(block.id);
-          } else {
-            audioCoordinator.notifyPause(block.id);
-          }
-        });
-
-        api.playerPositionChanged.on((args) => {
-          if (cancelled) return;
-          if (!args.isSeek) {
+          api.playerStateChanged.on((args) => {
+            if (cancelled) return;
+            const playing = args.state === alphaTab.synth.PlayerState.Playing;
             const prevCountInState = countInStateRef.current;
-            const nextCountInState = onPlayerPositionChanged(prevCountInState, false);
+            const nextCountInState = onPlayerStateChanged(
+              prevCountInState,
+              playing,
+              Boolean(args.stopped),
+            );
             countInStateRef.current = nextCountInState;
             if (prevCountInState.phase !== 'playing' && nextCountInState.phase === 'playing') {
               flushPendingSpeedToApi();
             }
-          }
-          const score = scoreRef.current;
-          if (!score || score.masterBars.length === 0) return;
-          const tick = args.currentTick;
-          // Binary search active master bar for live bar readout
-          let lo = 0;
-          let hi = score.masterBars.length - 1;
-          while (lo < hi) {
-            const mid = (lo + hi + 1) >> 1;
-            if (score.masterBars[mid].start <= tick) {
-              lo = mid;
-            } else {
-              hi = mid - 1;
+            setIsPlaying(playing);
+            if (scoreRoleRef.current === 'lockstep-master') {
+              lockstepBridgeRef.current?.publishState({
+                isPlaying: playing,
+                countInFrozen: shouldFreezeBeatCursor(nextCountInState),
+              });
             }
-          }
-          setCurrentBar(lo + 1);
-        });
+            if (playing) {
+              audioCoordinator.notifyPlay(audioId);
+            } else {
+              audioCoordinator.notifyPause(audioId);
+            }
+          });
+
+          api.playerPositionChanged.on((args) => {
+            if (cancelled) return;
+            if (!args.isSeek) {
+              const prevCountInState = countInStateRef.current;
+              const nextCountInState = onPlayerPositionChanged(prevCountInState, false);
+              countInStateRef.current = nextCountInState;
+              if (prevCountInState.phase !== 'playing' && nextCountInState.phase === 'playing') {
+                flushPendingSpeedToApi();
+                if (scoreRoleRef.current === 'lockstep-master') {
+                  lockstepBridgeRef.current?.publishState({
+                    countInFrozen: shouldFreezeBeatCursor(nextCountInState),
+                  });
+                }
+              }
+            }
+            const score = scoreRef.current;
+            if (!score || score.masterBars.length === 0) return;
+            const tick = args.currentTick;
+            const barNumber = resolveMasterBarNumberForTick(score, tick);
+            setCurrentBar(barNumber);
+            if (scoreRoleRef.current === 'lockstep-master') {
+              lockstepBridgeRef.current?.publishPosition({
+                currentTimeMs: args.currentTime,
+                currentTick: tick,
+                isSeek: Boolean(args.isSeek),
+                currentBar: barNumber,
+              });
+            }
+          });
+        }
 
         const preferredTrack =
           typeof activeTrackIndexRef.current === 'number'
@@ -802,13 +1064,18 @@ export function ScoreViewerCore({
       cancelled = true;
       audioCtxCleanupRef.current?.();
       audioCtxCleanupRef.current = null;
-      audioCoordinator.notifyPause(block.id);
+      if (!isVisualOnlyRole) {
+        audioCoordinator.notifyPause(audioId);
+      }
       const api = apiRef.current;
       apiRef.current = null;
       scoreRef.current = null;
       soundfontReadyRef.current = false;
       stage2ActivatingRef.current = null;
       countInStateRef.current = createInitialScoreCountInState();
+      externalCountInFrozenRef.current = false;
+      lastMasterTimeMsRef.current = -1;
+      pendingSeekTickRef.current = null;
       pendingSpeedRef.current = null;
       if (api) {
         try {
@@ -818,7 +1085,17 @@ export function ScoreViewerCore({
         }
       }
     };
-  }, [url, block.id, block.fileName, flushPendingSpeedToApi, applyScoreMixToApi]);
+  }, [
+    url,
+    block.id,
+    block.fileName,
+    audioId,
+    isFollowerRole,
+    isVisualOnlyRole,
+    flushPendingSpeedToApi,
+    applyScoreMixToApi,
+    applySnapshotToFollowerApi,
+  ]);
 
   // Re-apply theme engraving ink live on Dark Studio <-> Outdoor Light switch
   useEffect(() => {
@@ -868,7 +1145,9 @@ export function ScoreViewerCore({
     (nextScale: number) => {
       const clamped = clampScoreScale(nextScale, isDesktop ? 1.0 : 0.85);
       setScale(clamped);
-      setScoreScale(clamped);
+      if (!effectiveIsolatedPane) {
+        setScoreScale(clamped);
+      }
       const api = apiRef.current;
       if (api) {
         api.settings.display.scale = clamped;
@@ -876,14 +1155,16 @@ export function ScoreViewerCore({
         api.render();
       }
     },
-    [isDesktop, setScoreScale],
+    [isDesktop, effectiveIsolatedPane, setScoreScale],
   );
 
   // Apply Tab | Tab+Std | Std view filter
   const handleViewModeChange = useCallback(
     (nextMode: ScoreViewMode) => {
       setViewMode(nextMode);
-      setScoreViewMode(nextMode);
+      if (!effectiveIsolatedPane) {
+        setScoreViewMode(nextMode);
+      }
       const api = apiRef.current;
       const alphaTab = alphaTabModRef.current;
       if (!api || !alphaTab) return;
@@ -898,7 +1179,7 @@ export function ScoreViewerCore({
       api.updateSettings();
       api.render();
     },
-    [tracks, activeTrackIndex, setScoreViewMode],
+    [tracks, activeTrackIndex, effectiveIsolatedPane, setScoreViewMode],
   );
 
   // Switch active visible track
@@ -928,19 +1209,32 @@ export function ScoreViewerCore({
   );
 
   // Master Volume & Per-Track Volume / Mute / Solo (single source of truth across Track Picker & Score Mix)
-  const handleMasterVolumeChange = useCallback((nextVolume: number) => {
-    const saved = writeScoreMasterVolume(nextVolume);
-    if (saved > 0) {
-      lastNonZeroMasterVolumeRef.current = saved;
-    }
-    masterVolumeRef.current = saved;
-    setMasterVolume(saved);
-    if (apiRef.current) {
-      apiRef.current.masterVolume = saved;
-    }
-  }, []);
+  const handleMasterVolumeChange = useCallback(
+    (nextVolume: number) => {
+      if (isFollowerRole) {
+        lockstepBridgeRef.current?.requestMasterVolume(nextVolume);
+        return;
+      }
+      const saved = effectiveIsolatedPane
+        ? Math.max(0, Math.min(1, Math.round(nextVolume * 100) / 100))
+        : writeScoreMasterVolume(nextVolume);
+      if (saved > 0) {
+        lastNonZeroMasterVolumeRef.current = saved;
+      }
+      masterVolumeRef.current = saved;
+      setMasterVolume(saved);
+      if (apiRef.current) {
+        apiRef.current.masterVolume = saved;
+      }
+    },
+    [effectiveIsolatedPane, isFollowerRole],
+  );
 
   const handleToggleMasterMute = useCallback(() => {
+    if (isFollowerRole) {
+      lockstepBridgeRef.current?.requestToggleMasterMute();
+      return;
+    }
     if (masterVolumeRef.current > 0) {
       lastNonZeroMasterVolumeRef.current = masterVolumeRef.current;
       handleMasterVolumeChange(0);
@@ -951,54 +1245,79 @@ export function ScoreViewerCore({
           : DEFAULT_SCORE_MASTER_VOLUME;
       handleMasterVolumeChange(restored);
     }
-  }, [handleMasterVolumeChange]);
+  }, [handleMasterVolumeChange, isFollowerRole]);
 
-  const handleTrackVolumeChange = useCallback((trackIdx: number, nextVolume: number) => {
-    const nextMix = setTrackVolume(trackMixRef.current, trackIdx, nextVolume);
-    trackMixRef.current = nextMix;
-    setTrackMix(nextMix);
+  const handleTrackVolumeChange = useCallback(
+    (trackIdx: number, nextVolume: number) => {
+      if (isFollowerRole) {
+        lockstepBridgeRef.current?.requestTrackVolume(trackIdx, nextVolume);
+        return;
+      }
+      const nextMix = setTrackVolume(trackMixRef.current, trackIdx, nextVolume);
+      trackMixRef.current = nextMix;
+      setTrackMix(nextMix);
 
-    const score = scoreRef.current;
-    const api = apiRef.current;
-    if (api && score?.tracks[trackIdx] && soundfontReadyRef.current) {
-      api.changeTrackVolume([score.tracks[trackIdx]], getTrackVolume(nextMix, trackIdx));
-    }
-  }, []);
+      const score = scoreRef.current;
+      const api = apiRef.current;
+      if (api && score?.tracks[trackIdx] && soundfontReadyRef.current) {
+        api.changeTrackVolume([score.tracks[trackIdx]], getTrackVolume(nextMix, trackIdx));
+      }
+    },
+    [isFollowerRole],
+  );
 
-  const handleToggleTrackMute = useCallback((trackIdx: number) => {
-    const nextMuted = !isTrackMuted(trackMixRef.current, trackIdx);
-    const nextMix = setTrackMute(trackMixRef.current, trackIdx, nextMuted);
-    trackMixRef.current = nextMix;
-    setTrackMix(nextMix);
+  const handleToggleTrackMute = useCallback(
+    (trackIdx: number) => {
+      if (isFollowerRole) {
+        lockstepBridgeRef.current?.requestToggleTrackMute(trackIdx);
+        return;
+      }
+      const nextMuted = !isTrackMuted(trackMixRef.current, trackIdx);
+      const nextMix = setTrackMute(trackMixRef.current, trackIdx, nextMuted);
+      trackMixRef.current = nextMix;
+      setTrackMix(nextMix);
 
-    const score = scoreRef.current;
-    const api = apiRef.current;
-    if (api && score?.tracks[trackIdx] && soundfontReadyRef.current) {
-      api.changeTrackMute([score.tracks[trackIdx]], nextMuted);
-    }
-  }, []);
+      const score = scoreRef.current;
+      const api = apiRef.current;
+      if (api && score?.tracks[trackIdx] && soundfontReadyRef.current) {
+        api.changeTrackMute([score.tracks[trackIdx]], nextMuted);
+      }
+    },
+    [isFollowerRole],
+  );
 
-  const handleToggleTrackSolo = useCallback((trackIdx: number) => {
-    const nextSolo = !isTrackSolo(trackMixRef.current, trackIdx);
-    const nextMix = setTrackSolo(trackMixRef.current, trackIdx, nextSolo);
-    trackMixRef.current = nextMix;
-    setTrackMix(nextMix);
+  const handleToggleTrackSolo = useCallback(
+    (trackIdx: number) => {
+      if (isFollowerRole) {
+        lockstepBridgeRef.current?.requestToggleTrackSolo(trackIdx);
+        return;
+      }
+      const nextSolo = !isTrackSolo(trackMixRef.current, trackIdx);
+      const nextMix = setTrackSolo(trackMixRef.current, trackIdx, nextSolo);
+      trackMixRef.current = nextMix;
+      setTrackMix(nextMix);
 
-    const score = scoreRef.current;
-    const api = apiRef.current;
-    if (api && score?.tracks[trackIdx] && soundfontReadyRef.current) {
-      api.changeTrackSolo([score.tracks[trackIdx]], nextSolo);
-    }
-  }, []);
+      const score = scoreRef.current;
+      const api = apiRef.current;
+      if (api && score?.tracks[trackIdx] && soundfontReadyRef.current) {
+        api.changeTrackSolo([score.tracks[trackIdx]], nextSolo);
+      }
+    },
+    [isFollowerRole],
+  );
 
   const handleResetTrackMix = useCallback(() => {
+    if (isFollowerRole) {
+      lockstepBridgeRef.current?.requestResetTrackMix();
+      return;
+    }
     const nextMix = resetTrackMix();
     trackMixRef.current = nextMix;
     setTrackMix(nextMix);
     if (apiRef.current && soundfontReadyRef.current) {
       applyScoreMixToApi(apiRef.current, true);
     }
-  }, [applyScoreMixToApi]);
+  }, [applyScoreMixToApi, isFollowerRole]);
 
   // Persist optional defaultTrackIndex onto ScoreBlock in Dexie
   const handleSaveDefaultTrack = async (trackIdx: number) => {
@@ -1015,6 +1334,10 @@ export function ScoreViewerCore({
 
   // Speed & Count-In controls
   const handleSpeedChange = (nextSpeed: number) => {
+    if (isFollowerRole) {
+      lockstepBridgeRef.current?.requestSpeed(nextSpeed);
+      return;
+    }
     setSpeed(nextSpeed);
     const api = apiRef.current;
     if (!api || !soundfontReadyRef.current) return;
@@ -1029,6 +1352,10 @@ export function ScoreViewerCore({
   };
 
   const handleToggleCountIn = () => {
+    if (isFollowerRole) {
+      lockstepBridgeRef.current?.requestToggleCountIn();
+      return;
+    }
     const next = !countInRef.current;
     setCountIn(next);
     const api = apiRef.current;
@@ -1042,6 +1369,10 @@ export function ScoreViewerCore({
 
   // Set A / Set B bar loop controls
   const handleSetLoopA = () => {
+    if (isFollowerRole) {
+      lockstepBridgeRef.current?.requestSetLoopA();
+      return;
+    }
     const bar = Math.max(1, Math.min(totalBars || 1, currentBar));
     let nextB = loopEndBar;
     if (nextB !== null && nextB < bar) {
@@ -1056,6 +1387,10 @@ export function ScoreViewerCore({
   };
 
   const handleSetLoopB = () => {
+    if (isFollowerRole) {
+      lockstepBridgeRef.current?.requestSetLoopB();
+      return;
+    }
     const bar = Math.max(1, Math.min(totalBars || 1, currentBar));
     let nextA = loopStartBar ?? 1;
     if (bar < nextA) {
@@ -1068,6 +1403,10 @@ export function ScoreViewerCore({
   };
 
   const handleToggleLoop = () => {
+    if (isFollowerRole) {
+      lockstepBridgeRef.current?.requestToggleLoop();
+      return;
+    }
     if (loopStartBar === null || loopEndBar === null) return;
     const next = !loopEnabled;
     setLoopEnabled(next);
@@ -1075,6 +1414,10 @@ export function ScoreViewerCore({
   };
 
   const handleClearLoop = () => {
+    if (isFollowerRole) {
+      lockstepBridgeRef.current?.requestClearLoop();
+      return;
+    }
     setLoopStartBar(null);
     setLoopEndBar(null);
     setLoopEnabled(false);
@@ -1229,6 +1572,12 @@ export function ScoreViewerCore({
   }, [applyScoreMixToApi, attachAudioContextInterruptListener, syncLoopRangeToApi]);
 
   const handlePlayPause = async () => {
+    if (isPreviewRole) return;
+    if (isFollowerRole) {
+      lockstepBridgeRef.current?.requestPlayPause();
+      return;
+    }
+
     const api = apiRef.current;
     if (!api || engineLoading || loadingSoundfont) return;
 
@@ -1266,6 +1615,15 @@ export function ScoreViewerCore({
         }
       }
 
+      // Apply any bar click seek captured before Stage 2 initialized (unless loop range owns start)
+      if (pendingSeekTickRef.current !== null) {
+        const queuedTick = pendingSeekTickRef.current;
+        pendingSeekTickRef.current = null;
+        if (!loopEnabledRef.current || loopStartBarRef.current === null || loopEndBarRef.current === null) {
+          activeApi.tickPosition = queuedTick;
+        }
+      }
+
       // Arm count-in cursor gating BEFORE any pre-play sync or play() call so racing
       // seek RAFs cannot animate .at-cursor-beat forward during count-in.
       const countInEnabled = countInRef.current;
@@ -1273,6 +1631,11 @@ export function ScoreViewerCore({
         countInStartTickRef.current = activeApi.tickPosition;
       }
       countInStateRef.current = onPlayRequested(countInStateRef.current, countInEnabled);
+      if (scoreRoleRef.current === 'lockstep-master') {
+        lockstepBridgeRef.current?.publishState({
+          countInFrozen: shouldFreezeBeatCursor(countInStateRef.current),
+        });
+      }
 
       const targetCountInVolume = countInEnabled ? 1 : 0;
       if (activeApi.countInVolume !== targetCountInVolume) {
@@ -1292,14 +1655,178 @@ export function ScoreViewerCore({
         loopEndBarRef.current,
         loopEnabledRef.current,
       );
-      audioCoordinator.notifyPlay(block.id);
+      audioCoordinator.notifyPlay(audioId);
       activeApi.play();
     } catch (err) {
       countInStateRef.current = createInitialScoreCountInState();
+      if (scoreRoleRef.current === 'lockstep-master') {
+        lockstepBridgeRef.current?.publishState({ countInFrozen: false });
+      }
       setAudioError(formatUserError(err, 'Unable to start score playback.'));
     }
   };
   handlePlayPauseRef.current = handlePlayPause;
+
+  const handleMasterSeekTick = (tick: number, barNumber?: number) => {
+    const safeTick = Math.max(0, tick);
+    const resolvedBar =
+      typeof barNumber === 'number' && Number.isFinite(barNumber)
+        ? barNumber
+        : resolveMasterBarNumberForTick(scoreRef.current, safeTick);
+    setCurrentBar(resolvedBar);
+    const api = apiRef.current;
+    if (api && soundfontReadyRef.current) {
+      pendingSeekTickRef.current = null;
+      api.tickPosition = safeTick;
+    } else {
+      pendingSeekTickRef.current = safeTick;
+      if (scoreRoleRef.current === 'lockstep-master') {
+        lockstepBridgeRef.current?.publishPosition({
+          currentTimeMs: 0,
+          currentTick: safeTick,
+          isSeek: true,
+          currentBar: resolvedBar,
+        });
+      }
+    }
+  };
+
+  masterCommandsRef.current = {
+    togglePlayPause: handlePlayPause,
+    seekTick: handleMasterSeekTick,
+    setSpeed: handleSpeedChange,
+    toggleCountIn: handleToggleCountIn,
+    setLoopA: handleSetLoopA,
+    setLoopB: handleSetLoopB,
+    toggleLoop: handleToggleLoop,
+    clearLoop: handleClearLoop,
+    setMasterVolume: handleMasterVolumeChange,
+    toggleMasterMute: handleToggleMasterMute,
+    setTrackVolume: handleTrackVolumeChange,
+    toggleTrackMute: handleToggleTrackMute,
+    toggleTrackSolo: handleToggleTrackSolo,
+    resetTrackMix: handleResetTrackMix,
+  };
+
+  // Master: register delegated transport & mix commands on ScoreLockstepBridge
+  useEffect(() => {
+    if (!isMasterRole || !lockstepBridge) return;
+    return lockstepBridge.registerMasterCommands({
+      togglePlayPause: () => masterCommandsRef.current?.togglePlayPause(),
+      seekTick: (tick, barNumber) => masterCommandsRef.current?.seekTick(tick, barNumber),
+      setSpeed: (nextSpeed) => masterCommandsRef.current?.setSpeed(nextSpeed),
+      toggleCountIn: () => masterCommandsRef.current?.toggleCountIn(),
+      setLoopA: () => masterCommandsRef.current?.setLoopA(),
+      setLoopB: () => masterCommandsRef.current?.setLoopB(),
+      toggleLoop: () => masterCommandsRef.current?.toggleLoop(),
+      clearLoop: () => masterCommandsRef.current?.clearLoop(),
+      setMasterVolume: (v) => masterCommandsRef.current?.setMasterVolume(v),
+      toggleMasterMute: () => masterCommandsRef.current?.toggleMasterMute(),
+      setTrackVolume: (idx, v) => masterCommandsRef.current?.setTrackVolume(idx, v),
+      toggleTrackMute: (idx) => masterCommandsRef.current?.toggleTrackMute(idx),
+      toggleTrackSolo: (idx) => masterCommandsRef.current?.toggleTrackSolo(idx),
+      resetTrackMix: () => masterCommandsRef.current?.resetTrackMix(),
+    });
+  }, [isMasterRole, lockstepBridge]);
+
+  // Master: keep lockstep bridge snapshot in sync for reactive UI & late-mounting Pane B catch-up
+  useEffect(() => {
+    if (!isMasterRole || !lockstepBridge) return;
+    lockstepBridge.publishState({
+      isPlaying,
+      loadingSoundfont,
+      countInFrozen: shouldFreezeBeatCursor(countInStateRef.current),
+      speed,
+      countIn,
+      currentBar,
+      totalBars,
+      loopStartBar,
+      loopEndBar,
+      loopEnabled,
+      playbackRange: computeLoopPlaybackRange(loopStartBar, loopEndBar, loopEnabled),
+      masterVolume,
+      trackMix,
+    });
+  }, [
+    isMasterRole,
+    lockstepBridge,
+    isPlaying,
+    loadingSoundfont,
+    speed,
+    countIn,
+    currentBar,
+    totalBars,
+    loopStartBar,
+    loopEndBar,
+    loopEnabled,
+    masterVolume,
+    trackMix,
+    computeLoopPlaybackRange,
+  ]);
+
+  // Follower: subscribe to master state & high-frequency playhead ticks (zero second synth)
+  useEffect(() => {
+    if (!isFollowerRole || !lockstepBridge) return;
+
+    const applyState = (snap: ReturnType<ScoreLockstepBridge['getSnapshot']>, syncTick: boolean) => {
+      setIsPlaying(snap.isPlaying);
+      setLoadingSoundfont(snap.loadingSoundfont);
+      setSpeed(snap.speed);
+      setCountIn(snap.countIn);
+      setLoopStartBar(snap.loopStartBar);
+      setLoopEndBar(snap.loopEndBar);
+      setLoopEnabled(snap.loopEnabled);
+      setMasterVolume(snap.masterVolume);
+      setTrackMix(snap.trackMix);
+      if (snap.currentBar > 0) {
+        setCurrentBar(snap.currentBar);
+      }
+      applySnapshotToFollowerApi(apiRef.current, alphaTabModRef.current, snap, syncTick);
+    };
+
+    applyState(lockstepBridge.getSnapshot(), true);
+
+    const offState = lockstepBridge.subscribeState((snap) => {
+      applyState(snap, false);
+    });
+
+    const offPosition = lockstepBridge.subscribePosition((pos) => {
+      setCurrentBar(pos.currentBar);
+      const api = apiRef.current;
+      const alphaTab = alphaTabModRef.current;
+      if (!api || !alphaTab) return;
+
+      applyingFromMasterRef.current = true;
+      try {
+        const output = api.player?.output as
+          | AlphaTabTypes.synth.IExternalMediaSynthOutput
+          | undefined;
+        const playingState = alphaTab.synth.PlayerState.Playing;
+        if (
+          !pos.isSeek &&
+          api.playerState === playingState &&
+          output &&
+          typeof output.updatePosition === 'function' &&
+          pos.currentTimeMs >= lastMasterTimeMsRef.current
+        ) {
+          lastMasterTimeMsRef.current = pos.currentTimeMs;
+          output.updatePosition(pos.currentTimeMs);
+        } else {
+          lastMasterTimeMsRef.current = pos.currentTimeMs;
+          api.tickPosition = pos.currentTick;
+        }
+      } catch {
+        // Ignore transient position sync errors during track swap or unmount
+      } finally {
+        applyingFromMasterRef.current = false;
+      }
+    });
+
+    return () => {
+      offState();
+      offPosition();
+    };
+  }, [isFollowerRole, lockstepBridge, applySnapshotToFollowerApi]);
 
   const activeTrack = tracks[activeTrackIndex];
   const activeTrackHasTab = activeTrack?.hasTab ?? true;
@@ -1475,37 +2002,41 @@ export function ScoreViewerCore({
                   {t.name}
                 </button>
 
-                <button
-                  type="button"
-                  data-testid={`score-track-mute-${t.index}`}
-                  aria-pressed={muted}
-                  title={muted ? 'Unmute track' : 'Mute track'}
-                  onClick={() => handleToggleTrackMute(t.index)}
-                  className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
-                    muted
-                      ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
-                      : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
-                  }`}
-                >
-                  {muted ? <VolumeX className="h-3.5 w-3.5" /> : 'M'}
-                </button>
+                {!isPreviewRole && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid={`score-track-mute-${t.index}`}
+                      aria-pressed={muted}
+                      title={muted ? 'Unmute track' : 'Mute track'}
+                      onClick={() => handleToggleTrackMute(t.index)}
+                      className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
+                        muted
+                          ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
+                          : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
+                      }`}
+                    >
+                      {muted ? <VolumeX className="h-3.5 w-3.5" /> : 'M'}
+                    </button>
 
-                <button
-                  type="button"
-                  data-testid={`score-track-solo-${t.index}`}
-                  aria-pressed={solo}
-                  title={solo ? 'Unsolo track' : 'Solo track'}
-                  onClick={() => handleToggleTrackSolo(t.index)}
-                  className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
-                    solo
-                      ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
-                      : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
-                  }`}
-                >
-                  {solo ? <Volume2 className="h-3.5 w-3.5" /> : 'S'}
-                </button>
+                    <button
+                      type="button"
+                      data-testid={`score-track-solo-${t.index}`}
+                      aria-pressed={solo}
+                      title={solo ? 'Unsolo track' : 'Solo track'}
+                      onClick={() => handleToggleTrackSolo(t.index)}
+                      className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
+                        solo
+                          ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                          : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
+                      }`}
+                    >
+                      {solo ? <Volume2 className="h-3.5 w-3.5" /> : 'S'}
+                    </button>
+                  </>
+                )}
 
-                {!readOnly && (
+                {!readOnly && !effectiveIsolatedPane && (
                   <button
                     type="button"
                     data-testid={`score-track-default-${t.index}`}
@@ -1547,6 +2078,8 @@ export function ScoreViewerCore({
     <div
       data-testid={`score-viewer-${block.id}`}
       data-playing={String(isPlaying)}
+      data-score-track-index={activeTrackIndex}
+      data-score-role={scoreRole}
       className={
         mode === 'inline'
           ? customHeightActive
@@ -1563,28 +2096,30 @@ export function ScoreViewerCore({
           mode === 'inline' ? 'rounded-t-lg' : ''
         }`}
       >
-        {/* Row 1: Play + Track Picker + (Desktop: View Filter | Mobile: Practice Popover Trigger) */}
+        {/* Row 1: Play + Track Picker + (Desktop: Mix & View Filter | Mobile: Mix & Practice Popover) */}
         <div
           ref={controlsRowRef}
           className="relative flex min-w-0 items-center gap-1.5 md:gap-2"
         >
-          <button
-            type="button"
-            data-testid={`score-play-btn-${block.id}`}
-            disabled={engineLoading || loadingSoundfont || Boolean(renderError) || engineOfflineError}
-            onClick={() => void handlePlayPause()}
-            aria-label={isPlaying ? 'Pause score playback' : 'Play score audio'}
-            title={isPlaying ? 'Pause score playback' : 'Play score audio'}
-            className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-45 md:h-9 md:w-9"
-          >
-            {loadingSoundfont ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : isPlaying ? (
-              <Pause className="h-4 w-4 fill-current" />
-            ) : (
-              <Play className="ml-0.5 h-4 w-4 fill-current" />
-            )}
-          </button>
+          {!isPreviewRole && (
+            <button
+              type="button"
+              data-testid={`score-play-btn-${block.id}`}
+              disabled={engineLoading || loadingSoundfont || Boolean(renderError) || engineOfflineError}
+              onClick={() => void handlePlayPause()}
+              aria-label={isPlaying ? 'Pause score playback' : 'Play score audio'}
+              title={isPlaying ? 'Pause score playback' : 'Play score audio'}
+              className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-45 md:h-9 md:w-9"
+            >
+              {loadingSoundfont ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : isPlaying ? (
+                <Pause className="h-4 w-4 fill-current" />
+              ) : (
+                <Play className="ml-0.5 h-4 w-4 fill-current" />
+              )}
+            </button>
+          )}
 
           {/* Track Picker Trigger (anchored to full-width controlsRowRef so popover never clips at 375px) */}
           <button
@@ -1608,44 +2143,46 @@ export function ScoreViewerCore({
 
           {isDesktop ? (
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                data-testid={`score-mix-trigger-${block.id}`}
-                aria-haspopup="dialog"
-                aria-expanded={mixMenuOpen}
-                aria-label="Score mix and volume"
-                title={mixTriggerTitle}
-                onClick={() => {
-                  setTrackMenuOpen(false);
-                  setPracticeMenuOpen(false);
-                  setMixMenuOpen((v) => !v);
-                }}
-                className={`relative inline-flex h-8 shrink-0 select-none items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                  masterMuted
-                    ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
-                    : mixMenuOpen
-                      ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
-                      : 'border border-border-subtle bg-canvas text-ink-primary hover:bg-surface-2'
-                }`}
-              >
-                {masterMuted ? (
-                  <VolumeX className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <Volume2 className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
-                )}
-                <span>Mix</span>
-                {mixIndicatorActive && !masterMuted && (
-                  <span
-                    data-testid={`score-mix-active-dot-${block.id}`}
-                    aria-hidden="true"
-                    className="h-1.5 w-1.5 rounded-full bg-accent-bg"
-                  />
-                )}
-              </button>
+              {!isPreviewRole && (
+                <button
+                  type="button"
+                  data-testid={`score-mix-trigger-${block.id}`}
+                  aria-haspopup="dialog"
+                  aria-expanded={mixMenuOpen}
+                  aria-label="Score mix and volume"
+                  title={mixTriggerTitle}
+                  onClick={() => {
+                    setTrackMenuOpen(false);
+                    setPracticeMenuOpen(false);
+                    setMixMenuOpen((v) => !v);
+                  }}
+                  className={`relative inline-flex h-8 shrink-0 select-none items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    masterMuted
+                      ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
+                      : mixMenuOpen
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
+                        : 'border border-border-subtle bg-canvas text-ink-primary hover:bg-surface-2'
+                  }`}
+                >
+                  {masterMuted ? (
+                    <VolumeX className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <Volume2 className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
+                  )}
+                  <span>Mix</span>
+                  {mixIndicatorActive && !masterMuted && (
+                    <span
+                      data-testid={`score-mix-active-dot-${block.id}`}
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 rounded-full bg-accent-bg"
+                    />
+                  )}
+                </button>
+              )}
 
               {renderViewModeFilter(false)}
             </div>
-          ) : (
+          ) : !isPreviewRole ? (
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
@@ -1703,28 +2240,30 @@ export function ScoreViewerCore({
                 <ChevronDown className="h-3 w-3 shrink-0 opacity-75" />
               </button>
             </div>
-          )}
+          ) : null}
 
           {renderTrackPopover()}
 
-          <ScoreMixPanel
-            open={mixMenuOpen}
-            isDesktop={isDesktop}
-            tracks={tracks}
-            masterVolume={masterVolume}
-            trackMix={trackMix}
-            modalId={`score-mix-sheet-${reactId}`}
-            onClose={() => setMixMenuOpen(false)}
-            onMasterVolumeChange={handleMasterVolumeChange}
-            onToggleMasterMute={handleToggleMasterMute}
-            onTrackVolumeChange={handleTrackVolumeChange}
-            onToggleTrackMute={handleToggleTrackMute}
-            onToggleTrackSolo={handleToggleTrackSolo}
-            onResetTrackMix={handleResetTrackMix}
-          />
+          {!isPreviewRole && (
+            <ScoreMixPanel
+              open={mixMenuOpen}
+              isDesktop={isDesktop}
+              tracks={tracks}
+              masterVolume={masterVolume}
+              trackMix={trackMix}
+              modalId={`score-mix-sheet-${reactId}`}
+              onClose={() => setMixMenuOpen(false)}
+              onMasterVolumeChange={handleMasterVolumeChange}
+              onToggleMasterMute={handleToggleMasterMute}
+              onTrackVolumeChange={handleTrackVolumeChange}
+              onToggleTrackMute={handleToggleTrackMute}
+              onToggleTrackSolo={handleToggleTrackSolo}
+              onResetTrackMix={handleResetTrackMix}
+            />
+          )}
 
           {/* Mobile Layer-1 Practice Controls Popover (< md) */}
-          {!isDesktop && practiceMenuOpen && (
+          {!isDesktop && !isPreviewRole && practiceMenuOpen && (
             <div
               role="dialog"
               aria-label="Score practice controls"
@@ -1861,7 +2400,7 @@ export function ScoreViewerCore({
         </div>
 
         {/* Desktop Row 2: Speed (50%–125%), Count-In, and Bar A-B Loop */}
-        {isDesktop && (
+        {isDesktop && !isPreviewRole && (
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {SPEED_OPTIONS.map((rate) => {

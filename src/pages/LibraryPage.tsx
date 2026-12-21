@@ -18,7 +18,13 @@ import {
 } from 'lucide-react';
 import { FolderIconGlyph } from '../config/folderIcons';
 import { STATUS_STYLE } from '../config/statusStyles';
-import { useAllTags, useBinCount, useFolders, useSongs } from '../db/hooks';
+import {
+  useAllTags,
+  useBinCount,
+  useFolders,
+  useLocalOnlySongIds,
+  useSongs,
+} from '../db/hooks';
 import {
   deleteSong,
   findActiveSetlistsReferencingSong,
@@ -30,6 +36,7 @@ import {
 import { SONG_STATUS_OPTIONS, type Folder, type Setlist, type Song } from '../db/schema';
 import { useLibraryFilter } from '../context/LibraryFilterContext';
 import { useOverlay } from '../context/OverlayContext';
+import { useSync } from '../context/SyncContext';
 import { useIsDesktop } from '../hooks/useMediaQuery';
 import type { ShareBundleTarget } from '../sync/shareBundle';
 import { formatUserError } from '../utils/errors';
@@ -57,6 +64,9 @@ export function LibraryPage() {
   const isDesktop = useIsDesktop();
   const folders = useFolders();
   const songs = useSongs();
+  const localOnlySongIds = useLocalOnlySongIds();
+  const { activeConnection } = useSync();
+  const hasCloudProvider = Boolean(activeConnection);
   const binCount = useBinCount();
   const {
     activeFolderId,
@@ -728,6 +738,7 @@ export function LibraryPage() {
                       song={song}
                       folder={song.folderId ? folderMap.get(song.folderId) : undefined}
                       showFolderBadge={activeFolderId === 'all'}
+                      isLocalOnly={hasCloudProvider && localOnlySongIds.has(song.id)}
                       linkState={{
                         fromLibrary: true,
                         orderedSongIds: filteredSongs.map((s) => s.id),
@@ -750,6 +761,7 @@ export function LibraryPage() {
                     folder={song.folderId ? folderMap.get(song.folderId) : undefined}
                     showFolderBadge={activeFolderId === 'all'}
                     showCoverColumn={showCoverColumn}
+                    isLocalOnly={hasCloudProvider && localOnlySongIds.has(song.id)}
                     linkState={{
                       fromLibrary: true,
                       orderedSongIds: filteredSongs.map((s) => s.id),

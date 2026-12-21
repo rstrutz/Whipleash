@@ -52,6 +52,8 @@ interface SortableBlockCardProps {
   block: SongBlock;
   collapsed: boolean;
   isPoppedOut: boolean;
+  isLiveScorePreview?: boolean;
+  sideReaderOpen?: boolean;
   popOutPaneLabel?: string | null;
   isDesktop: boolean;
   readOnly?: boolean;
@@ -62,6 +64,7 @@ interface SortableBlockCardProps {
   onToggleCollapse: (blockId: string) => void;
   onDelete: (blockId: string) => void;
   onPopOut: (blockId: string) => void;
+  onSplitBlock?: (blockId: string) => void;
   onOpenFullscreen: (blockId: string) => void;
   onFocusPoppedOut: (blockId: string) => void;
   onDockBlock: (blockId: string) => void;
@@ -74,6 +77,8 @@ export function SortableBlockCard({
   block,
   collapsed,
   isPoppedOut,
+  isLiveScorePreview = false,
+  sideReaderOpen = false,
   popOutPaneLabel = null,
   isDesktop,
   readOnly = false,
@@ -84,6 +89,7 @@ export function SortableBlockCard({
   onToggleCollapse,
   onDelete,
   onPopOut,
+  onSplitBlock,
   onOpenFullscreen,
   onFocusPoppedOut,
   onDockBlock,
@@ -425,9 +431,9 @@ export function SortableBlockCard({
           )}
         </div>
 
-        {/* Merged Right Controls: Portaled Element Controls + Desktop Instrument Trigger + Pop-Out + Desktop Fullscreen + Collapse + ... */}
+        {/* Merged Right Controls: Portaled Element Controls + Desktop Instrument Trigger + Split + Pop-Out + Desktop Fullscreen + Collapse + ... */}
         <div className="no-print ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
-          {!collapsed && !isPoppedOut && (
+          {!collapsed && (!isPoppedOut || isLiveScorePreview) && (
             <div ref={setHeaderSlotEl} className="flex min-w-0 max-w-full flex-wrap items-center gap-1" />
           )}
 
@@ -448,12 +454,57 @@ export function SortableBlockCard({
                   title="Assign instruments"
                   aria-label={`Assign instruments for ${block.title || defaultLabel}`}
                   {...ariaProps}
-                  className="inline-flex min-h-[28px] select-none items-center rounded-md px-2 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="inline-flex min-h-[44px] select-none items-center rounded-md px-2 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px]"
                 >
                   <span>Instrument</span>
                 </button>
               )}
             />
+          )}
+
+          {isPoppedOut && isLiveScorePreview && (
+            <div className="flex shrink-0 items-center gap-1">
+              <span
+                data-testid={`live-preview-status-${block.id}`}
+                className="inline-flex items-center gap-1.5 px-1.5 text-[11px] font-medium text-ink-muted"
+              >
+                <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-bg" />
+                <span>Popped out</span>
+              </span>
+              <button
+                type="button"
+                data-testid={`stub-dock-btn-${block.id}`}
+                onClick={() => onDockBlock(block.id)}
+                className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[28px] fine-md:min-w-0 fine-md:px-2"
+              >
+                <span>Dock</span>
+              </button>
+              {sideReaderOpen && onSplitBlock && (
+                <button
+                  type="button"
+                  data-testid={`block-split-btn-${block.id}`}
+                  onClick={() => onSplitBlock(block.id)}
+                  title="Open this track in 50/50 Dual Split"
+                  aria-label={`Split ${block.title || defaultLabel} into second pane`}
+                  className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[28px] fine-md:min-w-0 fine-md:px-2"
+                >
+                  <span>Split</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {!isPoppedOut && sideReaderOpen && onSplitBlock && (
+            <button
+              type="button"
+              data-testid={`block-split-btn-${block.id}`}
+              onClick={() => onSplitBlock(block.id)}
+              title="Open alongside Side Reader in 50/50 Dual Split"
+              aria-label={`Split ${block.title || defaultLabel} alongside Side Reader`}
+              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[28px] fine-md:min-w-0 fine-md:px-2"
+            >
+              <span>Split</span>
+            </button>
           )}
 
           {!isPoppedOut && (
@@ -463,7 +514,7 @@ export function SortableBlockCard({
               onClick={() => onPopOut(block.id)}
               title={isDesktop ? 'Pop out to Side Reader (P)' : 'Open Full Screen'}
               aria-label={isDesktop ? `Pop out ${block.title || defaultLabel}` : `Open ${block.title || defaultLabel} full screen`}
-              className="inline-flex min-h-[44px] items-center rounded-md px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px]"
+              className="inline-flex min-h-[44px] select-none items-center rounded-md px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[28px]"
             >
               <span>{isDesktop ? 'Pop Out' : 'Full Screen'}</span>
             </button>
@@ -476,7 +527,7 @@ export function SortableBlockCard({
               onClick={() => onOpenFullscreen(block.id)}
               title="Full screen"
               aria-label={`Open ${block.title || defaultLabel} full screen`}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+              className="flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-7 fine-md:w-7"
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </button>
@@ -488,7 +539,7 @@ export function SortableBlockCard({
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Expand element' : 'Collapse element'}
             title={collapsed ? 'Expand element' : 'Collapse element'}
-            className="flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-7 fine-md:w-7"
           >
             {collapsed ? (
               <ChevronRight className="h-4 w-4" />
@@ -512,7 +563,7 @@ export function SortableBlockCard({
                   aria-label={`More actions for ${block.title || defaultLabel}`}
                   title="Element options"
                   {...ariaProps}
-                  className="flex h-11 w-11 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
+                  className="flex h-11 w-11 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-7 fine-md:w-7"
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </button>
@@ -522,8 +573,8 @@ export function SortableBlockCard({
         </div>
       </div>
 
-      {/* Single-Instance Law: Popped-out elements render ONLY a compact inline stub */}
-      {isPoppedOut ? (
+      {/* Single-Instance Law (with targeted >= 1024px visual-only multi-track preview exception) */}
+      {isPoppedOut && !isLiveScorePreview ? (
         <div
           data-testid="block-popped-out-stub"
           data-stub-block-id={block.id}
@@ -541,7 +592,7 @@ export function SortableBlockCard({
               type="button"
               data-testid={`stub-focus-btn-${block.id}`}
               onClick={() => onFocusPoppedOut(block.id)}
-              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[28px]"
             >
               <span>Focus</span>
             </button>
@@ -549,7 +600,7 @@ export function SortableBlockCard({
               type="button"
               data-testid={`stub-dock-btn-${block.id}`}
               onClick={() => onDockBlock(block.id)}
-              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[28px]"
             >
               <span>Dock</span>
             </button>

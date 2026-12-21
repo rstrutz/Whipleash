@@ -90,6 +90,7 @@ export interface SyncKVMap {
   oauthOverrides: OAuthOverridesState;
   mediaCacheMode: MediaCacheMode;
   seeded: EpochMs;
+  localOnlySongIds: string[];
 }
 
 export type SyncKVKey = keyof SyncKVMap;

@@ -37,6 +37,7 @@ interface DropdownMenuProps {
   menuLabel?: string;
   menuWidthClass?: string;
   menuTestId?: string;
+  containerClassName?: string;
   onOpenChange?: (open: boolean) => void;
 }
 
@@ -51,6 +52,7 @@ export function DropdownMenu({
   menuLabel = 'Menu',
   menuWidthClass = 'w-56',
   menuTestId,
+  containerClassName,
   onOpenChange,
 }: DropdownMenuProps) {
   const [open, setOpen] = useState(false);
@@ -116,7 +118,10 @@ export function DropdownMenu({
   };
 
   return (
-    <div ref={containerRef} className="relative inline-flex shrink-0">
+    <div
+      ref={containerRef}
+      className={containerClassName ?? 'relative inline-flex shrink-0'}
+    >
       {trigger({
         open,
         toggle: () => setOpenWithCallback((v) => !v),
@@ -158,7 +163,7 @@ export function DropdownMenu({
                   setOpenWithCallback(false);
                   item.onSelect();
                 }}
-                className={`flex min-h-[44px] w-full items-center gap-2.5 px-3 py-1.5 text-left text-xs font-medium transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px] ${
+                className={`flex min-h-[44px] w-full items-center gap-2.5 px-3 py-1.5 text-left text-xs font-medium transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[32px] ${
                   item.danger
                     ? 'text-danger hover:bg-danger-soft focus-visible:bg-danger-soft'
                     : 'text-ink-primary hover:bg-surface-2 focus-visible:bg-surface-2'

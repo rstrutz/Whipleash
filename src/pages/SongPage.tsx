@@ -16,6 +16,8 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Cloud,
+  CloudOff,
   FileAudio,
   FileCode2,
   FileMusic,
@@ -39,8 +41,21 @@ import {
   Upload,
   Video,
 } from 'lucide-react';
-import { useAllTags, useFolders, useSetlist, useSong, useSongs } from '../db/hooks';
-import type { InstrumentRoleId, Setlist, Song, SongBlock } from '../db/schema';
+import {
+  useAllTags,
+  useFolders,
+  useLocalOnlySongIds,
+  useSetlist,
+  useSong,
+  useSongs,
+} from '../db/hooks';
+import {
+  isUnknownSongBlock,
+  type InstrumentRoleId,
+  type Setlist,
+  type Song,
+  type SongBlock,
+} from '../db/schema';
 import {
   addSongBlock,
   deleteSong,
@@ -63,10 +78,12 @@ import {
 } from '../context/OverlayContext';
 import { SongAudioPoolProvider } from '../context/SongAudioPoolContext';
 import { SongTransposeProvider, useSongTranspose } from '../context/SongTransposeContext';
+import { useSync } from '../context/SyncContext';
+import { setSongLocalOnlyLocalState } from '../sync/localOnlySongs';
 import { isTypingTarget } from '../config/shortcuts';
 import { useAutoScroll } from '../hooks/useAutoScroll';
 import { useCollapsedBlocks } from '../hooks/useCollapsedBlocks';
-import { useIsDesktop } from '../hooks/useMediaQuery';
+import { useIsDesktop, useIsWideDesktop } from '../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../hooks/useMediaObjectUrl';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useShortcuts } from '../hooks/useShortcuts';
@@ -83,10 +100,15 @@ import {
   dockPopOutBlock,
   enterPopOutFullscreen,
   exitPopOutFullscreen,
+  getPopOutLeftPreviewReaderKey,
+  getPopOutPaneReaderKey,
   INITIAL_POPOUT_STATE,
+  isSameBlockDualSplit,
   openPopOutFullscreenDirect,
   openPopOutSide,
   reconcilePopOutBlocks,
+  reconcilePopOutViewport,
+  resolveLeftPreviewSplitTrackIndex,
   selectDualSecondary,
   type PopOutState,
 } from '../utils/popOutState';
@@ -124,6 +146,7 @@ import { DropdownMenu, type DropdownMenuItem } from '../components/ui/DropdownMe
 import { Modal } from '../components/ui/Modal';
 import { AudioLoopUndoToast } from '../components/blocks/AudioSavedLoopsBar';
 import { BlockStack } from '../components/blocks/BlockStack';
+import type { ScoreTrackSummary } from '../components/blocks/ScoreViewerCore';
 import { AddSongToSetlistModal } from '../components/setlists/AddSongToSetlistModal';
 import { AutoScrollControls } from '../components/song/AutoScrollControls';
 import { MobileMetronomeOptionsSheet } from '../components/song/MetronomeOptionsPanel';
@@ -247,6 +270,7 @@ export function SongPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
+  const isWideDesktop = useIsWideDesktop();
   const isOnline = useOnlineStatus();
   const { textScale, chordNotation, defaultInstrument } = useMusicPrefs();
   const { userSidebarOpen, toggleSidebar, sidebarWidth, setSidebarWidth } = useSidebarState();
@@ -268,7 +292,16 @@ export function SongPage() {
   const activeSetlist = useSetlist(fromSetlistId ?? undefined);
   const folders = useFolders();
   const songs = useSongs();
+  const localOnlySongIds = useLocalOnlySongIds();
   const allTags = useAllTags(songs);
+  const {
+    activeConnection,
+    isConnected: isCloudConnected,
+    hasRemoteSongCopy,
+    removeSongFromCloudAndKeepLocal,
+  } = useSync();
+  const hasCloudProvider = Boolean(activeConnection);
+  const isLocalOnlySong = Boolean(song && localOnlySongIds.has(song.id));
 
   // Stage Mode & song-scoped Auto-Scroll speed (persisted per song in localStorage)
   const [stageHudHidden, setStageHudHidden] = useState(false);
@@ -317,6 +350,10 @@ export function SongPage() {
   const [metronomeOptionsOpen, setMetronomeOptionsOpen] = useState(false);
   const [voiceMemoOpen, setVoiceMemoOpen] = useState(false);
   const [autoFillTab, setAutoFillTab] = useState<OnlineAutoFillTab | null>(null);
+  const [localOnlyConfirmOpen, setLocalOnlyConfirmOpen] = useState(false);
+  const [localOnlyBusy, setLocalOnlyBusy] = useState(false);
+  const [localOnlyError, setLocalOnlyError] = useState<string | null>(null);
+  const [detachingToSongId, setDetachingToSongId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const ytPasteAbortRef = useRef<AbortController | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
@@ -346,6 +383,9 @@ export function SongPage() {
   const [autoCollapsedByPopOut, setAutoCollapsedByPopOut] = useState(false);
   const [splitRatio, setSplitRatio] = useState<number>(readPopOutSplitRatio);
   const [sideWidthRatio, setSideWidthRatio] = useState<number>(0.5);
+  const [scoreTrackCountByBlockId, setScoreTrackCountByBlockId] = useState<Record<string, number>>(
+    {},
+  );
   const lastInteractedBlockIdRef = useRef<string | null>(null);
   const lastMediaTargetIdRef = useRef<string | null>(null);
   const readerStateMapRef = useRef<Map<string, BlockReaderState>>(new Map());
@@ -396,6 +436,11 @@ export function SongPage() {
     setMetronomeOptionsOpen(false);
     setVoiceMemoOpen(false);
     setAutoFillTab(null);
+    setLocalOnlyConfirmOpen(false);
+    setLocalOnlyBusy(false);
+    setLocalOnlyError(null);
+    setDetachingToSongId(null);
+    setScoreTrackCountByBlockId({});
     ytPasteAbortRef.current?.abort();
     setStageAutoScrollMultiplier(readAutoScrollSpeed(id));
     setMobileStageScrollBarOpen(false);
@@ -410,13 +455,13 @@ export function SongPage() {
 
   // Stop metronome & exit Stage Mode cleanly if the navigated song does not exist
   useEffect(() => {
-    if (song === null) {
+    if (song === null && !localOnlyBusy && !detachingToSongId) {
       metronomeEngine.stop();
       wakeLockController.release();
       setStageHudHidden(false);
       setStageModeActive(false);
     }
-  }, [song, setStageModeActive]);
+  }, [song, localOnlyBusy, detachingToSongId, setStageModeActive]);
 
   // Keep Metronome tempo synced across song-to-song transitions even when Stage HUD is hidden
   const lastSyncedTempoRef = useRef<{
@@ -507,6 +552,7 @@ export function SongPage() {
     setConfirmDeleteOpen(false);
     setSetTempoModalOpen(false);
     setMetronomeOptionsOpen(false);
+    setLocalOnlyConfirmOpen(false);
     setStageHudHidden(false);
     setStageModeActive(true);
   }, [flushTitle, setStageModeActive]);
@@ -588,11 +634,57 @@ export function SongPage() {
     });
   }, [song, popOut.mode, isDesktop]);
 
+  const clearEphemeralPaneBReaderStates = useCallback(() => {
+    for (const key of Array.from(readerStateMapRef.current.keys())) {
+      if (key.endsWith('::paneB')) {
+        readerStateMapRef.current.delete(key);
+      }
+    }
+  }, []);
+
+  const clearLeftPreviewReaderStates = useCallback(() => {
+    for (const key of Array.from(readerStateMapRef.current.keys())) {
+      if (key.endsWith('::leftPreview')) {
+        readerStateMapRef.current.delete(key);
+      }
+    }
+  }, []);
+
+  const handleScoreTracksLoaded = useCallback((blockId: string, tracks: ScoreTrackSummary[]) => {
+    setScoreTrackCountByBlockId((prev) =>
+      prev[blockId] === tracks.length ? prev : { ...prev, [blockId]: tracks.length },
+    );
+  }, []);
+
+  // Collapse Wide-Desktop-only (`>= 1024px`) same-block Dual Split & live left preview cleanly on resize < 1024px
+  useEffect(() => {
+    if (!isWideDesktop) {
+      clearEphemeralPaneBReaderStates();
+      clearLeftPreviewReaderStates();
+      setPopOut((prev) => reconcilePopOutViewport(prev, isDesktop, false));
+    }
+  }, [isDesktop, isWideDesktop, clearEphemeralPaneBReaderStates, clearLeftPreviewReaderStates]);
+
   // Pop-Out state transitions
   const handlePopOutBlock = useCallback(
     (blockId: string) => {
       lastInteractedBlockIdRef.current = blockId;
       lastInteractedSurfaceRef.current = 'popout-primary';
+      clearLeftPreviewReaderStates();
+      const targetBlock = song?.blocks.find((b) => b.id === blockId);
+      if (targetBlock && targetBlock.type === 'score') {
+        const primaryState = readerStateMapRef.current.get(blockId);
+        readerStateMapRef.current.set(getPopOutLeftPreviewReaderKey(blockId), {
+          ...(typeof primaryState?.scoreTrackIndex === 'number'
+            ? { scoreTrackIndex: primaryState.scoreTrackIndex }
+            : {}),
+          ...(primaryState?.scoreViewMode ? { scoreViewMode: primaryState.scoreViewMode } : {}),
+          ...(typeof primaryState?.scoreScale === 'number'
+            ? { scoreScale: primaryState.scoreScale }
+            : {}),
+          scrollTop: 0,
+        });
+      }
       setPopOut((prev) => openPopOutSide(prev, blockId, isDesktop));
       if (
         isDesktop &&
@@ -603,24 +695,32 @@ export function SongPage() {
         setAutoCollapsedByPopOut(true);
       }
     },
-    [isDesktop],
+    [isDesktop, song?.blocks, clearLeftPreviewReaderStates],
   );
 
-  const handleOpenFullscreenBlock = useCallback((blockId: string) => {
-    lastInteractedBlockIdRef.current = blockId;
-    lastInteractedSurfaceRef.current = 'popout-primary';
-    setAutoCollapsedByPopOut(false);
-    setPopOut(openPopOutFullscreenDirect(blockId));
-  }, []);
+  const handleOpenFullscreenBlock = useCallback(
+    (blockId: string) => {
+      lastInteractedBlockIdRef.current = blockId;
+      lastInteractedSurfaceRef.current = 'popout-primary';
+      clearLeftPreviewReaderStates();
+      setAutoCollapsedByPopOut(false);
+      setPopOut(openPopOutFullscreenDirect(blockId));
+    },
+    [clearLeftPreviewReaderStates],
+  );
 
   const handleDockAll = useCallback(() => {
+    clearEphemeralPaneBReaderStates();
+    clearLeftPreviewReaderStates();
     setPopOut(INITIAL_POPOUT_STATE);
     setAutoCollapsedByPopOut(false);
     lastInteractedSurfaceRef.current = 'main';
-  }, []);
+  }, [clearEphemeralPaneBReaderStates, clearLeftPreviewReaderStates]);
 
   const handleDockBlock = useCallback(
     (blockId: string) => {
+      readerStateMapRef.current.delete(getPopOutPaneReaderKey(blockId, 'paneB', true));
+      readerStateMapRef.current.delete(getPopOutLeftPreviewReaderKey(blockId));
       setPopOut((prev) => {
         const next = dockPopOutBlock(prev, blockId, isDesktop);
         if (next.mode === 'closed') {
@@ -638,8 +738,9 @@ export function SongPage() {
   }, []);
 
   const handleEnterFullscreen = useCallback(() => {
+    clearLeftPreviewReaderStates();
     setPopOut((prev) => enterPopOutFullscreen(prev));
-  }, []);
+  }, [clearLeftPreviewReaderStates]);
 
   const handleExitFullscreen = useCallback(() => {
     setPopOut((prev) => {
@@ -651,21 +752,130 @@ export function SongPage() {
     });
   }, [isDesktop]);
 
-  const handleSelectPrimary = useCallback((blockId: string) => {
-    lastInteractedBlockIdRef.current = blockId;
-    setPopOut((prev) => ({ ...prev, primaryId: blockId }));
-  }, []);
+  const handleSelectPrimary = useCallback(
+    (blockId: string) => {
+      lastInteractedBlockIdRef.current = blockId;
+      clearLeftPreviewReaderStates();
+      const targetBlock = song?.blocks.find((b) => b.id === blockId);
+      if (targetBlock && targetBlock.type === 'score') {
+        const primaryState = readerStateMapRef.current.get(blockId);
+        readerStateMapRef.current.set(getPopOutLeftPreviewReaderKey(blockId), {
+          ...(typeof primaryState?.scoreTrackIndex === 'number'
+            ? { scoreTrackIndex: primaryState.scoreTrackIndex }
+            : {}),
+          ...(primaryState?.scoreViewMode ? { scoreViewMode: primaryState.scoreViewMode } : {}),
+          ...(typeof primaryState?.scoreScale === 'number'
+            ? { scoreScale: primaryState.scoreScale }
+            : {}),
+          scrollTop: 0,
+        });
+      }
+      setPopOut((prev) => ({ ...prev, primaryId: blockId }));
+    },
+    [song?.blocks, clearLeftPreviewReaderStates],
+  );
 
   const handleSelectSecondary = useCallback(
     (blockId: string) => {
+      clearEphemeralPaneBReaderStates();
+      clearLeftPreviewReaderStates();
       setPopOut((prev) => selectDualSecondary(prev, blockId, isDesktop));
     },
-    [isDesktop],
+    [isDesktop, clearEphemeralPaneBReaderStates, clearLeftPreviewReaderStates],
+  );
+
+  const handleOpenDualSameScoreTrack = useCallback(
+    (
+      blockId: string,
+      secondaryTrackIndex: number,
+      overrideVisualState?: {
+        scoreViewMode?: BlockReaderState['scoreViewMode'];
+        scoreScale?: number;
+      },
+    ) => {
+      if (!isWideDesktop) return;
+      const primaryState = readerStateMapRef.current.get(blockId);
+      const paneBKey = getPopOutPaneReaderKey(blockId, 'paneB', true);
+      const nextViewMode = overrideVisualState?.scoreViewMode ?? primaryState?.scoreViewMode;
+      const nextScale =
+        typeof overrideVisualState?.scoreScale === 'number'
+          ? overrideVisualState.scoreScale
+          : primaryState?.scoreScale;
+      readerStateMapRef.current.set(paneBKey, {
+        scoreTrackIndex: secondaryTrackIndex,
+        ...(nextViewMode ? { scoreViewMode: nextViewMode } : {}),
+        ...(typeof nextScale === 'number' ? { scoreScale: nextScale } : {}),
+        scrollTop: 0,
+      });
+      clearLeftPreviewReaderStates();
+      setPopOut((prev) =>
+        selectDualSecondary(prev, blockId, isDesktop, { allowSameBlock: isWideDesktop }),
+      );
+    },
+    [isDesktop, isWideDesktop, clearLeftPreviewReaderStates],
+  );
+
+  const handleSplitFromLeftCard = useCallback(
+    (blockId: string) => {
+      if (!isDesktop || stageModeActive || popOut.mode !== 'side' || !popOut.primaryId) return;
+      if (blockId !== popOut.primaryId) {
+        handleSelectSecondary(blockId);
+        return;
+      }
+      if (!isWideDesktop) return;
+      const targetBlock = song?.blocks.find((b) => b.id === blockId);
+      if (!targetBlock || isUnknownSongBlock(targetBlock) || targetBlock.type !== 'score') return;
+      const trackCount = scoreTrackCountByBlockId[blockId] ?? 0;
+      const primaryState = readerStateMapRef.current.get(blockId);
+      const previewState = readerStateMapRef.current.get(getPopOutLeftPreviewReaderKey(blockId));
+      const paneATrack = primaryState?.scoreTrackIndex ?? targetBlock.defaultTrackIndex ?? 0;
+      const resolvedTrack = resolveLeftPreviewSplitTrackIndex(
+        trackCount,
+        paneATrack,
+        previewState?.scoreTrackIndex,
+      );
+      if (resolvedTrack === null) return;
+      handleOpenDualSameScoreTrack(blockId, resolvedTrack, {
+        scoreViewMode: previewState?.scoreViewMode,
+        scoreScale: previewState?.scoreScale,
+      });
+    },
+    [
+      isDesktop,
+      isWideDesktop,
+      stageModeActive,
+      popOut.mode,
+      popOut.primaryId,
+      song?.blocks,
+      scoreTrackCountByBlockId,
+      handleSelectSecondary,
+      handleOpenDualSameScoreTrack,
+    ],
   );
 
   const handleClosePaneB = useCallback(() => {
-    setPopOut((prev) => closeDualPaneB(prev, isDesktop));
-  }, [isDesktop]);
+    clearEphemeralPaneBReaderStates();
+    setPopOut((prev) => {
+      const next = closeDualPaneB(prev, isDesktop);
+      if (next.mode === 'side' && next.primaryId) {
+        const primaryBlock = song?.blocks.find((b) => b.id === next.primaryId);
+        if (primaryBlock && primaryBlock.type === 'score') {
+          const primaryState = readerStateMapRef.current.get(next.primaryId);
+          readerStateMapRef.current.set(getPopOutLeftPreviewReaderKey(next.primaryId), {
+            ...(typeof primaryState?.scoreTrackIndex === 'number'
+              ? { scoreTrackIndex: primaryState.scoreTrackIndex }
+              : {}),
+            ...(primaryState?.scoreViewMode ? { scoreViewMode: primaryState.scoreViewMode } : {}),
+            ...(typeof primaryState?.scoreScale === 'number'
+              ? { scoreScale: primaryState.scoreScale }
+              : {}),
+            scrollTop: 0,
+          });
+        }
+      }
+      return next;
+    });
+  }, [isDesktop, song?.blocks, clearEphemeralPaneBReaderStates]);
 
   const handleSwapPanes = useCallback(() => {
     setPopOut((prev) => (prev.mode === 'dual' ? { ...prev, swapped: !prev.swapped } : prev));
@@ -674,10 +884,21 @@ export function SongPage() {
   const handleBlockDeleted = useCallback(
     (deleted: SongBlock) => {
       readerStateMapRef.current.delete(deleted.id);
+      readerStateMapRef.current.delete(getPopOutPaneReaderKey(deleted.id, 'paneB', true));
+      readerStateMapRef.current.delete(getPopOutLeftPreviewReaderKey(deleted.id));
+      setScoreTrackCountByBlockId((prev) => {
+        if (!(deleted.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[deleted.id];
+        return next;
+      });
       if (lastInteractedBlockIdRef.current === deleted.id) {
         lastInteractedBlockIdRef.current = null;
       }
-      if (lastMediaTargetIdRef.current === deleted.id) {
+      if (
+        lastMediaTargetIdRef.current === deleted.id ||
+        lastMediaTargetIdRef.current === `${deleted.id}::paneB`
+      ) {
         lastMediaTargetIdRef.current = null;
       }
       handleDockBlock(deleted.id);
@@ -947,10 +1168,14 @@ export function SongPage() {
   // Shortcut `Space`: Deterministic 5-Step Media Playback Resolver (returns false on Step 5 to preserve scroll)
   const handleTogglePlaybackShortcut = useCallback((): boolean => {
     if (!song) return false;
+    const rawLastTarget = lastMediaTargetIdRef.current;
+    const normalizedLastTarget = rawLastTarget?.endsWith('::paneB')
+      ? rawLastTarget.slice(0, -'::paneB'.length)
+      : rawLastTarget;
     const resolution = resolveSpacePlaybackAction({
       activeMediaId: audioCoordinator.getActiveId('media'),
       popOut,
-      lastTargetId: lastMediaTargetIdRef.current,
+      lastTargetId: normalizedLastTarget,
       blocks: popOutAvailableBlocks,
     });
 
@@ -1502,10 +1727,23 @@ export function SongPage() {
     return set;
   }, [popOut]);
 
+  const sideReaderOpen =
+    isDesktop && !stageModeActive && popOut.mode === 'side' && !popOut.isFullscreen;
+
+  const livePreviewBlockId = useMemo(() => {
+    if (!sideReaderOpen || !isWideDesktop || !popOut.primaryId || !song) return null;
+    const primary = song.blocks.find((b) => b.id === popOut.primaryId);
+    if (!primary || primary.type !== 'score') return null;
+    return (scoreTrackCountByBlockId[primary.id] ?? 0) >= 2 ? primary.id : null;
+  }, [sideReaderOpen, isWideDesktop, popOut.primaryId, song, scoreTrackCountByBlockId]);
+
   const getPopOutPaneLabel = useCallback(
     (blockId: string): string | null => {
       if (popOut.mode === 'closed') return null;
       if (popOut.mode === 'dual') {
+        if (isSameBlockDualSplit(popOut) && popOut.primaryId === blockId) {
+          return 'Pane A & B';
+        }
         if (popOut.primaryId === blockId) return 'Pane A';
         if (popOut.secondaryId === blockId) return 'Pane B';
       }
@@ -1628,6 +1866,87 @@ export function SongPage() {
     }
   };
 
+  const handleToggleSongCloudSync = async () => {
+    if (!song || !hasCloudProvider || localOnlyBusy) return;
+    setPageError(null);
+    if (isLocalOnlySong) {
+      try {
+        await setSongLocalOnlyLocalState(song.id, false);
+        showGlobalNotice('success', 'Cloud sync turned on for this song.');
+      } catch (err) {
+        setPageError(formatUserError(err, 'Failed to update cloud sync setting.'));
+      }
+      return;
+    }
+
+    try {
+      const existsInCloud = await hasRemoteSongCopy(song.id);
+      if (existsInCloud) {
+        setLocalOnlyError(null);
+        setLocalOnlyConfirmOpen(true);
+        return;
+      }
+      await setSongLocalOnlyLocalState(song.id, true);
+      showGlobalNotice('success', 'Set to Local only for this device.');
+    } catch (err) {
+      setPageError(formatUserError(err, 'Failed to update cloud sync setting.'));
+    }
+  };
+
+  const handleStopSyncingOnThisDevice = async () => {
+    if (!song || localOnlyBusy) return;
+    setLocalOnlyBusy(true);
+    setLocalOnlyError(null);
+    try {
+      await setSongLocalOnlyLocalState(song.id, true);
+      setLocalOnlyConfirmOpen(false);
+      showGlobalNotice('success', 'Stopped syncing on this device. Cloud copy left alone.');
+    } catch (err) {
+      setLocalOnlyError(formatUserError(err, 'Could not update cloud sync setting.'));
+    } finally {
+      setLocalOnlyBusy(false);
+    }
+  };
+
+  const handleRemoveCloudCopyAndKeepLocal = async () => {
+    if (!song || localOnlyBusy) return;
+    flushTitle();
+    const oldSongId = song.id;
+    setLocalOnlyBusy(true);
+    setLocalOnlyError(null);
+    try {
+      const res = await removeSongFromCloudAndKeepLocal(oldSongId);
+      if (res.status === 'removed' && res.newSongId) {
+        setDetachingToSongId(res.newSongId);
+        setLocalOnlyConfirmOpen(false);
+        const locState = location.state as SongLocationState | null;
+        const nextLocState: SongLocationState | null = locState
+          ? {
+              ...locState,
+              ...(locState.orderedSongIds
+                ? {
+                    orderedSongIds: locState.orderedSongIds.map((sid) =>
+                      sid === oldSongId ? res.newSongId! : sid,
+                    ),
+                  }
+                : {}),
+            }
+          : null;
+        navigate(`/songs/${res.newSongId}${location.search}`, {
+          replace: true,
+          state: nextLocState,
+        });
+        showGlobalNotice('success', 'Removed from cloud. Kept on this device only.');
+      } else {
+        setLocalOnlyError(res.errorMessage ?? 'Could not remove the cloud copy right now.');
+      }
+    } catch (err) {
+      setLocalOnlyError(formatUserError(err, 'Could not remove the cloud copy right now.'));
+    } finally {
+      setLocalOnlyBusy(false);
+    }
+  };
+
   // Desktop [...] Song Overflow Dropdown Items
   const desktopMoreItems: DropdownMenuItem[] = song
     ? [
@@ -1660,6 +1979,22 @@ export function SongPage() {
                 icon: <Layers className="h-3.5 w-3.5 text-ink-secondary" />,
                 onSelect: () => void handleUseSongAsFolderDefault(),
                 testId: 'song-use-folder-default-btn',
+              },
+            ]
+          : []),
+        ...(hasCloudProvider
+          ? [
+              {
+                id: 'toggle-cloud-sync',
+                label: 'Sync to cloud',
+                description: isLocalOnlySong ? 'Off · Local only' : 'On · Syncing with cloud',
+                icon: isLocalOnlySong ? (
+                  <CloudOff className="h-3.5 w-3.5 text-ink-secondary" />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5 text-ink-secondary" />
+                ),
+                onSelect: () => void handleToggleSongCloudSync(),
+                testId: 'song-cloud-sync-toggle',
               },
             ]
           : []),
@@ -1707,7 +2042,7 @@ export function SongPage() {
         onDrop={handleWorkspaceDrop}
         className="print-flow-root relative flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
       >
-        {song === undefined ? (
+        {song === undefined || (song === null && (localOnlyBusy || detachingToSongId !== null)) ? (
           <div className="flex flex-1 items-center justify-center text-xs text-ink-secondary">
             Loading song…
           </div>
@@ -1987,7 +2322,7 @@ export function SongPage() {
                           aria-label="More song actions"
                           title="More song actions"
                           {...ariaProps}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary fine-md:h-8 fine-md:w-8"
                         >
                           <MoreHorizontal className="h-4 w-4" />
                         </button>
@@ -2179,12 +2514,28 @@ export function SongPage() {
                           song={song}
                           folders={folders}
                           allTagSuggestions={allTagSuggestions}
+                          showCloudSyncToggle={hasCloudProvider}
+                          isLocalOnly={isLocalOnlySong}
+                          cloudSyncBusy={localOnlyBusy}
+                          onToggleCloudSync={() => void handleToggleSongCloudSync()}
                           onOpenMetronomeOptions={() => setMetronomeOptionsOpen(true)}
                           onOpenAutoFill={(tab) => setAutoFillTab(tab)}
                         />
                       ) : (
                         <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-1/50 px-3 py-1.5">
-                          <SongTransposeTrigger compact align="left" />
+                          <div className="flex min-w-0 items-center gap-2">
+                            <SongTransposeTrigger compact align="left" />
+                            {hasCloudProvider && isLocalOnlySong && (
+                              <span
+                                data-testid="mobile-song-local-only-indicator"
+                                title="Local only"
+                                className="inline-flex min-w-0 items-center gap-1 truncate text-[11px] font-medium text-ink-muted"
+                              >
+                                <CloudOff className="h-3 w-3 shrink-0 text-ink-muted" aria-hidden="true" />
+                                <span className="truncate">Local only</span>
+                              </span>
+                            )}
+                          </div>
                           <CompactTapTempoButton
                             songId={song.id}
                             compact
@@ -2226,13 +2577,17 @@ export function SongPage() {
                     isCollapsed={isCollapsed}
                     toggleCollapsed={toggleCollapsed}
                     poppedOutBlockIds={poppedOutBlockIds}
+                    livePreviewBlockId={livePreviewBlockId}
+                    sideReaderOpen={sideReaderOpen}
                     getPopOutPaneLabel={getPopOutPaneLabel}
                     onPopOut={handlePopOutBlock}
+                    onSplitBlock={handleSplitFromLeftCard}
                     onOpenFullscreen={handleOpenFullscreenBlock}
                     onFocusPoppedOut={handleFocusPoppedOut}
                     onDockBlock={handleDockBlock}
                     onInteractBlock={handleInteractBlock}
                     onBlockDeleted={handleBlockDeleted}
+                    onScoreTracksLoaded={handleScoreTracksLoaded}
                     getReaderState={getReaderState}
                     updateReaderState={updateReaderState}
                     newlyAddedBlockId={newlyAddedBlockId}
@@ -2259,6 +2614,7 @@ export function SongPage() {
                 activeItemId={activeItemId}
                 state={popOut}
                 isDesktop={isDesktop}
+                isWideDesktop={isWideDesktop}
                 readOnly={stageModeActive}
                 stageModeActive={stageModeActive}
                 autoScrollMultiplier={stageAutoScrollMultiplier}
@@ -2274,6 +2630,7 @@ export function SongPage() {
                 onExitFullscreen={handleExitFullscreen}
                 onSelectPrimary={handleSelectPrimary}
                 onSelectSecondary={handleSelectSecondary}
+                onOpenDualSameScoreTrack={handleOpenDualSameScoreTrack}
                 onClosePaneB={handleClosePaneB}
                 onSwap={handleSwapPanes}
                 onDockAll={handleDockAll}
@@ -2281,6 +2638,7 @@ export function SongPage() {
                 onInteractPane={(pane) => {
                   lastInteractedSurfaceRef.current = pane;
                 }}
+                onScoreTracksLoaded={handleScoreTracksLoaded}
                 getReaderState={getReaderState}
                 updateReaderState={updateReaderState}
               />
@@ -2319,6 +2677,13 @@ export function SongPage() {
                   song={song}
                   folders={folders}
                   allTagSuggestions={allTagSuggestions}
+                  showCloudSyncToggle={hasCloudProvider}
+                  isLocalOnly={isLocalOnlySong}
+                  cloudSyncBusy={localOnlyBusy}
+                  onToggleCloudSync={() => {
+                    setMobileInfoSheetOpen(false);
+                    void handleToggleSongCloudSync();
+                  }}
                   onOpenMetronomeOptions={() => {
                     setMobileInfoSheetOpen(false);
                     setMetronomeOptionsOpen(true);
@@ -2537,6 +2902,29 @@ export function SongPage() {
                       <span>Use layout as folder default</span>
                     </button>
                   )}
+                  {hasCloudProvider && (
+                    <button
+                      type="button"
+                      data-testid="mobile-song-cloud-sync-toggle"
+                      onClick={() => {
+                        setMobileMoreSheetOpen(false);
+                        void handleToggleSongCloudSync();
+                      }}
+                      className="flex min-h-[46px] w-full items-center gap-2.5 rounded-lg border border-border-subtle bg-canvas px-3.5 py-2.5 text-left text-xs font-medium text-ink-primary hover:bg-surface-2"
+                    >
+                      {isLocalOnlySong ? (
+                        <CloudOff className="h-4 w-4 shrink-0 text-ink-secondary" aria-hidden="true" />
+                      ) : (
+                        <Cloud className="h-4 w-4 shrink-0 text-ink-secondary" aria-hidden="true" />
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">Sync to cloud</span>
+                        <span className="block truncate text-[11px] font-normal text-ink-secondary">
+                          {isLocalOnlySong ? 'Off · Local only' : 'On · Syncing with cloud'}
+                        </span>
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -2589,6 +2977,81 @@ export function SongPage() {
                   showGlobalNotice('success', `Added “${song.title}” to ${setlistName}.`);
                 }}
               />
+            )}
+
+            {localOnlyConfirmOpen && (
+              <Modal
+                open
+                onClose={() => {
+                  if (!localOnlyBusy) setLocalOnlyConfirmOpen(false);
+                }}
+                title="Stop syncing this song?"
+                size="sm"
+                mobileSheet
+                modalId="song-local-only-modal"
+                testId="song-local-only-modal"
+                footer={
+                  <div className="flex items-center justify-end">
+                    <button
+                      type="button"
+                      disabled={localOnlyBusy}
+                      onClick={() => setLocalOnlyConfirmOpen(false)}
+                      className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary hover:bg-surface-2 hover:text-ink-primary disabled:opacity-50 fine-md:min-h-[32px]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                }
+              >
+                <div className="space-y-3">
+                  {localOnlyError && (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger"
+                    >
+                      {localOnlyError}
+                    </div>
+                  )}
+
+                  <div className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle bg-canvas">
+                    <button
+                      type="button"
+                      data-testid="local-only-stop-here-btn"
+                      disabled={localOnlyBusy}
+                      onClick={() => void handleStopSyncingOnThisDevice()}
+                      className="flex min-h-[48px] w-full flex-col items-start gap-0.5 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-2 disabled:opacity-50"
+                    >
+                      <span className="text-xs font-semibold text-ink-primary">
+                        Stop syncing on this device
+                      </span>
+                      <span className="text-[11px] text-ink-secondary">
+                        Leaves the cloud copy alone for your other devices.
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="local-only-remove-cloud-btn"
+                      disabled={localOnlyBusy || !isOnline || !isCloudConnected}
+                      onClick={() => void handleRemoveCloudCopyAndKeepLocal()}
+                      className="flex min-h-[48px] w-full flex-col items-start gap-0.5 px-3.5 py-2.5 text-left transition-colors hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <span className="text-xs font-semibold text-danger">
+                        {localOnlyBusy
+                          ? 'Removing from cloud…'
+                          : 'Remove from cloud, keep here only'}
+                      </span>
+                      <span className="text-[11px] text-ink-secondary">
+                        {!isOnline
+                          ? 'Go online to remove the cloud copy, or stop syncing on this device now.'
+                          : !isCloudConnected
+                            ? 'Reconnect cloud storage in Settings to remove the cloud copy.'
+                            : 'Deletes the copy from cloud storage and keeps this song only on this device.'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </Modal>
             )}
 
             {confirmDeleteOpen && (

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { FolderOpen } from 'lucide-react';
+import { CloudOff, FolderOpen } from 'lucide-react';
 import { FolderIconGlyph } from '../../config/folderIcons';
 import { STATUS_STYLE } from '../../config/statusStyles';
 import type { Folder, Song } from '../../db/schema';
@@ -11,6 +11,7 @@ interface SongGridCardProps extends SongActionCallbacks {
   song: Song;
   folder?: Folder;
   showFolderBadge?: boolean;
+  isLocalOnly?: boolean;
   linkState?: Record<string, unknown>;
 }
 
@@ -38,6 +39,7 @@ export function SongGridCard({
   song,
   folder,
   showFolderBadge = false,
+  isLocalOnly = false,
   linkState,
   onShareSong,
   onSetCover,
@@ -162,8 +164,18 @@ export function SongGridCard({
           state={linkState}
           className="min-w-0 flex-1 rounded-md py-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <p className="truncate text-sm font-medium leading-snug text-ink-primary group-hover:text-accent">
-            {song.title}
+          <p className="flex items-center gap-1 truncate text-sm font-medium leading-snug text-ink-primary group-hover:text-accent">
+            <span className="min-w-0 truncate">{song.title}</span>
+            {isLocalOnly && (
+              <span
+                data-testid={`song-grid-local-only-${song.id}`}
+                title="Local only"
+                aria-label="Local only"
+                className="inline-flex shrink-0 items-center text-ink-muted"
+              >
+                <CloudOff className="h-3 w-3" aria-hidden="true" />
+              </span>
+            )}
           </p>
           <p className="mt-0.5 truncate text-xs leading-snug text-ink-secondary">
             {footerLine2 || '\u00A0'}

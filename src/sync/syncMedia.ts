@@ -62,6 +62,7 @@ export async function uploadLocalMedia(
   remoteMediaFiles: RemoteFileMeta[],
   opts?: {
     signal?: AbortSignal;
+    excludedMediaIds?: ReadonlySet<string>;
     onProgress?: (completed: number, total: number, label: string) => void;
   },
 ): Promise<MediaUploadResult> {
@@ -74,10 +75,13 @@ export async function uploadLocalMedia(
     remoteById.set(extractMediaIdFromRemoteName(rf.name), rf);
   }
 
-  const localOnlyMedia = await database.mediaMeta
+  const allLocalOnlyMedia = await database.mediaMeta
     .where('syncStatus')
     .equals('local-only')
     .toArray();
+  const localOnlyMedia = opts?.excludedMediaIds?.size
+    ? allLocalOnlyMedia.filter((m) => !opts.excludedMediaIds!.has(m.mediaId))
+    : allLocalOnlyMedia;
 
   let uploadedCount = 0;
   const mediaErrors: MediaSyncErrorItem[] = [];
@@ -154,6 +158,7 @@ export async function cacheRemoteMedia(
   remoteMediaFiles: RemoteFileMeta[],
   opts?: {
     signal?: AbortSignal;
+    excludedSongIds?: ReadonlySet<string>;
     onProgress?: (completed: number, total: number, label: string) => void;
   },
 ): Promise<MediaCacheResult> {
@@ -178,6 +183,7 @@ export async function cacheRemoteMedia(
 
   for (const song of allSongs) {
     if (song.deletedAt !== null || song.purgedAt != null) continue;
+    if (opts?.excludedSongIds?.has(song.id)) continue;
 
     if (song.coverMediaId) {
       const prev = referencedMedia.get(song.coverMediaId);

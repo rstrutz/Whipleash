@@ -146,6 +146,7 @@ export async function switchClearLocalData(
         'lastSyncAt',
         'activeConnection',
         'hasUserEdited',
+        'localOnlySongIds',
       ]);
     },
   );
