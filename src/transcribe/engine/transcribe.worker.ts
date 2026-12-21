@@ -21,8 +21,23 @@ import {
   resamplePcmForPitchCalibration,
   scaleNoteTimestampsByRate,
 } from '../tuningCalibration';
-import type { TranscribeInstrument } from '../tunings';
+import {
+  getDefaultTuningIdForInstrument,
+  getLowestOpenMidiForTuning,
+  getStemForInstrument,
+  isBassInstrument,
+  isHarmonicInstrument,
+  type TranscribeInstrument,
+} from '../tunings';
 import { detectGuitarArticulations } from './articulationDetector';
+import {
+  CHORDS_LVC_N_BINS,
+  CHORDS_LVC_WINDOW_FRAMES,
+  computeChordsLvcCqt,
+  decodeChordsLvcHeads,
+  runChordsLvcWindowed,
+  type ChordsLvcVocabConfig,
+} from './chordsLvcDsp';
 import {
   runFullMixTwoStagePipeline,
   runSafeChordDetection,
@@ -56,14 +71,20 @@ import {
 } from './guitabDsp';
 import {
   DEFAULT_OKARINA_THRESHOLDS,
+  OKARINA_BASS5_MIN_MIDI,
   OKARINA_CHUNK,
   OKARINA_HOP,
   OKARINA_N_BINS,
+  OKARINA_SOLO_BASS_MAX_MIDI,
+  OKARINA_SOLO_BASS_MIN_MIDI,
   OKARINA_SOLO_BASS_TH_SUS,
+  OKARINA_UKULELE_MAX_MIDI,
+  OKARINA_UKULELE_MIN_MIDI,
   OKARINA_WINDOW_SAMPLES,
   OkarinaStreamingDecoder,
   convertOkarinaNotesToCandidates,
   fillOkarinaAudioWindow,
+  fuseLowGuitarHeadCandidates,
   fuseSoloBassHeadCandidates,
   maskOkarinaCqtOutOfRange,
   normalizeOkarinaPcm16k,
@@ -183,6 +204,7 @@ const ctx: TranscribeWorkerScope = self as unknown as TranscribeWorkerScope;
 let cachedOrt: OrtModuleLike | null = null;
 let cachedOrtTier: InferenceBackendTier | null = null;
 let cachedGuitabDsp: GuitabDspConstants | null = null;
+let cachedChordsLvcVocab: ChordsLvcVocabConfig | null = null;
 let logMelSession: OrtSessionLike | null = null;
 let beatSession: OrtSessionLike | null = null;
 let beatSessionModelId: ModelAssetId | null = null;
@@ -378,8 +400,8 @@ async function ensureSessionsReady(
     }
   }
 
-  // 1. Guitab DSP & Chordonomicon bigram constants (tiny ~73 KB JSON)
-  if (!cachedGuitabDsp) {
+  // 1. Guitab DSP & Chordonomicon bigram constants (tiny ~73 KB JSON; only required for Guitab)
+  if (route.noteEngine === 'guitab' && !cachedGuitabDsp) {
     const dspUrl = resolveRemoteAssetUrl(manifest, 'guitab_dsp', baseUrl);
     cachedGuitabDsp = await loadCachedTranscribeJson<GuitabDspConstants>(dspUrl);
   }
@@ -431,14 +453,6 @@ async function ensureSessionsReady(
     const created = await createSessionWithFallback(ort, bytes, 'wasm');
     beatSession = created.session;
     beatSessionModelId = route.beatModelId;
-  }
-
-  // 4. Chord model (0.53 MB, WASM SIMD for exact Python/browser parity)
-  if (!chordSession) {
-    const chordUrl = resolveRemoteAssetUrl(manifest, 'chord_model', baseUrl);
-    const bytes = await loadCachedTranscribeBinary(chordUrl);
-    const created = await createSessionWithFallback(ort, bytes, 'wasm');
-    chordSession = created.session;
   }
 
   return noteSessionProvider;
@@ -593,7 +607,18 @@ async function runOkarinaTranscription(
 
   const targetPart: OkarinaTargetPart = route.okarinaPart ?? 'other';
   const modelKey = route.noteModelId === 'okarina_m' ? 'okarina_m' : 'okarina_l';
-  const isSoloBassFusion = route.recordingMode === 'solo' && route.instrument === 'bass-4';
+  const isBassTarget = isBassInstrument(route.instrument);
+  const isSoloBassFusion = route.recordingMode === 'solo' && isBassTarget;
+  const lowestOpenMidi = getLowestOpenMidiForTuning({
+    instrument: route.instrument,
+    tuningId: route.tuningId,
+    customTuning: route.customTuning,
+  });
+  // Mandatory low-end `other + bass` head fusion (MIDI 33..52) for 7-String Guitar AND
+  // drop-tuned/baritone 6-string guitars extending below E2 (MIDI 40), on BOTH Solo & Full-mix stems.
+  const isLowGuitarFusion =
+    route.instrument === 'guitar-7' ||
+    (route.instrument === 'guitar-6' && lowestOpenMidi < 40);
 
   const metaThresholds = manifest.okarinaThresholds?.[modelKey]?.off?.[targetPart];
   const [calibratedThOn, rawCalibratedThSus] =
@@ -610,17 +635,29 @@ async function runOkarinaTranscription(
   const decoder = new OkarinaStreamingDecoder(decodeOnsetFloor, calibratedThSus);
   const decodedFrameNotes: DecodedOkarinaFrameNote[] = [];
 
-  // Solo Bass fuses `bass` + `other` heads over the exact same forward pass so bright/pick/upper-neck
-  // bass never returns 0 notes. Full-mix Bass remains strictly on the `bass` head.
-  const otherMetaThresholds = manifest.okarinaThresholds?.[modelKey]?.off?.other;
-  const [otherThOn, otherThSus] =
-    otherMetaThresholds && otherMetaThresholds.length === 2
-      ? otherMetaThresholds
-      : DEFAULT_OKARINA_THRESHOLDS.other;
-  const otherDecoder = isSoloBassFusion
-    ? new OkarinaStreamingDecoder(Math.max(0.05, otherThOn * 0.45), otherThSus)
+  // Secondary head decoder running over the exact same Okarina forward pass:
+  // - Solo Bass: fuses `bass` + `other` heads (Full-mix Bass stays strictly on `bass` head)
+  // - 7-String / Drop-tuned Guitar: fuses `other` + `bass` heads in MIDI 33..52 (Solo & Full-mix)
+  const secondaryPart: OkarinaTargetPart | null = isSoloBassFusion
+    ? 'other'
+    : isLowGuitarFusion
+      ? 'bass'
+      : null;
+  const secMetaThresholds = secondaryPart
+    ? manifest.okarinaThresholds?.[modelKey]?.off?.[secondaryPart]
+    : undefined;
+  const [secThOn, rawSecThSus] =
+    secMetaThresholds && secMetaThresholds.length === 2
+      ? secMetaThresholds
+      : secondaryPart
+        ? DEFAULT_OKARINA_THRESHOLDS[secondaryPart]
+        : [0.15, 0.2];
+  const secThSus =
+    secondaryPart === 'bass' ? Math.min(rawSecThSus, OKARINA_SOLO_BASS_TH_SUS) : rawSecThSus;
+  const secondaryDecoder = secondaryPart
+    ? new OkarinaStreamingDecoder(Math.max(0.05, secThOn * 0.45), secThSus)
     : null;
-  const decodedOtherFrameNotes: DecodedOkarinaFrameNote[] = [];
+  const decodedSecondaryFrameNotes: DecodedOkarinaFrameNote[] = [];
 
   const audioWindow = new Float32Array(OKARINA_WINDOW_SAMPLES);
   const cqtInputName = cqt156Session.inputNames[0] ?? 'audio';
@@ -699,21 +736,21 @@ async function runOkarinaTranscription(
       );
       decodedFrameNotes.push(...decoder.push(onsetSlice, sustainSlice, keepRows));
 
-      if (otherDecoder) {
-        const otherOnsetSlice = sliceOkarinaPartFrames(
+      if (secondaryDecoder && secondaryPart) {
+        const secOnsetSlice = sliceOkarinaPartFrames(
           onsetAll,
-          'other',
+          secondaryPart,
           plan.localKeepStart,
           plan.localKeepEnd,
         );
-        const otherSustainSlice = sliceOkarinaPartFrames(
+        const secSustainSlice = sliceOkarinaPartFrames(
           sustainAll,
-          'other',
+          secondaryPart,
           plan.localKeepStart,
           plan.localKeepEnd,
         );
-        decodedOtherFrameNotes.push(
-          ...otherDecoder.push(otherOnsetSlice, otherSustainSlice, keepRows),
+        decodedSecondaryFrameNotes.push(
+          ...secondaryDecoder.push(secOnsetSlice, secSustainSlice, keepRows),
         );
       }
     } finally {
@@ -731,15 +768,50 @@ async function runOkarinaTranscription(
     0.15,
   );
 
-  if (otherDecoder) {
-    decodedOtherFrameNotes.push(...otherDecoder.finish());
+  if (isSoloBassFusion && secondaryDecoder) {
+    decodedSecondaryFrameNotes.push(...secondaryDecoder.finish());
     const otherCandidates = convertOkarinaNotesToCandidates(
-      decodedOtherFrameNotes,
-      otherThOn,
+      decodedSecondaryFrameNotes,
+      secThOn,
       calibratedDurationSec,
       0.15,
     );
-    return fuseSoloBassHeadCandidates(primaryCandidates, otherCandidates);
+    const minBassMidi =
+      route.instrument === 'bass-5'
+        ? Math.min(OKARINA_BASS5_MIN_MIDI, lowestOpenMidi)
+        : OKARINA_SOLO_BASS_MIN_MIDI;
+    return fuseSoloBassHeadCandidates(primaryCandidates, otherCandidates, {
+      minMidi: minBassMidi,
+      maxMidi: OKARINA_SOLO_BASS_MAX_MIDI,
+    });
+  }
+
+  if (isBassTarget) {
+    const minBassMidi =
+      route.instrument === 'bass-5'
+        ? Math.min(OKARINA_BASS5_MIN_MIDI, lowestOpenMidi)
+        : OKARINA_SOLO_BASS_MIN_MIDI;
+    return primaryCandidates.filter(
+      (n) => n.midiPitch >= minBassMidi && n.midiPitch <= OKARINA_SOLO_BASS_MAX_MIDI,
+    );
+  }
+
+  if (isLowGuitarFusion && secondaryDecoder) {
+    decodedSecondaryFrameNotes.push(...secondaryDecoder.finish());
+    const bassCandidates = convertOkarinaNotesToCandidates(
+      decodedSecondaryFrameNotes,
+      secThOn,
+      calibratedDurationSec,
+      0.15,
+    );
+    return fuseLowGuitarHeadCandidates(primaryCandidates, bassCandidates);
+  }
+
+  if (route.instrument === 'ukulele') {
+    const minUkeMidi = Math.min(OKARINA_UKULELE_MIN_MIDI, lowestOpenMidi);
+    return primaryCandidates.filter(
+      (n) => n.midiPitch >= minUkeMidi && n.midiPitch <= OKARINA_UKULELE_MAX_MIDI,
+    );
   }
 
   return primaryCandidates;
@@ -817,15 +889,41 @@ async function runBeatThisWithLogMel(
   return decodeBeatThisLogits(beatLogits, downbeatLogits, exactFrames, BEAT_THIS_FPS);
 }
 
-async function runChordDetection(
+async function runLegacyChordModelFallback(
   notes: readonly RawNoteCandidate[],
   beatsSec: readonly number[],
   downbeatsSec: readonly number[],
   estimatedBpm: number | null,
+  manifest: TranscribeModelManifest,
+  baseUrl: string,
+  allowNetworkFetch: boolean,
 ): Promise<RawChordSpan[]> {
-  if (!cachedOrt || !chordSession || notes.length === 0) return [];
-  return runSafeChordDetection(() =>
-    suggestChordsFromNotes(
+  if (!cachedOrt || notes.length === 0) return [];
+  return runSafeChordDetection(async () => {
+    if (!chordSession) {
+      if (!manifest.files.chord_model) return [];
+      const chordUrl = resolveRemoteAssetUrl(manifest, 'chord_model', baseUrl);
+      let bytes: ArrayBuffer;
+      try {
+        bytes = await loadCachedTranscribeBinary(chordUrl);
+      } catch {
+        if (!allowNetworkFetch) return [];
+        bytes = await loadOrFetchVerifiedTranscribeAsset(manifest, 'chord_model', { baseUrl });
+      }
+      const created = await createSessionWithFallback(cachedOrt!, bytes, 'wasm');
+      chordSession = created.session;
+    }
+
+    if (!cachedGuitabDsp && manifest.files.guitab_dsp) {
+      try {
+        const dspUrl = resolveRemoteAssetUrl(manifest, 'guitab_dsp', baseUrl);
+        cachedGuitabDsp = await loadCachedTranscribeJson<GuitabDspConstants>(dspUrl);
+      } catch {
+        // Optional bigram table; chord_model still works cleanly without it
+      }
+    }
+
+    return suggestChordsFromNotes(
       notes,
       beatsSec,
       downbeatsSec,
@@ -850,8 +948,148 @@ async function runChordDetection(
       },
       cachedGuitabDsp?.chord_bigram ?? null,
       { fallbackBpm: estimatedBpm, capo: 0 },
-    ),
+    );
+  });
+}
+
+/**
+ * Runs `chords_lvc.onnx` (~9.45 MB MIT) ONCE per pass on the original mix (Full-mix mode)
+ * or solo harmonic clip (Solo mode) — never per stem.
+ *
+ * Peak-memory hygiene: releases active note sessions before creating the ephemeral WASM SIMD
+ * `chords_lvc` session, and strictly disposes the `chords_lvc` session in `finally` so peak RAM
+ * never holds stem + note + chord sessions together.
+ *
+ * Falls back cleanly to Guitab's 0.5 MB `chord_model` (or silent `[]`) if tight-quota or error.
+ */
+async function runUnifiedChordRecognition(options: {
+  audio22050: Float32Array;
+  durationSec: number;
+  fallbackNotes: readonly RawNoteCandidate[];
+  beatsSec: readonly number[];
+  downbeatsSec: readonly number[];
+  estimatedBpm: number | null;
+  route: TranscriptionRoute;
+  manifest: TranscribeModelManifest;
+  baseUrl: string;
+}): Promise<{ chords: RawChordSpan[]; engineTag: 'chords_lvc' | 'chord_model' | 'none' }> {
+  const {
+    audio22050,
+    durationSec,
+    fallbackNotes,
+    beatsSec,
+    downbeatsSec,
+    estimatedBpm,
+    route,
+    manifest,
+    baseUrl,
+  } = options;
+
+  const allTargets = route.targets && route.targets.length > 0 ? route.targets : [route.instrument];
+  if (!allTargets.some((inst) => isHarmonicInstrument(inst))) {
+    return { chords: [], engineTag: 'none' };
+  }
+
+  if (
+    !route.skipChordsLvc &&
+    cachedOrt &&
+    audio22050.length > 0 &&
+    manifest.files.chords_lvc &&
+    manifest.files.chords_lvc_vocab
+  ) {
+    // Release active note sessions first so peak RAM stays strictly bounded
+    await releaseNoteSessions();
+
+    let lvcSucceeded = false;
+    let lvcChords: RawChordSpan[] = [];
+    let lvcSession: OrtSessionLike | null = null;
+    let lvcBytes: ArrayBuffer | null = null;
+    try {
+      if (!cachedChordsLvcVocab) {
+        const vocabUrl = resolveRemoteAssetUrl(manifest, 'chords_lvc_vocab', baseUrl);
+        cachedChordsLvcVocab = await loadCachedTranscribeJson<ChordsLvcVocabConfig>(vocabUrl);
+      }
+      const lvcUrl = resolveRemoteAssetUrl(manifest, 'chords_lvc', baseUrl);
+      lvcBytes = await loadCachedTranscribeBinary(lvcUrl);
+      const created = await createSessionWithFallback(cachedOrt, lvcBytes, 'wasm');
+      lvcSession = created.session;
+      lvcBytes = null;
+
+      const cqt = computeChordsLvcCqt(audio22050);
+      if (cqt.frames > 0) {
+        const inputName = lvcSession.inputNames[0] ?? 'cqt';
+        const probs = await runChordsLvcWindowed(cqt.data, cqt.frames, async (windowFlat, frames) => {
+          const tensor = new cachedOrt!.Tensor('float32', windowFlat, [
+            1,
+            Math.min(frames, CHORDS_LVC_WINDOW_FRAMES),
+            CHORDS_LVC_N_BINS,
+          ]);
+          try {
+            const outputs = await lvcSession!.run({ [inputName]: tensor });
+            try {
+              const outNames = lvcSession!.outputNames;
+              const triadT = outputs.triad ?? outputs[outNames[0]];
+              const bassT = outputs.bass ?? outputs[outNames[1]];
+              const seventhT = outputs.seventh ?? outputs[outNames[2]];
+              const ninthT = outputs.ninth ?? outputs[outNames[3]];
+              const eleventhT = outputs.eleventh ?? outputs[outNames[4]];
+              const thirteenthT = outputs.thirteenth ?? outputs[outNames[5]];
+              return {
+                triad: (await readTensorFloat32(triadT)).slice(),
+                bass: (await readTensorFloat32(bassT)).slice(),
+                seventh: (await readTensorFloat32(seventhT)).slice(),
+                ninth: (await readTensorFloat32(ninthT)).slice(),
+                eleventh: (await readTensorFloat32(eleventhT)).slice(),
+                thirteenth: (await readTensorFloat32(thirteenthT)).slice(),
+              };
+            } finally {
+              for (const t of Object.values(outputs)) t.dispose?.();
+            }
+          } finally {
+            tensor.dispose?.();
+          }
+        });
+        lvcChords = decodeChordsLvcHeads(probs, cqt.frames, cachedChordsLvcVocab, {
+          maxDurationSec: durationSec,
+        });
+      }
+      lvcSucceeded = true;
+    } catch (err) {
+      if (err instanceof TypeError || err instanceof ReferenceError) {
+        throw err;
+      }
+      lvcSucceeded = false;
+    } finally {
+      lvcBytes = null;
+      if (lvcSession) {
+        try {
+          await lvcSession.release();
+        } catch {
+          // Ignore release errors
+        }
+        lvcSession = null;
+      }
+    }
+
+    if (lvcSucceeded) {
+      return { chords: lvcChords, engineTag: 'chords_lvc' };
+    }
+  }
+
+  // Graceful fallback to Guitab's 0.5 MB chord_model (or silent [] on tight-quota/offline)
+  const fallbackChords = await runLegacyChordModelFallback(
+    fallbackNotes,
+    beatsSec,
+    downbeatsSec,
+    estimatedBpm,
+    manifest,
+    baseUrl,
+    !route.skipChordsLvc,
   );
+  return {
+    chords: fallbackChords,
+    engineTag: fallbackChords.length > 0 ? 'chord_model' : 'none',
+  };
 }
 
 async function runNotesAndArticulationsForRoute(
@@ -881,9 +1119,11 @@ async function runNotesAndArticulationsForRoute(
           progressRange,
         );
 
-  // 2. Conservative pure-TS guitar pitch-contour articulation pass (bends & legato slides)
+  // 2. Conservative pure-TS fretted pitch-contour articulation pass (bends & legato slides)
   const articulatedNotes =
-    route.instrument === 'guitar-6'
+    route.instrument === 'guitar-6' ||
+    route.instrument === 'guitar-7' ||
+    route.instrument === 'ukulele'
       ? detectGuitarArticulations(calibratedPcm, rawCalibratedNotes)
       : rawCalibratedNotes;
 
@@ -927,20 +1167,25 @@ async function finalizeFromMonoPcm(
 
   postProgress(94, 'transcribing');
 
-  // 3. Chord recognition via chord_model.onnx + Chordonomicon bigram Viterbi
-  const chords = await runChordDetection(
-    notes,
-    beats.beatsSec,
-    beats.downbeatsSec,
-    beats.estimatedBpm,
-  );
+  // 3. Large-vocabulary chord recognition ONCE per pass on the full mix / solo harmonic clip
+  const { chords, engineTag: chordTag } = await runUnifiedChordRecognition({
+    audio22050: beatPcm22050,
+    durationSec: activeDurationSec,
+    fallbackNotes: notes,
+    beatsSec: beats.beatsSec,
+    downbeatsSec: beats.downbeatsSec,
+    estimatedBpm: beats.estimatedBpm,
+    route,
+    manifest,
+    baseUrl: activeModelsBaseUrl,
+  });
 
   postProgress(100, 'transcribing');
 
   return {
     engineId: stemMeta
-      ? `${stemMeta.stemModelId}+${route.noteModelId}+${route.beatModelId}+chord_model`
-      : `${route.noteModelId}+${route.beatModelId}+chord_model`,
+      ? `${stemMeta.stemModelId}+${route.noteModelId}+${route.beatModelId}+${chordTag}`
+      : `${route.noteModelId}+${route.beatModelId}+${chordTag}`,
     backendUsed: activeBackendUsed,
     durationSec: activeDurationSec,
     notes,
@@ -983,7 +1228,7 @@ async function finalizeStereoFullMixRun(): Promise<{
   const stemTargets: StemTargetName[] =
     route.stemTargets && route.stemTargets.length > 0
       ? [...route.stemTargets]
-      : [route.stemTarget ?? (route.instrument === 'bass-4' ? 'bass' : 'guitar')];
+      : [route.stemTarget ?? (isBassInstrument(route.instrument) ? 'bass' : 'guitar')];
   const stereoInput: { left: Float32Array | null; right: Float32Array | null } =
     concatStereoChunks();
   resetRunBuffers();
@@ -1006,6 +1251,7 @@ async function finalizeStereoFullMixRun(): Promise<{
     stereoInput,
     stemModelId,
     instrument: route.instrument,
+    targets: route.targets,
     separateStem: async (mixLeft, mixRight, onProgress) => {
       try {
         const primaryOut = await activeSeparator.separate(mixLeft, mixRight, {
@@ -1065,28 +1311,28 @@ async function finalizeStereoFullMixRun(): Promise<{
       stemMeta,
     }) => {
       // Multi-instrument single-pass seam: Beat This once on original mix + sequential per-stem note passes
+      // + chords_lvc ONCE on original full mix (never per stem)
       if (route.targets && route.targets.length > 1 && isolatedStemsMono22050) {
         const beats = await runBeatThisWithLogMel(originalMixMono22050, activeDurationSec, [5, 22]);
         const tracks: Partial<Record<TranscribeInstrument, RawTrackTranscription>> = {};
         const trackCount = route.targets.length;
-        const perTrackSpan = Math.floor(74 / Math.max(1, trackCount));
-        let sharedGuitarChords: RawChordSpan[] = [];
+        const perTrackSpan = Math.floor(68 / Math.max(1, trackCount));
 
         for (let tIdx = 0; tIdx < route.targets.length; tIdx += 1) {
           const targetInst = route.targets[tIdx];
-          const stemKey: StemTargetName = targetInst === 'bass-4' ? 'bass' : 'guitar';
+          const stemKey: StemTargetName = getStemForInstrument(targetInst) === 'bass' ? 'bass' : 'guitar';
           const stemMono = isolatedStemsMono22050[stemKey];
           if (!stemMono) continue;
 
           const pStart = 22 + tIdx * perTrackSpan;
-          const pEnd = Math.min(96, pStart + perTrackSpan - 2);
+          const pEnd = Math.min(90, pStart + perTrackSpan - 2);
 
           const subRoute =
             targetInst === route.instrument
               ? route
               : resolveTranscriptionRoute({
                   instrument: targetInst,
-                  tuningId: targetInst === 'bass-4' ? 'bass-standard' : 'guitar-standard',
+                  tuningId: getDefaultTuningIdForInstrument(targetInst),
                   guitarTone: route.guitarTone,
                   modelTier: route.modelTier,
                   recordingMode: 'full-mix',
@@ -1105,40 +1351,42 @@ async function finalizeStereoFullMixRun(): Promise<{
             manifest,
             [pStart, pEnd],
           );
-          let trackChords: RawChordSpan[];
-          if (targetInst === 'guitar-6') {
-            trackChords = await runChordDetection(
-              trackNotes,
-              beats.beatsSec,
-              beats.downbeatsSec,
-              beats.estimatedBpm,
-            );
-            sharedGuitarChords = trackChords;
-          } else {
-            trackChords =
-              sharedGuitarChords.length > 0
-                ? sharedGuitarChords
-                : await runChordDetection(
-                    trackNotes,
-                    beats.beatsSec,
-                    beats.downbeatsSec,
-                    beats.estimatedBpm,
-                  );
-          }
           tracks[targetInst] = {
             instrument: targetInst,
             notes: trackNotes,
-            ...(trackChords.length > 0 ? { chords: trackChords } : {}),
             noteEngine: subRoute.noteEngine,
             ...(stemCents !== 0 ? { tuningOffsetCents: stemCents } : {}),
           };
-          postProgress(Math.min(98, pEnd + 2), 'transcribing');
+          postProgress(Math.min(92, pEnd + 2), 'transcribing');
+        }
+
+        // Run chords_lvc ONCE on the original full mix and attach to every harmonic track
+        const primaryTrackForFallback = tracks[route.instrument] ?? Object.values(tracks)[0];
+        const { chords: sharedChords, engineTag: chordTag } = await runUnifiedChordRecognition({
+          audio22050: originalMixMono22050,
+          durationSec: activeDurationSec,
+          fallbackNotes: primaryTrackForFallback?.notes ?? [],
+          beatsSec: beats.beatsSec,
+          downbeatsSec: beats.downbeatsSec,
+          estimatedBpm: beats.estimatedBpm,
+          route,
+          manifest,
+          baseUrl: activeModelsBaseUrl,
+        });
+
+        if (sharedChords.length > 0) {
+          for (const instKey of Object.keys(tracks) as TranscribeInstrument[]) {
+            const tr = tracks[instKey];
+            if (tr && isHarmonicInstrument(instKey)) {
+              tr.chords = sharedChords;
+            }
+          }
         }
 
         postProgress(100, 'transcribing');
         const primaryTrack = tracks[route.instrument] ?? Object.values(tracks)[0];
         return {
-          engineId: `${stemMeta.stemModelId}+${route.noteModelId}+${route.beatModelId}+chord_model`,
+          engineId: `${stemMeta.stemModelId}+${route.noteModelId}+${route.beatModelId}+${chordTag}`,
           backendUsed: activeBackendUsed,
           durationSec: activeDurationSec,
           notes: primaryTrack?.notes ?? [],

@@ -665,6 +665,12 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
                 <span>
                   {draft.totalNoteCount} {draft.totalNoteCount === 1 ? 'note' : 'notes'}
                 </span>
+                {draft.keySignature && (
+                  <>
+                    <span className="mx-1.5 text-ink-muted">·</span>
+                    <span data-testid="preview-key-signature">Key {draft.keySignature}</span>
+                  </>
+                )}
                 {draft.capo > 0 && (
                   <>
                     <span className="mx-1.5 text-ink-muted">·</span>

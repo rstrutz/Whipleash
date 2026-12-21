@@ -16,7 +16,8 @@ import {
   cleanSongTitleFromFileName,
   exportNotationToGp7Binary,
 } from './exportDraft';
-import type { TranscribeInstrument } from './tunings';
+import { supportsCapo, type TranscribeInstrument } from './tunings';
+import { getInstrumentExportSuffix, getTrackShortName } from './workbenchLogic';
 
 export interface SaveTargetSongSummary {
   id: string;
@@ -102,40 +103,74 @@ export function mapDraftTuningToSongMetadata(
       return 'DADGAD';
     case 'guitar-open-g':
       return 'Open G';
+    case 'guitar7-standard':
+    case 'bass5-standard':
+      return 'B Std';
+    case 'guitar7-drop-a':
+    case 'bass5-drop-a':
+      return 'Drop A';
+    case 'ukulele-high-g':
+      return 'High-G';
+    case 'ukulele-low-g':
+      return 'Low-G';
+    case 'ukulele-baritone':
+      return 'Baritone';
     case 'custom':
     default:
       return draft.shortTuningLowToHigh || draft.tuningLabel;
   }
 }
 
+function formatMultiTrackInstrumentMetadataLabel(
+  allSelectedTracks?: readonly Pick<DraftTabDocument, 'instrument'>[],
+): string | null {
+  if (!allSelectedTracks || allSelectedTracks.length < 2) return null;
+  const uniqueNames = Array.from(
+    new Set(allSelectedTracks.map((t) => getTrackShortName(t.instrument))),
+  );
+  if (uniqueNames.length < 2) return null;
+  return uniqueNames.join(' & ');
+}
+
 export function buildSongMetadataFromDraft(
   draft: Pick<
     DraftTabDocument,
-    'bpm' | 'instrument' | 'tuningId' | 'tuningLabel' | 'shortTuningLowToHigh' | 'meter' | 'capo'
+    | 'bpm'
+    | 'instrument'
+    | 'tuningId'
+    | 'tuningLabel'
+    | 'shortTuningLowToHigh'
+    | 'meter'
+    | 'capo'
+    | 'keySignature'
   >,
   allSelectedTracks?: readonly Pick<DraftTabDocument, 'instrument'>[],
 ): SongMetadata {
   const bpm = Math.max(30, Math.min(300, Math.round(draft.bpm)));
-  const isDualTrack =
-    Boolean(allSelectedTracks) &&
-    allSelectedTracks!.some((t) => t.instrument === 'guitar-6') &&
-    allSelectedTracks!.some((t) => t.instrument === 'bass-4');
+  const multiLabel = formatMultiTrackInstrumentMetadataLabel(allSelectedTracks);
 
-  if (isDualTrack) {
-    return {
+  if (multiLabel) {
+    const metadata: SongMetadata = {
       bpm,
-      instrument: 'Guitar & Bass',
+      instrument: multiLabel,
       timeSignature: draft.meter,
     };
+    if (draft.keySignature) {
+      metadata.key = draft.keySignature;
+    }
+    return metadata;
   }
 
   const metadata: SongMetadata = {
     bpm,
     tuning: mapDraftTuningToSongMetadata(draft),
-    instrument: draft.instrument === 'bass-4' ? 'Bass' : 'Guitar',
+    instrument: getTrackShortName(draft.instrument),
     timeSignature: draft.meter,
   };
-  if (draft.instrument === 'guitar-6' && draft.capo > 0) {
+  if (draft.keySignature) {
+    metadata.key = draft.keySignature;
+  }
+  if (supportsCapo(draft.instrument) && draft.capo > 0) {
     metadata.capo = Math.min(15, Math.round(draft.capo));
   }
   return metadata;
@@ -144,24 +179,29 @@ export function buildSongMetadataFromDraft(
 /**
  * Single passive metadata line shown in the `Create new song` modal tab:
  * - Single-track: `111 BPM · Guitar · Standard` (plus `· Capo 2` if capo is active)
- * - Multi-track (Guitar + Bass): `120 BPM · Guitar & Bass · 4/4`
+ * - Multi-track: `120 BPM · Guitar & Bass · 4/4`
  */
 export function formatAutoFillMetadataSummary(
-  draft: Pick<DraftTabDocument, 'bpm' | 'instrument' | 'tuningLabel' | 'capo' | 'meter'>,
+  draft: Pick<
+    DraftTabDocument,
+    'bpm' | 'instrument' | 'tuningLabel' | 'capo' | 'meter' | 'keySignature'
+  >,
   allSelectedTracks?: readonly Pick<DraftTabDocument, 'instrument'>[],
 ): string {
-  const isDualTrack =
-    Boolean(allSelectedTracks) &&
-    allSelectedTracks!.some((t) => t.instrument === 'guitar-6') &&
-    allSelectedTracks!.some((t) => t.instrument === 'bass-4');
-  if (isDualTrack) {
-    return [`${Math.round(draft.bpm)} BPM`, 'Guitar & Bass', draft.meter].join(' · ');
+  const multiLabel = formatMultiTrackInstrumentMetadataLabel(allSelectedTracks);
+  if (multiLabel) {
+    const parts = [`${Math.round(draft.bpm)} BPM`, multiLabel, draft.meter];
+    if (draft.keySignature) parts.push(`Key ${draft.keySignature}`);
+    return parts.join(' · ');
   }
 
-  const inst = draft.instrument === 'bass-4' ? 'Bass' : 'Guitar';
+  const inst = getTrackShortName(draft.instrument);
   const parts = [`${Math.round(draft.bpm)} BPM`, inst, draft.tuningLabel];
-  if (draft.instrument === 'guitar-6' && draft.capo > 0) {
+  if (supportsCapo(draft.instrument) && draft.capo > 0) {
     parts.push(`Capo ${draft.capo}`);
+  }
+  if (draft.keySignature) {
+    parts.push(`Key ${draft.keySignature}`);
   }
   return parts.join(' · ');
 }
@@ -315,8 +355,8 @@ export async function saveDraftToWhipleash(
 
   let totalRequiredBytes = 0;
   for (const tp of trackPayloads) {
-    const instSuffix: 'guitar' | 'bass' = tp.instrument === 'bass-4' ? 'bass' : 'guitar';
-    const instLabel = tp.instrument === 'bass-4' ? 'Bass' : 'Guitar';
+    const instSuffix = getInstrumentExportSuffix(tp.instrument);
+    const instLabel = getTrackShortName(tp.instrument);
     const baseName = buildDraftExportBaseName(
       request.sourceFileName,
       isMultiTrack ? { instrumentSuffix: instSuffix } : undefined,

@@ -236,7 +236,7 @@ export class EngineV2WorkerEngine implements TranscriptionEngine {
         tuningOffsetCents: input.tuningOffsetCents ?? 0,
         route: input.route,
         modelsBaseUrl: input.modelsBaseUrl ?? getTranscribeModelsBaseUrl(),
-        manifest: input.manifest ?? { version: 2, ortVersion: '1.31.1', files: {} },
+        manifest: input.manifest ?? { version: 3, ortVersion: '1.31.1', files: {} },
         ...(isStereo ? { hasStereoInput: true } : {}),
       };
       worker.postMessage(initMsg);

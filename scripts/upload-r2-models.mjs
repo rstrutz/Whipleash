@@ -11,7 +11,8 @@ const ENV_LOCAL_PATH = path.join(ROOT_DIR, '.env.local');
 const ORT_DIST_DIR = path.join(ROOT_DIR, 'node_modules', 'onnxruntime-web', 'dist');
 const ORT_PKG_PATH = path.join(ROOT_DIR, 'node_modules', 'onnxruntime-web', 'package.json');
 
-const MANIFEST_VERSION = 2;
+const MANIFEST_VERSION = 3;
+const MANIFEST_R2_KEY = 'manifest-v3.json';
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const MANIFEST_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=3600';
 
@@ -204,6 +205,27 @@ const UPSTREAM_MODELS = [
       isScnet: true,
     },
   },
+  {
+    id: 'chords_lvc',
+    r2Key: 'models/v3/chords_lvc.onnx',
+    localName: 'chords_lvc.onnx',
+    url: 'https://huggingface.co/d0d0d9/prisjam-models/resolve/main/chords_lvc.onnx',
+    license: 'MIT',
+    source: 'd0d0d9/prisjam-models (Music X Lab ISMIR 2019 5-model averaged ensemble)',
+    contentType: 'application/octet-stream',
+    check: {
+      inputs: { cqt: [1, 100, 252] },
+      outputs: {
+        triad: [100, 73],
+        bass: [100, 13],
+        seventh: [100, 4],
+        ninth: [100, 4],
+        eleventh: [100, 3],
+        thirteenth: [100, 3],
+      },
+      isChordsLvc: true,
+    },
+  },
 ];
 
 const RETIRED_R2_KEYS = ['models/v2/htdemucs_6s_fp16weights.onnx'];
@@ -215,6 +237,16 @@ const GUITAB_DSP_ASSET = {
   url: 'https://raw.githubusercontent.com/DanieleMorotti/guitab/main/docs/assets/dsp.json',
   license: 'MIT',
   source: 'DanieleMorotti/guitab',
+  contentType: 'application/json; charset=utf-8',
+};
+
+const CHORDS_LVC_VOCAB_ASSET = {
+  id: 'chords_lvc_vocab',
+  r2Key: 'models/v3/chords_lvc.json',
+  localName: 'chords_lvc.json',
+  url: 'https://huggingface.co/d0d0d9/prisjam-models/resolve/main/chords_lvc.json',
+  license: 'MIT',
+  source: 'd0d0d9/prisjam-models (Music X Lab submission_chord_list.txt)',
   contentType: 'application/json; charset=utf-8',
 };
 
@@ -389,6 +421,28 @@ async function ensureGuitabDspJson(forceDownload) {
   const serialized = Buffer.from(JSON.stringify(trimmed), 'utf8');
   fs.writeFileSync(dstPath, serialized);
   return serialized;
+}
+
+async function ensureChordsLvcVocabJson(forceDownload) {
+  const dstPath = path.join(CACHE_DIR, CHORDS_LVC_VOCAB_ASSET.localName);
+  const buf = await downloadFile(CHORDS_LVC_VOCAB_ASSET.url, dstPath, forceDownload);
+  const parsed = JSON.parse(buf.toString('utf8'));
+  if (
+    parsed.sample_rate !== 22050 ||
+    parsed.hop !== 512 ||
+    parsed.bins_per_octave !== 36 ||
+    parsed.slice_start !== 18 ||
+    parsed.slice_len !== 252 ||
+    !Array.isArray(parsed.chords) ||
+    parsed.chords.length !== 301 ||
+    !Array.isArray(parsed.heads) ||
+    parsed.heads.length !== 301
+  ) {
+    throw new Error(
+      'chords_lvc.json validation failed: unexpected sample_rate/hop/slice/chords/heads schema',
+    );
+  }
+  return buf;
 }
 
 function sameDims(got, want) {
@@ -1003,6 +1057,30 @@ async function verifyOnnxModel(modelDef, buf) {
       console.log(`[r2:verify]   scnet_base bass stem RMS=${bassRms.toFixed(4)}`);
     }
 
+    if (modelDef.check.isChordsLvc) {
+      // Verify every head emits valid softmax probability rows summing to ~1.0
+      for (const [headName, width] of [
+        ['triad', 73],
+        ['bass', 13],
+        ['seventh', 4],
+        ['ninth', 4],
+        ['eleventh', 3],
+        ['thirteenth', 3],
+      ]) {
+        const arr = outputs[headName].data;
+        let rowSum = 0;
+        for (let j = 0; j < width; j += 1) {
+          rowSum += arr[j];
+        }
+        if (Math.abs(rowSum - 1) > 0.02) {
+          throw new Error(
+            `${modelDef.localName}: head "${headName}" row 0 probability sum ${rowSum.toFixed(4)} !== 1.0`,
+          );
+        }
+      }
+      console.log('[r2:verify]   chords_lvc 6-head softmax parity verified cleanly.');
+    }
+
     for (const t of Object.values(outputs)) {
       t.dispose?.();
     }
@@ -1207,7 +1285,7 @@ async function main() {
     });
   }
 
-  // 2. Download & trim guitab-dsp.json
+  // 2. Download & trim guitab-dsp.json + verify chords_lvc.json
   const dspBuf = await ensureGuitabDspJson(forceDownload);
   manifestFiles[GUITAB_DSP_ASSET.id] = {
     path: GUITAB_DSP_ASSET.r2Key,
@@ -1221,6 +1299,22 @@ async function main() {
     localPath: path.join(CACHE_DIR, GUITAB_DSP_ASSET.localName),
     sizeBytes: dspBuf.length,
     contentType: GUITAB_DSP_ASSET.contentType,
+    cacheControl: IMMUTABLE_CACHE_CONTROL,
+  });
+
+  const chordsLvcVocabBuf = await ensureChordsLvcVocabJson(forceDownload);
+  manifestFiles[CHORDS_LVC_VOCAB_ASSET.id] = {
+    path: CHORDS_LVC_VOCAB_ASSET.r2Key,
+    sizeBytes: chordsLvcVocabBuf.length,
+    sha256: sha256Hex(chordsLvcVocabBuf),
+    license: CHORDS_LVC_VOCAB_ASSET.license,
+    source: CHORDS_LVC_VOCAB_ASSET.source,
+  };
+  uploadQueue.push({
+    r2Key: CHORDS_LVC_VOCAB_ASSET.r2Key,
+    localPath: path.join(CACHE_DIR, CHORDS_LVC_VOCAB_ASSET.localName),
+    sizeBytes: chordsLvcVocabBuf.length,
+    contentType: CHORDS_LVC_VOCAB_ASSET.contentType,
     cacheControl: IMMUTABLE_CACHE_CONTROL,
   });
 
@@ -1254,11 +1348,11 @@ async function main() {
     okarinaThresholds,
   };
   const manifestBuf = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-  fs.writeFileSync(path.join(CACHE_DIR, 'manifest.json'), manifestBuf);
+  fs.writeFileSync(path.join(CACHE_DIR, MANIFEST_R2_KEY), manifestBuf);
 
   const expectedAssetCount = uploadQueue.length;
   console.log(
-    `\n[r2:verify] Verified all ${UPSTREAM_MODELS.length} ONNX models + guitab-dsp.json + ${ORT_WASM_ASSETS.length} ORT WASM binaries (${expectedAssetCount} total).`,
+    `\n[r2:verify] Verified all ${UPSTREAM_MODELS.length} ONNX models + guitab-dsp.json + chords_lvc.json + ${ORT_WASM_ASSETS.length} ORT WASM binaries (${expectedAssetCount} total).`,
   );
   console.log('[r2:verify] Extracted Okarina metadata thresholds:', JSON.stringify(okarinaThresholds));
 
@@ -1267,12 +1361,12 @@ async function main() {
     return;
   }
 
-  // 4. Upload all immutable assets first, then manifest.json, then retire obsolete R2 keys
+  // 4. Upload all immutable assets first, then manifest-v3.json (leaving live v2 manifest.json UNTOUCHED)
   for (const item of uploadQueue) {
     await uploadObjectToR2(r2Cfg, { ...item, skipExisting });
   }
   await uploadObjectToR2(r2Cfg, {
-    r2Key: 'manifest.json',
+    r2Key: MANIFEST_R2_KEY,
     buf: manifestBuf,
     sizeBytes: manifestBuf.length,
     contentType: 'application/json; charset=utf-8',
@@ -1283,8 +1377,24 @@ async function main() {
     await deleteObjectFromR2(r2Cfg, retiredKey);
   }
 
-  // 5. Verify live CDN manifest + new stem ONNX CORS, CORP & Cache-Control headers
-  const liveUrl = `${publicBaseUrl}/manifest.json`;
+  // 5. Verify live CDN manifest-v3.json, v2 manifest.json non-regression, and new v3 asset headers
+  const liveV2Url = `${publicBaseUrl}/manifest.json`;
+  const liveV2Res = await fetch(liveV2Url, {
+    headers: { Origin: 'https://whipleash.app' },
+    cache: 'no-store',
+  });
+  if (!liveV2Res.ok) {
+    throw new Error(`Live v2.2.0 safety check failed for ${liveV2Url}: HTTP ${liveV2Res.status}`);
+  }
+  const liveV2Json = await liveV2Res.json();
+  if (liveV2Json.version !== 2) {
+    throw new Error(
+      `Live v2.2.0 safety check failed: ${liveV2Url} version is ${liveV2Json.version}, must remain 2`,
+    );
+  }
+  console.log(`[r2:live] OK v2.2.0 safety: ${liveV2Url} remains version 2 (${Object.keys(liveV2Json.files || {}).length} files)`);
+
+  const liveUrl = `${publicBaseUrl}/${MANIFEST_R2_KEY}`;
   for (const origin of ['https://whipleash.app', 'http://127.0.0.1:4173']) {
     let liveRes = await fetch(liveUrl, {
       headers: { Origin: origin },
@@ -1294,7 +1404,7 @@ async function main() {
       throw new Error(`Live CDN check failed for ${liveUrl}: HTTP ${liveRes.status}`);
     }
     let liveJson = await liveRes.json();
-    // If edge POP is still serving the prior 5-minute SWR manifest right after upload, verify origin via cache-bust
+    // If edge POP is still serving a prior 5-minute SWR manifest right after upload, verify origin via cache-bust
     if (
       liveJson.version !== MANIFEST_VERSION ||
       Object.keys(liveJson.files || {}).length !== expectedAssetCount
@@ -1328,8 +1438,14 @@ async function main() {
     console.log(`[r2:live] OK ${liveUrl} (Origin=${origin} -> ACAO=${acao}, CORP=${corp}, CC=${cc})`);
   }
 
-  for (const stemId of ['stem_bs_roformer_6s', 'stem_htdemucs_6s', 'stem_scnet_base']) {
-    const entry = manifestFiles[stemId];
+  for (const checkId of [
+    'chords_lvc',
+    'chords_lvc_vocab',
+    'stem_bs_roformer_6s',
+    'stem_htdemucs_6s',
+    'stem_scnet_base',
+  ]) {
+    const entry = manifestFiles[checkId];
     if (!entry) continue;
     const assetUrl = `${publicBaseUrl}/${entry.path}`;
     const headRes = await fetch(assetUrl, {
@@ -1349,7 +1465,7 @@ async function main() {
     console.log(`[r2:live] OK HEAD ${assetUrl} (ACAO=${acao}, CORP=${corp}, CC=${cc}, Len=${headRes.headers.get('content-length')})`);
   }
 
-  console.log(`\n[r2:upload] COMPLETE: ${expectedAssetCount} immutable assets + manifest.json live on R2.`);
+  console.log(`\n[r2:upload] COMPLETE: ${expectedAssetCount} immutable assets + ${MANIFEST_R2_KEY} live on R2.`);
 }
 
 main().catch((err) => {

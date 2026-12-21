@@ -3,6 +3,7 @@ import type { DraftTabDocument, MusicalTranscribeSettings } from './draftDocumen
 import { emitAlphaTex } from './emitAlphaTex';
 import { emitAsciiTab } from './emitAsciiTab';
 import { solveFretboard } from './fretboardSolver';
+import { estimateKeySignature } from './keySignature';
 import { quantizeRawNotes } from './quantizer';
 
 export interface TranscriptionPipelineOutput {
@@ -26,7 +27,15 @@ export function buildDraftTabFromRaw(
     noteEngine: raw.noteEngine,
     instrument: settings.instrument,
   });
-  const draft = solveFretboard(quantized, settings);
+  const solved = solveFretboard(quantized, settings);
+  const detectedKey = estimateKeySignature(raw.notes, raw.chords);
+  const draft: DraftTabDocument = detectedKey
+    ? {
+        ...solved,
+        keySignature: detectedKey.label,
+        keySignatureAlphaTex: detectedKey.alphaTexToken,
+      }
+    : solved;
   const scoreNotation = emitAlphaTex(draft);
   const asciiTab = emitAsciiTab(draft);
 

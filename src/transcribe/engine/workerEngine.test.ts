@@ -277,6 +277,49 @@ describe('Engine V2 hardware tiering & model routing matrix', () => {
     expect(fullMixBass.stemModelId).toBe('stem_scnet_base');
     expect(fullMixBass.stemTarget).toBe('bass');
     expect(getRequiredModelAssetIds(fullMixBass, 'wasm')).toContain('stem_scnet_base');
+    expect(getRequiredModelAssetIds(fullMixBass, 'wasm')).toContain('chords_lvc');
+    expect(getRequiredModelAssetIds(fullMixBass, 'wasm')).toContain('chords_lvc_vocab');
+
+    // Engine V3A: 7-String Guitar, 5-String Bass, and Ukulele route to Okarina L/M + single-pass stem routing
+    const guitar7FullMix = resolveTranscriptionRoute({
+      instrument: 'guitar-7',
+      tuningId: 'guitar7-drop-a',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'standard',
+      targets: ['guitar-7', 'bass-5'],
+    });
+    expect(guitar7FullMix.noteEngine).toBe('okarina');
+    expect(guitar7FullMix.okarinaPart).toBe('other');
+    expect(guitar7FullMix.stemModelId).toBe('stem_htdemucs_6s');
+    expect(guitar7FullMix.stemTargets).toEqual(['guitar', 'bass']);
+    expect(guitar7FullMix.targets).toEqual(['guitar-7', 'bass-5']);
+
+    const bass5OnlyFullMix = resolveTranscriptionRoute({
+      instrument: 'bass-5',
+      tuningId: 'bass5-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      targets: ['bass-5'],
+    });
+    expect(bass5OnlyFullMix.stemModelId).toBe('stem_scnet_base');
+    expect(bass5OnlyFullMix.stemTarget).toBe('bass');
+    expect(bass5OnlyFullMix.okarinaPart).toBe('bass');
+
+    const ukeFullMix = resolveTranscriptionRoute({
+      instrument: 'ukulele',
+      tuningId: 'ukulele-high-g',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'standard',
+      targets: ['ukulele'],
+    });
+    expect(ukeFullMix.noteEngine).toBe('okarina');
+    expect(ukeFullMix.stemModelId).toBe('stem_htdemucs_6s');
+    expect(ukeFullMix.stemTarget).toBe('guitar');
 
     const mobileFullMixCoerced = resolveTranscriptionRoute({
       instrument: 'guitar-6',
@@ -357,18 +400,20 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
       'beat_this_small0',
       'guitab_e24',
       'chord_model',
+      'chords_lvc',
+      'chords_lvc_vocab',
       'guitab_dsp',
     ];
     for (let i = 0; i < ids.length; i += 1) {
       const id = ids[i];
       const bytes = new Uint8Array([i + 1, 2, 3, 4, 5, 6, 7, 8]);
       const sha256 = await computeBufferSha256Hex(bytes);
-      const path = `models/v2/${id}.bin`;
+      const path = id.startsWith('chords_lvc') ? `models/v3/${id}.bin` : `models/v2/${id}.bin`;
       files[id] = { path, sizeBytes: bytes.byteLength, sha256, license: 'MIT' };
       const served = id === tamperId ? new Uint8Array([99, 99, 99, 99]) : bytes;
       payloads.set(`${baseUrl}/${path}`, served);
     }
-    const manifest: TranscribeModelManifest = { version: 2, ortVersion: '1.31.1', files };
+    const manifest: TranscribeModelManifest = { version: 3, ortVersion: '1.31.1', files };
     return { manifest, payloads };
   }
 
@@ -534,7 +579,7 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
       payloads.set(`${baseUrl}/models/v2/${id}.onnx`, b);
     }
     const upgradedManifest: TranscribeModelManifest = {
-      version: 2,
+      version: 3,
       ortVersion: '1.31.1',
       files: upgradedFiles,
     };
@@ -587,7 +632,7 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
     const healthyUrl = `${baseUrl}/models/v2/guitab_e25.onnx`;
     await cache.put(
       getTranscribeManifestUrl(baseUrl),
-      new Response(JSON.stringify({ version: 2, ortVersion: '1.31.1', files: {} }), { status: 200 }),
+      new Response(JSON.stringify({ version: 3, ortVersion: '1.31.1', files: {} }), { status: 200 }),
     );
     await cache.put(retiredUrl, new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }));
     await cache.put(healthyUrl, new Response(new Uint8Array([5, 6, 7, 8]), { status: 200 }));
@@ -609,6 +654,8 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
       { id: 'beat_this_final0', sizeBytes: 22_065_540 },
       { id: 'guitab_e25', sizeBytes: 21_085_721 },
       { id: 'chord_model', sizeBytes: 552_555 },
+      { id: 'chords_lvc', sizeBytes: 9_449_912 },
+      { id: 'chords_lvc_vocab', sizeBytes: 9_659 },
       { id: 'guitab_dsp', sizeBytes: 73_699 },
       { id: 'cqt156', sizeBytes: 17_479_436 },
       { id: 'okarina_l', sizeBytes: 13_141_883 },
@@ -617,11 +664,11 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
       const { id, sizeBytes } = specs[i];
       const bytes = new Uint8Array([i + 10, 2, 3, 4, 5, 6, 7, 8]);
       const sha256 = await computeBufferSha256Hex(bytes);
-      const p = `models/v2/${id}.onnx`;
+      const p = id.startsWith('chords_lvc') ? `models/v3/${id}.onnx` : `models/v2/${id}.onnx`;
       files[id] = { path: p, sizeBytes, sha256, license: 'MIT' };
       payloads.set(`${baseUrl}/${p}`, bytes);
     }
-    const manifest: TranscribeModelManifest = { version: 2, ortVersion: '1.31.1', files };
+    const manifest: TranscribeModelManifest = { version: 3, ortVersion: '1.31.1', files };
 
     const dualHighGpuRoute = resolveTranscriptionRoute({
       instrument: 'guitar-6',

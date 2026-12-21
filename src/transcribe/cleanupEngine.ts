@@ -12,6 +12,7 @@ import { MAX_NECK_FRET, solveFretboard } from './fretboardSolver';
 import type { RawTranscriptionResult } from './engine/types';
 import type { TimingGrid } from './prefs';
 import { quantizeRawNotes } from './quantizer';
+import { getMaxFretForInstrument } from './tunings';
 
 export interface BarNoteSpan {
   id: string;
@@ -441,18 +442,22 @@ function getMaxAvailableDurationSteps(
 }
 
 export interface CleanupTuningContext {
-  stringCount: 6 | 4;
+  stringCount: 4 | 5 | 6 | 7;
   stringMidiHighToLow: readonly number[];
   capo: number;
+  /** Optional instrument-specific highest neck fret (defaults to `24`; `18` on Ukulele). */
+  maxFret?: number;
 }
 
 export function getTuningContextFromDraft(
-  doc: Pick<DraftTabDocument, 'stringCount' | 'stringMidiHighToLow' | 'capo'>,
+  doc: Pick<DraftTabDocument, 'stringCount' | 'stringMidiHighToLow' | 'capo'> &
+    Partial<Pick<DraftTabDocument, 'instrument'>>,
 ): CleanupTuningContext {
   return {
     stringCount: doc.stringCount,
     stringMidiHighToLow: doc.stringMidiHighToLow,
     capo: doc.capo,
+    maxFret: doc.instrument ? getMaxFretForInstrument(doc.instrument) : MAX_NECK_FRET,
   };
 }
 
@@ -467,7 +472,7 @@ function resolveTargetStringMove(
 
   const openPitch = tuning.stringMidiHighToLow[nextString - 1] + tuning.capo;
   const nextFret = target.midiPitch - openPitch;
-  const maxFret = Math.max(0, MAX_NECK_FRET - tuning.capo);
+  const maxFret = Math.max(0, (tuning.maxFret ?? MAX_NECK_FRET) - tuning.capo);
   if (nextFret < 0 || nextFret > maxFret) return null;
 
   if (
@@ -486,7 +491,7 @@ function resolveTargetPitchShift(
   tuning: CleanupTuningContext,
 ): { midiPitch: number; string: number; fret: number } | null {
   const nextMidi = target.midiPitch + deltaSemitones;
-  const maxFret = Math.max(0, MAX_NECK_FRET - tuning.capo);
+  const maxFret = Math.max(0, (tuning.maxFret ?? MAX_NECK_FRET) - tuning.capo);
 
   const isSemitone = Math.abs(deltaSemitones) === 1;
 

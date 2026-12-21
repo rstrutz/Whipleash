@@ -10,7 +10,7 @@ import {
   type NoteArticulation,
 } from './draftDocument';
 import type { TimingGrid } from './prefs';
-import type { TranscribeInstrument } from './tunings';
+import { isBassInstrument, type TranscribeInstrument } from './tunings';
 
 export const BEAT_CONFIDENCE_FLOOR = 0.45;
 export const DEFAULT_FALLBACK_BPM = 120;
@@ -35,7 +35,7 @@ const MICRO_REST_MIN_COVERAGE_RATIO = 0.55;
 export interface CleanRawNoteOptions {
   /** Override minimum surviving note duration (defaults to `45 ms`; `28 ms` for Okarina 32 ms frames). */
   minNoteDurationSec?: number;
-  /** When `'bass-4'`, suppresses stray bleed/overtone simultaneous bass double-stops. */
+  /** When Bass (`bass-4` / `bass-5`), suppresses stray bleed/overtone simultaneous bass double-stops. */
   instrument?: TranscribeInstrument;
 }
 
@@ -174,7 +174,7 @@ export function cleanRawNoteCandidates(
   if (rawNotes.length === 0) return [];
 
   const minNoteDurationSec = options.minNoteDurationSec ?? MIN_NOTE_DURATION_SEC;
-  const isBass = options.instrument === 'bass-4';
+  const isBass = isBassInstrument(options.instrument);
 
   // Step 1: Merge same-pitch rapid re-trigger stutters (inter-onset interval <= 60 ms)
   const byPitch = new Map<number, RawNoteCandidate[]>();
@@ -350,8 +350,14 @@ export function inferDetectedMeter(beats: BeatEstimate): MeterId {
   if (beatsPerBarCounts.length === 0) return '4/4';
   beatsPerBarCounts.sort((a, b) => a - b);
   const median = beatsPerBarCounts[Math.floor(beatsPerBarCounts.length / 2)];
-  if (median === 3) return '3/4';
-  if (median === 6) return '6/8';
+  if (median === 3 || median === 6) {
+    // Require >= 60% interval consistency before switching away from default 4/4
+    const matching = beatsPerBarCounts.filter((c) => c === median).length;
+    if (matching / beatsPerBarCounts.length < 0.6) {
+      return '4/4';
+    }
+    return median === 3 ? '3/4' : '6/8';
+  }
   return '4/4';
 }
 
@@ -650,7 +656,7 @@ export function quantizeRawNotes(
   const multiplier = settings.tempoMultiplier;
   const letNotesRing = settings.letNotesRing === true;
   const instrument = extraOptions?.instrument ?? settings.instrument;
-  const isOkarinaOrBass = extraOptions?.noteEngine === 'okarina' || instrument === 'bass-4';
+  const isOkarinaOrBass = extraOptions?.noteEngine === 'okarina' || isBassInstrument(instrument);
 
   const effectiveBeats =
     typeof settings.bpm === 'number' && Number.isFinite(settings.bpm) && settings.bpm > 0

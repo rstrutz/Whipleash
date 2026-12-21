@@ -4,11 +4,19 @@ import {
 } from './messages';
 import type { DesktopSeparatorTier } from './deviceTier';
 import type { GuitarToneMode, RecordingMode } from './prefs';
-import type { TranscribeInstrument, TuningSelectionId } from './tunings';
+import {
+  getStemForInstrument,
+  isBassInstrument,
+  isHarmonicInstrument,
+  isInstrumentImplemented,
+  type TranscribeInstrument,
+  type TuningSelectionId,
+} from './tunings';
 
 export const TRANSCRIBE_CACHE_NAME = 'whipleash-transcribe-v2';
 export const TRANSCRIBE_CACHE_PREFIX = 'whipleash-transcribe-v';
-export const TRANSCRIBE_MODEL_MANIFEST_VERSION = 2;
+export const TRANSCRIBE_MODEL_MANIFEST_VERSION = 3;
+export const TRANSCRIBE_MODEL_MANIFEST_FILENAME = 'manifest-v3.json';
 
 export const DEFAULT_TRANSCRIBE_MODELS_URL = 'https://models.whipleash.app';
 
@@ -32,6 +40,8 @@ export type ModelAssetId =
   | 'guitab_e25'
   | 'guitab_e24'
   | 'chord_model'
+  | 'chords_lvc'
+  | 'chords_lvc_vocab'
   | 'guitab_dsp'
   | 'beat_this_final0'
   | 'beat_this_small0'
@@ -43,11 +53,13 @@ export type ModelAssetId =
   | 'ort_webgpu_bin'
   | StemModelAssetId;
 
-/** Accurate byte-size fallbacks used strictly when offline before manifest.json is cached. */
+/** Accurate byte-size fallbacks used strictly when offline before manifest-v3.json is cached. */
 export const FALLBACK_ASSET_SIZES_BYTES: Readonly<Record<ModelAssetId, number>> = Object.freeze({
   guitab_e25: 21_085_721,
   guitab_e24: 9_504_911,
   chord_model: 552_555,
+  chords_lvc: 9_449_912,
+  chords_lvc_vocab: 9_659,
   guitab_dsp: 73_699,
   beat_this_final0: 22_065_540,
   beat_this_small0: 3_783_954,
@@ -95,12 +107,13 @@ export interface TranscribeModelManifest {
 export interface TranscriptionRouteInput {
   instrument: TranscribeInstrument;
   tuningId: TuningSelectionId;
+  customTuning?: readonly string[];
   guitarTone: GuitarToneMode;
   modelTier: ModelSizeTier;
   recordingMode?: RecordingMode;
   /** Desktop separator tier (`'high-gpu'` -> BS-RoFormer-SW 6-stem, `'standard'` -> HTDemucs-6s FP16). */
   separatorTier?: DesktopSeparatorTier;
-  /** Optional multi-instrument target list for single-pass dual `guitar` + `bass` extraction. */
+  /** Optional multi-instrument target list for single-pass Full-mix extraction. */
   targets?: readonly TranscribeInstrument[];
 }
 
@@ -113,12 +126,15 @@ export interface TranscriptionRoute {
   instrument: TranscribeInstrument;
   guitarTone: GuitarToneMode;
   tuningId: TuningSelectionId;
+  customTuning?: readonly string[];
   recordingMode: RecordingMode;
   stemModelId?: StemModelAssetId;
   fallbackStemModelId?: StemModelAssetId;
   stemTarget?: 'guitar' | 'bass';
   stemTargets?: readonly ('guitar' | 'bass')[];
   targets?: readonly TranscribeInstrument[];
+  /** When true (tight browser quota fallback), skips downloading `chords_lvc` (~9.45 MB). */
+  skipChordsLvc?: boolean;
 }
 
 export interface CacheDownloadProgress {
@@ -174,7 +190,7 @@ export function getTranscribeModelsBaseUrl(override?: string): string {
 }
 
 export function getTranscribeManifestUrl(baseUrl = getTranscribeModelsBaseUrl()): string {
-  return `${baseUrl.replace(/\/+$/, '')}/manifest.json`;
+  return `${baseUrl.replace(/\/+$/, '')}/${TRANSCRIBE_MODEL_MANIFEST_FILENAME}`;
 }
 
 export function resolveRemoteAssetUrl(
@@ -191,12 +207,14 @@ export function resolveRemoteAssetUrl(
 }
 
 /**
- * Deterministic Engine V2 model router:
+ * Deterministic Engine V3A model router:
  * - Clean / Acoustic Standard 6-String Guitar -> Guitab E25 (Desktop) / E24 (Mobile)
- * - 4-String Bass -> Okarina L (Desktop) / M (Mobile) + cqt156 (`bass` head)
- * - Distorted Guitar or Non-Standard / Drop / Custom Guitar Tunings -> Okarina L/M + cqt156 (`other` head)
+ * - 7-String Guitar, 4-String Bass, 5-String Bass, Ukulele, Distorted Guitar, or Non-Standard Tunings
+ *   -> Okarina L (Desktop) / M (Mobile) + cqt156
  * - Beats & Downbeats -> Beat This! final0 (Desktop) / small0 (Mobile) + logmel
- * - Chords -> chord_model + guitab-dsp (Chordonomicon bigram + CQT constants)
+ * - Chords -> `chords_lvc.onnx` (~9.45 MB MIT) once per pass on original mix / solo clip
+ * - Full-mix Stem Routing -> Bass-only stays on fast 22.6 MB SCNet Base; any guitar-family selection
+ *   (6-string, 7-string, Ukulele) runs the 6-stem separator once in a single pass.
  */
 export function resolveTranscriptionRoute(input: TranscriptionRouteInput): TranscriptionRoute {
   const beatModelId: 'beat_this_final0' | 'beat_this_small0' =
@@ -205,25 +223,33 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
   const recordingMode: RecordingMode =
     input.modelTier === 'desktop' && input.recordingMode === 'full-mix' ? 'full-mix' : 'solo';
 
+  const safeFallbackInst: TranscribeInstrument = isInstrumentImplemented(input.instrument)
+    ? input.instrument
+    : 'guitar-6';
+
   const rawTargets =
-    input.targets && input.targets.length > 0 ? Array.from(new Set(input.targets)) : [input.instrument];
-  const normalizedTargets: TranscribeInstrument[] = (['guitar-6', 'bass-4'] as const).filter(
-    (inst) => rawTargets.includes(inst),
-  );
+    input.targets && input.targets.length > 0 ? Array.from(new Set(input.targets)) : [safeFallbackInst];
+  const implementedTargets = rawTargets.filter((inst) => isInstrumentImplemented(inst));
+
+  // Canonical order: guitar-family before bass-family, max 1 per stem family
+  const guitarTarget = implementedTargets.find((inst) => getStemForInstrument(inst) === 'guitar');
+  const bassTarget = implementedTargets.find((inst) => getStemForInstrument(inst) === 'bass');
+  const normalizedTargets: TranscribeInstrument[] = [
+    ...(guitarTarget ? [guitarTarget] : []),
+    ...(bassTarget ? [bassTarget] : []),
+  ];
   const primaryInstrument: TranscribeInstrument =
-    normalizedTargets.length > 0 ? normalizedTargets[0] : input.instrument;
+    normalizedTargets.length > 0 ? normalizedTargets[0] : safeFallbackInst;
 
   const isCleanStandardGuitar =
     primaryInstrument === 'guitar-6' &&
     input.tuningId === 'guitar-standard' &&
     input.guitarTone === 'clean';
 
-  const wantsDualStems =
-    recordingMode === 'full-mix' &&
-    normalizedTargets.includes('guitar-6') &&
-    normalizedTargets.includes('bass-4');
-  const wantsSixStem =
-    recordingMode === 'full-mix' && (wantsDualStems || primaryInstrument === 'guitar-6');
+  const hasGuitarFamily = Boolean(guitarTarget) || getStemForInstrument(primaryInstrument) === 'guitar';
+  const hasBassFamily = Boolean(bassTarget) || isBassInstrument(primaryInstrument);
+  const wantsDualStems = recordingMode === 'full-mix' && Boolean(guitarTarget && bassTarget);
+  const wantsSixStem = recordingMode === 'full-mix' && (wantsDualStems || hasGuitarFamily);
   const preferHighGpu6Stem = input.separatorTier === 'high-gpu';
 
   const stemFields: Pick<
@@ -235,17 +261,21 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
         ? {
             stemModelId: preferHighGpu6Stem ? 'stem_bs_roformer_6s' : 'stem_htdemucs_6s',
             ...(preferHighGpu6Stem ? { fallbackStemModelId: 'stem_htdemucs_6s' } : {}),
-            stemTarget: primaryInstrument === 'bass-4' ? 'bass' : 'guitar',
+            stemTarget: isBassInstrument(primaryInstrument) ? 'bass' : 'guitar',
             stemTargets: wantsDualStems ? ['guitar', 'bass'] : ['guitar'],
           }
         : {
             stemModelId: 'stem_scnet_base',
-            stemTarget: 'bass',
+            stemTarget: hasBassFamily ? 'bass' : 'guitar',
             stemTargets: ['bass'],
           }
       : {};
 
   const targetField = normalizedTargets.length > 1 ? { targets: normalizedTargets } : {};
+  const customTuningField =
+    input.tuningId === 'custom' && input.customTuning && input.customTuning.length > 0
+      ? { customTuning: input.customTuning }
+      : {};
 
   if (isCleanStandardGuitar) {
     return {
@@ -256,6 +286,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       instrument: primaryInstrument,
       guitarTone: input.guitarTone,
       tuningId: input.tuningId,
+      ...customTuningField,
       recordingMode,
       ...stemFields,
       ...targetField,
@@ -265,12 +296,13 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
   return {
     noteEngine: 'okarina',
     noteModelId: input.modelTier === 'desktop' ? 'okarina_l' : 'okarina_m',
-    okarinaPart: primaryInstrument === 'bass-4' ? 'bass' : 'other',
+    okarinaPart: isBassInstrument(primaryInstrument) ? 'bass' : 'other',
     beatModelId,
     modelTier: input.modelTier,
     instrument: primaryInstrument,
     guitarTone: input.guitarTone,
     tuningId: input.tuningId,
+    ...customTuningField,
     recordingMode,
     ...stemFields,
     ...targetField,
@@ -280,7 +312,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
 /**
  * Exact set of R2 asset IDs required for one `(route, backendTier)` transcription run.
  * Guarantees each device downloads strictly ONE ORT WASM binary (never both) and ONLY
- * the note/beat/stem weights needed for the active instrument, tone, tuning, recording mode, and tier.
+ * the note/beat/stem/chord weights needed for the active instrument, tone, tuning, recording mode, and tier.
  */
 export function getRequiredModelAssetIds(
   route: TranscriptionRoute,
@@ -295,16 +327,30 @@ export function getRequiredModelAssetIds(
     'logmel',
     route.beatModelId,
     route.noteModelId,
-    'chord_model',
-    'guitab_dsp',
   );
-  if (route.noteEngine === 'okarina' || route.targets?.includes('bass-4')) {
-    if (!ids.includes('cqt156')) ids.push('cqt156');
-    if (route.targets?.includes('bass-4')) {
-      const okarinaId: ModelAssetId = route.modelTier === 'desktop' ? 'okarina_l' : 'okarina_m';
-      if (!ids.includes(okarinaId)) ids.push(okarinaId);
-    }
+
+  const needsGuitabDsp = route.noteEngine === 'guitab';
+  if (needsGuitabDsp && !ids.includes('guitab_dsp')) {
+    ids.push('guitab_dsp');
   }
+
+  const hasSecondaryOkarinaTarget = Boolean(
+    route.targets?.some(
+      (inst) => inst !== 'guitar-6' || route.guitarTone === 'distorted',
+    ),
+  );
+  if (route.noteEngine === 'okarina' || hasSecondaryOkarinaTarget) {
+    if (!ids.includes('cqt156')) ids.push('cqt156');
+    const okarinaId: ModelAssetId = route.modelTier === 'desktop' ? 'okarina_l' : 'okarina_m';
+    if (!ids.includes(okarinaId)) ids.push(okarinaId);
+  }
+
+  const allTargets = route.targets && route.targets.length > 0 ? route.targets : [route.instrument];
+  const wantsHarmonicChords = allTargets.some((inst) => isHarmonicInstrument(inst));
+  if (wantsHarmonicChords && !route.skipChordsLvc) {
+    ids.push('chords_lvc', 'chords_lvc_vocab');
+  }
+
   return ids;
 }
 
@@ -444,9 +490,8 @@ export async function evictRetiredManifestAssets(
 }
 
 /**
- * Evicts legacy `whipleash-transcribe-v1` (and any non-v2 `whipleash-transcribe-v*`) caches,
- * clears `whipleash-transcribe-v2` if its cached manifest version does not match v2, and
- * evicts retired remote weights (e.g. legacy `htdemucs_6s_fp16weights.onnx`) cleanly.
+ * Evicts legacy `whipleash-transcribe-v1` caches and retired remote weights without wiping
+ * healthy v2 weights inside `whipleash-transcribe-v2` when upgrading to Engine V3 (`manifest-v3.json`).
  */
 export async function evictStaleTranscribeCaches(
   cacheStorage: CacheStorage | null = getCacheStorage(),
@@ -472,12 +517,12 @@ export async function evictStaleTranscribeCaches(
           await cacheStorage.delete(TRANSCRIBE_CACHE_NAME);
           return;
         }
-        await evictRetiredManifestAssets(cache, null, baseUrl);
         if (manifestContainsRetiredAsset(parsed)) {
           await cache.delete(manifestUrl, { ignoreVary: true });
         }
+        await evictRetiredManifestAssets(cache, null, baseUrl);
       } catch {
-        await cacheStorage.delete(TRANSCRIBE_CACHE_NAME);
+        await cache.delete(manifestUrl, { ignoreVary: true });
       }
     } else {
       await evictRetiredManifestAssets(cache, null, baseUrl);
@@ -905,30 +950,57 @@ export async function ensureTranscribeAssetsCached(options: {
   let plan = await computeMissingForRoute(effectiveRoute);
 
   // Pre-check available browser storage quota; downgrade cleanly from 352.8 MB bs_roformer_6s
-  // to 55.8 MB Unblend htdemucs_6s when quota is tight before failing with a storage error.
+  // to 55.8 MB Unblend htdemucs_6s, or skip optional 9.45 MB chords_lvc, when quota is tight
+  // before failing with a storage error.
   try {
     await checkStorageQuotaForDownload(plan.bytes, estimateStorage);
   } catch (err) {
-    const downgraded =
-      err instanceof TranscribeStorageSpaceError &&
-      effectiveRoute.stemModelId === 'stem_bs_roformer_6s' &&
-      plan.hasUncachedStem
-        ? downgradeRouteToFallbackStem(effectiveRoute)
-        : null;
-    if (!downgraded) {
+    if (!(err instanceof TranscribeStorageSpaceError)) {
       throw err;
     }
-    effectiveRoute = downgraded;
-    downgradedForQuota = true;
-    plan = await computeMissingForRoute(effectiveRoute);
-    initial = await inspectRouteCacheState({
-      route: effectiveRoute,
-      tier,
-      extraRuntimeUrls,
-      baseUrl,
-      cacheStorage,
-    });
-    await checkStorageQuotaForDownload(plan.bytes, estimateStorage);
+
+    let recovered = false;
+    if (effectiveRoute.stemModelId === 'stem_bs_roformer_6s' && plan.hasUncachedStem) {
+      const downgraded = downgradeRouteToFallbackStem(effectiveRoute);
+      if (downgraded) {
+        effectiveRoute = downgraded;
+        downgradedForQuota = true;
+        plan = await computeMissingForRoute(effectiveRoute);
+        initial = await inspectRouteCacheState({
+          route: effectiveRoute,
+          tier,
+          extraRuntimeUrls,
+          baseUrl,
+          cacheStorage,
+        });
+        try {
+          await checkStorageQuotaForDownload(plan.bytes, estimateStorage);
+          recovered = true;
+        } catch (err2) {
+          if (!(err2 instanceof TranscribeStorageSpaceError)) {
+            throw err2;
+          }
+        }
+      }
+    }
+
+    if (!recovered && !effectiveRoute.skipChordsLvc && plan.missingIds.includes('chords_lvc')) {
+      effectiveRoute = { ...effectiveRoute, skipChordsLvc: true };
+      plan = await computeMissingForRoute(effectiveRoute);
+      initial = await inspectRouteCacheState({
+        route: effectiveRoute,
+        tier,
+        extraRuntimeUrls,
+        baseUrl,
+        cacheStorage,
+      });
+      await checkStorageQuotaForDownload(plan.bytes, estimateStorage);
+      recovered = true;
+    }
+
+    if (!recovered) {
+      throw err;
+    }
   }
 
   if (plan.missingIds.length === 0 && initial.missingLocalUrls.length === 0) {

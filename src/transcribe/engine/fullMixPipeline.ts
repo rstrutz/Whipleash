@@ -3,7 +3,11 @@ import {
   clampTuningOffsetCents,
   estimateTuningOffsetCents,
 } from '../tuningCalibration';
-import type { TranscribeInstrument } from '../tunings';
+import {
+  getStemForInstrument,
+  isBassInstrument,
+  type TranscribeInstrument,
+} from '../tunings';
 import { BEAT_THIS_SAMPLE_RATE } from './dsp';
 import {
   downmixStereo44100ToMono22050,
@@ -48,6 +52,8 @@ export interface FullMixPipelineDeps {
   stereoInput: MutableStereoInput;
   stemModelId: StemModelAssetId;
   instrument?: TranscribeInstrument;
+  /** Optional multi-instrument targets so A440 calibration receives the exact stem instrument (e.g. `bass-5` 30 Hz floor). */
+  targets?: readonly TranscribeInstrument[];
   separateStem: (
     mixLeft: Float32Array,
     mixRight: Float32Array,
@@ -127,7 +133,15 @@ export async function runFullMixTwoStagePipeline(
 
   // Encode compact 16-bit stereo WAV(s) for Stage 3 Isolated stem audition, then downmix the
   // isolated stem(s) to 22,050 Hz mono and drop the separated stereo Float32Arrays.
-  const primaryStemName: StemTargetName = deps.instrument === 'bass-4' ? 'bass' : 'guitar';
+  const primaryStemName: StemTargetName = isBassInstrument(deps.instrument) ? 'bass' : 'guitar';
+  const resolveInstrumentForStem = (stemKey: StemTargetName): TranscribeInstrument => {
+    const matched = deps.targets?.find((inst) => getStemForInstrument(inst) === stemKey);
+    if (matched) return matched;
+    if (deps.instrument && getStemForInstrument(deps.instrument) === stemKey) {
+      return deps.instrument;
+    }
+    return stemKey === 'bass' ? 'bass-4' : 'guitar-6';
+  };
   const isolatedStemWav = encodeStereoPcmToWavBytes(sepResult.left, sepResult.right, 44100);
   const isolatedMono22050 = downmixStereo44100ToMono22050(sepResult.left, sepResult.right);
 
@@ -154,7 +168,7 @@ export async function runFullMixTwoStagePipeline(
       isolatedStemsMono22050[stemKey] = mono;
       tuningOffsetCentsByStem[stemKey] = clampTuningOffsetCents(
         estimateTuningOffsetCents(mono, BEAT_THIS_SAMPLE_RATE, {
-          instrument: stemKey === 'bass' ? 'bass-4' : 'guitar-6',
+          instrument: resolveInstrumentForStem(stemKey),
         }),
       );
     }

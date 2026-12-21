@@ -8,6 +8,12 @@ import {
   type NoteArticulation,
 } from './draftDocument';
 import type { TimingGrid } from './prefs';
+import {
+  isBassInstrument,
+  isGuitarInstrument,
+  supportsCapo,
+  type TranscribeInstrument,
+} from './tunings';
 
 interface RhythmUnit {
   steps: number;
@@ -605,6 +611,28 @@ function buildTwoVoiceGuitarBars(
  * emit-time 2-voice `\voice` fingerstyle separation ready for live alphaTab
  * engraving and `Gp7Exporter`.
  */
+function getAlphaTexTrackLabel(instrument: TranscribeInstrument): string {
+  switch (instrument) {
+    case 'guitar-7':
+      return 'Guitar (7)';
+    case 'bass-4':
+      return 'Bass';
+    case 'bass-5':
+      return 'Bass (5)';
+    case 'ukulele':
+      return 'Ukulele';
+    case 'guitar-6':
+    default:
+      return 'Guitar';
+  }
+}
+
+function getAlphaTexGmInstrument(instrument: TranscribeInstrument): number {
+  if (isBassInstrument(instrument)) return 33; // Electric Bass (finger)
+  if (instrument === 'ukulele') return 24; // Acoustic Guitar (nylon)
+  return 25; // Acoustic Guitar (steel)
+}
+
 export function emitAlphaTex(
   doc: DraftTabDocument,
   options: EmitAlphaTexOptions = {},
@@ -614,10 +642,13 @@ export function emitAlphaTex(
     options.maxTitleLength ?? DEFAULT_ALPHATAB_MAX_TITLE_CHARS,
   );
   const safeTitle = escapeAlphaTexString(clampedTitle);
-  const trackLabel = doc.instrument === 'bass-4' ? 'Bass' : 'Guitar';
-  // General MIDI program: 25 = Acoustic Guitar (steel), 33 = Electric Bass (finger)
-  const gmInstrument = doc.instrument === 'bass-4' ? 33 : 25;
+  const trackLabel = getAlphaTexTrackLabel(doc.instrument);
+  const gmInstrument = getAlphaTexGmInstrument(doc.instrument);
   const { numerator, denominator } = getMeterParts(doc.meter);
+  const ksToken = doc.keySignatureAlphaTex?.trim() || '';
+  const firstBarPrefix = ksToken
+    ? `\\ts (${numerator} ${denominator}) \\ks ${ksToken} `
+    : `\\ts (${numerator} ${denominator}) `;
 
   const lines: string[] = [
     `\\title "${safeTitle}"`,
@@ -628,7 +659,7 @@ export function emitAlphaTex(
     `\\tuning (${doc.stringNotesHighToLow.join(' ')})`,
   ];
 
-  if (doc.capo > 0 && doc.instrument === 'guitar-6') {
+  if (doc.capo > 0 && supportsCapo(doc.instrument)) {
     lines.push(`\\capo ${doc.capo}`);
   }
 
@@ -642,13 +673,13 @@ export function emitAlphaTex(
     )
       .map((u) => formatRestToken(u))
       .join(' ');
-    lines.push(`\\ts (${numerator} ${denominator}) ${fullBarRest || formatRestToken(emptyRestUnits[0])} |`);
+    lines.push(`${firstBarPrefix}${fullBarRest || formatRestToken(emptyRestUnits[0])} |`);
     return lines.join('\n');
   }
 
   const showChords = doc.showChords !== false;
   const twoVoiceSplit =
-    doc.instrument === 'guitar-6' && doc.twoVoiceGuitar !== false
+    isGuitarInstrument(doc.instrument) && doc.twoVoiceGuitar !== false
       ? buildTwoVoiceGuitarBars(doc.bars)
       : null;
 
@@ -657,7 +688,7 @@ export function emitAlphaTex(
     for (let i = 0; i < twoVoiceSplit.voice1Bars.length; i += 1) {
       const bar = twoVoiceSplit.voice1Bars[i];
       const body = emitBarBody(bar, doc.meter, showChords);
-      const prefix = i === 0 ? `\\ts (${numerator} ${denominator}) ` : '';
+      const prefix = i === 0 ? firstBarPrefix : '';
       lines.push(`${prefix}${body} |`);
     }
     lines.push('\\voice');
@@ -672,7 +703,7 @@ export function emitAlphaTex(
   for (let i = 0; i < doc.bars.length; i += 1) {
     const bar = doc.bars[i];
     const body = emitBarBody(bar, doc.meter, showChords);
-    const prefix = i === 0 ? `\\ts (${numerator} ${denominator}) ` : '';
+    const prefix = i === 0 ? firstBarPrefix : '';
     lines.push(`${prefix}${body} |`);
   }
 

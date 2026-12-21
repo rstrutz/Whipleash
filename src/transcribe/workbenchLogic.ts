@@ -9,11 +9,14 @@ import {
 } from './draftDocument';
 import {
   normalizeFullMixInstruments,
+  normalizeFullMixStems,
+  resolveFullMixTargets,
   type AudioToTabPrefs,
   type GuitarToneMode,
   type RecordingMode,
   type TimingGrid,
 } from './prefs';
+import type { ExportInstrumentSuffix } from './exportDraft';
 import {
   clampBpm,
   DEFAULT_FALLBACK_BPM,
@@ -23,11 +26,17 @@ import {
 import {
   clampCapoForInstrument,
   getDefaultTuningIdForInstrument,
+  getStemForInstrument,
   getTuningPreset,
+  isBassInstrument,
   midiToNoteName,
   normalizeCustomTuning,
   parseTuningNoteToken,
   resolveTuning,
+  supportsCapo,
+  type BassFamilyVariant,
+  type FullMixStemId,
+  type GuitarFamilyVariant,
   type TranscribeInstrument,
   type TuningSelectionId,
 } from './tunings';
@@ -115,6 +124,12 @@ export function clampBar1OffsetSteps(
   return Math.max(-maxOffset, Math.min(maxOffset, safe));
 }
 
+export interface ExtractPrefsExtraOptions {
+  fullMixStems?: readonly FullMixStemId[];
+  fullMixGuitarVariant?: GuitarFamilyVariant;
+  fullMixBassVariant?: BassFamilyVariant;
+}
+
 export function extractPrefsFromSettings(
   settings: Pick<
     MusicalTranscribeSettings,
@@ -129,11 +144,32 @@ export function extractPrefsFromSettings(
   guitarTone: GuitarToneMode = 'clean',
   recordingMode: RecordingMode = 'solo',
   fullMixInstruments?: readonly TranscribeInstrument[],
+  extra?: ExtractPrefsExtraOptions,
 ): AudioToTabPrefs {
   const letNotesRing = settings.letNotesRing === true;
   const showChords = settings.showChords !== false;
   const twoVoiceGuitar = settings.twoVoiceGuitar !== false;
   const normalizedFullMix = normalizeFullMixInstruments(fullMixInstruments, settings.instrument);
+
+  const derivedGuitarVariant: GuitarFamilyVariant =
+    extra?.fullMixGuitarVariant ??
+    (normalizedFullMix.find(
+      (i): i is GuitarFamilyVariant => i === 'guitar-6' || i === 'guitar-7' || i === 'ukulele',
+    ) ??
+      (settings.instrument === 'guitar-7' || settings.instrument === 'ukulele'
+        ? settings.instrument
+        : 'guitar-6'));
+  const derivedBassVariant: BassFamilyVariant =
+    extra?.fullMixBassVariant ??
+    (normalizedFullMix.find((i): i is BassFamilyVariant => i === 'bass-4' || i === 'bass-5') ??
+      (settings.instrument === 'bass-5' ? 'bass-5' : 'bass-4'));
+  const fullMixStems = extra?.fullMixStems
+    ? normalizeFullMixStems(extra.fullMixStems)
+    : normalizeFullMixStems(normalizedFullMix.map((i) => getStemForInstrument(i)));
+  const finalFullMixInstruments = extra?.fullMixStems
+    ? resolveFullMixTargets(fullMixStems, derivedGuitarVariant, derivedBassVariant)
+    : normalizedFullMix;
+
   if (settings.tuningId === 'custom') {
     const normalized = normalizeCustomTuning(settings.customTuning, settings.instrument);
     if (normalized) {
@@ -145,7 +181,10 @@ export function extractPrefsFromSettings(
         letNotesRing,
         guitarTone,
         recordingMode,
-        fullMixInstruments: normalizedFullMix,
+        fullMixStems,
+        fullMixGuitarVariant: derivedGuitarVariant,
+        fullMixBassVariant: derivedBassVariant,
+        fullMixInstruments: finalFullMixInstruments,
         showChords,
         twoVoiceGuitar,
       };
@@ -162,7 +201,10 @@ export function extractPrefsFromSettings(
     letNotesRing,
     guitarTone,
     recordingMode,
-    fullMixInstruments: normalizedFullMix,
+    fullMixStems,
+    fullMixGuitarVariant: derivedGuitarVariant,
+    fullMixBassVariant: derivedBassVariant,
+    fullMixInstruments: finalFullMixInstruments,
     showChords,
     twoVoiceGuitar,
   };
@@ -183,6 +225,10 @@ export function applyInstrumentChange(
     nextTuningId = 'bass-eb-standard';
   } else if (settings.tuningId === 'bass-eb-standard' && nextInstrument === 'guitar-6') {
     nextTuningId = 'guitar-eb-standard';
+  } else if (settings.tuningId === 'guitar7-drop-a' && nextInstrument === 'bass-5') {
+    nextTuningId = 'bass5-drop-a';
+  } else if (settings.tuningId === 'bass5-drop-a' && nextInstrument === 'guitar-7') {
+    nextTuningId = 'guitar7-drop-a';
   }
 
   return {
@@ -190,7 +236,7 @@ export function applyInstrumentChange(
     instrument: nextInstrument,
     tuningId: nextTuningId,
     customTuning: undefined,
-    capo: nextInstrument === 'bass-4' ? 0 : settings.capo,
+    capo: supportsCapo(nextInstrument) ? settings.capo : 0,
     useDetectedFingerings: false,
   };
 }
@@ -265,7 +311,12 @@ export function stepCustomTuningString(
   const currentTok = parseTuningNoteToken(baseCustom[stringIndexLowToHigh]);
   if (!currentTok) return settings;
 
-  const currentOctave = currentTok.octave ?? (settings.instrument === 'bass-4' ? 1 : 2);
+  const fallbackOctave = isBassInstrument(settings.instrument)
+    ? 1
+    : settings.instrument === 'ukulele'
+      ? 4
+      : 2;
+  const currentOctave = currentTok.octave ?? fallbackOctave;
   const currentMidi = (currentOctave + 1) * 12 + currentTok.semitone;
   const nextMidi = Math.max(
     MIN_PLAYABLE_STRING_MIDI,
@@ -472,6 +523,18 @@ export function formatCompactTuningShort(
     case 'guitar-eb-standard':
     case 'bass-eb-standard':
       return 'Eb Std';
+    case 'guitar7-standard':
+    case 'bass5-standard':
+      return 'B Std';
+    case 'guitar7-drop-a':
+    case 'bass5-drop-a':
+      return 'Drop A';
+    case 'ukulele-high-g':
+      return 'High-G';
+    case 'ukulele-low-g':
+      return 'Low-G';
+    case 'ukulele-baritone':
+      return 'Baritone';
     default:
       return draft.tuningLabel;
   }
@@ -495,7 +558,7 @@ export function formatTimingGridLabel(grid: TimingGrid): string {
 export function formatAdjustTabSummary(
   draft: Pick<DraftTabDocument, 'instrument' | 'tuningId' | 'tuningLabel' | 'bpm' | 'timingGrid'>,
 ): string {
-  const inst = draft.instrument === 'bass-4' ? 'Bass' : 'Guitar';
+  const inst = getTrackShortName(draft.instrument);
   const tuning = formatCompactTuningShort(draft);
   const grid = formatTimingGridLabel(draft.timingGrid);
   return `${inst} · ${tuning} · ${draft.bpm} BPM · ${grid}`;
@@ -633,11 +696,66 @@ export interface Stage3MultiTrackState {
 }
 
 export function getTrackDisplayLabel(instrument: TranscribeInstrument): string {
-  return instrument === 'bass-4' ? 'Bass (4)' : 'Guitar (6)';
+  switch (instrument) {
+    case 'guitar-6':
+      return 'Guitar (6)';
+    case 'guitar-7':
+      return 'Guitar (7)';
+    case 'bass-4':
+      return 'Bass (4)';
+    case 'bass-5':
+      return 'Bass (5)';
+    case 'ukulele':
+      return 'Ukulele';
+    case 'piano':
+      return 'Piano';
+    case 'drums':
+      return 'Drums';
+    case 'vocals':
+      return 'Vocals';
+  }
 }
 
 export function getTrackShortName(instrument: TranscribeInstrument): string {
-  return instrument === 'bass-4' ? 'Bass' : 'Guitar';
+  switch (instrument) {
+    case 'guitar-6':
+      return 'Guitar';
+    case 'guitar-7':
+      return 'Guitar (7)';
+    case 'bass-4':
+      return 'Bass';
+    case 'bass-5':
+      return 'Bass (5)';
+    case 'ukulele':
+      return 'Ukulele';
+    case 'piano':
+      return 'Piano';
+    case 'drums':
+      return 'Drums';
+    case 'vocals':
+      return 'Vocals';
+  }
+}
+
+export function getInstrumentExportSuffix(instrument: TranscribeInstrument): ExportInstrumentSuffix {
+  switch (instrument) {
+    case 'guitar-6':
+      return 'guitar';
+    case 'guitar-7':
+      return 'guitar-7';
+    case 'bass-4':
+      return 'bass';
+    case 'bass-5':
+      return 'bass-5';
+    case 'ukulele':
+      return 'ukulele';
+    case 'piano':
+      return 'piano';
+    case 'drums':
+      return 'drums';
+    case 'vocals':
+      return 'vocals';
+  }
 }
 
 export function createInitialStage3TrackState(

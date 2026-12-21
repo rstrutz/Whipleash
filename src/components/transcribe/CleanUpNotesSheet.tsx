@@ -68,7 +68,7 @@ import type { RawTranscriptionResult } from '../../transcribe/engine/types';
 import { NotePluckSynth } from '../../transcribe/notePluckSynth';
 import type { TimingGrid } from '../../transcribe/prefs';
 import type { SelectionWindow } from '../../transcribe/trimmerLogic';
-import { midiToNoteName } from '../../transcribe/tunings';
+import { isBassInstrument, midiToNoteName } from '../../transcribe/tunings';
 import {
   ALPHATAB_FONT_DIR,
   loadAlphaTab,
@@ -413,7 +413,7 @@ export function CleanUpNotesSheet({
       if (!pluckSynthRef.current) {
         pluckSynthRef.current = new NotePluckSynth();
       }
-      pluckSynthRef.current.playMidi(midiPitch, workingDraft.instrument === 'bass-4');
+      pluckSynthRef.current.playMidi(midiPitch, isBassInstrument(workingDraft.instrument));
     },
     [pluckMuted, workingDraft.instrument],
   );

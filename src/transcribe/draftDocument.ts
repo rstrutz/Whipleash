@@ -95,7 +95,7 @@ export interface DraftTabDocument {
   tuningId: TuningSelectionId;
   tuningLabel: string;
   shortTuningLowToHigh: string;
-  stringCount: 6 | 4;
+  stringCount: 4 | 5 | 6 | 7;
   /** Open-string alphaTex pitch tokens, string 1 (highest) to string N (lowest). */
   stringNotesHighToLow: readonly string[];
   /** Open-string MIDI pitches, string 1 (highest) to string N (lowest). */
@@ -105,6 +105,10 @@ export interface DraftTabDocument {
   capo: number;
   bpm: number;
   meter: MeterId;
+  /** Optional detected tonal center label (e.g. `G`, `Am`, `Bb`). */
+  keySignature?: string;
+  /** Optional `@coderline/alphatab`-verified `\ks` token (e.g. `G`, `Aminor`, `Bb`). */
+  keySignatureAlphaTex?: string;
   timingGrid: TimingGrid;
   usedTempoDrift: boolean;
   /** Controls chord emission in `emitAlphaTex` and `emitAsciiTab` (default `true`). */

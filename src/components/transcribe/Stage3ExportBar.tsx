@@ -9,7 +9,10 @@ import {
   triggerBrowserDownload,
 } from '../../transcribe/exportDraft';
 import type { TranscribeInstrument } from '../../transcribe/tunings';
-import { getTrackDisplayLabel } from '../../transcribe/workbenchLogic';
+import {
+  getInstrumentExportSuffix,
+  getTrackDisplayLabel,
+} from '../../transcribe/workbenchLogic';
 import { Modal } from '../ui/Modal';
 
 interface Stage3ExportBarProps {
@@ -57,10 +60,8 @@ export function Stage3ExportBar({
   const copyTimerRef = useRef<number | null>(null);
 
   const activeTrackLabel = getTrackDisplayLabel(activeTrackInstrument);
-  const instrumentSuffix: 'guitar' | 'bass' | undefined = isMultiTrack
-    ? activeTrackInstrument === 'bass-4'
-      ? 'bass'
-      : 'guitar'
+  const instrumentSuffix = isMultiTrack
+    ? getInstrumentExportSuffix(activeTrackInstrument)
     : undefined;
   const effectiveSaveDisabled = saveDisabled !== undefined ? saveDisabled : disabled;
 

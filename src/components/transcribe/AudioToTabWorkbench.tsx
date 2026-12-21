@@ -37,7 +37,12 @@ import {
   formatShortDuration,
   type SelectionWindow,
 } from '../../transcribe/trimmerLogic';
-import type { TranscribeInstrument } from '../../transcribe/tunings';
+import type {
+  BassFamilyVariant,
+  FullMixStemId,
+  GuitarFamilyVariant,
+  TranscribeInstrument,
+} from '../../transcribe/tunings';
 import type { LoadedAudioSource } from '../../transcribe/types';
 import {
   aggregateStage3CleanupStatus,
@@ -91,6 +96,9 @@ interface AudioToTabWorkbenchProps {
   tracks: TranscribedTrackData[];
   guitarTone: GuitarToneMode;
   recordingMode: RecordingMode;
+  fullMixStems?: FullMixStemId[];
+  fullMixGuitarVariant?: GuitarFamilyVariant;
+  fullMixBassVariant?: BassFamilyVariant;
   fullMixInstruments: TranscribeInstrument[];
   transcribedSelection: SelectionWindow;
   trimmerExpanded: boolean;
@@ -131,6 +139,9 @@ export function AudioToTabWorkbench({
   tracks,
   guitarTone,
   recordingMode,
+  fullMixStems,
+  fullMixGuitarVariant,
+  fullMixBassVariant,
   fullMixInstruments,
   transcribedSelection,
   trimmerExpanded,
@@ -639,11 +650,23 @@ export function AudioToTabWorkbench({
       );
       if (options?.persistPrefs) {
         writeAudioToTabPrefs(
-          extractPrefsFromSettings(next, guitarTone, recordingMode, fullMixInstruments),
+          extractPrefsFromSettings(next, guitarTone, recordingMode, fullMixInstruments, {
+            fullMixStems,
+            fullMixGuitarVariant,
+            fullMixBassVariant,
+          }),
         );
       }
     },
-    [stopAudition, guitarTone, recordingMode, fullMixInstruments],
+    [
+      stopAudition,
+      guitarTone,
+      recordingMode,
+      fullMixInstruments,
+      fullMixStems,
+      fullMixGuitarVariant,
+      fullMixBassVariant,
+    ],
   );
 
   const handleChangeSettings = useCallback(

@@ -414,8 +414,107 @@ describe('cleanupEngine surgical operations', () => {
 
   it('sanitizes export filenames and default song titles cleanly', () => {
     expect(buildDraftExportBaseName('riff-demo.m4a')).toBe('riff-demo-draft');
+    expect(buildDraftExportBaseName('band-mix.wav', { instrumentSuffix: 'guitar-7' })).toBe(
+      'band-mix-guitar-7',
+    );
+    expect(buildDraftExportBaseName('band-mix.wav', { instrumentSuffix: 'bass-5' })).toBe(
+      'band-mix-bass-5',
+    );
+    expect(buildDraftExportBaseName('band-mix.wav', { instrumentSuffix: 'ukulele' })).toBe(
+      'band-mix-ukulele',
+    );
     expect(buildDraftExportBaseName('My Solo Track!.WAV')).toBe('my-solo-track!-draft');
     expect(cleanSongTitleFromFileName('sample-guitar-riff.m4a')).toBe('Sample Guitar Riff');
     expect(cleanSongTitleFromFileName('Blues_Riff_in_E.mp3')).toBe('Blues Riff in E');
+  });
+
+  it('scales surgical Clean Up dynamically across 4-string Ukulele (max fret 18), 5-string Bass, and 7-string Guitar', () => {
+    // 7-string Guitar (string 7 = B1 = 35): move E2 (40) from string 6 fret 0 -> string 7 fret 5
+    const g7Ctx = getTuningContextFromDraft({
+      instrument: 'guitar-7',
+      stringCount: 7,
+      stringMidiHighToLow: [64, 59, 55, 50, 45, 40, 35],
+      capo: 0,
+    });
+    expect(g7Ctx.stringCount).toBe(7);
+    const g7Bar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'e0',
+          step: 0,
+          durationSteps: 4,
+          notes: [{ id: 'g7-n1', midiPitch: 40, string: 6, fret: 0, confidence: 0.9 }],
+        },
+      ],
+    };
+    const g7Down = moveNoteStringInBar(g7Bar, 'g7-n1', 'down', g7Ctx)!;
+    expect(extractBarNoteSpans(g7Down)[0]).toMatchObject({ string: 7, fret: 5, midiPitch: 40 });
+
+    // 5-string Bass (string 5 = B0 = 23): move E1 (28) from string 4 fret 0 -> string 5 fret 5
+    const b5Ctx = getTuningContextFromDraft({
+      instrument: 'bass-5',
+      stringCount: 5,
+      stringMidiHighToLow: [43, 38, 33, 28, 23],
+      capo: 0,
+    });
+    expect(b5Ctx.stringCount).toBe(5);
+    const b5Bar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'e0',
+          step: 0,
+          durationSteps: 4,
+          notes: [{ id: 'b5-n1', midiPitch: 28, string: 4, fret: 0, confidence: 0.9 }],
+        },
+      ],
+    };
+    const b5Down = moveNoteStringInBar(b5Bar, 'b5-n1', 'down', b5Ctx)!;
+    expect(extractBarNoteSpans(b5Down)[0]).toMatchObject({ string: 5, fret: 5, midiPitch: 28 });
+
+    // Re-entrant High-G Ukulele (`[A4=69, E4=64, C4=60, G4=67]`, maxFret = 18):
+    // G4 (67) on string 3 fret 7 moves down to string 4 fret 0 (open re-entrant G4!)
+    const ukeCtx = getTuningContextFromDraft({
+      instrument: 'ukulele',
+      stringCount: 4,
+      stringMidiHighToLow: [69, 64, 60, 67],
+      capo: 0,
+    });
+    expect(ukeCtx.maxFret).toBe(18);
+    const ukeBar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'e0',
+          step: 0,
+          durationSteps: 4,
+          notes: [{ id: 'u1', midiPitch: 67, string: 3, fret: 7, confidence: 0.9 }],
+        },
+      ],
+    };
+    const ukeDown = moveNoteStringInBar(ukeBar, 'u1', 'down', ukeCtx)!;
+    expect(extractBarNoteSpans(ukeDown)[0]).toMatchObject({ string: 4, fret: 0, midiPitch: 67 });
+    // Pitch shift up past fret 18 on top A4 string (MIDI 87 -> 88) must be blocked
+    const ukeTopBar: DraftTabBar = {
+      barIndex: 0,
+      grid: '1/16',
+      stepsPerBar: 16,
+      events: [
+        {
+          id: 'e0',
+          step: 0,
+          durationSteps: 4,
+          notes: [{ id: 'utop', midiPitch: 87, string: 1, fret: 18, confidence: 0.9 }],
+        },
+      ],
+    };
+    expect(getNoteActionAvailability(ukeTopBar, 'utop', '4/4', ukeCtx).canPitchUp1).toBe(false);
   });
 });

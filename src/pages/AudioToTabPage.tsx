@@ -44,7 +44,8 @@ import {
 } from '../transcribe/modelCache';
 import {
   readAudioToTabPrefs,
-  toggleFullMixInstrument,
+  resolveFullMixTargets,
+  toggleFullMixStem,
   writeAudioToTabPrefs,
   type GuitarToneMode,
   type RecordingMode,
@@ -52,6 +53,9 @@ import {
 import {
   getDefaultTuningIdForInstrument,
   resolveTuningFromSongMetadata,
+  type BassFamilyVariant,
+  type FullMixStemId,
+  type GuitarFamilyVariant,
   type TranscribeInstrument,
   type TuningSelectionId,
 } from '../transcribe/tunings';
@@ -118,8 +122,16 @@ function AudioToTabWorkspace() {
   );
   const [guitarTone, setGuitarTone] = useState<GuitarToneMode>(initialPrefs.guitarTone);
   const [recordingMode, setRecordingMode] = useState<RecordingMode>(initialPrefs.recordingMode);
-  const [fullMixInstruments, setFullMixInstruments] = useState<TranscribeInstrument[]>(
-    initialPrefs.fullMixInstruments,
+  const [fullMixStems, setFullMixStems] = useState<FullMixStemId[]>(initialPrefs.fullMixStems);
+  const [fullMixGuitarVariant, setFullMixGuitarVariant] = useState<GuitarFamilyVariant>(
+    initialPrefs.fullMixGuitarVariant,
+  );
+  const [fullMixBassVariant, setFullMixBassVariant] = useState<BassFamilyVariant>(
+    initialPrefs.fullMixBassVariant,
+  );
+  const fullMixInstruments = useMemo(
+    () => resolveFullMixTargets(fullMixStems, fullMixGuitarVariant, fullMixBassVariant),
+    [fullMixStems, fullMixGuitarVariant, fullMixBassVariant],
   );
 
   useEffect(() => {
@@ -220,7 +232,11 @@ function AudioToTabWorkspace() {
               ? 'bass-eb-standard'
               : nextInstrument === 'guitar-6' && sourceTuningId === 'bass-eb-standard'
                 ? 'guitar-eb-standard'
-                : getDefaultTuningIdForInstrument(nextInstrument);
+                : nextInstrument === 'bass-5' && sourceTuningId === 'guitar7-drop-a'
+                  ? 'bass5-drop-a'
+                  : nextInstrument === 'guitar-7' && sourceTuningId === 'bass5-drop-a'
+                    ? 'guitar7-drop-a'
+                    : getDefaultTuningIdForInstrument(nextInstrument);
       setSourceTuningId(nextTuning);
       setSourceCustomTuning(undefined);
       const currentPrefs = readAudioToTabPrefs();
@@ -256,20 +272,63 @@ function AudioToTabWorkspace() {
     [fullMixSupported],
   );
 
-  const handleToggleFullMixInstrument = useCallback((target: TranscribeInstrument) => {
-    setFullMixInstruments((prev) => {
-      const next = toggleFullMixInstrument(prev, target);
-      if (next.length === prev.length && next.every((v, i) => v === prev[i])) {
-        return prev;
-      }
+  const handleToggleFullMixStem = useCallback(
+    (stem: FullMixStemId) => {
+      setFullMixStems((prev) => {
+        const nextStems = toggleFullMixStem(prev, stem);
+        if (nextStems.length === prev.length && nextStems.every((v, i) => v === prev[i])) {
+          return prev;
+        }
+        const currentPrefs = readAudioToTabPrefs();
+        const nextTargets = resolveFullMixTargets(
+          nextStems,
+          fullMixGuitarVariant,
+          fullMixBassVariant,
+        );
+        writeAudioToTabPrefs({
+          ...currentPrefs,
+          fullMixStems: nextStems,
+          fullMixGuitarVariant,
+          fullMixBassVariant,
+          fullMixInstruments: nextTargets,
+        });
+        return nextStems;
+      });
+    },
+    [fullMixGuitarVariant, fullMixBassVariant],
+  );
+
+  const handleChangeFullMixGuitarVariant = useCallback(
+    (variant: GuitarFamilyVariant) => {
+      setFullMixGuitarVariant(variant);
       const currentPrefs = readAudioToTabPrefs();
+      const nextTargets = resolveFullMixTargets(fullMixStems, variant, fullMixBassVariant);
       writeAudioToTabPrefs({
         ...currentPrefs,
-        fullMixInstruments: next,
+        fullMixStems,
+        fullMixGuitarVariant: variant,
+        fullMixBassVariant,
+        fullMixInstruments: nextTargets,
       });
-      return next;
-    });
-  }, []);
+    },
+    [fullMixStems, fullMixBassVariant],
+  );
+
+  const handleChangeFullMixBassVariant = useCallback(
+    (variant: BassFamilyVariant) => {
+      setFullMixBassVariant(variant);
+      const currentPrefs = readAudioToTabPrefs();
+      const nextTargets = resolveFullMixTargets(fullMixStems, fullMixGuitarVariant, variant);
+      writeAudioToTabPrefs({
+        ...currentPrefs,
+        fullMixStems,
+        fullMixGuitarVariant,
+        fullMixBassVariant: variant,
+        fullMixInstruments: nextTargets,
+      });
+    },
+    [fullMixStems, fullMixGuitarVariant],
+  );
 
   const handleClearedModels = useCallback(() => {
     void import('../transcribe/runTranscription')
@@ -389,6 +448,7 @@ function AudioToTabWorkspace() {
       const initialRoute = resolveTranscriptionRoute({
         instrument: effectiveInstrument,
         tuningId: effectiveTuningId,
+        ...(effectiveCustomTuning ? { customTuning: effectiveCustomTuning } : {}),
         guitarTone: effectiveGuitarTone,
         modelTier: selectModelSizeTier(),
         recordingMode: effectiveRecordingMode,
@@ -827,7 +887,7 @@ function AudioToTabWorkspace() {
                 Audio to Tab
               </h1>
               <p className="mt-1 text-pretty text-sm text-ink-secondary">
-                Turn a guitar or bass recording into a draft tab
+                Turn a recording into a draft tab or score.
               </p>
             </div>
           )}
@@ -866,6 +926,9 @@ function AudioToTabWorkspace() {
                         : null
                   }
                   instrument={sourceInstrument}
+                  fullMixStems={fullMixStems}
+                  fullMixGuitarVariant={fullMixGuitarVariant}
+                  fullMixBassVariant={fullMixBassVariant}
                   fullMixInstruments={fullMixInstruments}
                   guitarTone={guitarTone}
                   recordingMode={recordingMode}
@@ -874,7 +937,9 @@ function AudioToTabWorkspace() {
                   hideSourceStrip={Boolean(stage3Session)}
                   enableSpaceShortcut={!stage3Session || trimmerExpanded}
                   onChangeInstrument={handleChangeStage2Instrument}
-                  onToggleFullMixInstrument={handleToggleFullMixInstrument}
+                  onToggleFullMixStem={handleToggleFullMixStem}
+                  onChangeFullMixGuitarVariant={handleChangeFullMixGuitarVariant}
+                  onChangeFullMixBassVariant={handleChangeFullMixBassVariant}
                   onChangeGuitarTone={handleChangeGuitarTone}
                   onChangeRecordingMode={handleChangeRecordingMode}
                   onClose={stage3Session ? () => setTrimmerExpanded(false) : undefined}
@@ -977,6 +1042,9 @@ function AudioToTabWorkspace() {
                   tracks={stage3Session.result.tracks}
                   guitarTone={guitarTone}
                   recordingMode={recordingMode}
+                  fullMixStems={fullMixStems}
+                  fullMixGuitarVariant={fullMixGuitarVariant}
+                  fullMixBassVariant={fullMixBassVariant}
                   fullMixInstruments={fullMixInstruments}
                   transcribedSelection={stage3Session.selection}
                   trimmerExpanded={trimmerExpanded}
@@ -1013,8 +1081,7 @@ function AudioToTabWorkspace() {
                   Drop an audio file here or choose a file
                 </p>
                 <p className="mx-auto mt-1.5 max-w-md text-pretty text-xs leading-relaxed text-ink-secondary">
-                  MP3, WAV, M4A, OGG, or FLAC up to 25 MB. Best results with clean solo guitar or
-                  bass recordings.
+                  MP3, WAV, M4A, OGG, or FLAC up to 25 MB. Best results with clean solo recordings.
                 </p>
 
                 <div className="mt-5 flex justify-center">

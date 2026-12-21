@@ -1,4 +1,114 @@
-export type TranscribeInstrument = 'guitar-6' | 'bass-4';
+export type FrettedInstrument = 'guitar-6' | 'guitar-7' | 'bass-4' | 'bass-5' | 'ukulele';
+
+export type TranscribeInstrument =
+  | FrettedInstrument
+  | 'piano'
+  | 'drums'
+  | 'vocals';
+
+export type FullMixStemId = 'guitar' | 'bass' | 'piano' | 'drums' | 'vocals';
+export type GuitarFamilyVariant = 'guitar-6' | 'guitar-7' | 'ukulele';
+export type BassFamilyVariant = 'bass-4' | 'bass-5';
+
+export const ALL_TRANSCRIBE_INSTRUMENTS: readonly TranscribeInstrument[] = [
+  'guitar-6',
+  'guitar-7',
+  'bass-4',
+  'bass-5',
+  'ukulele',
+  'piano',
+  'drums',
+  'vocals',
+] as const;
+
+export const IMPLEMENTED_TRANSCRIBE_INSTRUMENTS: readonly FrettedInstrument[] = [
+  'guitar-6',
+  'guitar-7',
+  'bass-4',
+  'bass-5',
+  'ukulele',
+] as const;
+
+export const ALL_FULL_MIX_STEMS: readonly FullMixStemId[] = [
+  'guitar',
+  'bass',
+  'piano',
+  'drums',
+  'vocals',
+] as const;
+
+export const IMPLEMENTED_FULL_MIX_STEMS: readonly FullMixStemId[] = [
+  'guitar',
+  'bass',
+] as const;
+
+export function isGuitarInstrument(
+  instrument: TranscribeInstrument,
+): instrument is 'guitar-6' | 'guitar-7' {
+  return instrument === 'guitar-6' || instrument === 'guitar-7';
+}
+
+export function isBassInstrument(
+  instrument: TranscribeInstrument | undefined,
+): instrument is 'bass-4' | 'bass-5' {
+  return instrument === 'bass-4' || instrument === 'bass-5';
+}
+
+export function isFrettedInstrument(
+  instrument: TranscribeInstrument,
+): instrument is FrettedInstrument {
+  return (
+    instrument === 'guitar-6' ||
+    instrument === 'guitar-7' ||
+    instrument === 'bass-4' ||
+    instrument === 'bass-5' ||
+    instrument === 'ukulele'
+  );
+}
+
+export function isHarmonicInstrument(instrument: TranscribeInstrument): boolean {
+  return instrument !== 'drums';
+}
+
+/**
+ * Staging guard for Phase 2.3-3: Piano, Drums, and Vocals engines land in Phases 2.3-4/2.3-5.
+ */
+export function isInstrumentImplemented(
+  instrument: TranscribeInstrument,
+): instrument is FrettedInstrument {
+  return isFrettedInstrument(instrument);
+}
+
+export function isFullMixStemImplemented(stem: FullMixStemId): boolean {
+  return stem === 'guitar' || stem === 'bass';
+}
+
+export function supportsCapo(instrument: TranscribeInstrument): boolean {
+  return instrument === 'guitar-6' || instrument === 'guitar-7' || instrument === 'ukulele';
+}
+
+export function getStemForInstrument(instrument: TranscribeInstrument): FullMixStemId {
+  switch (instrument) {
+    case 'bass-4':
+    case 'bass-5':
+      return 'bass';
+    case 'piano':
+      return 'piano';
+    case 'drums':
+      return 'drums';
+    case 'vocals':
+      return 'vocals';
+    case 'guitar-6':
+    case 'guitar-7':
+    case 'ukulele':
+    default:
+      return 'guitar';
+  }
+}
+
+export function getMaxFretForInstrument(instrument: TranscribeInstrument): number {
+  return instrument === 'ukulele' ? 18 : 24;
+}
 
 export type GuitarTuningPresetId =
   | 'guitar-standard'
@@ -7,24 +117,39 @@ export type GuitarTuningPresetId =
   | 'guitar-dadgad'
   | 'guitar-open-g';
 
+export type Guitar7TuningPresetId = 'guitar7-standard' | 'guitar7-drop-a';
+
 export type BassTuningPresetId =
   | 'bass-standard'
   | 'bass-drop-d'
   | 'bass-eb-standard';
 
-export type TuningPresetId = GuitarTuningPresetId | BassTuningPresetId;
+export type Bass5TuningPresetId = 'bass5-standard' | 'bass5-drop-a';
+
+export type UkuleleTuningPresetId =
+  | 'ukulele-high-g'
+  | 'ukulele-low-g'
+  | 'ukulele-baritone';
+
+export type TuningPresetId =
+  | GuitarTuningPresetId
+  | Guitar7TuningPresetId
+  | BassTuningPresetId
+  | Bass5TuningPresetId
+  | UkuleleTuningPresetId;
+
 export type TuningSelectionId = TuningPresetId | 'custom';
 
 export interface TuningPreset {
   readonly id: TuningPresetId;
-  readonly instrument: TranscribeInstrument;
+  readonly instrument: FrettedInstrument;
   readonly label: string;
   readonly shortNotesLowToHigh: string;
-  /** Standard alphaTex pitch tokens, string 1 (highest) to string N (lowest). */
+  /** Standard alphaTex pitch tokens, string 1 (top tab row) to string N (bottom tab row). */
   readonly notesHighToLow: readonly string[];
-  /** Open-string MIDI note numbers, string 1 (highest) to string N (lowest). */
+  /** Open-string MIDI note numbers, string 1 (top tab row) to string N (bottom tab row). */
   readonly midiHighToLow: readonly number[];
-  /** Short ASCII tab string labels, string 1 (highest) to string N (lowest). */
+  /** Short ASCII tab string labels, string 1 (top tab row) to string N (bottom tab row). */
   readonly asciiLabelsHighToLow: readonly string[];
 }
 
@@ -33,7 +158,7 @@ export interface ResolvedTuning {
   readonly tuningId: TuningSelectionId;
   readonly label: string;
   readonly shortNotesLowToHigh: string;
-  readonly stringCount: 6 | 4;
+  readonly stringCount: 4 | 5 | 6 | 7;
   readonly notesHighToLow: readonly string[];
   readonly midiHighToLow: readonly number[];
   readonly asciiLabelsHighToLow: readonly string[];
@@ -88,6 +213,27 @@ export const GUITAR_TUNING_PRESETS: readonly TuningPreset[] = [
   },
 ] as const;
 
+export const GUITAR7_TUNING_PRESETS: readonly TuningPreset[] = [
+  {
+    id: 'guitar7-standard',
+    instrument: 'guitar-7',
+    label: 'Standard',
+    shortNotesLowToHigh: 'B E A D G B E',
+    notesHighToLow: ['E4', 'B3', 'G3', 'D3', 'A2', 'E2', 'B1'],
+    midiHighToLow: [64, 59, 55, 50, 45, 40, 35],
+    asciiLabelsHighToLow: ['e', 'B', 'G', 'D', 'A', 'E', 'B'],
+  },
+  {
+    id: 'guitar7-drop-a',
+    instrument: 'guitar-7',
+    label: 'Drop A',
+    shortNotesLowToHigh: 'A E A D G B E',
+    notesHighToLow: ['E4', 'B3', 'G3', 'D3', 'A2', 'E2', 'A1'],
+    midiHighToLow: [64, 59, 55, 50, 45, 40, 33],
+    asciiLabelsHighToLow: ['e', 'B', 'G', 'D', 'A', 'E', 'A'],
+  },
+] as const;
+
 export const BASS_TUNING_PRESETS: readonly TuningPreset[] = [
   {
     id: 'bass-standard',
@@ -118,9 +264,63 @@ export const BASS_TUNING_PRESETS: readonly TuningPreset[] = [
   },
 ] as const;
 
+export const BASS5_TUNING_PRESETS: readonly TuningPreset[] = [
+  {
+    id: 'bass5-standard',
+    instrument: 'bass-5',
+    label: 'Standard',
+    shortNotesLowToHigh: 'B E A D G',
+    notesHighToLow: ['G2', 'D2', 'A1', 'E1', 'B0'],
+    midiHighToLow: [43, 38, 33, 28, 23],
+    asciiLabelsHighToLow: ['G', 'D', 'A', 'E', 'B'],
+  },
+  {
+    id: 'bass5-drop-a',
+    instrument: 'bass-5',
+    label: 'Drop A',
+    shortNotesLowToHigh: 'A E A D G',
+    notesHighToLow: ['G2', 'D2', 'A1', 'E1', 'A0'],
+    midiHighToLow: [43, 38, 33, 28, 21],
+    asciiLabelsHighToLow: ['G', 'D', 'A', 'E', 'A'],
+  },
+] as const;
+
+export const UKULELE_TUNING_PRESETS: readonly TuningPreset[] = [
+  {
+    id: 'ukulele-high-g',
+    instrument: 'ukulele',
+    label: 'High-G',
+    shortNotesLowToHigh: 'G C E A',
+    notesHighToLow: ['A4', 'E4', 'C4', 'G4'],
+    midiHighToLow: [69, 64, 60, 67],
+    asciiLabelsHighToLow: ['A', 'E', 'C', 'G'],
+  },
+  {
+    id: 'ukulele-low-g',
+    instrument: 'ukulele',
+    label: 'Low-G',
+    shortNotesLowToHigh: 'G C E A',
+    notesHighToLow: ['A4', 'E4', 'C4', 'G3'],
+    midiHighToLow: [69, 64, 60, 55],
+    asciiLabelsHighToLow: ['A', 'E', 'C', 'G'],
+  },
+  {
+    id: 'ukulele-baritone',
+    instrument: 'ukulele',
+    label: 'Baritone',
+    shortNotesLowToHigh: 'D G B E',
+    notesHighToLow: ['E4', 'B3', 'G3', 'D3'],
+    midiHighToLow: [64, 59, 55, 50],
+    asciiLabelsHighToLow: ['E', 'B', 'G', 'D'],
+  },
+] as const;
+
 export const ALL_TUNING_PRESETS: readonly TuningPreset[] = [
   ...GUITAR_TUNING_PRESETS,
+  ...GUITAR7_TUNING_PRESETS,
   ...BASS_TUNING_PRESETS,
+  ...BASS5_TUNING_PRESETS,
+  ...UKULELE_TUNING_PRESETS,
 ];
 
 const PRESET_BY_ID = new Map<TuningPresetId, TuningPreset>(
@@ -149,12 +349,53 @@ const PITCH_CLASS_TO_SEMITONE: Record<string, number> = {
 
 const SEMITONE_TO_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 
-export function getStringCountForInstrument(instrument: TranscribeInstrument): 6 | 4 {
-  return instrument === 'bass-4' ? 4 : 6;
+export function getTuningPresetsForInstrument(
+  instrument: TranscribeInstrument,
+): readonly TuningPreset[] {
+  switch (instrument) {
+    case 'guitar-7':
+      return GUITAR7_TUNING_PRESETS;
+    case 'bass-4':
+      return BASS_TUNING_PRESETS;
+    case 'bass-5':
+      return BASS5_TUNING_PRESETS;
+    case 'ukulele':
+      return UKULELE_TUNING_PRESETS;
+    case 'guitar-6':
+    default:
+      return GUITAR_TUNING_PRESETS;
+  }
+}
+
+export function getStringCountForInstrument(instrument: TranscribeInstrument): 4 | 5 | 6 | 7 {
+  switch (instrument) {
+    case 'guitar-7':
+      return 7;
+    case 'bass-5':
+      return 5;
+    case 'bass-4':
+    case 'ukulele':
+      return 4;
+    case 'guitar-6':
+    default:
+      return 6;
+  }
 }
 
 export function getDefaultTuningIdForInstrument(instrument: TranscribeInstrument): TuningPresetId {
-  return instrument === 'bass-4' ? 'bass-standard' : 'guitar-standard';
+  switch (instrument) {
+    case 'guitar-7':
+      return 'guitar7-standard';
+    case 'bass-4':
+      return 'bass-standard';
+    case 'bass-5':
+      return 'bass5-standard';
+    case 'ukulele':
+      return 'ukulele-high-g';
+    case 'guitar-6':
+    default:
+      return 'guitar-standard';
+  }
 }
 
 export function getTuningPreset(id: string): TuningPreset | null {
@@ -165,9 +406,24 @@ export function clampCapoForInstrument(
   capo: number | undefined,
   instrument: TranscribeInstrument,
 ): number {
-  if (instrument === 'bass-4') return 0;
+  if (!supportsCapo(instrument)) return 0;
   if (typeof capo !== 'number' || !Number.isFinite(capo)) return 0;
   return Math.max(0, Math.min(12, Math.trunc(capo)));
+}
+
+export function getDefaultStartingOctaveForInstrument(instrument: TranscribeInstrument): number {
+  switch (instrument) {
+    case 'bass-5':
+      return 0;
+    case 'bass-4':
+    case 'guitar-7':
+      return 1;
+    case 'ukulele':
+      return 4;
+    case 'guitar-6':
+    default:
+      return 2;
+  }
 }
 
 export interface ParsedNoteToken {
@@ -177,7 +433,7 @@ export interface ParsedNoteToken {
 }
 
 /**
- * Parses a single pitch token such as `E2`, `Eb4`, `F#3`, `D`, `bb2` into canonical spelling.
+ * Parses a single pitch token such as `E2`, `Eb4`, `F#3`, `B0`, `D`, `bb2` into canonical spelling.
  */
 export function parseTuningNoteToken(raw: string): ParsedNoteToken | null {
   const trimmed = raw.trim().replace(/♯/g, '#').replace(/♭/g, 'b');
@@ -213,14 +469,15 @@ export function midiToNoteName(midi: number): string {
 }
 
 /**
- * Normalizes and validates a low-to-high custom tuning array (e.g. `['D2','G2','C3','F3','A3','D4']`
- * or `['D','G','C','F','A','D']`) for the specified instrument.
- * Returns normalized low-to-high explicit-octave tokens (e.g. `['D2', ...]`) or null if invalid.
+ * Normalizes and validates a low-to-high (bottom-row to top-row) custom tuning array
+ * for the specified fretted instrument, preserving non-monotonic re-entrant octaves
+ * (e.g. `['G4', 'C4', 'E4', 'A4']` on High-G ukulele).
  */
 export function normalizeCustomTuning(
   rawNotes: readonly string[] | undefined,
   instrument: TranscribeInstrument,
 ): string[] | null {
+  if (!isFrettedInstrument(instrument)) return null;
   const expectedCount = getStringCountForInstrument(instrument);
   if (!Array.isArray(rawNotes) || rawNotes.length !== expectedCount) {
     return null;
@@ -234,7 +491,19 @@ export function normalizeCustomTuning(
     parsed.push(tok);
   }
 
-  let currentOctave = instrument === 'bass-4' ? 1 : 2;
+  // Octave-less standard High-G ukulele shorthand `G C E A` -> re-entrant `G4 C4 E4 A4`
+  if (
+    instrument === 'ukulele' &&
+    parsed.every((p) => p.octave === undefined) &&
+    parsed[0].pitchClass === 'G' &&
+    parsed[1].pitchClass === 'C' &&
+    parsed[2].pitchClass === 'E' &&
+    parsed[3].pitchClass === 'A'
+  ) {
+    return ['G4', 'C4', 'E4', 'A4'];
+  }
+
+  let currentOctave = getDefaultStartingOctaveForInstrument(instrument);
   let prevSemitone = -1;
   const normalizedLowToHigh: string[] = [];
 
@@ -247,7 +516,7 @@ export function normalizeCustomTuning(
     }
     prevSemitone = p.semitone;
     const midi = (currentOctave + 1) * 12 + p.semitone;
-    // Playable guitar/bass string bounds: A0 (21) to C6 (84)
+    // Playable string bounds: A0 (21) to C6 (84)
     if (midi < 21 || midi > 84) return null;
     normalizedLowToHigh.push(`${p.pitchClass}${currentOctave}`);
   }
@@ -271,18 +540,22 @@ export function resolveTuning(options: {
   if (tuningId === 'custom') {
     const normalizedLowToHigh = normalizeCustomTuning(customTuning, instrument);
     if (normalizedLowToHigh) {
+      const fallbackOct = getDefaultStartingOctaveForInstrument(instrument);
       const parsedLowToHigh = normalizedLowToHigh.map((tok) => {
         const p = parseTuningNoteToken(tok)!;
-        const midi = ((p.octave ?? 2) + 1) * 12 + p.semitone;
+        const midi = ((p.octave ?? fallbackOct) + 1) * 12 + p.semitone;
         return { token: tok, pitchClass: p.pitchClass, midi };
       });
       const highToLow = [...parsedLowToHigh].reverse();
       const asciiLabelsHighToLow = highToLow.map((item, idx) => {
-        // Lowercase top guitar string when same pitch class as lowest string (e.g. e / E)
+        // Lowercase top guitar string when same pitch class as lowest/E string (e.g. e / E)
         if (
-          instrument === 'guitar-6' &&
+          isGuitarInstrument(instrument) &&
           idx === 0 &&
-          item.pitchClass.toUpperCase() === highToLow[highToLow.length - 1].pitchClass.toUpperCase()
+          highToLow.some(
+            (other, otherIdx) =>
+              otherIdx > 0 && other.pitchClass.toUpperCase() === item.pitchClass.toUpperCase(),
+          )
         ) {
           return item.pitchClass.toLowerCase();
         }
@@ -306,7 +579,6 @@ export function resolveTuning(options: {
     getTuningPreset(tuningId) ??
     getTuningPreset(getDefaultTuningIdForInstrument(instrument))!;
 
-  // If preset belongs to the wrong instrument, fall back to instrument's Standard preset
   const safePreset =
     preset.instrument === instrument
       ? preset
@@ -323,6 +595,27 @@ export function resolveTuning(options: {
     asciiLabelsHighToLow: safePreset.asciiLabelsHighToLow,
     capo,
   };
+}
+
+/**
+ * Returns the true minimum open-string MIDI pitch across all strings (safe for non-monotonic tunings).
+ */
+export function getLowestOpenMidiForTuning(options: {
+  instrument: TranscribeInstrument;
+  tuningId: TuningSelectionId;
+  customTuning?: readonly string[];
+}): number {
+  const resolved = resolveTuning({
+    instrument: options.instrument,
+    tuningId: options.tuningId,
+    customTuning: options.customTuning,
+    capo: 0,
+  });
+  let minMidi = Infinity;
+  for (const m of resolved.midiHighToLow) {
+    if (m < minMidi) minMidi = m;
+  }
+  return Number.isFinite(minMidi) ? minMidi : 40;
 }
 
 export interface SongTuningResolution {
@@ -355,6 +648,17 @@ const GUITAR_LABEL_ALIASES: Record<string, GuitarTuningPresetId> = {
   dgdgbd: 'guitar-open-g',
 };
 
+const GUITAR7_LABEL_ALIASES: Record<string, Guitar7TuningPresetId> = {
+  standard: 'guitar7-standard',
+  'b std': 'guitar7-standard',
+  'b standard': 'guitar7-standard',
+  'b e a d g b e': 'guitar7-standard',
+  beadgbe: 'guitar7-standard',
+  'drop a': 'guitar7-drop-a',
+  'a e a d g b e': 'guitar7-drop-a',
+  aeadgbe: 'guitar7-drop-a',
+};
+
 const BASS_LABEL_ALIASES: Record<string, BassTuningPresetId> = {
   standard: 'bass-standard',
   'e std': 'bass-standard',
@@ -371,6 +675,30 @@ const BASS_LABEL_ALIASES: Record<string, BassTuningPresetId> = {
   'half step down': 'bass-eb-standard',
 };
 
+const BASS5_LABEL_ALIASES: Record<string, Bass5TuningPresetId> = {
+  standard: 'bass5-standard',
+  'b std': 'bass5-standard',
+  'b standard': 'bass5-standard',
+  'b e a d g': 'bass5-standard',
+  beadg: 'bass5-standard',
+  'drop a': 'bass5-drop-a',
+  'a e a d g': 'bass5-drop-a',
+  aeadg: 'bass5-drop-a',
+};
+
+const UKULELE_LABEL_ALIASES: Record<string, UkuleleTuningPresetId> = {
+  standard: 'ukulele-high-g',
+  'high-g': 'ukulele-high-g',
+  'high g': 'ukulele-high-g',
+  'g c e a': 'ukulele-high-g',
+  gcea: 'ukulele-high-g',
+  'low-g': 'ukulele-low-g',
+  'low g': 'ukulele-low-g',
+  baritone: 'ukulele-baritone',
+  'd g b e': 'ukulele-baritone',
+  dgbe: 'ukulele-baritone',
+};
+
 /**
  * Resolves Whipleash song metadata (`tuning`, `instrument`, `capo`) from `?fromSong=`
  * into a valid Audio to Tab tuning selection without mutating user defaults.
@@ -383,19 +711,37 @@ export function resolveTuningFromSongMetadata(options: {
 }): SongTuningResolution | null {
   const rawTuning = options.tuning?.trim() ?? '';
   const rawInst = options.instrument?.trim() ?? '';
-  const hasExplicitBass = /\bbass\b/i.test(rawInst) || /\bbass\b/i.test(rawTuning);
-  const hasExplicitGuitar = /\bguitar\b/i.test(rawInst) || /\bguitar\b/i.test(rawTuning);
+  const combinedText = `${rawInst} ${rawTuning}`;
 
-  const inferredInstrument: TranscribeInstrument = hasExplicitBass
-    ? 'bass-4'
-    : hasExplicitGuitar
-      ? 'guitar-6'
-      : options.fallbackInstrument ?? 'guitar-6';
+  const hasExplicitUkulele = /\b(?:ukulele|uke)\b/i.test(combinedText);
+  const hasExplicitBass5 = /\b5[- ]?string\b/i.test(combinedText) && /\bbass\b/i.test(combinedText) || /\bbass\s*\(5\)/i.test(combinedText);
+  const hasExplicitGuitar7 = /\b7[- ]?string\b/i.test(combinedText) || /\bguitar\s*\(7\)/i.test(combinedText);
+  const hasExplicitBass = /\bbass\b/i.test(combinedText);
+  const hasExplicitGuitar = /\bguitar\b/i.test(combinedText);
+
+  const inferredInstrument: TranscribeInstrument = hasExplicitUkulele
+    ? 'ukulele'
+    : hasExplicitBass5
+      ? 'bass-5'
+      : hasExplicitGuitar7
+        ? 'guitar-7'
+        : hasExplicitBass
+          ? 'bass-4'
+          : hasExplicitGuitar
+            ? 'guitar-6'
+            : options.fallbackInstrument ?? 'guitar-6';
 
   const capo = clampCapoForInstrument(options.capo, inferredInstrument);
 
   if (!rawTuning) {
-    if (hasExplicitBass || hasExplicitGuitar || capo > 0) {
+    if (
+      hasExplicitUkulele ||
+      hasExplicitBass5 ||
+      hasExplicitGuitar7 ||
+      hasExplicitBass ||
+      hasExplicitGuitar ||
+      capo > 0
+    ) {
       return {
         instrument: inferredInstrument,
         tuningId: getDefaultTuningIdForInstrument(inferredInstrument),
@@ -412,6 +758,27 @@ export function resolveTuningFromSongMetadata(options: {
     .replace(/\s+/g, ' ')
     .trim();
 
+  if (inferredInstrument === 'ukulele' && UKULELE_LABEL_ALIASES[normalized]) {
+    return {
+      instrument: 'ukulele',
+      tuningId: UKULELE_LABEL_ALIASES[normalized],
+      capo,
+    };
+  }
+  if (inferredInstrument === 'guitar-7' && GUITAR7_LABEL_ALIASES[normalized]) {
+    return {
+      instrument: 'guitar-7',
+      tuningId: GUITAR7_LABEL_ALIASES[normalized],
+      capo,
+    };
+  }
+  if (inferredInstrument === 'bass-5' && BASS5_LABEL_ALIASES[normalized]) {
+    return {
+      instrument: 'bass-5',
+      tuningId: BASS5_LABEL_ALIASES[normalized],
+      capo: 0,
+    };
+  }
   if (inferredInstrument === 'bass-4' && BASS_LABEL_ALIASES[normalized]) {
     return {
       instrument: 'bass-4',
@@ -427,9 +794,40 @@ export function resolveTuningFromSongMetadata(options: {
     };
   }
 
-  // Try explicit 4-note or 6-note custom sequence (e.g. "D G C F A D" or "D1 A1 D2 G2")
+  // Try explicit 4/5/6/7-note custom sequences
   const tokens = rawTuning.split(/[\s,-]+/).filter(Boolean);
-  if (tokens.length === 4) {
+  if (tokens.length === 7) {
+    const normalizedG7 = normalizeCustomTuning(tokens, 'guitar-7');
+    if (normalizedG7) {
+      return {
+        instrument: 'guitar-7',
+        tuningId: 'custom',
+        customTuning: normalizedG7,
+        capo: clampCapoForInstrument(options.capo, 'guitar-7'),
+      };
+    }
+  } else if (tokens.length === 5) {
+    const normalizedB5 = normalizeCustomTuning(tokens, 'bass-5');
+    if (normalizedB5) {
+      return {
+        instrument: 'bass-5',
+        tuningId: 'custom',
+        customTuning: normalizedB5,
+        capo: 0,
+      };
+    }
+  } else if (tokens.length === 4) {
+    if (inferredInstrument === 'ukulele') {
+      const normalizedUke = normalizeCustomTuning(tokens, 'ukulele');
+      if (normalizedUke) {
+        return {
+          instrument: 'ukulele',
+          tuningId: 'custom',
+          customTuning: normalizedUke,
+          capo,
+        };
+      }
+    }
     const normalizedBass = normalizeCustomTuning(tokens, 'bass-4');
     if (normalizedBass) {
       return {
@@ -451,7 +849,6 @@ export function resolveTuningFromSongMetadata(options: {
     }
   }
 
-  // Fallback cross-check for well-known 4-string bass alias even if instrument wasn't set
   if (BASS_LABEL_ALIASES[normalized] && tokens.length === 4) {
     return {
       instrument: 'bass-4',

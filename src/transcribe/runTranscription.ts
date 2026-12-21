@@ -42,7 +42,11 @@ import {
 import { estimateTuningOffsetCents } from './tuningCalibration';
 import {
   getDefaultTuningIdForInstrument,
+  getStemForInstrument,
+  isBassInstrument,
+  isInstrumentImplemented,
   resolveTuningFromSongMetadata,
+  supportsCapo,
   type TranscribeInstrument,
   type TuningSelectionId,
 } from './tunings';
@@ -120,7 +124,7 @@ export function resolveInitialMusicalSettings(
         (songOverride?.tuningId === 'custom' ? songOverride.customTuning : prefs.customTuning)
       : undefined;
   const capo =
-    instrument === 'bass-4'
+    !supportsCapo(instrument)
       ? 0
       : songOverride && songOverride.instrument === instrument
         ? songOverride.capo
@@ -166,12 +170,22 @@ export async function runSelectionTranscription(
   const recordingMode: RecordingMode =
     fullMixCapability.supported && requestedRecordingMode === 'full-mix' ? 'full-mix' : 'solo';
 
-  const requestedTargets: TranscribeInstrument[] =
+  const rawTargets =
     recordingMode === 'full-mix' && payload.targets && payload.targets.length > 0
-      ? (['guitar-6', 'bass-4'] as const).filter((inst) => payload.targets!.includes(inst))
-      : [payload.instrument ?? prefs.instrument];
+      ? payload.targets.filter((inst) => isInstrumentImplemented(inst))
+      : [payload.instrument ?? prefs.instrument].filter((inst) => isInstrumentImplemented(inst));
+  const guitarTarget = rawTargets.find((inst) => getStemForInstrument(inst) === 'guitar');
+  const bassTarget = rawTargets.find((inst) => getStemForInstrument(inst) === 'bass');
+  const requestedTargets: TranscribeInstrument[] = [
+    ...(guitarTarget ? [guitarTarget] : []),
+    ...(bassTarget ? [bassTarget] : []),
+  ];
   const primaryInstrument: TranscribeInstrument =
-    requestedTargets.length > 0 ? requestedTargets[0] : (payload.instrument ?? prefs.instrument);
+    requestedTargets.length > 0
+      ? requestedTargets[0]
+      : isInstrumentImplemented(payload.instrument ?? prefs.instrument)
+        ? (payload.instrument ?? prefs.instrument)
+        : 'guitar-6';
 
   const baseSettings = resolveInitialMusicalSettings({
     ...payload,
@@ -184,6 +198,7 @@ export async function runSelectionTranscription(
   const initialRoute = resolveTranscriptionRoute({
     instrument: baseSettings.instrument,
     tuningId: baseSettings.tuningId,
+    ...(baseSettings.customTuning ? { customTuning: baseSettings.customTuning } : {}),
     guitarTone,
     modelTier,
     recordingMode,
@@ -250,10 +265,18 @@ export async function runSelectionTranscription(
       },
     );
 
+    const activeGuitarInst: TranscribeInstrument =
+      guitarTarget ??
+      (getStemForInstrument(baseSettings.instrument) === 'guitar'
+        ? baseSettings.instrument
+        : 'guitar-6');
+    const activeBassInst: TranscribeInstrument =
+      bassTarget ?? (isBassInstrument(baseSettings.instrument) ? baseSettings.instrument : 'bass-4');
+
     if (rawEngineOut.isolatedStemWavBuffers) {
       const gtrBuf = rawEngineOut.isolatedStemWavBuffers.guitar;
       if (gtrBuf && gtrBuf.byteLength > 44) {
-        isolatedStemsByInstrument['guitar-6'] = {
+        isolatedStemsByInstrument[activeGuitarInst] = {
           wavBlob: new Blob([gtrBuf], { type: 'audio/wav' }),
           sampleRate: 44100,
           durationSec: stereo.durationSec,
@@ -262,7 +285,7 @@ export async function runSelectionTranscription(
       }
       const bassBuf = rawEngineOut.isolatedStemWavBuffers.bass;
       if (bassBuf && bassBuf.byteLength > 44) {
-        isolatedStemsByInstrument['bass-4'] = {
+        isolatedStemsByInstrument[activeBassInst] = {
           wavBlob: new Blob([bassBuf], { type: 'audio/wav' }),
           sampleRate: 44100,
           durationSec: stereo.durationSec,
@@ -272,8 +295,10 @@ export async function runSelectionTranscription(
     }
 
     if (rawEngineOut.isolatedStemWavBuffer && rawEngineOut.isolatedStemWavBuffer.byteLength > 44) {
-      const targetStem = route.stemTarget ?? (baseSettings.instrument === 'bass-4' ? 'bass' : 'guitar');
-      const targetInst: TranscribeInstrument = targetStem === 'bass' ? 'bass-4' : 'guitar-6';
+      const targetStem =
+        route.stemTarget ?? (isBassInstrument(baseSettings.instrument) ? 'bass' : 'guitar');
+      const targetInst: TranscribeInstrument =
+        targetStem === 'bass' ? activeBassInst : activeGuitarInst;
       isolatedStem = isolatedStemsByInstrument[targetInst] ?? {
         wavBlob: new Blob([rawEngineOut.isolatedStemWavBuffer], { type: 'audio/wav' }),
         sampleRate: 44100,
@@ -371,8 +396,13 @@ export async function runSelectionTranscription(
 
   const tracks: TranscribedTrackData[] = [];
   if (raw.tracks && Object.keys(raw.tracks).length > 1) {
-    const trackOrder = (['guitar-6', 'bass-4'] as const).filter((inst) => Boolean(raw.tracks?.[inst]));
-    for (const inst of trackOrder) {
+    const orderedKeys = Array.from(
+      new Set<TranscribeInstrument>([
+        ...requestedTargets,
+        ...(Object.keys(raw.tracks) as TranscribeInstrument[]),
+      ]),
+    ).filter((inst) => Boolean(raw.tracks?.[inst]));
+    for (const inst of orderedKeys) {
       const tr = raw.tracks[inst]!;
       const trackRaw: RawTranscriptionResult = {
         ...raw,

@@ -2,9 +2,19 @@ import { loadAlphaTab, type AlphaTabModule } from '../utils/alphaTabLoader';
 
 const AUDIO_EXT_REGEX = /\.(?:mp3|wav|m4a|ogg|flac|aac|webm|opus|mp4|aiff|aif)$/i;
 
+export type ExportInstrumentSuffix =
+  | 'guitar'
+  | 'guitar-7'
+  | 'bass'
+  | 'bass-5'
+  | 'ukulele'
+  | 'piano'
+  | 'drums'
+  | 'vocals';
+
 export interface BuildDraftExportBaseNameOptions {
-  /** Explicit instrument suffix appended on multi-track sessions (`guitar` -> `<name>-guitar`, `bass` -> `<name>-bass`). */
-  instrumentSuffix?: 'guitar' | 'bass';
+  /** Explicit instrument suffix appended on multi-track sessions (e.g. `guitar`, `guitar-7`, `bass`, `bass-5`, `ukulele`). */
+  instrumentSuffix?: ExportInstrumentSuffix;
 }
 
 /**

@@ -63,8 +63,10 @@ export function AddToWhipleashModal({
   );
   const [newSongFolderId, setNewSongFolderId] = useState<string | null>(null);
 
-  const [selectedTracks, setSelectedTracks] = useState<Record<TranscribeInstrument, boolean>>(() => {
-    const initial: Record<TranscribeInstrument, boolean> = { 'guitar-6': true, 'bass-4': true };
+  const [selectedTracks, setSelectedTracks] = useState<
+    Partial<Record<TranscribeInstrument, boolean>>
+  >(() => {
+    const initial: Partial<Record<TranscribeInstrument, boolean>> = {};
     if (multiTracks && multiTracks.length > 1) {
       const anyNonEmpty = multiTracks.some((t) => t.draft.totalNoteCount > 0);
       for (const t of multiTracks) {

@@ -1,4 +1,5 @@
 import type { DraftTabBar, DraftTabDocument, DraftTabEvent } from './draftDocument';
+import { supportsCapo, type TranscribeInstrument } from './tunings';
 
 export interface EmitAsciiTabOptions {
   /** Number of bars per horizontal system line (default auto: 4 for 1/8, 2 for 1/16 or triplets). */
@@ -87,6 +88,22 @@ function buildAlignedChordLine(placements: ReadonlyArray<{ col: number; label: s
  * Produces cleanly aligned bars with right-padded tuning labels and optional chord symbol
  * headers above each system line ready for live Text preview and Whipleash `Tab` blocks.
  */
+function getAsciiInstrumentLabel(instrument: TranscribeInstrument): string {
+  switch (instrument) {
+    case 'guitar-7':
+      return 'Guitar (7)';
+    case 'bass-4':
+      return 'Bass';
+    case 'bass-5':
+      return 'Bass (5)';
+    case 'ukulele':
+      return 'Ukulele';
+    case 'guitar-6':
+    default:
+      return 'Guitar';
+  }
+}
+
 export function emitAsciiTab(
   doc: DraftTabDocument,
   options: EmitAsciiTabOptions = {},
@@ -102,11 +119,12 @@ export function emitAsciiTab(
   const sections: string[] = [];
 
   if (includeHeader) {
-    const instLabel = doc.instrument === 'bass-4' ? 'Bass' : 'Guitar';
+    const instLabel = getAsciiInstrumentLabel(doc.instrument);
     const parts = [
       instLabel,
       `${doc.tuningLabel} (${doc.shortTuningLowToHigh})`,
-      ...(doc.capo > 0 && doc.instrument === 'guitar-6' ? [`Capo ${doc.capo}`] : []),
+      ...(doc.capo > 0 && supportsCapo(doc.instrument) ? [`Capo ${doc.capo}`] : []),
+      ...(doc.keySignature ? [`Key ${doc.keySignature}`] : []),
       `${doc.bpm} BPM`,
       doc.meter,
     ];

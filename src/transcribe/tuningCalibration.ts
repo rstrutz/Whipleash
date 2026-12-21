@@ -1,15 +1,17 @@
 import type { RawNoteCandidate } from './engine/types';
-import type { TranscribeInstrument } from './tunings';
+import { isBassInstrument, type TranscribeInstrument } from './tunings';
 
 export const MAX_TUNING_CALIBRATION_CENTS = 45;
 export const MIN_TUNING_CALIBRATION_DEADBAND_CENTS = 6;
 export const MIN_TUNING_COHERENCE = 0.25;
 
 const CALIBRATION_FFT_SIZE = 4096;
+const CALIBRATION_LOW_BASS_FFT_SIZE = 8192; // 2.69 Hz bin spacing at 22,050 Hz resolves low B0 (30.87 Hz) cleanly
 const CALIBRATION_MAX_WINDOWS = 24;
 const CALIBRATION_MIN_FREQ_HZ = 110; // A2 (guitar)
 const CALIBRATION_MAX_FREQ_HZ = 1800; // ~A6
 export const CALIBRATION_BASS_MIN_FREQ_HZ = 40; // ~E1 (41.2 Hz) & Drop D1
+export const CALIBRATION_BASS5_MIN_FREQ_HZ = 30; // ~B0 (30.87 Hz) 5-string bass floor
 export const CALIBRATION_BASS_MAX_FREQ_HZ = 880; // A5
 const CALIBRATION_MIN_RMS = 0.002;
 const CALIBRATION_PEAK_REL_FLOOR = 0.12;
@@ -22,6 +24,7 @@ export interface TuningCalibrationOptions {
 }
 
 interface CalibrationFftWorkspace {
+  n: number;
   bitRev: Uint16Array;
   cosTable: Float32Array;
   sinTable: Float32Array;
@@ -31,13 +34,13 @@ interface CalibrationFftWorkspace {
   mag: Float32Array;
 }
 
-let cachedWorkspace: CalibrationFftWorkspace | null = null;
+const cachedWorkspaces = new Map<number, CalibrationFftWorkspace>();
 
-function getCalibrationWorkspace(): CalibrationFftWorkspace {
-  if (cachedWorkspace) return cachedWorkspace;
+function getCalibrationWorkspace(n: number = CALIBRATION_FFT_SIZE): CalibrationFftWorkspace {
+  const existing = cachedWorkspaces.get(n);
+  if (existing) return existing;
 
-  const n = CALIBRATION_FFT_SIZE;
-  const bits = 12; // 2^12 = 4096
+  const bits = Math.round(Math.log2(n));
   const bitRev = new Uint16Array(n);
   for (let i = 0; i < n; i += 1) {
     let x = i;
@@ -63,7 +66,8 @@ function getCalibrationWorkspace(): CalibrationFftWorkspace {
     hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / n));
   }
 
-  cachedWorkspace = {
+  const ws: CalibrationFftWorkspace = {
+    n,
     bitRev,
     cosTable,
     sinTable,
@@ -72,11 +76,12 @@ function getCalibrationWorkspace(): CalibrationFftWorkspace {
     im: new Float32Array(n),
     mag: new Float32Array(half + 1),
   };
-  return cachedWorkspace;
+  cachedWorkspaces.set(n, ws);
+  return ws;
 }
 
-function fft4096InPlace(ws: CalibrationFftWorkspace): void {
-  const n = CALIBRATION_FFT_SIZE;
+function fftInPlace(ws: CalibrationFftWorkspace): void {
+  const n = ws.n;
   const { bitRev, cosTable, sinTable, re, im } = ws;
 
   for (let i = 0; i < n; i += 1) {
@@ -144,17 +149,27 @@ export function estimateTuningOffsetCents(
     return 0;
   }
 
-  const ws = getCalibrationWorkspace();
-  const n = CALIBRATION_FFT_SIZE;
-  const half = n >> 1;
-  const binHz = sampleRate / n;
   const minFreqHz =
     options?.minFreqHz ??
-    (options?.instrument === 'bass-4' ? CALIBRATION_BASS_MIN_FREQ_HZ : CALIBRATION_MIN_FREQ_HZ);
+    (options?.instrument === 'bass-5'
+      ? CALIBRATION_BASS5_MIN_FREQ_HZ
+      : options?.instrument === 'bass-4'
+        ? CALIBRATION_BASS_MIN_FREQ_HZ
+        : CALIBRATION_MIN_FREQ_HZ);
   const maxFreqHz =
     options?.maxFreqHz ??
-    (options?.instrument === 'bass-4' ? CALIBRATION_BASS_MAX_FREQ_HZ : CALIBRATION_MAX_FREQ_HZ);
-  const kMin = Math.max(2, Math.ceil(minFreqHz / binHz));
+    (options?.instrument && isBassInstrument(options.instrument)
+      ? CALIBRATION_BASS_MAX_FREQ_HZ
+      : CALIBRATION_MAX_FREQ_HZ);
+  const fftSize =
+    minFreqHz < CALIBRATION_BASS_MIN_FREQ_HZ && pcm.length >= CALIBRATION_LOW_BASS_FFT_SIZE
+      ? CALIBRATION_LOW_BASS_FFT_SIZE
+      : CALIBRATION_FFT_SIZE;
+  const ws = getCalibrationWorkspace(fftSize);
+  const n = ws.n;
+  const half = n >> 1;
+  const binHz = sampleRate / n;
+  const kMin = Math.max(2, Math.floor(minFreqHz / binHz));
   const kMax = Math.min(half - 2, Math.floor(maxFreqHz / binHz));
   if (kMax <= kMin) return 0;
 
@@ -197,7 +212,7 @@ export function estimateTuningOffsetCents(
     const rms = Math.sqrt(sumSq / Math.max(1, available));
     if (rms < CALIBRATION_MIN_RMS) continue;
 
-    fft4096InPlace(ws);
+    fftInPlace(ws);
 
     let maxMag = 0;
     for (let k = kMin - 1; k <= kMax + 1; k += 1) {

@@ -9,9 +9,10 @@ import type {
 import type { TimingGrid } from '../../transcribe/prefs';
 import { MAX_BPM, MIN_BPM } from '../../transcribe/quantizer';
 import {
-  BASS_TUNING_PRESETS,
-  GUITAR_TUNING_PRESETS,
+  getTuningPresetsForInstrument,
+  isGuitarInstrument,
   resolveTuning,
+  supportsCapo,
   type TuningSelectionId,
 } from '../../transcribe/tunings';
 import {
@@ -90,8 +91,7 @@ export function Stage3ControlsPanel({
   }, [effectiveBpm]);
 
   const sliderVal = sensitivityThresholdToSlider(settings.sensitivity);
-  const presets =
-    settings.instrument === 'bass-4' ? BASS_TUNING_PRESETS : GUITAR_TUNING_PRESETS;
+  const presets = getTuningPresetsForInstrument(settings.instrument);
   const resolvedTuning = resolveTuning({
     instrument: settings.instrument,
     tuningId: settings.tuningId,
@@ -163,7 +163,7 @@ export function Stage3ControlsPanel({
           <div
             data-testid="control-custom-tuning-grid"
             className={`mt-2.5 grid gap-1.5 ${
-              settings.instrument === 'bass-4' ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'
+              customStringsLowToHigh.length <= 4 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'
             }`}
           >
             {customStringsLowToHigh.map((noteToken, idx) => {
@@ -218,8 +218,8 @@ export function Stage3ControlsPanel({
         )}
       </div>
 
-      {/* Capo Picker (Guitar only: Whipleash Off + 2x6 grid 1-12) */}
-      {settings.instrument === 'guitar-6' && (
+      {/* Capo Picker (Guitar & Ukulele: Whipleash Off + 2x6 grid 1-12) */}
+      {supportsCapo(settings.instrument) && (
         <div data-testid="control-capo-section" className="px-3.5 py-2.5">
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-ink-secondary">Capo</span>
@@ -619,8 +619,8 @@ export function Stage3ControlsPanel({
               </button>
             </label>
 
-            {/* Split Bass Voice Toggle (Guitar only, default ON, non-destructive) */}
-            {settings.instrument === 'guitar-6' && (
+            {/* Split Bass Voice Toggle (6-string & 7-string Guitar, default ON, non-destructive) */}
+            {isGuitarInstrument(settings.instrument) && (
               <label className="flex min-h-[44px] w-full cursor-pointer select-none items-center justify-between gap-3 fine-md:min-h-[32px]">
                 <span className="text-xs font-medium text-ink-secondary">Split bass voice</span>
                 <button

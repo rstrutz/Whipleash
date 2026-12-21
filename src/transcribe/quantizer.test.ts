@@ -6,6 +6,7 @@ import {
   DEFAULT_FALLBACK_BPM,
   cleanRawNoteCandidates,
   filterMonophonicBassCandidates,
+  inferDetectedMeter,
   quantizeRawNotes,
   resolveInitialDetectedBpm,
 } from './quantizer';
@@ -459,5 +460,48 @@ describe('pure-TS beat-warped rhythm quantizer', () => {
     // All 3 notes must occupy distinct grid positions (zero clumping at bar 0 step 0)
     expect(allSlots).toHaveLength(3);
     expect(new Set(allSlots.map((s) => `${s.bar}:${s.step}`)).size).toBe(3);
+  });
+
+  it('infers 3/4, 4/4, and 6/8 meters cleanly from downbeat intervals and falls back to 4/4 on low confidence or ambiguous grouping', () => {
+    // 3/4 waltz: 3 beats per downbeat across 3 bars
+    const waltzBeats: BeatEstimate = {
+      beatsSec: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0],
+      downbeatsSec: [0, 1.5, 3.0, 4.5],
+      estimatedBpm: 120,
+      confidence: 0.9,
+    };
+    expect(inferDetectedMeter(waltzBeats)).toBe('3/4');
+
+    // 4/4 standard: 4 beats per downbeat
+    expect(inferDetectedMeter(steady120Beats)).toBe('4/4');
+
+    // 6/8 compound: 6 eighth-note beats per downbeat at 180 BPM pulse (preserved by natural tempo prior!)
+    const compound68Beats: BeatEstimate = {
+      beatsSec: Array.from({ length: 18 }, (_, i) => i * (1 / 3)),
+      downbeatsSec: [0, 2.0, 4.0, 6.0],
+      estimatedBpm: 180,
+      confidence: 0.9,
+    };
+    expect(inferDetectedMeter(compound68Beats)).toBe('6/8');
+    expect(resolveInitialDetectedBpm(compound68Beats)).toBe(180);
+
+    // Low beat confidence -> 4/4 fallback
+    expect(inferDetectedMeter({ ...waltzBeats, confidence: 0.25 })).toBe('4/4');
+
+    // Ambiguous alternating 3/4 and 4/4 intervals (< 60% consistency) -> 4/4 fallback
+    const ambiguousBeats: BeatEstimate = {
+      beatsSec: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.5],
+      downbeatsSec: [0, 1.5, 3.5, 5.0, 7.0], // counts: [3, 4, 3, 4] -> 50% < 60%
+      estimatedBpm: 120,
+      confidence: 0.85,
+    };
+    expect(inferDetectedMeter(ambiguousBeats)).toBe('4/4');
+
+    // 5-string Bass gets the same monophonic de-clumping as 4-string Bass
+    const bass5Bleed: RawNoteCandidate[] = [
+      { startSec: 0.0, endSec: 0.45, midiPitch: 23, confidence: 0.88 },
+      { startSec: 0.01, endSec: 0.35, midiPitch: 30, confidence: 0.6 },
+    ];
+    expect(cleanRawNoteCandidates(bass5Bleed, { instrument: 'bass-5' }).map((n) => n.midiPitch)).toEqual([23]);
   });
 });

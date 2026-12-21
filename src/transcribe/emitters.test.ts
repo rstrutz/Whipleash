@@ -70,7 +70,8 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
 
     // Verify ASCII Tab header & exact equal string line lengths (even with fret 12)
     const blocks = out.asciiTab.split('\n\n');
-    expect(blocks[0]).toContain('Guitar | Standard (E A D G B E) | Capo 2 | 120 BPM | 4/4');
+    expect(blocks[0]).toContain('Guitar | Standard (E A D G B E) | Capo 2 |');
+    expect(blocks[0]).toContain('| 120 BPM | 4/4');
     const staffLines = blocks[1].split('\n');
     expect(staffLines).toHaveLength(6);
     const widths = new Set(staffLines.map((l) => l.length));
@@ -423,5 +424,123 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
     const staffLines = out.asciiTab.split('\n\n')[1].split('\n');
     expect(staffLines).toHaveLength(6);
     expect(new Set(staffLines.map((l) => l.length)).size).toBe(1);
+  });
+
+  it('round-trips 7-String Guitar, 5-String Bass, and re-entrant High-G Ukulele with \\ks through alphaTab 1.9 + Gp7Exporter and aligned ASCII Tab', () => {
+    const steadyBeats = {
+      beatsSec: [0, 0.5, 1.0, 1.5],
+      downbeatsSec: [0],
+      estimatedBpm: 120,
+      confidence: 0.9,
+    };
+
+    // 1. 7-String Guitar in B Standard with E minor chords (1 sharp -> \ks Eminor)
+    const g7Out = buildDraftTabFromRaw(
+      {
+        engineId: 'okarina_l+beat_this_final0+chords_lvc',
+        backendUsed: 'wasm',
+        durationSec: 2.0,
+        elapsedMs: 12,
+        beats: steadyBeats,
+        notes: [
+          { startSec: 0.0, endSec: 0.45, midiPitch: 35, confidence: 0.95 }, // B1 open 7th string
+          { startSec: 0.5, endSec: 0.95, midiPitch: 40, confidence: 0.92 }, // E2
+          { startSec: 1.0, endSec: 1.45, midiPitch: 43, confidence: 0.9 }, // G2
+          { startSec: 1.5, endSec: 1.95, midiPitch: 47, confidence: 0.9 }, // B2
+        ],
+        chords: [{ startSec: 0.0, endSec: 2.0, label: 'Em' }],
+      },
+      {
+        ...DEFAULT_MUSICAL_SETTINGS,
+        instrument: 'guitar-7',
+        tuningId: 'guitar7-standard',
+        capo: 0,
+        bpm: 120,
+        timingGrid: '1/8',
+      },
+    );
+    expect(g7Out.scoreNotation).toContain('\\track "Guitar (7)"');
+    expect(g7Out.scoreNotation).toContain('\\tuning (E4 B3 G3 D3 A2 E2 B1)');
+    expect(g7Out.scoreNotation).toContain('\\ks Eminor');
+    const g7Score = assertAlphaTabRoundTrip(g7Out.scoreNotation, g7Out.draft.bars.length, 0);
+    expect(g7Score.masterBars[0].keySignature).toBe(1);
+    const g7AsciiLines = g7Out.asciiTab.split('\n\n')[1].split('\n');
+    expect(g7AsciiLines).toHaveLength(8); // 1 chord header + 7 strings
+    expect(new Set(g7AsciiLines.slice(1).map((l) => l.length)).size).toBe(1);
+    expect(g7AsciiLines[7].startsWith('B|')).toBe(true);
+
+    // 2. 5-String Bass in B Standard with Bb major progression (2 flats -> \ks Bb)
+    const b5Out = buildDraftTabFromRaw(
+      {
+        engineId: 'okarina_l+beat_this_final0+chords_lvc',
+        backendUsed: 'wasm',
+        durationSec: 2.0,
+        elapsedMs: 12,
+        beats: steadyBeats,
+        notes: [
+          { startSec: 0.0, endSec: 0.45, midiPitch: 23, confidence: 0.95 }, // B0 open 5th string
+          { startSec: 0.5, endSec: 0.95, midiPitch: 34, confidence: 0.92 }, // Bb1
+          { startSec: 1.0, endSec: 1.45, midiPitch: 39, confidence: 0.92 }, // Eb2
+          { startSec: 1.5, endSec: 1.95, midiPitch: 41, confidence: 0.92 }, // F2
+        ],
+        chords: [
+          { startSec: 0.0, endSec: 1.0, label: 'Bb' },
+          { startSec: 1.0, endSec: 1.5, label: 'Eb' },
+          { startSec: 1.5, endSec: 2.0, label: 'F7' },
+        ],
+      },
+      {
+        ...DEFAULT_MUSICAL_SETTINGS,
+        instrument: 'bass-5',
+        tuningId: 'bass5-standard',
+        capo: 0,
+        bpm: 120,
+        timingGrid: '1/8',
+      },
+    );
+    expect(b5Out.scoreNotation).toContain('\\track "Bass (5)"');
+    expect(b5Out.scoreNotation).toContain('\\tuning (G2 D2 A1 E1 B0)');
+    expect(b5Out.scoreNotation).toContain('\\ks Bb');
+    const b5Score = assertAlphaTabRoundTrip(b5Out.scoreNotation, b5Out.draft.bars.length, 0);
+    expect(b5Score.masterBars[0].keySignature).toBe(-2);
+    const b5AsciiLines = b5Out.asciiTab.split('\n\n')[1].split('\n');
+    expect(b5AsciiLines).toHaveLength(6); // 1 chord header + 5 strings
+    expect(new Set(b5AsciiLines.slice(1).map((l) => l.length)).size).toBe(1);
+
+    // 3. Re-entrant High-G Ukulele (`A E C G`) + Capo 2 + C major chords
+    const ukeOut = buildDraftTabFromRaw(
+      {
+        engineId: 'okarina_l+beat_this_final0+chords_lvc',
+        backendUsed: 'wasm',
+        durationSec: 2.0,
+        elapsedMs: 12,
+        beats: steadyBeats,
+        notes: [
+          { startSec: 0.0, endSec: 0.5, midiPitch: 62, confidence: 0.95 }, // C4 + capo 2
+          { startSec: 0.0, endSec: 0.5, midiPitch: 66, confidence: 0.93 }, // E4 + capo 2
+          { startSec: 0.0, endSec: 0.5, midiPitch: 69, confidence: 0.93 }, // G4 + capo 2
+          { startSec: 0.5, endSec: 1.0, midiPitch: 74, confidence: 0.9 },
+        ],
+        chords: [{ startSec: 0.0, endSec: 2.0, label: 'D' }],
+      },
+      {
+        ...DEFAULT_MUSICAL_SETTINGS,
+        instrument: 'ukulele',
+        tuningId: 'ukulele-high-g',
+        capo: 2,
+        bpm: 120,
+        timingGrid: '1/8',
+      },
+    );
+    expect(ukeOut.scoreNotation).toContain('\\track "Ukulele"');
+    expect(ukeOut.scoreNotation).toContain('\\tuning (A4 E4 C4 G4)');
+    expect(ukeOut.scoreNotation).toContain('\\capo 2');
+    assertAlphaTabRoundTrip(ukeOut.scoreNotation, ukeOut.draft.bars.length, 2);
+    const ukeAscii = ukeOut.asciiTab.split('\n\n');
+    expect(ukeAscii[0]).toContain('Ukulele | High-G (G C E A) | Capo 2 |');
+    const ukeStaff = ukeAscii[1].split('\n').slice(1); // skip chord header
+    expect(ukeStaff).toHaveLength(4);
+    expect(ukeStaff.map((l) => l.slice(0, 2))).toEqual(['A|', 'E|', 'C|', 'G|']);
+    expect(new Set(ukeStaff.map((l) => l.length)).size).toBe(1);
   });
 });
