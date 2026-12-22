@@ -41,34 +41,59 @@ Whipleash is licensed under the **GNU Affero General Public License v3.0 (AGPL-3
 
 ## On-Demand Audio to Tab Runtime Assets (`https://models.whipleash.app`)
 
-Audio to Tab downloads only the runtime and model files required for the active instrument(s), tone, recording mode, and device tier on first use from `https://models.whipleash.app` (15 immutable assets, SHA-256 verified against `manifest.json` v2 and cached locally in browser CacheStorage `whipleash-transcribe-v2`). Zero `.onnx` or `.wasm` files are committed to the Git repository or bundled in the static application build.
+Audio to Tab downloads only the runtime and model files required for the active instrument(s), tone, recording mode, and device tier on first use from `https://models.whipleash.app` (**33 immutable runtime assets**, **773,408,316 bytes** total, SHA-256 verified against `manifest-v3.json` v3 and cached locally in browser CacheStorage `whipleash-transcribe-v2`). Zero `.onnx`, `.wasm`, or binary model weight files are committed to the AGPL-3.0-only Whipleash Git repository or bundled in the static application build (`dist/`).
 
-### MIT-Licensed Assets (9 R2 Assets)
+### MIT-Licensed Assets (13 R2 Assets)
 
-| Asset Path (`https://models.whipleash.app/...`) | License | Attribution & Source | Purpose |
-| --- | --- | --- | --- |
-| `ort/1.31.1/ort-wasm-simd-threaded.wasm` | **MIT** | Microsoft Corporation (`onnxruntime-web@1.31.1`, https://github.com/microsoft/onnxruntime) | Multi-threaded WASM SIMD inference runtime |
-| `ort/1.31.1/ort-wasm-simd-threaded.jsep.wasm` | **MIT** | Microsoft Corporation (`onnxruntime-web@1.31.1`, https://github.com/microsoft/onnxruntime) | Desktop WebGPU + WASM SIMD JSEP inference runtime |
-| `models/v2/guitab-dsp.json` | **MIT** | Daniele Morotti (`DanieleMorotti/guitab`, https://github.com/DanieleMorotti/guitab) | CQT filterbank and chord-bigram DSP constants (73,699 bytes) |
-| `models/v2/beat_this_final0_int8.onnx` | **MIT** | Institute of Computational Perception, JKU Linz (`CPJKU/beat_this` via `danmor/guitab`, https://github.com/CPJKU/beat_this, https://huggingface.co/danmor/guitab) | Desktop neural beat and downbeat tracker |
-| `models/v2/beat_this_small0_int8.onnx` | **MIT** | Institute of Computational Perception, JKU Linz (`CPJKU/beat_this` via `danmor/guitab`, https://github.com/CPJKU/beat_this, https://huggingface.co/danmor/guitab) | Mobile neural beat and downbeat tracker |
-| `models/v2/logmel.onnx` | **MIT** | Institute of Computational Perception, JKU Linz (`CPJKU/beat_this` via `mazun/rekord`, https://github.com/CPJKU/beat_this, https://huggingface.co/mazun/rekord) | Slaney log-mel frontend for Beat This! |
-| `models/v2/bs_roformer_sw_6stem_fp16.onnx` | **MIT** (MIT-tagged) | elicwhite / jarredou (`elicwhite/bs-roformer-sw-6stem-onnx` / `jarredou/BS-ROFO-SW-Fixed`, https://huggingface.co/elicwhite/bs-roformer-sw-6stem-onnx) | Desktop WebGPU primary 6-stem guitar and bass separation model (352.8 MB) |
-| `models/v2/htdemucs_6s_fp16.onnx` | **MIT** (MIT repo) | Ryan5453 / Meta Research Demucs (`Ryan5453/unblend` / `facebookresearch/demucs` `htdemucs_6s`, https://huggingface.co/Ryan5453/unblend, https://github.com/facebookresearch/demucs) | Desktop universal fallback 6-stem guitar and bass separation model (55.8 MB) |
-| `models/v2/scnet_base_fp16.onnx` | **MIT** | elicwhite / ZFTurbo (`elicwhite/scnet-browser-onnx` / `ZFTurbo/SCNet`, https://huggingface.co/elicwhite/scnet-browser-onnx, https://github.com/ZFTurbo/SCNet) | Desktop full-mix 4-stem bass fast separation model (22.6 MB) |
+| Asset Path (`https://models.whipleash.app/...`) | Size (Bytes) | License | Attribution & Source | Purpose |
+| --- | ---: | --- | --- | --- |
+| `ort/1.31.1/ort-wasm-simd-threaded.wasm` | 14,848,852 | **MIT** | Microsoft Corporation (`onnxruntime-web@1.31.1`, https://github.com/microsoft/onnxruntime) | Multi-threaded WASM SIMD inference runtime |
+| `ort/1.31.1/ort-wasm-simd-threaded.jsep.wasm` | 29,520,971 | **MIT** | Microsoft Corporation (`onnxruntime-web@1.31.1`, https://github.com/microsoft/onnxruntime) | Desktop WebGPU + WASM SIMD JSEP inference runtime |
+| `models/v2/guitab-dsp.json` | 73,699 | **MIT** | Daniele Morotti (`DanieleMorotti/guitab`, https://github.com/DanieleMorotti/guitab) | CQT filterbank and chord-bigram DSP constants |
+| `models/v2/beat_this_final0_int8.onnx` | 22,065,540 | **MIT** | Institute of Computational Perception, JKU Linz (`CPJKU/beat_this` via `danmor/guitab`, https://github.com/CPJKU/beat_this, https://huggingface.co/danmor/guitab) | Desktop neural beat and downbeat tracker |
+| `models/v2/beat_this_small0_int8.onnx` | 3,783,954 | **MIT** | Institute of Computational Perception, JKU Linz (`CPJKU/beat_this` via `danmor/guitab`, https://github.com/CPJKU/beat_this, https://huggingface.co/danmor/guitab) | Mobile neural beat and downbeat tracker |
+| `models/v2/logmel.onnx` | 4,467,499 | **MIT** | Institute of Computational Perception, JKU Linz (`CPJKU/beat_this` via `mazun/rekord`, https://github.com/CPJKU/beat_this, https://huggingface.co/mazun/rekord) | Slaney log-mel frontend for Beat This! |
+| `models/v2/bs_roformer_sw_6stem_fp16.onnx` | 352,778,874 | **MIT** | elicwhite / jarredou (`elicwhite/bs-roformer-sw-6stem-onnx` / `jarredou/BS-ROFO-SW-Fixed`, https://huggingface.co/elicwhite/bs-roformer-sw-6stem-onnx) | Desktop WebGPU primary 6-stem separation model (guitar, bass, piano, drums, vocals) |
+| `models/v2/htdemucs_6s_fp16.onnx` | 55,845,005 | **MIT** | Ryan5453 / Meta Research Demucs (`Ryan5453/unblend` / `facebookresearch/demucs` `htdemucs_6s`, https://huggingface.co/Ryan5453/unblend, https://github.com/facebookresearch/demucs) | Desktop universal fallback 6-stem separation model |
+| `models/v2/scnet_base_fp16.onnx` | 22,608,133 | **MIT** | elicwhite / ZFTurbo (`elicwhite/scnet-browser-onnx` / `ZFTurbo/SCNet`, https://huggingface.co/elicwhite/scnet-browser-onnx, https://github.com/ZFTurbo/SCNet) | Desktop full-mix 4-stem fast separation model (bass, drums, vocals) |
+| `models/v3/chords_lvc.onnx` | 9,449,912 | **MIT** | d0d0d9 / Music X Lab (`d0d0d9/prisjam-models`, ISMIR 2019 5-model averaged ensemble, https://huggingface.co/d0d0d9/prisjam-models) | Large-vocabulary automatic chord recognition model |
+| `models/v3/chords_lvc.json` | 9,659 | **MIT** | d0d0d9 / Music X Lab (`d0d0d9/prisjam-models`, https://huggingface.co/d0d0d9/prisjam-models) | Large-vocabulary chord label and head mapping table |
+| `models/v3/swift_f0.onnx` | 135,090 | **MIT** | Lars Nieradzik (`lars76/swift-f0` v0.3.0, https://github.com/lars76/swift-f0) | Lightweight neural vocal pitch tracker (mobile and tight-quota fallback) |
+| `models/v3/transkun_freq2mels.f32` | 1,876,884 | **MIT** | TuesdayCrowd (`TuesdayCrowd/transkun-onnx`, torchaudio melscale_fbanks 30-8000 Hz, https://huggingface.co/TuesdayCrowd/transkun-onnx) | Mel filterbank matrix for piano transcription frontend |
 
-### CC BY-NC-SA 4.0 Non-Commercial Runtime Model Weights (6 R2 Assets)
+### CC BY 4.0 Attribution Runtime Model Weights (4 R2 Assets)
 
-> **Non-Commercial Attribution Notice:** The six neural model weight files listed below are licensed under the **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA 4.0)** (https://creativecommons.org/licenses/by-nc-sa/4.0/). They are **NOT** included in the AGPL-3.0-only Whipleash Git repository or static application bundle. They are hosted externally on `https://models.whipleash.app` and downloaded on demand directly by the user's browser into `whipleash-transcribe-v2` strictly for free, non-commercial personal use in Whipleash's Audio to Tab tool. No modifications were made to the upstream ONNX weight files. Anyone hosting or redistributing these weights must preserve attribution, share-alike terms, and the non-commercial restriction.
+> **CC BY 4.0 Attribution Notice:** The four PM2S symbolic piano engraving models below are licensed under the **Creative Commons Attribution 4.0 International License (CC BY 4.0)** (https://creativecommons.org/licenses/by/4.0/). They are hosted externally on `https://models.whipleash.app` (never bundled in Git or `dist/`) and downloaded lazily on demand when transcribing piano.
 
-| Asset Path (`https://models.whipleash.app/...`) | License | Attribution & Source | Purpose |
-| --- | --- | --- | --- |
-| `models/v2/guitab_e25.onnx` | **CC BY-NC-SA 4.0** | Daniele Morotti (`danmor/guitab`, https://huggingface.co/danmor/guitab) | Desktop clean Standard 6-string guitar tablature model |
-| `models/v2/guitab_e24.onnx` | **CC BY-NC-SA 4.0** | Daniele Morotti (`danmor/guitab`, https://huggingface.co/danmor/guitab) | Mobile clean Standard 6-string guitar tablature model |
-| `models/v2/chord_model.onnx` | **CC BY-NC-SA 4.0** | Daniele Morotti (`danmor/guitab`, https://huggingface.co/danmor/guitab) | Automatic chord-symbol estimation model |
-| `models/v2/okarina_l.onnx` | **CC BY-NC-SA 4.0** | mazun (`mazun/rekord`, https://huggingface.co/mazun/rekord) | Desktop polyphonic note transcription model (bass, distorted guitar, alternate tunings) |
-| `models/v2/okarina_m.onnx` | **CC BY-NC-SA 4.0** | mazun (`mazun/rekord`, https://huggingface.co/mazun/rekord) | Mobile polyphonic note transcription model (bass, distorted guitar, alternate tunings) |
-| `models/v2/cqt156.onnx` | **CC BY-NC-SA 4.0** | mazun (`mazun/rekord`, https://huggingface.co/mazun/rekord) | CQT frontend for Okarina note transcription |
+| Asset Path (`https://models.whipleash.app/...`) | Size (Bytes) | License | Attribution & Source | Purpose |
+| --- | ---: | --- | --- | --- |
+| `models/v3/pm2s-hand.onnx` | 20,989,208 | **CC BY 4.0** | bulpara / Lele Liu (`bulpara/piano-to-score-onnx` / `cheriell/PM2S` RNNHandPartModel, https://huggingface.co/bulpara/piano-to-score-onnx, https://github.com/cheriell/PM2S) | Piano right-hand / left-hand grand-staff assignment |
+| `models/v3/pm2s-timesig.onnx` | 1,354,204 | **CC BY 4.0** | bulpara / Lele Liu (`bulpara/piano-to-score-onnx` / `cheriell/PM2S` CNNTimeSignatureModel, https://huggingface.co/bulpara/piano-to-score-onnx, https://github.com/cheriell/PM2S) | Piano symbolic time-signature estimation |
+| `models/v3/pm2s-key.onnx` | 20,999,600 | **CC BY 4.0** | bulpara / Lele Liu (`bulpara/piano-to-score-onnx` / `cheriell/PM2S` RNNKeySignatureModel, https://huggingface.co/bulpara/piano-to-score-onnx, https://github.com/cheriell/PM2S) | Piano symbolic key-signature estimation |
+| `models/v3/pm2s-beat.onnx` | 37,802,062 | **CC BY 4.0** | bulpara / Lele Liu (`bulpara/piano-to-score-onnx` / `cheriell/PM2S` RNNJointBeatModel, https://huggingface.co/bulpara/piano-to-score-onnx, https://github.com/cheriell/PM2S) | Piano symbolic beat and downbeat refinement |
+
+### CC BY-NC-SA 4.0 Non-Commercial Runtime Model Weights (16 R2 Assets)
+
+> **Non-Commercial Attribution Notice:** The sixteen neural model weight and configuration files listed below are licensed under the **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA 4.0)** (https://creativecommons.org/licenses/by-nc-sa/4.0/). They are **NOT** included in the AGPL-3.0-only Whipleash Git repository or static application bundle. They are hosted externally on `https://models.whipleash.app` and downloaded on demand directly by the user's browser into `whipleash-transcribe-v2` strictly for free, non-commercial personal use in Whipleash's Audio to Tab tool. No modifications were made to the upstream ONNX weight files. Anyone hosting or redistributing these weights must preserve attribution, share-alike terms, and the non-commercial restriction.
+
+| Asset Path (`https://models.whipleash.app/...`) | Size (Bytes) | License | Attribution & Source | Purpose |
+| --- | ---: | --- | --- | --- |
+| `models/v2/guitab_e25.onnx` | 21,085,721 | **CC BY-NC-SA 4.0** | Daniele Morotti (`danmor/guitab`, https://huggingface.co/danmor/guitab) | Desktop clean Standard 6-string guitar tablature model |
+| `models/v2/guitab_e24.onnx` | 9,504,911 | **CC BY-NC-SA 4.0** | Daniele Morotti (`danmor/guitab`, https://huggingface.co/danmor/guitab) | Mobile clean Standard 6-string guitar tablature model |
+| `models/v2/chord_model.onnx` | 552,555 | **CC BY-NC-SA 4.0** | Daniele Morotti (`danmor/guitab`, https://huggingface.co/danmor/guitab) | Compact fallback chord-symbol estimation model |
+| `models/v2/okarina_l.onnx` | 13,141,883 | **CC BY-NC-SA 4.0** | mazun (`mazun/rekord`, https://huggingface.co/mazun/rekord) | Desktop polyphonic note transcription (7-string guitar, 4-/5-string bass, ukulele, distorted guitar, alternate tunings) |
+| `models/v2/okarina_m.onnx` | 2,896,039 | **CC BY-NC-SA 4.0** | mazun (`mazun/rekord`, https://huggingface.co/mazun/rekord) | Mobile polyphonic note transcription |
+| `models/v2/cqt156.onnx` | 17,479,436 | **CC BY-NC-SA 4.0** | mazun (`mazun/rekord`, https://huggingface.co/mazun/rekord) | CQT frontend for Okarina note transcription |
+| `models/v3/game_encoder.onnx` | 10,805,372 | **CC BY-NC-SA 4.0** | aaatmy / OpenVPI (`aaatmy/game-small-onnx` / `openvpi/GAME` v1.0.3, https://huggingface.co/aaatmy/game-small-onnx, https://github.com/openvpi/GAME) | Desktop vocal transcription feature encoder |
+| `models/v3/game_segmenter.onnx` | 20,906,659 | **CC BY-NC-SA 4.0** | aaatmy / OpenVPI (`aaatmy/game-small-onnx` / `openvpi/GAME` v1.0.3, https://huggingface.co/aaatmy/game-small-onnx, https://github.com/openvpi/GAME) | Desktop vocal note boundary segmenter |
+| `models/v3/game_estimator.onnx` | 19,335,163 | **CC BY-NC-SA 4.0** | aaatmy / OpenVPI (`aaatmy/game-small-onnx` / `openvpi/GAME` v1.0.3, https://huggingface.co/aaatmy/game-small-onnx, https://github.com/openvpi/GAME) | Desktop vocal note pitch estimator |
+| `models/v3/game_dur2bd.onnx` | 2,632 | **CC BY-NC-SA 4.0** | aaatmy / OpenVPI (`aaatmy/game-small-onnx` / `openvpi/GAME` v1.0.3, https://huggingface.co/aaatmy/game-small-onnx, https://github.com/openvpi/GAME) | Desktop vocal duration-to-boundary helper |
+| `models/v3/game_bd2dur.onnx` | 4,569 | **CC BY-NC-SA 4.0** | aaatmy / OpenVPI (`aaatmy/game-small-onnx` / `openvpi/GAME` v1.0.3, https://huggingface.co/aaatmy/game-small-onnx, https://github.com/openvpi/GAME) | Desktop vocal boundary-to-duration helper |
+| `models/v3/game_config.json` | 198 | **CC BY-NC-SA 4.0** | aaatmy / OpenVPI (`aaatmy/game-small-onnx` / `openvpi/GAME` v1.0.3, https://huggingface.co/aaatmy/game-small-onnx, https://github.com/openvpi/GAME) | Desktop vocal runtime configuration |
+| `models/v3/adtof_drums.onnx` | 2,171,762 | **CC BY-NC-SA 4.0** | thebluescreen / Mickael Zehren (`thebluescreen/adtof-drums-onnx` / `MZehren/ADTOF`, https://huggingface.co/thebluescreen/adtof-drums-onnx, https://github.com/MZehren/ADTOF) | Neural 5-class drum transcription model |
+| `models/v3/transkun.onnx` | 53,391,226 | **CC BY-NC-SA 4.0** | TuesdayCrowd / Yujia Yan (`TuesdayCrowd/transkun-onnx` / `Yujia-Yan/Skipping-The-Frame-Level` 2.0, MIT export / CC BY-NC-SA 4.0 MAESTRO weights, https://huggingface.co/TuesdayCrowd/transkun-onnx, https://github.com/Yujia-Yan/Skipping-The-Frame-Level) | Polyphonic piano transcription encoder & decoder |
+| `models/v3/transkun-heads.onnx` | 3,422,740 | **CC BY-NC-SA 4.0** | TuesdayCrowd / Yujia Yan (`TuesdayCrowd/transkun-onnx` / `Yujia-Yan/Skipping-The-Frame-Level` 2.0, https://huggingface.co/TuesdayCrowd/transkun-onnx, https://github.com/Yujia-Yan/Skipping-The-Frame-Level) | Polyphonic piano velocity and timing heads |
+| `models/v3/transkun_windows.f32` | 98,304 | **CC BY-NC-SA 4.0** | TuesdayCrowd / Yujia Yan (`TuesdayCrowd/transkun-onnx`, Hann + 5 learned Gaussian analysis windows, https://huggingface.co/TuesdayCrowd/transkun-onnx) | Learned spectral analysis windows for piano transcription |
 
 ---
 

@@ -3,6 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './index';
 import { DEMO_SONG_BACH_ID, DEMO_SONG_WAYFARING_ID } from './demoPack';
 import type { Folder, Setlist, Song } from './schema';
+import { parseSyncKVValue } from './syncKV';
+import { normalizeLocalOnlySongIds } from '../sync/localOnlySongs';
 
 export function useFolders(): Folder[] {
   const folders = useLiveQuery(async () => {
@@ -175,4 +177,12 @@ export function useDemoContentSummary(enabled = true): DemoContentSummary | unde
         activeDemoSongs.some((s) => s.id === DEMO_SONG_BACH_ID),
     };
   }, [enabled]);
+}
+
+export function useLocalOnlySongIds(): Set<string> {
+  const ids = useLiveQuery(async () => {
+    const row = await db.syncKV.get('localOnlySongIds');
+    return normalizeLocalOnlySongIds(parseSyncKVValue('localOnlySongIds', row?.value));
+  }, []);
+  return useMemo(() => new Set(ids ?? []), [ids]);
 }

@@ -20,11 +20,19 @@ export interface LoadedAudioSource {
   songContext?: SongHandoffContext;
 }
 
+/**
+ * Stage 3 workbench source descriptor: `file` is `null` when reopened from a
+ * zero-audio `Recent` draft until the musician optionally attaches audio.
+ */
+export type Stage3AudioSource = Omit<LoadedAudioSource, 'file'> & {
+  file: File | null;
+};
+
 export interface IsolatedStemAudio {
   wavBlob: Blob;
   sampleRate: 44100;
   durationSec: number;
-  targetStem: 'guitar' | 'bass';
+  targetStem: 'guitar' | 'bass' | 'piano' | 'drums' | 'vocals';
 }
 
 export interface TranscribeSelectionPayload {

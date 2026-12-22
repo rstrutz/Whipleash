@@ -36,13 +36,41 @@ import {
 } from '../../utils/soundfontCache';
 import { ErrorBoundary } from '../ErrorBoundary';
 
-export type PreviewDisplayMode = 'tab' | 'tab-staff' | 'text';
+export type PreviewDisplayMode = 'tab' | 'tab-staff' | 'staff' | 'text';
 
-const PREVIEW_MODES: ReadonlyArray<{ id: PreviewDisplayMode; label: string }> = [
+const FRETTED_PREVIEW_MODES: ReadonlyArray<{ id: PreviewDisplayMode; label: string }> = [
   { id: 'tab', label: 'Tab' },
   { id: 'tab-staff', label: 'Tab + Staff' },
   { id: 'text', label: 'Text' },
 ];
+
+const DRUM_PREVIEW_MODES: ReadonlyArray<{ id: PreviewDisplayMode; label: string }> = [
+  { id: 'staff', label: 'Staff' },
+  { id: 'text', label: 'Text' },
+];
+
+function getAllowedPreviewModes(
+  instrument: TranscribeInstrument,
+): ReadonlyArray<{ id: PreviewDisplayMode; label: string }> {
+  if (instrument === 'vocals' || instrument === 'piano') return [];
+  if (instrument === 'drums') return DRUM_PREVIEW_MODES;
+  return FRETTED_PREVIEW_MODES;
+}
+
+function getDefaultPreviewMode(instrument: TranscribeInstrument): PreviewDisplayMode {
+  return instrument === 'vocals' || instrument === 'piano' || instrument === 'drums'
+    ? 'staff'
+    : 'tab';
+}
+
+function normalizePreviewModeForInstrument(
+  current: PreviewDisplayMode,
+  instrument: TranscribeInstrument,
+): PreviewDisplayMode {
+  if (instrument === 'vocals' || instrument === 'piano') return 'staff';
+  if (instrument === 'drums') return current === 'text' ? 'text' : 'staff';
+  return current === 'staff' ? 'tab' : current;
+}
 
 const RESIZE_DEBOUNCE_MS = 180;
 const MONOSPACE_STACK =
@@ -50,6 +78,8 @@ const MONOSPACE_STACK =
 
 const OFFLINE_ENGINE_MESSAGE =
   'Connect online once to load the tab view on this device. You can still view the Text tab now.';
+const OFFLINE_VOCAL_ENGINE_MESSAGE =
+  'Connect online once to load the score view on this device.';
 const OFFLINE_SOUNDBANK_MESSAGE =
   'Connect online once to download instrument audio for tab playback. Original audio still works offline.';
 
@@ -64,7 +94,9 @@ function getStaveProfile(
   engine: AlphaTabModule,
   mode: PreviewDisplayMode,
 ): AlphaTabTypes.StaveProfile {
-  return mode === 'tab-staff' ? engine.StaveProfile.ScoreTab : engine.StaveProfile.Tab;
+  if (mode === 'staff') return engine.StaveProfile.Score;
+  if (mode === 'tab-staff') return engine.StaveProfile.ScoreTab;
+  return engine.StaveProfile.Tab;
 }
 
 export interface LiveTabPreviewHandle {
@@ -116,7 +148,9 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
     const { theme } = useTheme();
     const isDesktop = useIsDesktop();
 
-    const [displayMode, setDisplayMode] = useState<PreviewDisplayMode>('tab');
+    const [displayMode, setDisplayMode] = useState<PreviewDisplayMode>(() =>
+      getDefaultPreviewMode(activeTrack),
+    );
     const [engineLoading, setEngineLoading] = useState(true);
     const [engineOffline, setEngineOffline] = useState(false);
     const [renderError, setRenderError] = useState<string | null>(null);
@@ -141,6 +175,8 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
     isDesktopRef.current = isDesktop;
     const displayModeRef = useRef(displayMode);
     displayModeRef.current = displayMode;
+    const activeTrackRef = useRef(activeTrack);
+    activeTrackRef.current = activeTrack;
     const scoreNotationRef = useRef(scoreNotation);
     scoreNotationRef.current = scoreNotation;
 
@@ -415,7 +451,13 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
             ) {
               setEngineOffline(true);
             } else {
-              setRenderError('Could not render tab preview. Switch to Text view to inspect the tab.');
+              const scoreOnly =
+                activeTrackRef.current === 'vocals' || activeTrackRef.current === 'piano';
+              setRenderError(
+                scoreOnly
+                  ? 'Could not render score preview. Please try again.'
+                  : 'Could not render tab preview. Switch to Text view to inspect the tab.',
+              );
             }
             setEngineLoading(false);
           });
@@ -423,10 +465,12 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
           api.scoreLoaded.on((loadedScore) => {
             if (cancelled) return;
             scoreRef.current = loadedScore;
+            setRenderError(null);
           });
 
           api.renderFinished.on(() => {
             if (cancelled) return;
+            setRenderError(null);
             setEngineLoading(false);
           });
 
@@ -478,6 +522,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
 
           const initialNotation = scoreNotationRef.current;
           lastPushedNotationRef.current = initialNotation;
+          setRenderError(null);
           api.tex(initialNotation);
         } catch (err) {
           if (cancelled) return;
@@ -488,7 +533,13 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
           if (isOffline && typeof navigator !== 'undefined' && !navigator.onLine) {
             setEngineOffline(true);
           } else {
-            setRenderError('Could not load tab preview. Switch to Text view to inspect the tab.');
+            const scoreOnly =
+              activeTrackRef.current === 'vocals' || activeTrackRef.current === 'piano';
+            setRenderError(
+              scoreOnly
+                ? 'Could not load score preview. Please try again.'
+                : 'Could not load tab preview. Switch to Text view to inspect the tab.',
+            );
           }
           setEngineLoading(false);
         }
@@ -520,10 +571,19 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
       const debounceMs = getNotationUpdateDebounceMs(selectionDurationSec);
       const task = createDebouncedTask<string>((nextNotation) => {
         const api = apiRef.current;
+        const engine = engineRef.current;
         if (!api) return;
         if (nextNotation === lastPushedNotationRef.current) return;
         lastPushedNotationRef.current = nextNotation;
+        setRenderError(null);
         try {
+          if (engine && displayModeRef.current !== 'text') {
+            const targetProfile = getStaveProfile(engine, displayModeRef.current);
+            if (api.settings.display.staveProfile !== targetProfile) {
+              api.settings.display.staveProfile = targetProfile;
+              api.updateSettings();
+            }
+          }
           api.tex(nextNotation);
         } catch {
           // Ignore transient notation update errors
@@ -537,6 +597,32 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
         }
       };
     }, [selectionDurationSec]);
+
+    // Normalize displayMode & sync alphaTab StaveProfile when switching active tracks.
+    // Skip premature updateSettings()/render() while new track notation is pending so
+    // api.tex() updates staveProfile and parses atomically without rendering stale tracks.
+    useEffect(() => {
+      const nextMode = normalizePreviewModeForInstrument(displayModeRef.current, activeTrack);
+      displayModeRef.current = nextMode;
+      setDisplayMode(nextMode);
+      if (nextMode === 'text') return;
+
+      const api = apiRef.current;
+      const engine = engineRef.current;
+      if (!api || !engine) return;
+      if (scoreNotationRef.current !== lastPushedNotationRef.current) return;
+
+      const nextProfile = getStaveProfile(engine, nextMode);
+      if (api.settings.display.staveProfile !== nextProfile) {
+        api.settings.display.staveProfile = nextProfile;
+        api.updateSettings();
+        try {
+          api.render();
+        } catch {
+          // Ignore transient reflow errors
+        }
+      }
+    }, [activeTrack]);
 
     useEffect(() => {
       if (!apiRef.current) return;
@@ -554,7 +640,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
       api.render();
     }, [theme]);
 
-    // Update scale cleanly on Desktop <-> Mobile breakpoint change
+    // Update scale on Desktop <-> Mobile breakpoint change
     useEffect(() => {
       const api = apiRef.current;
       if (!api) return;
@@ -600,6 +686,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
     }, []);
 
     const handleChangeDisplayMode = (nextMode: PreviewDisplayMode) => {
+      displayModeRef.current = nextMode;
       setDisplayMode(nextMode);
       if (nextMode === 'text') return;
 
@@ -624,20 +711,42 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
 
     const isEmpty = draft.totalNoteCount === 0;
     const isMultiTrack = availableTracks.length > 1;
+    const isDrums = activeTrack === 'drums';
+    const isScoreOnly = activeTrack === 'vocals' || activeTrack === 'piano';
+    const isScoreInstrument = isScoreOnly || isDrums;
+    const allowedModes = getAllowedPreviewModes(activeTrack);
     const activeTrackLabel = getTrackDisplayLabel(activeTrack);
     const showVisualEngraver = !isEmpty && displayMode !== 'text' && !engineOffline && !renderError;
 
+    const printHeaderMetaParts: string[] = [activeTrackLabel];
+    if (draft.tuningLabel) {
+      printHeaderMetaParts.push(draft.tuningLabel);
+    }
+    if (draft.capo > 0) {
+      printHeaderMetaParts.push(`Capo ${draft.capo}`);
+    }
+    printHeaderMetaParts.push(`${Math.round(draft.bpm)} BPM`);
+    const printHeaderLine = `${draft.title || 'Transcribed Draft'} · ${printHeaderMetaParts.join(' · ')}`;
+
     return (
       <section
-        aria-label="Live tab preview"
+        aria-label={isScoreInstrument ? 'Live score preview' : 'Live tab preview'}
         data-testid="live-tab-preview-card"
         data-display-mode={displayMode}
         data-active-track={activeTrack}
         data-note-count={draft.totalNoteCount}
-        className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
+        className="print-flow-root overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
       >
+        {/* Print-Only Compact Monochrome Sheet Header (`Title · Instrument · Tuning/Capo · BPM`) */}
+        <div
+          data-testid="preview-print-header"
+          className="hidden border-b border-border-strong pb-2 mb-3 text-xs font-semibold text-ink-primary tabular-nums print:block"
+        >
+          {printHeaderLine}
+        </div>
+
         {/* Header: Passive Track Label (single) + Meta Summary | Track Dropdown (multi) + Neutral 3-Way View Switch */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-3.5 py-2">
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-3.5 py-2">
           <div
             data-testid="preview-meta-summary"
             className="min-w-0 truncate text-xs text-ink-secondary tabular-nums"
@@ -652,7 +761,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
             )}
             {isEmpty ? (
               <span className={isMultiTrack ? 'font-medium text-ink-primary' : undefined}>
-                Draft tab
+                {isScoreInstrument ? 'Draft score' : 'Draft tab'}
               </span>
             ) : (
               <>
@@ -663,8 +772,21 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
                 </span>
                 <span className="mx-1.5 text-ink-muted">·</span>
                 <span>
-                  {draft.totalNoteCount} {draft.totalNoteCount === 1 ? 'note' : 'notes'}
+                  {draft.totalNoteCount}{' '}
+                  {isDrums
+                    ? draft.totalNoteCount === 1
+                      ? 'hit'
+                      : 'hits'
+                    : draft.totalNoteCount === 1
+                      ? 'note'
+                      : 'notes'}
                 </span>
+                {draft.keySignature && (
+                  <>
+                    <span className="mx-1.5 text-ink-muted">·</span>
+                    <span data-testid="preview-key-signature">Key {draft.keySignature}</span>
+                  </>
+                )}
                 {draft.capo > 0 && (
                   <>
                     <span className="mx-1.5 text-ink-muted">·</span>
@@ -692,37 +814,39 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
               </select>
             )}
 
-            <div
-              role="radiogroup"
-              aria-label="Preview view mode"
-              className="inline-flex shrink-0 items-center rounded-lg border border-border-subtle bg-canvas p-0.5"
-            >
-              {PREVIEW_MODES.map((opt) => {
-                const active = displayMode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    data-testid={`preview-mode-${opt.id}`}
-                    onClick={() => handleChangeDisplayMode(opt.id)}
-                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 md:px-2 ${
-                      active
-                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
-                        : 'text-ink-secondary hover:text-ink-primary'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+            {allowedModes.length > 0 && (
+              <div
+                role="radiogroup"
+                aria-label="Preview view mode"
+                className="inline-flex shrink-0 items-center rounded-lg border border-border-subtle bg-canvas p-0.5"
+              >
+                {allowedModes.map((opt) => {
+                  const active = displayMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-testid={`preview-mode-${opt.id}`}
+                      onClick={() => handleChangeDisplayMode(opt.id)}
+                      className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 md:px-2 ${
+                        active
+                          ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
+                          : 'text-ink-secondary hover:text-ink-primary'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
         {/* Preview Body */}
-        <div className="bg-canvas">
+        <div className="print-flow-root bg-canvas">
           {/* Empty-Detection Inline State */}
           {isEmpty && (
             <div
@@ -743,15 +867,17 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
             >
               <WifiOff className="h-5 w-5 text-ink-muted" aria-hidden="true" />
               <p className="max-w-md text-xs leading-relaxed text-ink-secondary">
-                {OFFLINE_ENGINE_MESSAGE}
+                {isScoreOnly ? OFFLINE_VOCAL_ENGINE_MESSAGE : OFFLINE_ENGINE_MESSAGE}
               </p>
-              <button
-                type="button"
-                onClick={() => setDisplayMode('text')}
-                className="mt-1 inline-flex min-h-[44px] select-none items-center rounded-lg border border-border-strong bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
-              >
-                Switch to Text
-              </button>
+              {!isScoreOnly && (
+                <button
+                  type="button"
+                  onClick={() => setDisplayMode('text')}
+                  className="mt-1 inline-flex min-h-[44px] select-none items-center rounded-lg border border-border-strong bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
+                >
+                  Switch to Text
+                </button>
+              )}
             </div>
           )}
 
@@ -770,17 +896,19 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
           <div
             ref={scrollContainerRef}
             data-testid="preview-engraver-container"
-            className={`alphatab-surface relative min-h-[220px] select-none overflow-x-hidden px-2 py-3 sm:px-4 md:max-h-[68vh] md:overflow-y-auto ${
-              showVisualEngraver ? 'block' : 'hidden'
+            className={`alphatab-surface relative min-h-[220px] select-none overflow-x-hidden px-2 py-3 sm:px-4 md:max-h-[68vh] md:overflow-y-auto print:px-0 print:py-0 ${
+              showVisualEngraver ? 'block' : 'hidden print:hidden'
             }`}
           >
             {engineLoading && (
               <div
                 data-testid="preview-engraver-loading"
-                className="flex items-center justify-center gap-2 py-12 text-xs text-ink-secondary"
+                className="no-print flex items-center justify-center gap-2 py-12 text-xs text-ink-secondary"
               >
                 <Loader2 className="h-4 w-4 animate-spin text-accent" />
-                <span>Preparing tab preview...</span>
+                <span>
+                  {isScoreInstrument ? 'Preparing score preview...' : 'Preparing tab preview...'}
+                </span>
               </div>
             )}
             <div ref={mountNodeRef} className="w-full cursor-pointer" />
@@ -790,7 +918,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
           {!isEmpty && displayMode === 'text' && (
             <div
               data-testid="preview-text-container"
-              className="min-w-0 max-w-full overflow-x-auto px-4 py-4 sm:px-5"
+              className="min-w-0 max-w-full overflow-x-auto px-4 py-4 sm:px-5 print:px-0 print:py-0"
             >
               <pre
                 data-testid="preview-ascii-tab"

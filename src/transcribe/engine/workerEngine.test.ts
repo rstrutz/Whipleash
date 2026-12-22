@@ -277,6 +277,49 @@ describe('Engine V2 hardware tiering & model routing matrix', () => {
     expect(fullMixBass.stemModelId).toBe('stem_scnet_base');
     expect(fullMixBass.stemTarget).toBe('bass');
     expect(getRequiredModelAssetIds(fullMixBass, 'wasm')).toContain('stem_scnet_base');
+    expect(getRequiredModelAssetIds(fullMixBass, 'wasm')).toContain('chords_lvc');
+    expect(getRequiredModelAssetIds(fullMixBass, 'wasm')).toContain('chords_lvc_vocab');
+
+    // Engine V3A: 7-String Guitar, 5-String Bass, and Ukulele route to Okarina L/M + single-pass stem routing
+    const guitar7FullMix = resolveTranscriptionRoute({
+      instrument: 'guitar-7',
+      tuningId: 'guitar7-drop-a',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'standard',
+      targets: ['guitar-7', 'bass-5'],
+    });
+    expect(guitar7FullMix.noteEngine).toBe('okarina');
+    expect(guitar7FullMix.okarinaPart).toBe('other');
+    expect(guitar7FullMix.stemModelId).toBe('stem_htdemucs_6s');
+    expect(guitar7FullMix.stemTargets).toEqual(['guitar', 'bass']);
+    expect(guitar7FullMix.targets).toEqual(['guitar-7', 'bass-5']);
+
+    const bass5OnlyFullMix = resolveTranscriptionRoute({
+      instrument: 'bass-5',
+      tuningId: 'bass5-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      targets: ['bass-5'],
+    });
+    expect(bass5OnlyFullMix.stemModelId).toBe('stem_scnet_base');
+    expect(bass5OnlyFullMix.stemTarget).toBe('bass');
+    expect(bass5OnlyFullMix.okarinaPart).toBe('bass');
+
+    const ukeFullMix = resolveTranscriptionRoute({
+      instrument: 'ukulele',
+      tuningId: 'ukulele-high-g',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'standard',
+      targets: ['ukulele'],
+    });
+    expect(ukeFullMix.noteEngine).toBe('okarina');
+    expect(ukeFullMix.stemModelId).toBe('stem_htdemucs_6s');
+    expect(ukeFullMix.stemTarget).toBe('guitar');
 
     const mobileFullMixCoerced = resolveTranscriptionRoute({
       instrument: 'guitar-6',
@@ -287,6 +330,114 @@ describe('Engine V2 hardware tiering & model routing matrix', () => {
     });
     expect(mobileFullMixCoerced.recordingMode).toBe('solo');
     expect(mobileFullMixCoerced.stemModelId).toBeUndefined();
+
+    // Engine V3b: Vocals (Desktop GAME 1.0 Small / Mobile SwiftF0), Drums (ADTOF, skips chords_lvc),
+    // and Smart Multi-Stem Routing ({Bass, Drums, Vocals} -> single-pass SCNet Base; Guitar inclusion -> 6-stem)
+    const desktopVocalsSolo = resolveTranscriptionRoute({
+      instrument: 'vocals',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+    });
+    expect(desktopVocalsSolo.noteEngine).toBe('game');
+    expect(desktopVocalsSolo.noteModelId).toBe('game_encoder');
+    expect(desktopVocalsSolo.skipChordsLvc).toBeFalsy();
+    const desktopVocalAssets = getRequiredModelAssetIds(desktopVocalsSolo, 'wasm');
+    expect(desktopVocalAssets).toContain('game_encoder');
+    expect(desktopVocalAssets).toContain('game_segmenter');
+    expect(desktopVocalAssets).toContain('game_estimator');
+    expect(desktopVocalAssets).toContain('game_dur2bd');
+    expect(desktopVocalAssets).toContain('game_bd2dur');
+    expect(desktopVocalAssets).toContain('game_config');
+    expect(desktopVocalAssets).toContain('chords_lvc');
+    expect(desktopVocalAssets).not.toContain('swift_f0');
+
+    const mobileVocalsSolo = resolveTranscriptionRoute({
+      instrument: 'vocals',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'mobile',
+    });
+    expect(mobileVocalsSolo.noteEngine).toBe('swift_f0');
+    expect(mobileVocalsSolo.noteModelId).toBe('swift_f0');
+    const mobileVocalAssets = getRequiredModelAssetIds(mobileVocalsSolo, 'wasm');
+    expect(mobileVocalAssets).toContain('swift_f0');
+    expect(mobileVocalAssets).not.toContain('game_encoder');
+
+    // Drums-only (Solo & Full-mix) skips chords_lvc completely
+    const drumsSolo = resolveTranscriptionRoute({
+      instrument: 'drums',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+    });
+    expect(drumsSolo.noteEngine).toBe('adtof');
+    expect(drumsSolo.noteModelId).toBe('adtof_drums');
+    expect(drumsSolo.skipChordsLvc).toBe(true);
+    const drumsSoloAssets = getRequiredModelAssetIds(drumsSolo, 'wasm');
+    expect(drumsSoloAssets).toContain('adtof_drums');
+    expect(drumsSoloAssets).not.toContain('chords_lvc');
+    expect(drumsSoloAssets).not.toContain('chords_lvc_vocab');
+    expect(drumsSoloAssets).not.toContain('chord_model');
+
+    // {Bass, Drums, Vocals} stays on fast single-pass 22.6 MB SCNet Base (zero 6-stem download)
+    const fullMixBdv = resolveTranscriptionRoute({
+      instrument: 'bass-4',
+      tuningId: 'bass-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'high-gpu',
+      targets: ['bass-4', 'drums', 'vocals'],
+    });
+    expect(fullMixBdv.stemModelId).toBe('stem_scnet_base');
+    expect(fullMixBdv.stemTargets).toEqual(['bass', 'drums', 'vocals']);
+    expect(fullMixBdv.skipChordsLvc).toBeFalsy();
+    const bdvAssets = getRequiredModelAssetIds(fullMixBdv, 'wasm');
+    expect(bdvAssets).toContain('stem_scnet_base');
+    expect(bdvAssets).toContain('okarina_l');
+    expect(bdvAssets).toContain('adtof_drums');
+    expect(bdvAssets).toContain('game_encoder');
+    expect(bdvAssets).toContain('chords_lvc');
+    expect(bdvAssets).not.toContain('stem_bs_roformer_6s');
+    expect(bdvAssets).not.toContain('stem_htdemucs_6s');
+
+    // Drums-only Full-mix stays on SCNet Base and skips chords_lvc
+    const fullMixDrumsOnly = resolveTranscriptionRoute({
+      instrument: 'drums',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'high-gpu',
+      targets: ['drums'],
+    });
+    expect(fullMixDrumsOnly.stemModelId).toBe('stem_scnet_base');
+    expect(fullMixDrumsOnly.stemTargets).toEqual(['drums']);
+    expect(fullMixDrumsOnly.skipChordsLvc).toBe(true);
+    expect(getRequiredModelAssetIds(fullMixDrumsOnly, 'wasm')).not.toContain('chords_lvc');
+
+    // Any combination including Guitar runs single-pass 6-stem extractor across all selected stems
+    const fullMixAll4 = resolveTranscriptionRoute({
+      instrument: 'guitar-6',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+      recordingMode: 'full-mix',
+      separatorTier: 'high-gpu',
+      targets: ['guitar-6', 'bass-4', 'drums', 'vocals'],
+    });
+    expect(fullMixAll4.stemModelId).toBe('stem_bs_roformer_6s');
+    expect(fullMixAll4.fallbackStemModelId).toBe('stem_htdemucs_6s');
+    expect(fullMixAll4.stemTargets).toEqual(['guitar', 'bass', 'drums', 'vocals']);
+    expect(fullMixAll4.skipChordsLvc).toBeFalsy();
+    const all4Assets = getRequiredModelAssetIds(fullMixAll4, 'webgpu');
+    expect(all4Assets).toContain('stem_bs_roformer_6s');
+    expect(all4Assets).toContain('guitab_e25');
+    expect(all4Assets).toContain('okarina_l');
+    expect(all4Assets).toContain('adtof_drums');
+    expect(all4Assets).toContain('game_encoder');
+    expect(all4Assets).toContain('chords_lvc');
   });
 
   it('gates Full mix strictly to capable isolated desktops (blocking mobile, iOS WebKit, non-isolated, and < 4 GB RAM)', () => {
@@ -357,18 +508,20 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
       'beat_this_small0',
       'guitab_e24',
       'chord_model',
+      'chords_lvc',
+      'chords_lvc_vocab',
       'guitab_dsp',
     ];
     for (let i = 0; i < ids.length; i += 1) {
       const id = ids[i];
       const bytes = new Uint8Array([i + 1, 2, 3, 4, 5, 6, 7, 8]);
       const sha256 = await computeBufferSha256Hex(bytes);
-      const path = `models/v2/${id}.bin`;
+      const path = id.startsWith('chords_lvc') ? `models/v3/${id}.bin` : `models/v2/${id}.bin`;
       files[id] = { path, sizeBytes: bytes.byteLength, sha256, license: 'MIT' };
       const served = id === tamperId ? new Uint8Array([99, 99, 99, 99]) : bytes;
       payloads.set(`${baseUrl}/${path}`, served);
     }
-    const manifest: TranscribeModelManifest = { version: 2, ortVersion: '1.31.1', files };
+    const manifest: TranscribeModelManifest = { version: 3, ortVersion: '1.31.1', files };
     return { manifest, payloads };
   }
 
@@ -534,7 +687,7 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
       payloads.set(`${baseUrl}/models/v2/${id}.onnx`, b);
     }
     const upgradedManifest: TranscribeModelManifest = {
-      version: 2,
+      version: 3,
       ortVersion: '1.31.1',
       files: upgradedFiles,
     };
@@ -587,7 +740,7 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
     const healthyUrl = `${baseUrl}/models/v2/guitab_e25.onnx`;
     await cache.put(
       getTranscribeManifestUrl(baseUrl),
-      new Response(JSON.stringify({ version: 2, ortVersion: '1.31.1', files: {} }), { status: 200 }),
+      new Response(JSON.stringify({ version: 3, ortVersion: '1.31.1', files: {} }), { status: 200 }),
     );
     await cache.put(retiredUrl, new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }));
     await cache.put(healthyUrl, new Response(new Uint8Array([5, 6, 7, 8]), { status: 200 }));
@@ -609,6 +762,8 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
       { id: 'beat_this_final0', sizeBytes: 22_065_540 },
       { id: 'guitab_e25', sizeBytes: 21_085_721 },
       { id: 'chord_model', sizeBytes: 552_555 },
+      { id: 'chords_lvc', sizeBytes: 9_449_912 },
+      { id: 'chords_lvc_vocab', sizeBytes: 9_659 },
       { id: 'guitab_dsp', sizeBytes: 73_699 },
       { id: 'cqt156', sizeBytes: 17_479_436 },
       { id: 'okarina_l', sizeBytes: 13_141_883 },
@@ -617,11 +772,11 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
       const { id, sizeBytes } = specs[i];
       const bytes = new Uint8Array([i + 10, 2, 3, 4, 5, 6, 7, 8]);
       const sha256 = await computeBufferSha256Hex(bytes);
-      const p = `models/v2/${id}.onnx`;
+      const p = id.startsWith('chords_lvc') ? `models/v3/${id}.onnx` : `models/v2/${id}.onnx`;
       files[id] = { path: p, sizeBytes, sha256, license: 'MIT' };
       payloads.set(`${baseUrl}/${p}`, bytes);
     }
-    const manifest: TranscribeModelManifest = { version: 2, ortVersion: '1.31.1', files };
+    const manifest: TranscribeModelManifest = { version: 3, ortVersion: '1.31.1', files };
 
     const dualHighGpuRoute = resolveTranscriptionRoute({
       instrument: 'guitar-6',
@@ -685,6 +840,26 @@ describe('whipleash-transcribe-v2 R2 cache, SHA-256 verification, v1 eviction & 
         estimateStorage: async () => ({ quota: 30_000_000, usage: 10_000_000 }),
       }),
     ).rejects.toBeInstanceOf(TranscribeStorageSpaceError);
+
+    // 4. Tight-quota Desktop Vocals downgrades cleanly from GAME 1.0 Small (~51 MB) to SwiftF0 (~135 KB)
+    const desktopVocalsRoute = resolveTranscriptionRoute({
+      instrument: 'vocals',
+      tuningId: 'guitar-standard',
+      guitarTone: 'clean',
+      modelTier: 'desktop',
+    });
+    const { storage: vocalTightStorage } = createFakeCacheStorage();
+    const vocalQuotaCheck = await resolveQuotaAwareRoute({
+      route: desktopVocalsRoute,
+      tier: 'wasm',
+      baseUrl,
+      cacheStorage: vocalTightStorage,
+      // 75 MB free: cannot fit ~97 MB (GAME + Beat This! + chords_lvc + ORT), CAN fit ~46 MB (SwiftF0 + Beat This! + chords_lvc + ORT)
+      estimateStorage: async () => ({ quota: 85_000_000, usage: 10_000_000 }),
+    });
+    expect(vocalQuotaCheck.downgradedForQuota).toBe(true);
+    expect(vocalQuotaCheck.route.noteEngine).toBe('swift_f0');
+    expect(vocalQuotaCheck.route.noteModelId).toBe('swift_f0');
   });
 });
 

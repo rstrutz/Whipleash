@@ -1,3 +1,4 @@
+import type { DrumPieceId } from './engine/types';
 import {
   getMeterParts,
   type DraftTabBar,
@@ -8,6 +9,12 @@ import {
   type NoteArticulation,
 } from './draftDocument';
 import type { TimingGrid } from './prefs';
+import {
+  isBassInstrument,
+  isGuitarInstrument,
+  supportsCapo,
+  type TranscribeInstrument,
+} from './tunings';
 
 interface RhythmUnit {
   steps: number;
@@ -253,13 +260,110 @@ function escapeAlphaTexString(raw: string): string {
   return raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ').trim();
 }
 
-function emitBarBody(bar: DraftTabBar, meter: MeterId, showChords: boolean): string {
+const SHARP_PITCH_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
+const FLAT_PITCH_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
+
+function midiToAlphaTexPitch(midiPitch: number, preferFlats: boolean): string {
+  const rounded = Math.max(21, Math.min(108, Math.round(midiPitch)));
+  const pc = ((rounded % 12) + 12) % 12;
+  const oct = Math.floor(rounded / 12) - 1;
+  const names = preferFlats ? FLAT_PITCH_NAMES : SHARP_PITCH_NAMES;
+  return `${names[pc]}${oct}`;
+}
+
+function getDrumArticulationToken(note: DraftTabNote): string {
+  const piece: DrumPieceId | undefined = note.drumPiece;
+  switch (piece) {
+    case 'kick':
+      return '"Kick (Hit)"';
+    case 'snare':
+      return '"Snare (Hit)"';
+    case 'hihat-open':
+      return '"Hi-Hat (Open)"';
+    case 'hihat-closed':
+      return '"Hi-Hat (Closed)"';
+    case 'cymbal':
+      return '"Crash High (Hit)"';
+    case 'tom':
+      return '"High Tom (Hit)"';
+    default: {
+      if (note.midiPitch === 35 || note.midiPitch === 36) return '"Kick (Hit)"';
+      if (note.midiPitch === 38 || note.midiPitch === 40) return '"Snare (Hit)"';
+      if (note.midiPitch === 46) return '"Hi-Hat (Open)"';
+      if (note.midiPitch === 42 || note.midiPitch === 44) return '"Hi-Hat (Closed)"';
+      if (note.midiPitch === 49 || note.midiPitch === 51) return '"Crash High (Hit)"';
+      return '"High Tom (Hit)"';
+    }
+  }
+}
+
+function formatVocalNotesToken(
+  notes: readonly DraftTabNote[],
+  unit: RhythmUnit,
+  forceAllTied: boolean,
+  preferFlats: boolean,
+  chordLabel?: string,
+): string {
+  const propSuffix = formatBeatProperties(unit, chordLabel);
+  const n = notes[0];
+  const isTied = forceAllTied || Boolean(n.tieFromPrev);
+  const pitch = midiToAlphaTexPitch(n.midiPitch, preferFlats);
+  return isTied
+    ? `${pitch}{t}.${unit.duration}${propSuffix}`
+    : `${pitch}.${unit.duration}${propSuffix}`;
+}
+
+function formatPianoNotesToken(
+  notes: readonly DraftTabNote[],
+  unit: RhythmUnit,
+  forceAllTied: boolean,
+  preferFlats: boolean,
+  chordLabel?: string,
+): string {
+  const propSuffix = formatBeatProperties(unit, chordLabel);
+  if (notes.length === 1) {
+    const n = notes[0];
+    const isTied = forceAllTied || Boolean(n.tieFromPrev);
+    const pitch = midiToAlphaTexPitch(n.midiPitch, preferFlats);
+    return isTied
+      ? `${pitch}{t}.${unit.duration}${propSuffix}`
+      : `${pitch}.${unit.duration}${propSuffix}`;
+  }
+  const inner = notes
+    .map((n) => {
+      const isTied = forceAllTied || Boolean(n.tieFromPrev);
+      const pitch = midiToAlphaTexPitch(n.midiPitch, preferFlats);
+      return isTied ? `${pitch}{t}` : pitch;
+    })
+    .join(' ');
+  return `(${inner}).${unit.duration}${propSuffix}`;
+}
+
+function formatDrumNotesToken(
+  notes: readonly DraftTabNote[],
+  unit: RhythmUnit,
+): string {
+  const propSuffix = formatBeatProperties(unit);
+  if (notes.length === 1) {
+    return `${getDrumArticulationToken(notes[0])}.${unit.duration}${propSuffix}`;
+  }
+  const inner = notes.map((n) => getDrumArticulationToken(n)).join(' ');
+  return `(${inner}).${unit.duration}${propSuffix}`;
+}
+
+function emitBarBody(
+  bar: DraftTabBar,
+  meter: MeterId,
+  showChords: boolean,
+  notationKind: 'fretted' | 'piano' | 'vocals' | 'drums' = 'fretted',
+  preferFlats = false,
+): string {
   const tokens: string[] = [];
   let cursor = 0;
 
   // Pending chord marks ordered by step for this bar
   const pendingChords =
-    showChords && bar.chords && bar.chords.length > 0
+    notationKind !== 'drums' && showChords && bar.chords && bar.chords.length > 0
       ? [...bar.chords].sort((a, b) => a.step - b.step)
       : [];
   let chordIdx = 0;
@@ -303,8 +407,17 @@ function emitBarBody(bar: DraftTabBar, meter: MeterId, showChords: boolean): str
     let unitStep = cursor;
     for (let i = 0; i < noteUnits.length; i += 1) {
       const chordHere = consumeChordAt(unitStep);
-      // First sub-unit respects note-level `tieFromPrev`; subsequent sub-units are tied continuations
-      tokens.push(formatNotesToken(ev.notes, noteUnits[i], i > 0, chordHere));
+      if (notationKind === 'drums') {
+        // Drum hits never tie across sub-units: emit hit on first unit and rests for any tail
+        tokens.push(i === 0 ? formatDrumNotesToken(ev.notes, noteUnits[i]) : formatRestToken(noteUnits[i]));
+      } else if (notationKind === 'piano') {
+        tokens.push(formatPianoNotesToken(ev.notes, noteUnits[i], i > 0, preferFlats, chordHere));
+      } else if (notationKind === 'vocals') {
+        tokens.push(formatVocalNotesToken(ev.notes, noteUnits[i], i > 0, preferFlats, chordHere));
+      } else {
+        // First sub-unit respects note-level `tieFromPrev`; subsequent sub-units are tied continuations
+        tokens.push(formatNotesToken(ev.notes, noteUnits[i], i > 0, chordHere));
+      }
       unitStep += noteUnits[i].steps;
     }
     cursor += dur;
@@ -605,6 +718,36 @@ function buildTwoVoiceGuitarBars(
  * emit-time 2-voice `\voice` fingerstyle separation ready for live alphaTab
  * engraving and `Gp7Exporter`.
  */
+function getAlphaTexTrackLabel(instrument: TranscribeInstrument): string {
+  switch (instrument) {
+    case 'guitar-7':
+      return 'Guitar (7)';
+    case 'bass-4':
+      return 'Bass';
+    case 'bass-5':
+      return 'Bass (5)';
+    case 'ukulele':
+      return 'Ukulele';
+    case 'drums':
+      return 'Drums';
+    case 'vocals':
+      return 'Vocals';
+    case 'piano':
+      return 'Piano';
+    case 'guitar-6':
+    default:
+      return 'Guitar';
+  }
+}
+
+function getAlphaTexGmInstrument(instrument: TranscribeInstrument): number {
+  if (isBassInstrument(instrument)) return 33; // Electric Bass (finger)
+  if (instrument === 'ukulele') return 24; // Acoustic Guitar (nylon)
+  if (instrument === 'piano') return 0; // Acoustic Grand Piano
+  if (instrument === 'vocals') return 52; // Choir Aahs
+  return 25; // Acoustic Guitar (steel)
+}
+
 export function emitAlphaTex(
   doc: DraftTabDocument,
   options: EmitAlphaTexOptions = {},
@@ -614,41 +757,160 @@ export function emitAlphaTex(
     options.maxTitleLength ?? DEFAULT_ALPHATAB_MAX_TITLE_CHARS,
   );
   const safeTitle = escapeAlphaTexString(clampedTitle);
-  const trackLabel = doc.instrument === 'bass-4' ? 'Bass' : 'Guitar';
-  // General MIDI program: 25 = Acoustic Guitar (steel), 33 = Electric Bass (finger)
-  const gmInstrument = doc.instrument === 'bass-4' ? 33 : 25;
+  const trackLabel = getAlphaTexTrackLabel(doc.instrument);
   const { numerator, denominator } = getMeterParts(doc.meter);
+  const safeBpm = Math.max(30, Math.min(300, Math.round(doc.bpm)));
+
+  const buildEmptyFullBarRest = () => {
+    const emptyRestUnits = decomposeSpan(0, 1, doc.meter, doc.timingGrid);
+    return (
+      decomposeSpan(
+        0,
+        doc.meter === '6/8' ? 6 : doc.meter === '3/4' ? 6 : 8,
+        doc.meter,
+        '1/8',
+      )
+        .map((u) => formatRestToken(u))
+        .join(' ') || formatRestToken(emptyRestUnits[0])
+    );
+  };
+
+  // Dedicated Piano Grand Staff emitter (2 staves: Treble G2 Right Hand + Bass F4 Left Hand,
+  // `\instrument 0`, `\tuning none`, equal bar counts, verified lossless Gp7Exporter round-trip)
+  if (doc.instrument === 'piano') {
+    const ksToken = doc.keySignatureAlphaTex?.trim() || '';
+    const rhFirstBarPrefix = ksToken
+      ? `\\ts (${numerator} ${denominator}) \\ks ${ksToken} \\clef G2 `
+      : `\\ts (${numerator} ${denominator}) \\clef G2 `;
+    const lhFirstBarPrefix = ksToken
+      ? `\\ts (${numerator} ${denominator}) \\ks ${ksToken} `
+      : `\\ts (${numerator} ${denominator}) `;
+    const emptyBarRest = buildEmptyFullBarRest();
+    const rhBars = doc.bars;
+    const lhBars = doc.bassStaffBars ?? [];
+    const barCount = Math.max(rhBars.length, lhBars.length);
+    const showChords = doc.showChords !== false;
+    const preferFlats = Boolean(doc.preferFlats);
+
+    const lines: string[] = [
+      `\\title "${safeTitle}"`,
+      `\\tempo ${safeBpm}`,
+      `\\track "${trackLabel}"`,
+      '\\staff {score}',
+      `\\instrument ${getAlphaTexGmInstrument('piano')}`,
+      '\\tuning none',
+    ];
+
+    if (barCount === 0) {
+      lines.push(`${rhFirstBarPrefix}${emptyBarRest} |`);
+      lines.push('\\staff {score}');
+      lines.push('\\clef F4');
+      lines.push(`${lhFirstBarPrefix}${emptyBarRest} |`);
+      return lines.join('\n');
+    }
+
+    for (let i = 0; i < barCount; i += 1) {
+      const bar = rhBars[i];
+      const body = bar
+        ? emitBarBody(bar, doc.meter, showChords, 'piano', preferFlats)
+        : emptyBarRest;
+      const prefix = i === 0 ? rhFirstBarPrefix : '';
+      lines.push(`${prefix}${body} |`);
+    }
+
+    lines.push('\\staff {score}');
+    lines.push('\\clef F4');
+    for (let i = 0; i < barCount; i += 1) {
+      const bar = lhBars[i];
+      const body = bar ? emitBarBody(bar, doc.meter, false, 'piano', preferFlats) : emptyBarRest;
+      const prefix = i === 0 ? lhFirstBarPrefix : '';
+      lines.push(`${prefix}${body} |`);
+    }
+
+    return lines.join('\n');
+  }
+
+  // Dedicated Drum Staff emitter (`\instrument percussion` + `\clef neutral`, verified lossless Gp7Exporter round-trip)
+  if (doc.instrument === 'drums') {
+    const firstBarPrefix = `\\ts (${numerator} ${denominator}) \\clef neutral `;
+    const lines: string[] = [
+      `\\title "${safeTitle}"`,
+      `\\tempo ${safeBpm}`,
+      `\\track "${trackLabel}"`,
+      '\\staff {score}',
+      '\\instrument percussion',
+      '\\articulation defaults',
+    ];
+    if (doc.bars.length === 0) {
+      lines.push(`${firstBarPrefix}${buildEmptyFullBarRest()} |`);
+      return lines.join('\n');
+    }
+    for (let i = 0; i < doc.bars.length; i += 1) {
+      const bar = doc.bars[i];
+      const body = emitBarBody(bar, doc.meter, false, 'drums', false);
+      const prefix = i === 0 ? firstBarPrefix : '';
+      lines.push(`${prefix}${body} |`);
+    }
+    return lines.join('\n');
+  }
+
+  // Dedicated Vocal Staff emitter (`Treble` / `Treble 8vb`, `\ks` key signature, chords)
+  if (doc.instrument === 'vocals') {
+    const ksToken = doc.keySignatureAlphaTex?.trim() || '';
+    const clefTokens = doc.vocalClef === 'treble-8vb' ? '\\clef G2 \\ottava 8vb' : '\\clef G2';
+    const firstBarPrefix = ksToken
+      ? `\\ts (${numerator} ${denominator}) \\ks ${ksToken} ${clefTokens} `
+      : `\\ts (${numerator} ${denominator}) ${clefTokens} `;
+    const lines: string[] = [
+      `\\title "${safeTitle}"`,
+      `\\tempo ${safeBpm}`,
+      `\\track "${trackLabel}"`,
+      '\\staff {score}',
+      `\\instrument ${getAlphaTexGmInstrument('vocals')}`,
+      '\\tuning none',
+    ];
+    if (doc.bars.length === 0) {
+      lines.push(`${firstBarPrefix}${buildEmptyFullBarRest()} |`);
+      return lines.join('\n');
+    }
+    const showChords = doc.showChords !== false;
+    const preferFlats = Boolean(doc.preferFlats);
+    for (let i = 0; i < doc.bars.length; i += 1) {
+      const bar = doc.bars[i];
+      const body = emitBarBody(bar, doc.meter, showChords, 'vocals', preferFlats);
+      const prefix = i === 0 ? firstBarPrefix : '';
+      lines.push(`${prefix}${body} |`);
+    }
+    return lines.join('\n');
+  }
+
+  const gmInstrument = getAlphaTexGmInstrument(doc.instrument);
+  const ksToken = doc.keySignatureAlphaTex?.trim() || '';
+  const firstBarPrefix = ksToken
+    ? `\\ts (${numerator} ${denominator}) \\ks ${ksToken} `
+    : `\\ts (${numerator} ${denominator}) `;
 
   const lines: string[] = [
     `\\title "${safeTitle}"`,
-    `\\tempo ${Math.max(30, Math.min(300, Math.round(doc.bpm)))}`,
+    `\\tempo ${safeBpm}`,
     `\\track "${trackLabel}"`,
     '\\staff {score tabs}',
     `\\instrument ${gmInstrument}`,
     `\\tuning (${doc.stringNotesHighToLow.join(' ')})`,
   ];
 
-  if (doc.capo > 0 && doc.instrument === 'guitar-6') {
+  if (doc.capo > 0 && supportsCapo(doc.instrument)) {
     lines.push(`\\capo ${doc.capo}`);
   }
 
   if (doc.bars.length === 0) {
-    const emptyRestUnits = decomposeSpan(0, 1, doc.meter, doc.timingGrid);
-    const fullBarRest = decomposeSpan(
-      0,
-      doc.meter === '6/8' ? 6 : doc.meter === '3/4' ? 6 : 8,
-      doc.meter,
-      '1/8',
-    )
-      .map((u) => formatRestToken(u))
-      .join(' ');
-    lines.push(`\\ts (${numerator} ${denominator}) ${fullBarRest || formatRestToken(emptyRestUnits[0])} |`);
+    lines.push(`${firstBarPrefix}${buildEmptyFullBarRest()} |`);
     return lines.join('\n');
   }
 
   const showChords = doc.showChords !== false;
   const twoVoiceSplit =
-    doc.instrument === 'guitar-6' && doc.twoVoiceGuitar !== false
+    isGuitarInstrument(doc.instrument) && doc.twoVoiceGuitar !== false
       ? buildTwoVoiceGuitarBars(doc.bars)
       : null;
 
@@ -656,14 +918,14 @@ export function emitAlphaTex(
     lines.push('\\voice');
     for (let i = 0; i < twoVoiceSplit.voice1Bars.length; i += 1) {
       const bar = twoVoiceSplit.voice1Bars[i];
-      const body = emitBarBody(bar, doc.meter, showChords);
-      const prefix = i === 0 ? `\\ts (${numerator} ${denominator}) ` : '';
+      const body = emitBarBody(bar, doc.meter, showChords, 'fretted');
+      const prefix = i === 0 ? firstBarPrefix : '';
       lines.push(`${prefix}${body} |`);
     }
     lines.push('\\voice');
     for (let i = 0; i < twoVoiceSplit.voice2Bars.length; i += 1) {
       const bar = twoVoiceSplit.voice2Bars[i];
-      const body = emitBarBody(bar, doc.meter, false);
+      const body = emitBarBody(bar, doc.meter, false, 'fretted');
       lines.push(`${body} |`);
     }
     return lines.join('\n');
@@ -671,8 +933,8 @@ export function emitAlphaTex(
 
   for (let i = 0; i < doc.bars.length; i += 1) {
     const bar = doc.bars[i];
-    const body = emitBarBody(bar, doc.meter, showChords);
-    const prefix = i === 0 ? `\\ts (${numerator} ${denominator}) ` : '';
+    const body = emitBarBody(bar, doc.meter, showChords, 'fretted');
+    const prefix = i === 0 ? firstBarPrefix : '';
     lines.push(`${prefix}${body} |`);
   }
 

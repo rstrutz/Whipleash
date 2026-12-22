@@ -26,4 +26,4 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: microphone=(), camera=()
+  Permissions-Policy: microphone=(self), camera=()

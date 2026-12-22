@@ -1,4 +1,5 @@
 import type { DraftTabBar, DraftTabDocument, DraftTabEvent } from './draftDocument';
+import { supportsCapo, type TranscribeInstrument } from './tunings';
 
 export interface EmitAsciiTabOptions {
   /** Number of bars per horizontal system line (default auto: 4 for 1/8, 2 for 1/16 or triplets). */
@@ -87,14 +88,118 @@ function buildAlignedChordLine(placements: ReadonlyArray<{ col: number; label: s
  * Produces cleanly aligned bars with right-padded tuning labels and optional chord symbol
  * headers above each system line ready for live Text preview and Whipleash `Tab` blocks.
  */
+function getDrumHitSymbol(note: DraftTabEvent['notes'][number]): string {
+  switch (note.drumPiece) {
+    case 'cymbal':
+      return 'X';
+    case 'hihat-closed':
+      return 'x';
+    case 'hihat-open':
+      return 'o';
+    case 'snare':
+    case 'tom':
+    case 'kick':
+      return 'o';
+    default: {
+      if (note.string === 1) return 'X';
+      if (note.string === 2) return note.midiPitch === 46 ? 'o' : 'x';
+      return 'o';
+    }
+  }
+}
+
+function renderDrumBarColumns(bar: DraftTabBar): RenderedBarColumns {
+  const rowCount = 5; // CC | HH | SN | T1 | BD
+  const rowStrings = Array.from({ length: rowCount }, () => '-');
+  const stepOffsets: number[] = [];
+
+  const eventByStep = new Map<number, DraftTabEvent>();
+  for (const ev of bar.events) {
+    eventByStep.set(ev.step, ev);
+  }
+
+  for (let step = 0; step < bar.stepsPerBar; step += 1) {
+    stepOffsets.push(rowStrings[0].length);
+    const ev = eventByStep.get(step);
+    const tokens = new Array<string>(rowCount).fill('-');
+    if (ev && ev.notes.length > 0) {
+      for (const note of ev.notes) {
+        const laneIdx = note.string - 1;
+        if (laneIdx < 0 || laneIdx >= rowCount) continue;
+        tokens[laneIdx] = getDrumHitSymbol(note);
+      }
+    }
+    for (let r = 0; r < rowCount; r += 1) {
+      rowStrings[r] += `${tokens[r]}-`;
+    }
+  }
+
+  return { rows: rowStrings, stepOffsets };
+}
+
+function getAsciiInstrumentLabel(instrument: TranscribeInstrument): string {
+  switch (instrument) {
+    case 'guitar-7':
+      return 'Guitar (7)';
+    case 'bass-4':
+      return 'Bass';
+    case 'bass-5':
+      return 'Bass (5)';
+    case 'ukulele':
+      return 'Ukulele';
+    case 'drums':
+      return 'Drums';
+    case 'vocals':
+      return 'Vocals';
+    case 'guitar-6':
+    default:
+      return 'Guitar';
+  }
+}
+
 export function emitAsciiTab(
   doc: DraftTabDocument,
   options: EmitAsciiTabOptions = {},
 ): string {
+  if (doc.instrument === 'vocals' || doc.instrument === 'piano') {
+    return '';
+  }
+
   const includeHeader = options.includeHeader ?? true;
-  const showChords = doc.showChords !== false;
   const defaultBarsPerLine = doc.timingGrid === '1/8' ? 4 : 2;
   const barsPerLine = Math.max(1, Math.min(8, options.barsPerLine ?? defaultBarsPerLine));
+
+  if (doc.instrument === 'drums') {
+    const drumLabels = ['CC', 'HH', 'SN', 'T1', 'BD'] as const;
+    const sections: string[] = [];
+
+    if (includeHeader) {
+      sections.push(['Drums', `${doc.bpm} BPM`, doc.meter].join(' | '));
+    }
+
+    if (doc.bars.length === 0) {
+      sections.push(drumLabels.map((lbl) => `${lbl}|----------------|`).join('\n'));
+      return sections.join('\n\n');
+    }
+
+    for (let startBar = 0; startBar < doc.bars.length; startBar += barsPerLine) {
+      const slice = doc.bars.slice(startBar, startBar + barsPerLine);
+      const systemRows = drumLabels.map((lbl) => `${lbl}|`);
+
+      for (const bar of slice) {
+        const { rows } = renderDrumBarColumns(bar);
+        for (let r = 0; r < drumLabels.length; r += 1) {
+          systemRows[r] += `${rows[r]}|`;
+        }
+      }
+
+      sections.push(systemRows.join('\n'));
+    }
+
+    return sections.join('\n\n');
+  }
+
+  const showChords = doc.showChords !== false;
 
   const labelWidth = Math.max(...doc.asciiLabelsHighToLow.map((l) => l.length), 1);
   const paddedLabels = doc.asciiLabelsHighToLow.map((l) => l.padEnd(labelWidth, ' '));
@@ -102,11 +207,12 @@ export function emitAsciiTab(
   const sections: string[] = [];
 
   if (includeHeader) {
-    const instLabel = doc.instrument === 'bass-4' ? 'Bass' : 'Guitar';
+    const instLabel = getAsciiInstrumentLabel(doc.instrument);
     const parts = [
       instLabel,
       `${doc.tuningLabel} (${doc.shortTuningLowToHigh})`,
-      ...(doc.capo > 0 && doc.instrument === 'guitar-6' ? [`Capo ${doc.capo}`] : []),
+      ...(doc.capo > 0 && supportsCapo(doc.instrument) ? [`Capo ${doc.capo}`] : []),
+      ...(doc.keySignature ? [`Key ${doc.keySignature}`] : []),
       `${doc.bpm} BPM`,
       doc.meter,
     ];

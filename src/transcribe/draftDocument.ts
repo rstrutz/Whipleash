@@ -1,4 +1,5 @@
-import type { TimingGrid } from './prefs';
+import type { DrumPieceId } from './engine/types';
+import type { TimingGrid, VocalClef } from './prefs';
 import type { TranscribeInstrument, TuningSelectionId } from './tunings';
 
 export type MeterId = '4/4' | '3/4' | '6/8';
@@ -41,6 +42,8 @@ export interface MusicalTranscribeSettings {
   twoVoiceGuitar?: boolean;
   /** When `true` on Standard 6-string guitar (capo 0), prefer audio-matched `(string, fret)` fingerings. */
   useDetectedFingerings?: boolean;
+  /** Vocal staff clef preference (`'treble' | 'treble-8vb'`, default `'treble'`). */
+  vocalClef?: VocalClef;
   title?: string;
 }
 
@@ -48,9 +51,9 @@ export interface DraftTabNote {
   /** Stable deterministic note ID for note cleanup actions. */
   id: string;
   midiPitch: number;
-  /** 1-based string number (`1` = highest-pitched string, `N` = lowest-pitched string). */
+  /** 1-based string number (`1` = highest-pitched string / top drum lane, `N` = lowest). */
   string: number;
-  /** Playable fret number relative to capo (`0..(24 - capo)`). */
+  /** Playable fret number relative to capo (`0..(24 - capo)`), `0` for non-fretted tracks. */
   fret: number;
   confidence: number;
   tieFromPrev?: boolean;
@@ -59,6 +62,8 @@ export interface DraftTabNote {
   ringEndStep?: number;
   /** Optional detected expressive articulation (guitar bend or legato slide). */
   articulation?: NoteArticulation;
+  /** Optional canonical drum kit piece for Drums tracks (distinguishing closed vs. open hi-hat). */
+  drumPiece?: DrumPieceId;
 }
 
 export interface DraftTabEvent {
@@ -95,7 +100,7 @@ export interface DraftTabDocument {
   tuningId: TuningSelectionId;
   tuningLabel: string;
   shortTuningLowToHigh: string;
-  stringCount: 6 | 4;
+  stringCount: 0 | 4 | 5 | 6 | 7;
   /** Open-string alphaTex pitch tokens, string 1 (highest) to string N (lowest). */
   stringNotesHighToLow: readonly string[];
   /** Open-string MIDI pitches, string 1 (highest) to string N (lowest). */
@@ -105,6 +110,14 @@ export interface DraftTabDocument {
   capo: number;
   bpm: number;
   meter: MeterId;
+  /** Optional detected tonal center label (e.g. `G`, `Am`, `Bb`). */
+  keySignature?: string;
+  /** Optional `@coderline/alphatab`-verified `\ks` token (e.g. `G`, `Aminor`, `Bb`). */
+  keySignatureAlphaTex?: string;
+  /** True when the detected key signature uses flats (guides vocal enharmonic note spelling). */
+  preferFlats?: boolean;
+  /** Active vocal staff clef (`'treble' | 'treble-8vb'`). */
+  vocalClef?: VocalClef;
   timingGrid: TimingGrid;
   usedTempoDrift: boolean;
   /** Controls chord emission in `emitAlphaTex` and `emitAsciiTab` (default `true`). */
@@ -112,6 +125,8 @@ export interface DraftTabDocument {
   /** Controls emit-time 2-voice splitting in `emitAlphaTex` for Guitar (default `true`). */
   twoVoiceGuitar?: boolean;
   bars: DraftTabBar[];
+  /** Optional Left Hand (`\clef F4`) bars for Piano Grand Staff (strictly equal length to `bars`). */
+  bassStaffBars?: DraftTabBar[];
   totalNoteCount: number;
 }
 
@@ -176,4 +191,5 @@ export const DEFAULT_MUSICAL_SETTINGS: Readonly<MusicalTranscribeSettings> = Obj
   handPosition: 'open',
   showChords: true,
   twoVoiceGuitar: true,
+  vocalClef: 'treble',
 });

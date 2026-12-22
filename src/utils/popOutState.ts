@@ -94,12 +94,87 @@ export function exitPopOutFullscreen(prev: PopOutState, isDesktop: boolean): Pop
   return INITIAL_POPOUT_STATE;
 }
 
+export function isSameBlockDualSplit(state: PopOutState): boolean {
+  return (
+    state.mode === 'dual' &&
+    Boolean(state.primaryId) &&
+    state.primaryId === state.secondaryId
+  );
+}
+
+/**
+ * Picks the first track index strictly different from `primaryTrackIndex` for
+ * Wide-Desktop (`>= 1024px`) Same-Tab Multi-Instrument Dual Split. Returns `null`
+ * for single-track scores (`trackCount < 2`).
+ */
+export function pickSecondaryScoreTrackIndex(
+  trackCount: number,
+  primaryTrackIndex: number,
+): number | null {
+  if (!Number.isFinite(trackCount) || trackCount < 2) return null;
+  const clampedPrimary = Math.max(0, Math.min(trackCount - 1, Math.trunc(primaryTrackIndex)));
+  for (let i = 0; i < trackCount; i += 1) {
+    if (i !== clampedPrimary) return i;
+  }
+  return null;
+}
+
+/**
+ * Resolves the track index Pane B should open on when promoting the live left-side
+ * multi-track tab preview into 50/50 Dual Split:
+ * - Inherits `previewTrackIndex` when the user switched it to a distinct track.
+ * - Auto-picks the next distinct track if the user clicked `Split` without switching
+ *   away from Pane A's track so Pane A and Pane B never open on identical tracks.
+ */
+export function resolveLeftPreviewSplitTrackIndex(
+  trackCount: number,
+  paneATrackIndex: number,
+  previewTrackIndex?: number,
+): number | null {
+  if (!Number.isFinite(trackCount) || trackCount < 2) return null;
+  const clampedPaneA = Math.max(0, Math.min(trackCount - 1, Math.trunc(paneATrackIndex)));
+  if (
+    typeof previewTrackIndex === 'number' &&
+    Number.isFinite(previewTrackIndex)
+  ) {
+    const clampedPreview = Math.max(0, Math.min(trackCount - 1, Math.trunc(previewTrackIndex)));
+    if (clampedPreview !== clampedPaneA) {
+      return clampedPreview;
+    }
+  }
+  return pickSecondaryScoreTrackIndex(trackCount, clampedPaneA);
+}
+
+export function getPopOutLeftPreviewReaderKey(blockId: string): string {
+  return `${blockId}::leftPreview`;
+}
+
+export function getPopOutPaneReaderKey(
+  blockId: string,
+  paneRole: 'single' | 'paneA' | 'paneB',
+  isSameBlockSplit: boolean,
+): string {
+  return paneRole === 'paneB' && isSameBlockSplit ? `${blockId}::paneB` : blockId;
+}
+
+export function getPopOutPaneAudioId(
+  blockId: string,
+  paneRole: 'single' | 'paneA' | 'paneB',
+  isSameBlockSplit: boolean,
+): string {
+  return paneRole === 'paneB' && isSameBlockSplit ? `${blockId}::paneB` : blockId;
+}
+
 export function selectDualSecondary(
   prev: PopOutState,
   blockId: string,
   isDesktop: boolean,
+  opts?: { allowSameBlock?: boolean },
 ): PopOutState {
-  if (!prev.primaryId || prev.primaryId === blockId) return prev;
+  if (!prev.primaryId) return prev;
+  if (prev.primaryId === blockId) {
+    if (!isDesktop || !opts?.allowSameBlock) return prev;
+  }
   return {
     ...prev,
     mode: 'dual',
@@ -126,6 +201,9 @@ export function dockPopOutBlock(
   isDesktop: boolean,
 ): PopOutState {
   if (prev.mode === 'dual') {
+    if (prev.primaryId === blockId && prev.secondaryId === blockId) {
+      return INITIAL_POPOUT_STATE;
+    }
     if (prev.primaryId === blockId && prev.secondaryId) {
       return {
         mode: isDesktop ? (prev.isFullscreen ? 'fullscreen' : 'side') : 'fullscreen',
@@ -188,4 +266,20 @@ export function reconcilePopOutBlocks(
   }
 
   return hasPrimary ? prev : INITIAL_POPOUT_STATE;
+}
+
+/**
+ * Collapses Wide-Desktop-only (`>= 1024px`) same-block Dual Split cleanly when the
+ * viewport narrows below `1024px` (preserving Pane A as Side Reader on `768–1023px`
+ * or Fullscreen on `< 768px`). Standard two-block Dual Split stays intact at `>= 768px`.
+ */
+export function reconcilePopOutViewport(
+  prev: PopOutState,
+  isDesktop: boolean,
+  isWideDesktop = isDesktop,
+): PopOutState {
+  if (!isWideDesktop && isSameBlockDualSplit(prev)) {
+    return closeDualPaneB(prev, isDesktop);
+  }
+  return prev;
 }

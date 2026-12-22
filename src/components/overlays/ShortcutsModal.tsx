@@ -196,15 +196,16 @@ export function ShortcutsModal() {
               </div>
               <div className="px-3.5 py-2.5">
                 <h3 className="text-xs font-semibold text-ink-primary">
-                  2. Organize, Resize &amp; Read Hands-Free
+                  2. Tag Instruments, Resize &amp; Read Side-by-Side
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                  Switch between List and Cover Grid views in the Library, color-code and drag
-                  folders into your order, and drag the bottom edge of tall song cards to resize
-                  them (double-click to reset). Press{' '}
+                  Tag elements by instrument role to filter a song down to your part (with{' '}
+                  <strong className="text-ink-primary">Hide untagged</strong> and automatic
+                  carryover between songs), color-code and drag folders into your order, and drag
+                  the bottom edge of tall cards to resize them (double-click to reset). Press{' '}
                   <kbd className="font-mono text-accent">P</kbd> for the Side Reader, compare two
-                  elements in Dual Split, expand straight to Fullscreen on desktop, and run
-                  calibrated Auto-Scroll.
+                  elements or two tracks from the same score in 50/50 Dual Split, expand straight to
+                  Fullscreen on desktop, and run calibrated Auto-Scroll.
                 </p>
               </div>
               <div className="px-3.5 py-2.5">
@@ -215,13 +216,14 @@ export function ShortcutsModal() {
                   Open the <strong className="text-ink-primary">Tools</strong> menu (or press{' '}
                   <kbd className="font-mono text-accent">T</kbd>) for the Chromatic Tuner,
                   standalone Metronome, and <strong className="text-ink-primary">Audio to Tab</strong>.
-                  Turn solo guitar or bass recordings (or extract guitar, bass, or both from
-                  full-band mixes on desktop) into editable draft tabs with chord symbols,
-                  fingerstyle bass-voice splitting, and separate Guitar and Bass song elements
-                  directly on your device from the{' '}
-                  <strong className="text-ink-primary">Tools</strong> menu, any song&apos;s Audio
-                  element <code className="text-ink-primary">⋯</code> →{' '}
-                  <strong className="text-ink-primary">Draft tab from audio</strong>, or directly at{' '}
+                  Transcribe 6- or 7-string guitar, 4- or 5-string bass, ukulele, piano, drums, or
+                  vocals from audio files or a quick{' '}
+                  <strong className="text-ink-primary">Record riff</strong> capture (or isolate
+                  multiple instruments from full-band mixes on desktop), revisit work in the{' '}
+                  <strong className="text-ink-primary">Recent</strong> drawer, print sheets, and
+                  save interactive scores, text tabs, or chord charts directly into any song from
+                  the <strong className="text-ink-primary">Tools</strong> menu, any Audio card&apos;s{' '}
+                  <strong className="text-ink-primary">Audio to Tab</strong> button, or{' '}
                   <code className="text-ink-primary">/audio-to-tab</code>.
                 </p>
               </div>
@@ -245,7 +247,9 @@ export function ShortcutsModal() {
                   Share songs, folders, or setlists as portable{' '}
                   <code className="text-ink-primary">.whipleash.zip</code> bundles or customized
                   plain text, sync with Dropbox, Google Drive, OneDrive, or self-hosted WebDAV / S3
-                  storage, auto-import new files from{' '}
+                  storage, mark individual songs as{' '}
+                  <strong className="text-ink-primary">Local only</strong> to keep them off the
+                  cloud, auto-import new files from{' '}
                   <code className="text-ink-primary">/Inbox/</code>, or export full{' '}
                   <code className="text-ink-primary">.zip</code> backups anytime.
                 </p>
@@ -461,10 +465,12 @@ export function ShortcutsModal() {
                   <strong className="text-ink-primary">OneDrive</strong> (
                   <code className="text-ink-primary">/Apps/Whipleash/</code>), or your own{' '}
                   <strong className="text-ink-primary">WebDAV</strong> /{' '}
-                  <strong className="text-ink-primary">S3</strong> storage. Dropbox, OneDrive, and
-                  WebDAV can also auto-import files dropped into{' '}
-                  <code className="text-ink-primary">/Inbox/</code>. Optional online Auto-Fill runs
-                  only when you tap it and sends only the song title and artist.
+                  <strong className="text-ink-primary">S3</strong> storage. Individual songs can
+                  also be set to <strong className="text-ink-primary">Local only</strong> to stay
+                  off the cloud on this device. Dropbox, OneDrive, and WebDAV can also auto-import
+                  files dropped into <code className="text-ink-primary">/Inbox/</code>. Optional
+                  online Auto-Fill runs only when you tap it and sends only the song title and
+                  artist.
                 </p>
               </div>
 

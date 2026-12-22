@@ -868,4 +868,60 @@ describe('V2 Phase 2 Merge, Incremental Sync, Tombstones & Account Switcher', ()
       handle.cleanup();
     }
   });
+
+  it('preserves SongBlock.instruments cleanly through 3-way song merge and conflict copies', () => {
+    const localSong = makeSong({
+      id: 'song-inst',
+      title: 'Band Arrangement',
+      localDirty: 1,
+      updatedAt: 3000,
+      blocks: [
+        {
+          id: 'b-lead',
+          type: 'tab',
+          title: 'Solo',
+          content: 'e|--12--|',
+          instruments: ['lead-guitar', 'rhythm-guitar'],
+        },
+        {
+          id: 'b-notes',
+          type: 'notes',
+          title: 'Cues',
+          content: '4-bar intro',
+        },
+      ],
+    });
+    const remoteSong = {
+      id: 'song-inst',
+      folderId: null,
+      title: 'Band Arrangement (Remote)',
+      metadata: {},
+      blocks: [
+        {
+          id: 'b-vox',
+          type: 'lyrics' as const,
+          title: 'Lyrics',
+          content: 'Verse 1',
+          instruments: ['vocals' as const],
+        },
+      ],
+      tags: [],
+      updatedAt: 2500,
+      deletedAt: null,
+    };
+
+    const decision = mergeSingleSong(localSong, remoteSong, 1000, {
+      now: 4000,
+      createId: () => 'song-inst-conflict',
+    });
+
+    expect(decision.localToPut.find((s) => s.id === 'song-inst')?.blocks[0].instruments).toEqual([
+      'vocals',
+    ]);
+    expect(decision.uploadConflictCopy?.blocks[0].instruments).toEqual([
+      'lead-guitar',
+      'rhythm-guitar',
+    ]);
+    expect('instruments' in (decision.uploadConflictCopy?.blocks[1] ?? {})).toBe(false);
+  });
 });

@@ -1,4 +1,10 @@
-import type { BeatEstimate, RawChordSpan, RawNoteCandidate } from './engine/types';
+import type {
+  BeatEstimate,
+  DrumPieceId,
+  NoteEngineId,
+  RawChordSpan,
+  RawNoteCandidate,
+} from './engine/types';
 import { applyNaturalTempoPrior } from './engine/dsp';
 import { OKARINA_MIN_NOTE_DURATION_SEC } from './engine/okarinaDsp';
 import {
@@ -10,7 +16,7 @@ import {
   type NoteArticulation,
 } from './draftDocument';
 import type { TimingGrid } from './prefs';
-import type { TranscribeInstrument } from './tunings';
+import { isBassInstrument, type TranscribeInstrument } from './tunings';
 
 export const BEAT_CONFIDENCE_FLOOR = 0.45;
 export const DEFAULT_FALLBACK_BPM = 120;
@@ -35,7 +41,7 @@ const MICRO_REST_MIN_COVERAGE_RATIO = 0.55;
 export interface CleanRawNoteOptions {
   /** Override minimum surviving note duration (defaults to `45 ms`; `28 ms` for Okarina 32 ms frames). */
   minNoteDurationSec?: number;
-  /** When `'bass-4'`, suppresses stray bleed/overtone simultaneous bass double-stops. */
+  /** When Bass (`bass-4` / `bass-5`), suppresses stray bleed/overtone simultaneous bass double-stops. */
   instrument?: TranscribeInstrument;
 }
 
@@ -49,6 +55,7 @@ export interface QuantizedPitchNote {
   /** True sustained end step inside this bar (for emit-time 2-voice bass sustain). */
   ringEndStep?: number;
   articulation?: NoteArticulation;
+  drumPiece?: DrumPieceId;
 }
 
 export interface QuantizedSlot {
@@ -173,8 +180,97 @@ export function cleanRawNoteCandidates(
 ): RawNoteCandidate[] {
   if (rawNotes.length === 0) return [];
 
+  // Drums bypass pitched overtone ghost suppression (+12/+19 semitones would drop Toms on Kick hits!)
+  // and guitar strum alignment; only strip tiny <= 18 ms identical-piece jitter duplicates.
+  if (options.instrument === 'drums') {
+    const sortedDrums = [...rawNotes]
+      .map((n) => ({ ...n, midiPitch: Math.round(n.midiPitch) }))
+      .sort((a, b) => a.startSec - b.startSec || a.midiPitch - b.midiPitch || b.confidence - a.confidence);
+    const outDrums: RawNoteCandidate[] = [];
+    for (const hit of sortedDrums) {
+      const pieceKey = hit.drumPiece ?? String(hit.midiPitch);
+      const duplicate = outDrums.find(
+        (prev) =>
+          (prev.drumPiece ?? String(prev.midiPitch)) === pieceKey &&
+          Math.abs(hit.startSec - prev.startSec) <= 0.018 + 1e-6,
+      );
+      if (duplicate) {
+        if (hit.confidence > duplicate.confidence) {
+          duplicate.confidence = hit.confidence;
+          duplicate.startSec = hit.startSec;
+          duplicate.endSec = hit.endSec;
+        }
+        continue;
+      }
+      outDrums.push(hit);
+    }
+    return outDrums;
+  }
+
+  // Piano: polyphonic 88-key pass (bypass guitar strum-window mangling and +12/+19 overtone
+  // pruning since pianos routinely play deliberate octaves, 12ths, and rolled chords).
+  if (options.instrument === 'piano') {
+    const minDur = 0.025;
+    const byPitch = new Map<number, RawNoteCandidate[]>();
+    for (const n of rawNotes) {
+      if (n.endSec - n.startSec < minDur - 1e-6) continue;
+      const pitch = Math.max(21, Math.min(108, Math.round(n.midiPitch)));
+      const list = byPitch.get(pitch) ?? [];
+      list.push({ ...n, midiPitch: pitch });
+      byPitch.set(pitch, list);
+    }
+    const outPiano: RawNoteCandidate[] = [];
+    for (const list of byPitch.values()) {
+      list.sort((a, b) => a.startSec - b.startSec || b.confidence - a.confidence);
+      const deduped: RawNoteCandidate[] = [];
+      for (const cur of list) {
+        const prev = deduped[deduped.length - 1];
+        if (prev && cur.startSec - prev.startSec <= 0.03 + 1e-6) {
+          prev.endSec = Math.max(prev.endSec, cur.endSec);
+          if (cur.sustainedEndSec !== undefined) {
+            prev.sustainedEndSec = Math.max(prev.sustainedEndSec ?? prev.endSec, cur.sustainedEndSec);
+          }
+          if (cur.confidence > prev.confidence) {
+            prev.confidence = cur.confidence;
+            if (cur.hand) prev.hand = cur.hand;
+            if (cur.velocity !== undefined) prev.velocity = cur.velocity;
+          }
+          continue;
+        }
+        deduped.push(cur);
+      }
+      outPiano.push(...deduped);
+    }
+    outPiano.sort((a, b) => a.startSec - b.startSec || a.midiPitch - b.midiPitch);
+    return outPiano;
+  }
+
+  // Vocals: strictly monophonic melody pass (skip guitar strum alignment and +12 harmonic pruning)
+  if (options.instrument === 'vocals') {
+    const minDur = Math.min(options.minNoteDurationSec ?? MIN_NOTE_DURATION_SEC, 0.03);
+    const valid = rawNotes
+      .filter((n) => n.endSec - n.startSec >= minDur - 1e-6)
+      .map((n) => ({ ...n, midiPitch: Math.round(n.midiPitch) }))
+      .sort((a, b) => a.startSec - b.startSec || b.confidence - a.confidence);
+    const mono: RawNoteCandidate[] = [];
+    for (const cur of valid) {
+      const prev = mono[mono.length - 1];
+      if (prev && cur.startSec - prev.startSec <= 0.035) {
+        if (cur.confidence > prev.confidence) {
+          mono[mono.length - 1] = cur;
+        }
+        continue;
+      }
+      if (prev && cur.startSec < prev.endSec) {
+        prev.endSec = Math.max(prev.startSec + minDur, cur.startSec);
+      }
+      mono.push(cur);
+    }
+    return mono;
+  }
+
   const minNoteDurationSec = options.minNoteDurationSec ?? MIN_NOTE_DURATION_SEC;
-  const isBass = options.instrument === 'bass-4';
+  const isBass = isBassInstrument(options.instrument);
 
   // Step 1: Merge same-pitch rapid re-trigger stutters (inter-onset interval <= 60 ms)
   const byPitch = new Map<number, RawNoteCandidate[]>();
@@ -350,8 +446,14 @@ export function inferDetectedMeter(beats: BeatEstimate): MeterId {
   if (beatsPerBarCounts.length === 0) return '4/4';
   beatsPerBarCounts.sort((a, b) => a - b);
   const median = beatsPerBarCounts[Math.floor(beatsPerBarCounts.length / 2)];
-  if (median === 3) return '3/4';
-  if (median === 6) return '6/8';
+  if (median === 3 || median === 6) {
+    // Require >= 60% interval consistency before switching away from default 4/4
+    const matching = beatsPerBarCounts.filter((c) => c === median).length;
+    if (matching / beatsPerBarCounts.length < 0.6) {
+      return '4/4';
+    }
+    return median === 3 ? '3/4' : '6/8';
+  }
   return '4/4';
 }
 
@@ -550,6 +652,7 @@ interface BarNoteSpan {
   detectedString?: number;
   detectedFret?: number;
   articulation?: NoteArticulation;
+  drumPiece?: DrumPieceId;
 }
 
 /**
@@ -620,7 +723,7 @@ function attachChordsToQuantizedBars(
  * non-overlapping quantized bars ready for the Viterbi fretboard solver and dual emitters.
  */
 export interface QuantizeExtraOptions {
-  noteEngine?: 'guitab' | 'okarina';
+  noteEngine?: NoteEngineId;
   instrument?: TranscribeInstrument;
 }
 
@@ -648,9 +751,11 @@ export function quantizeRawNotes(
   const meter = settings.meter;
   const baseGrid = settings.timingGrid;
   const multiplier = settings.tempoMultiplier;
-  const letNotesRing = settings.letNotesRing === true;
   const instrument = extraOptions?.instrument ?? settings.instrument;
-  const isOkarinaOrBass = extraOptions?.noteEngine === 'okarina' || instrument === 'bass-4';
+  const isDrums = instrument === 'drums';
+  const isVocals = instrument === 'vocals';
+  const letNotesRing = isDrums ? false : settings.letNotesRing === true;
+  const isOkarinaOrBass = extraOptions?.noteEngine === 'okarina' || isBassInstrument(instrument);
 
   const effectiveBeats =
     typeof settings.bpm === 'number' && Number.isFinite(settings.bpm) && settings.bpm > 0
@@ -705,6 +810,7 @@ export function quantizeRawNotes(
     detectedString?: number;
     detectedFret?: number;
     articulation?: NoteArticulation;
+    drumPiece?: DrumPieceId;
   }
 
   const mapped: QuarterNoteEvent[] = [];
@@ -712,7 +818,15 @@ export function quantizeRawNotes(
 
   for (const n of filtered) {
     const startQ = Math.max(0, timeToQuarter(n.startSec));
-    const endQ = Math.max(startQ + 0.05, timeToQuarter(n.endSec));
+    const effectiveEndSec =
+      instrument === 'piano' &&
+      letNotesRing &&
+      typeof n.sustainedEndSec === 'number' &&
+      Number.isFinite(n.sustainedEndSec) &&
+      n.sustainedEndSec > n.endSec
+        ? n.sustainedEndSec
+        : n.endSec;
+    const endQ = Math.max(startQ + 0.05, timeToQuarter(effectiveEndSec));
     const effectiveEndForBars = letNotesRing
       ? endQ
       : Math.min(endQ, (Math.floor(startQ / quartersPerBar) + 1) * quartersPerBar);
@@ -726,6 +840,7 @@ export function quantizeRawNotes(
         ? { detectedString: n.detectedString, detectedFret: n.detectedFret }
         : {}),
       ...(n.articulation ? { articulation: { ...n.articulation } } : {}),
+      ...(n.drumPiece ? { drumPiece: n.drumPiece } : {}),
     });
   }
 
@@ -786,6 +901,7 @@ export function quantizeRawNotes(
               ? { detectedString: ev.detectedString, detectedFret: ev.detectedFret }
               : {}),
             ...(ev.articulation ? { articulation: { ...ev.articulation } } : {}),
+            ...(ev.drumPiece ? { drumPiece: ev.drumPiece } : {}),
           });
         }
         continue;
@@ -811,6 +927,7 @@ export function quantizeRawNotes(
           ? { detectedString: ev.detectedString, detectedFret: ev.detectedFret }
           : {}),
         ...(ev.articulation ? { articulation: { ...ev.articulation } } : {}),
+        ...(ev.drumPiece ? { drumPiece: ev.drumPiece } : {}),
       });
     }
   }
@@ -872,6 +989,22 @@ export function quantizeRawNotes(
         const pitchMap = clustersByStep.get(startStep)!;
         let clusterSpans = Array.from(pitchMap.values());
 
+        // Enforce monophonic vocal pitch when two onsets round onto the same step
+        if (isVocals && clusterSpans.length > 1) {
+          clusterSpans.sort((a, b) => b.confidence - a.confidence || a.midiPitch - b.midiPitch);
+          clusterSpans = [clusterSpans[0]];
+        }
+
+        // Enforce at most one hi-hat state (closed or open) per step on Drums
+        if (isDrums && clusterSpans.length > 1) {
+          const hasClosed = clusterSpans.find((s) => s.drumPiece === 'hihat-closed');
+          const hasOpen = clusterSpans.find((s) => s.drumPiece === 'hihat-open');
+          if (hasClosed && hasOpen) {
+            const dropPiece = hasOpen.confidence >= hasClosed.confidence ? 'hihat-closed' : 'hihat-open';
+            clusterSpans = clusterSpans.filter((s) => s.drumPiece !== dropPiece);
+          }
+        }
+
         // Enforce monophonic bass fundamental preference when two onsets round onto the same step
         if (instrument === 'bass-4' && clusterSpans.length > 1) {
           let minPitch = Infinity;
@@ -911,11 +1044,23 @@ export function quantizeRawNotes(
 
         let finalEnd = maxClampedEnd;
 
+        // For Drums, extend percussive hits cleanly up to the next onset or beat boundary
+        // (avoiding cluttered 16th-rest spam on standard 8th/quarter drum grooves).
+        if (isDrums) {
+          const beatSteps = Math.max(1, Math.round(stepsPerBar / quartersPerBar));
+          const nextBeatBoundary = Math.min(
+            stepsPerBar,
+            (Math.floor(startStep / beatSteps) + 1) * beatSteps,
+          );
+          finalEnd = Math.max(startStep + 1, Math.min(capEnd, nextBeatBoundary));
+        }
+
         // Bridge 1-step decay micro-rest between consecutive onsets when note already covered >= 55% of IOI
         const hasNextOnset = k + 1 < orderedSteps.length;
         const gapSteps = capEnd - finalEnd;
         const ioiSteps = capEnd - startStep;
         if (
+          !isDrums &&
           hasNextOnset &&
           gapSteps === 1 &&
           ioiSteps >= 2 &&
@@ -936,6 +1081,7 @@ export function quantizeRawNotes(
               : {}),
             ...(s.endStep > finalEnd ? { ringEndStep: Math.min(stepsPerBar, s.endStep) } : {}),
             ...(s.articulation ? { articulation: { ...s.articulation } } : {}),
+            ...(s.drumPiece ? { drumPiece: s.drumPiece } : {}),
           }))
           .sort((a, b) => a.midiPitch - b.midiPitch);
 
@@ -1028,6 +1174,7 @@ export function quantizeRawNotes(
             ...(!isContinuationInsideBar && s.articulation
               ? { articulation: { ...s.articulation } }
               : {}),
+            ...(s.drumPiece ? { drumPiece: s.drumPiece } : {}),
           });
         }
       }
@@ -1053,7 +1200,9 @@ export function quantizeRawNotes(
     });
   }
 
-  attachChordsToQuantizedBars(bars, rawChords, timeToQuarter, quartersPerBar);
+  if (!isDrums) {
+    attachChordsToQuantizedBars(bars, rawChords, timeToQuarter, quartersPerBar);
+  }
 
   return {
     bpm: effectiveBpm,

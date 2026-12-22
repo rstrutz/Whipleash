@@ -16,8 +16,13 @@ import { useIsDesktop } from '../hooks/useMediaQuery';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { WhipleashMarkSvg } from '../components/WhipleashMarkSvg';
 import { AudioToTabIntroModal } from '../components/transcribe/AudioToTabIntroModal';
-import { AudioToTabWorkbench } from '../components/transcribe/AudioToTabWorkbench';
+import {
+  AudioToTabWorkbench,
+  type Stage3DraftSnapshotUpdate,
+} from '../components/transcribe/AudioToTabWorkbench';
 import { AudioTrimmerRack } from '../components/transcribe/AudioTrimmerRack';
+import { RecentDraftsDrawer } from '../components/transcribe/RecentDraftsDrawer';
+import { Stage1RiffRecorder } from '../components/transcribe/Stage1RiffRecorder';
 import { StandalonePwaUpdateToast } from '../components/transcribe/StandalonePwaUpdateToast';
 import { Modal } from '../components/ui/Modal';
 import {
@@ -30,6 +35,7 @@ import {
   detectDesktopSeparatorTier,
   detectFullMixCapability,
 } from '../transcribe/deviceTier';
+import { cleanSongTitleFromFileName } from '../transcribe/exportDraft';
 import { loadSongAudioHandoff } from '../transcribe/songHandoff';
 import {
   TRANSCRIBE_RUNNING_MESSAGE,
@@ -42,16 +48,28 @@ import {
   resolveQuotaAwareRoute,
   resolveTranscriptionRoute,
 } from '../transcribe/modelCache';
+import { buildDraftTabFromRaw } from '../transcribe/pipeline';
 import {
   readAudioToTabPrefs,
-  toggleFullMixInstrument,
+  resolveFullMixTargets,
+  toggleFullMixStem,
   writeAudioToTabPrefs,
   type GuitarToneMode,
   type RecordingMode,
 } from '../transcribe/prefs';
 import {
+  deleteRecentDraft,
+  listRecentDrafts,
+  upsertRecentDraft,
+  type RecentDraftTrackSnapshot,
+  type RecentTranscribeDraftRecord,
+} from '../transcribe/recentDraftsCache';
+import {
   getDefaultTuningIdForInstrument,
   resolveTuningFromSongMetadata,
+  type BassFamilyVariant,
+  type FullMixStemId,
+  type GuitarFamilyVariant,
   type TranscribeInstrument,
   type TuningSelectionId,
 } from '../transcribe/tunings';
@@ -67,17 +85,28 @@ import {
   selectModelSizeTier,
   type TranscribeProgress,
 } from '../transcribe/engine/types';
-import type { RunSelectionTranscriptionResult } from '../transcribe/runTranscription';
+import type {
+  RunSelectionTranscriptionResult,
+  TranscribedTrackData,
+} from '../transcribe/runTranscription';
 import type {
   LoadedAudioSource,
   SongHandoffContext,
+  Stage3AudioSource,
   TranscribeSelectionPayload,
 } from '../transcribe/types';
-import { audioCoordinator } from '../utils/audioCoordinator';
+import type { Stage3MultiTrackState } from '../transcribe/workbenchLogic';
+import {
+  audioCoordinator,
+  ensurePlayAndRecordAudioSession,
+} from '../utils/audioCoordinator';
 
 interface Stage3Session {
+  draftId: string;
+  createdAt: number;
   result: RunSelectionTranscriptionResult;
   selection: SelectionWindow;
+  initialTrackState?: Stage3MultiTrackState;
 }
 
 function AudioToTabWorkspace() {
@@ -90,13 +119,16 @@ function AudioToTabWorkspace() {
   const isSongHandoff = Boolean(query.fromSongId && query.blockId);
 
   const [introOpen, setIntroOpen] = useState<boolean>(() => !hasSeenAudioToTabIntro());
-  const [loadedSource, setLoadedSource] = useState<LoadedAudioSource | null>(null);
+  const [loadedSource, setLoadedSource] = useState<Stage3AudioSource | null>(null);
   const [songHeaderTitle, setSongHeaderTitle] = useState<string | null>(null);
   const [busyLabel, setBusyLabel] = useState<string | null>(() =>
     isSongHandoff ? 'Loading song audio...' : null,
   );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [isRecordingRiff, setIsRecordingRiff] = useState(false);
+  const [recentDrafts, setRecentDrafts] = useState<RecentTranscribeDraftRecord[]>([]);
+  const [recentDrawerOpen, setRecentDrawerOpen] = useState(false);
 
   // Shared Stage 2 / Stage 3 source controls (bidirectionally synced & persisted in prefs)
   const fullMixCapability = useMemo(
@@ -118,8 +150,16 @@ function AudioToTabWorkspace() {
   );
   const [guitarTone, setGuitarTone] = useState<GuitarToneMode>(initialPrefs.guitarTone);
   const [recordingMode, setRecordingMode] = useState<RecordingMode>(initialPrefs.recordingMode);
-  const [fullMixInstruments, setFullMixInstruments] = useState<TranscribeInstrument[]>(
-    initialPrefs.fullMixInstruments,
+  const [fullMixStems, setFullMixStems] = useState<FullMixStemId[]>(initialPrefs.fullMixStems);
+  const [fullMixGuitarVariant, setFullMixGuitarVariant] = useState<GuitarFamilyVariant>(
+    initialPrefs.fullMixGuitarVariant,
+  );
+  const [fullMixBassVariant, setFullMixBassVariant] = useState<BassFamilyVariant>(
+    initialPrefs.fullMixBassVariant,
+  );
+  const fullMixInstruments = useMemo(
+    () => resolveFullMixTargets(fullMixStems, fullMixGuitarVariant, fullMixBassVariant),
+    [fullMixStems, fullMixGuitarVariant, fullMixBassVariant],
   );
 
   useEffect(() => {
@@ -150,10 +190,24 @@ function AudioToTabWorkspace() {
     useState<TranscribeSelectionPayload | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const attachAudioModeRef = useRef(false);
   const swIntervalRef = useRef<number | null>(null);
   const loadGenRef = useRef(0);
   const transcribeGenRef = useRef(0);
   const transcribeAbortRef = useRef<AbortController | null>(null);
+
+  // Zero-Dexie mount read of `whipleash-transcribe-drafts-v1` (Cache Storage only)
+  useEffect(() => {
+    let active = true;
+    void listRecentDrafts().then((list) => {
+      if (active) {
+        setRecentDrafts(list);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const cancelActiveTranscription = useCallback(() => {
     transcribeGenRef.current += 1;
@@ -220,7 +274,11 @@ function AudioToTabWorkspace() {
               ? 'bass-eb-standard'
               : nextInstrument === 'guitar-6' && sourceTuningId === 'bass-eb-standard'
                 ? 'guitar-eb-standard'
-                : getDefaultTuningIdForInstrument(nextInstrument);
+                : nextInstrument === 'bass-5' && sourceTuningId === 'guitar7-drop-a'
+                  ? 'bass5-drop-a'
+                  : nextInstrument === 'guitar-7' && sourceTuningId === 'bass5-drop-a'
+                    ? 'guitar7-drop-a'
+                    : getDefaultTuningIdForInstrument(nextInstrument);
       setSourceTuningId(nextTuning);
       setSourceCustomTuning(undefined);
       const currentPrefs = readAudioToTabPrefs();
@@ -256,20 +314,63 @@ function AudioToTabWorkspace() {
     [fullMixSupported],
   );
 
-  const handleToggleFullMixInstrument = useCallback((target: TranscribeInstrument) => {
-    setFullMixInstruments((prev) => {
-      const next = toggleFullMixInstrument(prev, target);
-      if (next.length === prev.length && next.every((v, i) => v === prev[i])) {
-        return prev;
-      }
+  const handleToggleFullMixStem = useCallback(
+    (stem: FullMixStemId) => {
+      setFullMixStems((prev) => {
+        const nextStems = toggleFullMixStem(prev, stem);
+        if (nextStems.length === prev.length && nextStems.every((v, i) => v === prev[i])) {
+          return prev;
+        }
+        const currentPrefs = readAudioToTabPrefs();
+        const nextTargets = resolveFullMixTargets(
+          nextStems,
+          fullMixGuitarVariant,
+          fullMixBassVariant,
+        );
+        writeAudioToTabPrefs({
+          ...currentPrefs,
+          fullMixStems: nextStems,
+          fullMixGuitarVariant,
+          fullMixBassVariant,
+          fullMixInstruments: nextTargets,
+        });
+        return nextStems;
+      });
+    },
+    [fullMixGuitarVariant, fullMixBassVariant],
+  );
+
+  const handleChangeFullMixGuitarVariant = useCallback(
+    (variant: GuitarFamilyVariant) => {
+      setFullMixGuitarVariant(variant);
       const currentPrefs = readAudioToTabPrefs();
+      const nextTargets = resolveFullMixTargets(fullMixStems, variant, fullMixBassVariant);
       writeAudioToTabPrefs({
         ...currentPrefs,
-        fullMixInstruments: next,
+        fullMixStems,
+        fullMixGuitarVariant: variant,
+        fullMixBassVariant,
+        fullMixInstruments: nextTargets,
       });
-      return next;
-    });
-  }, []);
+    },
+    [fullMixStems, fullMixBassVariant],
+  );
+
+  const handleChangeFullMixBassVariant = useCallback(
+    (variant: BassFamilyVariant) => {
+      setFullMixBassVariant(variant);
+      const currentPrefs = readAudioToTabPrefs();
+      const nextTargets = resolveFullMixTargets(fullMixStems, fullMixGuitarVariant, variant);
+      writeAudioToTabPrefs({
+        ...currentPrefs,
+        fullMixStems,
+        fullMixGuitarVariant,
+        fullMixBassVariant: variant,
+        fullMixInstruments: nextTargets,
+      });
+    },
+    [fullMixStems, fullMixGuitarVariant],
+  );
 
   const handleClearedModels = useCallback(() => {
     void import('../transcribe/runTranscription')
@@ -296,6 +397,7 @@ function AudioToTabWorkspace() {
       audioCoordinator.stopAll();
       setTranscribeNotice(null);
       setStage3Session(null);
+      setIsRecordingRiff(false);
       setCleanupStatus({ editCount: 0, hasUnsavedEdits: false });
       setTrimmerExpanded(true);
       setLoadError(null);
@@ -389,6 +491,7 @@ function AudioToTabWorkspace() {
       const initialRoute = resolveTranscriptionRoute({
         instrument: effectiveInstrument,
         tuningId: effectiveTuningId,
+        ...(effectiveCustomTuning ? { customTuning: effectiveCustomTuning } : {}),
         guitarTone: effectiveGuitarTone,
         modelTier: selectModelSizeTier(),
         recordingMode: effectiveRecordingMode,
@@ -432,14 +535,53 @@ function AudioToTabWorkspace() {
 
         // Transition into Stage 3 even when 0 notes were found at default sensitivity so
         // the musician can adjust sensitivity or expand Edit trim immediately.
+        const draftId = crypto.randomUUID();
+        const nowTs = Date.now();
+        const selectionWindow: SelectionWindow = {
+          startSec: payload.startSec,
+          endSec: payload.endSec,
+        };
         setStage3Session({
+          draftId,
+          createdAt: nowTs,
           result: output,
-          selection: {
-            startSec: payload.startSec,
-            endSec: payload.endSec,
-          },
+          selection: selectionWindow,
         });
         setTrimmerExpanded(false);
+
+        // Auto-save lightweight zero-audio draft snapshot into `whipleash-transcribe-drafts-v1`
+        const trackSnapshots: RecentDraftTrackSnapshot[] = output.tracks.map((tr) => {
+          const built = buildDraftTabFromRaw(tr.raw, tr.initialSettings);
+          return {
+            instrument: tr.instrument,
+            raw: tr.raw,
+            settings: tr.initialSettings,
+            committedCleanup: null,
+            scoreNotation: built.scoreNotation,
+            asciiTab: built.asciiTab,
+            totalNoteCount: built.draft.totalNoteCount,
+            barCount: built.draft.bars.length,
+          };
+        });
+        const draftRecord: RecentTranscribeDraftRecord = {
+          version: 1,
+          id: draftId,
+          title:
+            output.tracks[0]?.initialSettings.title?.trim() ||
+            cleanSongTitleFromFileName(payload.fileName),
+          sourceFileName: payload.fileName,
+          sourceDurationSec: payload.durationSec,
+          selection: selectionWindow,
+          guitarTone: effectiveGuitarTone,
+          recordingMode: effectiveRecordingMode,
+          activeTrack: output.tracks[0]?.instrument ?? effectiveInstrument,
+          tracks: trackSnapshots,
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        };
+        void upsertRecentDraft(draftRecord).then((nextList) => {
+          setRecentDrafts(nextList);
+        });
       } catch (err) {
         if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
         if (
@@ -561,12 +703,65 @@ function AudioToTabWorkspace() {
   );
 
   const handleOpenFilePicker = useCallback(() => {
+    attachAudioModeRef.current = false;
     fileInputRef.current?.click();
   }, []);
 
   const handleRequestChangeAudioGuarded = useCallback(() => {
     guardUnsavedLeave(handleOpenFilePicker);
   }, [guardUnsavedLeave, handleOpenFilePicker]);
+
+  const handleRequestLoadAudioForRestoredDraft = useCallback(() => {
+    attachAudioModeRef.current = true;
+    fileInputRef.current?.click();
+  }, []);
+
+  const attachAudioToRestoredSession = useCallback(async (file: File) => {
+    const gen = ++loadGenRef.current;
+    setLoadError(null);
+    setBusyLabel('Reading audio...');
+    try {
+      const decoded = await decodeAudioForTrimmer(file);
+      if (gen !== loadGenRef.current) return;
+      setLoadedSource((prev) =>
+        prev
+          ? {
+              ...prev,
+              file,
+              fileName: file.name || prev.fileName,
+              sizeBytes: file.size,
+              durationSec: decoded.durationSec,
+              peaks: decoded.peaks,
+            }
+          : {
+              file,
+              fileName: file.name || 'Audio Track',
+              sizeBytes: file.size,
+              durationSec: decoded.durationSec,
+              peaks: decoded.peaks,
+            },
+      );
+      setStage3Session((prev) => {
+        if (!prev) return prev;
+        const clampedStart = Math.max(0, Math.min(decoded.durationSec, prev.selection.startSec));
+        const rawEnd = Math.max(clampedStart, Math.min(decoded.durationSec, prev.selection.endSec));
+        const clampedEnd = rawEnd > clampedStart ? rawEnd : decoded.durationSec;
+        return {
+          ...prev,
+          selection: { startSec: clampedStart, endSec: clampedEnd },
+        };
+      });
+      setBusyLabel(null);
+    } catch (err) {
+      if (gen !== loadGenRef.current) return;
+      setBusyLabel(null);
+      if (err instanceof AudioLoadError) {
+        setLoadError(err.message);
+      } else {
+        setLoadError(AUDIO_DECODE_ERROR_MESSAGE);
+      }
+    }
+  }, []);
 
   const handleDropNewFileGuarded = useCallback(
     (file: File) => {
@@ -591,9 +786,132 @@ function AudioToTabWorkspace() {
   const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    const attachMode = attachAudioModeRef.current;
+    attachAudioModeRef.current = false;
     if (!file) return;
+    if (attachMode && stage3Session && loadedSource && !loadedSource.file) {
+      void attachAudioToRestoredSession(file);
+      return;
+    }
     void decodeAndSetFile(file);
   };
+
+  const handleDraftSnapshotChange = useCallback(
+    (update: Stage3DraftSnapshotUpdate) => {
+      if (!stage3Session || !loadedSource) return;
+      const nowTs = Date.now();
+      const primarySnap =
+        update.tracks.find((t) => t.instrument === update.activeTrack) ?? update.tracks[0];
+      const record: RecentTranscribeDraftRecord = {
+        version: 1,
+        id: stage3Session.draftId,
+        title:
+          primarySnap?.settings.title?.trim() ||
+          cleanSongTitleFromFileName(loadedSource.fileName),
+        sourceFileName: loadedSource.fileName,
+        sourceDurationSec: loadedSource.durationSec,
+        selection: stage3Session.selection,
+        guitarTone,
+        recordingMode,
+        activeTrack: update.activeTrack,
+        tracks: update.tracks,
+        createdAt: stage3Session.createdAt,
+        updatedAt: nowTs,
+      };
+      void upsertRecentDraft(record).then((nextList) => {
+        setRecentDrafts(nextList);
+      });
+    },
+    [stage3Session, loadedSource, guitarTone, recordingMode],
+  );
+
+  const handleOpenRecentDraft = useCallback(
+    (draft: RecentTranscribeDraftRecord) => {
+      const openNow = () => {
+        loadGenRef.current += 1;
+        cancelActiveTranscription();
+        audioCoordinator.stopAll();
+        setRecentDrawerOpen(false);
+        setIsRecordingRiff(false);
+        setTranscribeNotice(null);
+        setLoadError(null);
+        setBusyLabel(null);
+
+        const reconstructedTracks: TranscribedTrackData[] = draft.tracks.map((tr) => ({
+          instrument: tr.instrument,
+          raw: tr.raw,
+          initialSettings: tr.settings,
+        }));
+        const primary =
+          draft.tracks.find((t) => t.instrument === draft.activeTrack) ?? draft.tracks[0];
+        const primaryBuilt = buildDraftTabFromRaw(primary.raw, primary.settings);
+
+        const byInstrument: Stage3MultiTrackState['byInstrument'] = {};
+        for (const tr of draft.tracks) {
+          byInstrument[tr.instrument] = {
+            settings: tr.settings,
+            committedCleanup: tr.committedCleanup,
+            lastSavedRevision: tr.committedCleanup?.revision ?? 0,
+          };
+        }
+        const restoredTrackState: Stage3MultiTrackState = {
+          trackOrder: draft.tracks.map((t) => t.instrument),
+          activeTrack: draft.activeTrack,
+          byInstrument,
+        };
+
+        setGuitarTone(draft.guitarTone);
+        setRecordingMode(fullMixSupported ? draft.recordingMode : 'solo');
+        setSourceInstrument(draft.activeTrack);
+        setLoadedSource({
+          file: null,
+          fileName: draft.sourceFileName,
+          sizeBytes: 0,
+          durationSec: draft.sourceDurationSec,
+          peaks: new Uint8Array(0),
+        });
+        setStage3Session({
+          draftId: draft.id,
+          createdAt: draft.createdAt,
+          selection: draft.selection,
+          initialTrackState: restoredTrackState,
+          result: {
+            raw: primary.raw,
+            settings: primary.settings,
+            tracks: reconstructedTracks,
+            ...primaryBuilt,
+          },
+        });
+        setTrimmerExpanded(false);
+      };
+
+      guardUnsavedLeave(openNow);
+    },
+    [cancelActiveTranscription, fullMixSupported, guardUnsavedLeave],
+  );
+
+  const handleDeleteRecentDraft = useCallback((id: string) => {
+    void deleteRecentDraft(id).then((nextList) => {
+      setRecentDrafts(nextList);
+      if (nextList.length === 0) {
+        setRecentDrawerOpen(false);
+      }
+    });
+  }, []);
+
+  const handleStartRecordRiff = useCallback(() => {
+    setLoadError(null);
+    ensurePlayAndRecordAudioSession();
+    setIsRecordingRiff(true);
+  }, []);
+
+  const handleRecordedRiffFile = useCallback(
+    (file: File) => {
+      setIsRecordingRiff(false);
+      void decodeAndSetFile(file, { fileName: file.name });
+    },
+    [decodeAndSetFile],
+  );
 
   const handleLoadSampleRiff = async () => {
     if (busyLabel) return;
@@ -645,6 +963,7 @@ function AudioToTabWorkspace() {
     audioCoordinator.stopAll();
     setLoadedSource(null);
     setStage3Session(null);
+    setIsRecordingRiff(false);
     setTranscribeNotice(null);
     setLoadError(null);
     setBusyLabel(null);
@@ -668,10 +987,15 @@ function AudioToTabWorkspace() {
   const isStage3Active = Boolean(loadedSource && stage3Session);
   const workspaceMaxWidthClass = isStage3Active ? 'max-w-6xl' : 'max-w-5xl';
 
+  const trimmerSource: LoadedAudioSource | null =
+    loadedSource && loadedSource.file
+      ? { ...loadedSource, file: loadedSource.file }
+      : null;
+
   return (
     <div
       data-testid="audio-to-tab-page"
-      className="flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink-primary"
+      className="print-shell-root flex h-dvh w-full flex-col overflow-hidden bg-canvas text-ink-primary"
     >
       {/* Shared Hidden Audio File Picker */}
       <input
@@ -688,7 +1012,7 @@ function AudioToTabWorkspace() {
       {/* Minimal Quiet Top Nav Bar (Desktop 56px, Mobile 52px; zero Settings, Setlists, or Sync LED) */}
       <header
         data-testid="audio-to-tab-nav"
-        className="shrink-0 border-b border-border-subtle bg-surface-1"
+        className="no-print shrink-0 border-b border-border-subtle bg-surface-1"
         style={{
           paddingTop: 'env(safe-area-inset-top)',
           paddingLeft: 'env(safe-area-inset-left)',
@@ -773,8 +1097,26 @@ function AudioToTabWorkspace() {
             )}
           </div>
 
-          {/* Right Utilities: ? (Intro Modal) + 1-Frame Theme Toggle */}
+          {/* Right Utilities: Recent (hidden when 0 drafts) + ? (Intro Modal) + 1-Frame Theme Toggle */}
           <div className="flex shrink-0 items-center gap-1.5">
+            {recentDrafts.length > 0 && (
+              <button
+                type="button"
+                data-testid="audio-to-tab-recent-btn"
+                aria-expanded={recentDrawerOpen}
+                onClick={() => setRecentDrawerOpen((v) => !v)}
+                className="inline-flex h-11 select-none items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-9"
+              >
+                <span>Recent</span>
+                <span
+                  data-testid="audio-to-tab-recent-count"
+                  className="text-ink-secondary tabular-nums"
+                >
+                  {recentDrafts.length}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               data-testid="audio-to-tab-help-btn"
@@ -810,7 +1152,7 @@ function AudioToTabWorkspace() {
 
       {/* Main Scrollable Workspace */}
       <main
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="print-flow-root min-h-0 flex-1 overflow-y-auto"
         style={{
           paddingBottom: 'max(2.5rem, env(safe-area-inset-bottom))',
           paddingLeft: 'env(safe-area-inset-left)',
@@ -818,7 +1160,7 @@ function AudioToTabWorkspace() {
         }}
       >
         <div
-          className={`mx-auto w-full px-3 py-4 sm:px-5 sm:py-6 ${workspaceMaxWidthClass}`}
+          className={`print-flow-root mx-auto w-full px-3 py-4 sm:px-5 sm:py-6 print:max-w-none print:p-0 ${workspaceMaxWidthClass}`}
         >
           {/* Empty-State Intro Title + 1-Line Subtitle (hidden once audio loads or on song handoff) */}
           {showEmptyIntro && (
@@ -827,7 +1169,7 @@ function AudioToTabWorkspace() {
                 Audio to Tab
               </h1>
               <p className="mt-1 text-pretty text-sm text-ink-secondary">
-                Turn a guitar or bass recording into a draft tab
+                Turn a recording into a draft tab or score.
               </p>
             </div>
           )}
@@ -847,41 +1189,48 @@ function AudioToTabWorkspace() {
 
           {/* Stage 2 (Trimmer Rack) & Stage 3 (Adaptive Workbench + Expandable Inline Trimmer) */}
           {loadedSource ? (
-            <div className="space-y-4">
-              {(!stage3Session || trimmerExpanded) && (
-                <AudioTrimmerRack
-                  source={loadedSource}
-                  initialStartSec={
-                    stage3Session
-                      ? stage3Session.selection.startSec
-                      : loadedSource.songContext
-                        ? query.startSec
-                        : null
-                  }
-                  initialEndSec={
-                    stage3Session
-                      ? stage3Session.selection.endSec
-                      : loadedSource.songContext
-                        ? query.endSec
-                        : null
-                  }
-                  instrument={sourceInstrument}
-                  fullMixInstruments={fullMixInstruments}
-                  guitarTone={guitarTone}
-                  recordingMode={recordingMode}
-                  fullMixSupported={fullMixSupported}
-                  isTranscribing={Boolean(transcribeProgress)}
-                  hideSourceStrip={Boolean(stage3Session)}
-                  enableSpaceShortcut={!stage3Session || trimmerExpanded}
-                  onChangeInstrument={handleChangeStage2Instrument}
-                  onToggleFullMixInstrument={handleToggleFullMixInstrument}
-                  onChangeGuitarTone={handleChangeGuitarTone}
-                  onChangeRecordingMode={handleChangeRecordingMode}
-                  onClose={stage3Session ? () => setTrimmerExpanded(false) : undefined}
-                  onRequestChangeAudio={handleRequestChangeAudioGuarded}
-                  onDropNewFile={handleDropNewFileGuarded}
-                  onTranscribe={handleTranscribeFromTrimmer}
-                />
+            <div className="print-flow-root space-y-4">
+              {trimmerSource && (!stage3Session || trimmerExpanded) && (
+                <div className="no-print">
+                  <AudioTrimmerRack
+                    source={trimmerSource}
+                    initialStartSec={
+                      stage3Session
+                        ? stage3Session.selection.startSec
+                        : loadedSource.songContext
+                          ? query.startSec
+                          : null
+                    }
+                    initialEndSec={
+                      stage3Session
+                        ? stage3Session.selection.endSec
+                        : loadedSource.songContext
+                          ? query.endSec
+                          : null
+                    }
+                    instrument={sourceInstrument}
+                    fullMixStems={fullMixStems}
+                    fullMixGuitarVariant={fullMixGuitarVariant}
+                    fullMixBassVariant={fullMixBassVariant}
+                    fullMixInstruments={fullMixInstruments}
+                    guitarTone={guitarTone}
+                    recordingMode={recordingMode}
+                    fullMixSupported={fullMixSupported}
+                    isTranscribing={Boolean(transcribeProgress)}
+                    hideSourceStrip={Boolean(stage3Session)}
+                    enableSpaceShortcut={!stage3Session || trimmerExpanded}
+                    onChangeInstrument={handleChangeStage2Instrument}
+                    onToggleFullMixStem={handleToggleFullMixStem}
+                    onChangeFullMixGuitarVariant={handleChangeFullMixGuitarVariant}
+                    onChangeFullMixBassVariant={handleChangeFullMixBassVariant}
+                    onChangeGuitarTone={handleChangeGuitarTone}
+                    onChangeRecordingMode={handleChangeRecordingMode}
+                    onClose={stage3Session ? () => setTrimmerExpanded(false) : undefined}
+                    onRequestChangeAudio={handleRequestChangeAudioGuarded}
+                    onDropNewFile={handleDropNewFileGuarded}
+                    onTranscribe={handleTranscribeFromTrimmer}
+                  />
+                </div>
               )}
 
               {/* Calm Matte Progress Rack with tabular-nums percentage and >= 44px mobile Cancel */}
@@ -974,16 +1323,23 @@ function AudioToTabWorkspace() {
               {stage3Session && (
                 <AudioToTabWorkbench
                   source={loadedSource}
+                  sessionKey={stage3Session.draftId}
+                  initialTrackState={stage3Session.initialTrackState}
                   tracks={stage3Session.result.tracks}
                   guitarTone={guitarTone}
                   recordingMode={recordingMode}
+                  fullMixStems={fullMixStems}
+                  fullMixGuitarVariant={fullMixGuitarVariant}
+                  fullMixBassVariant={fullMixBassVariant}
                   fullMixInstruments={fullMixInstruments}
                   transcribedSelection={stage3Session.selection}
                   trimmerExpanded={trimmerExpanded}
                   fromSongId={query.fromSongId}
                   onExpandTrimmer={() => setTrimmerExpanded(true)}
                   onRequestChangeAudio={handleRequestChangeAudioGuarded}
+                  onRequestLoadAudio={handleRequestLoadAudioForRestoredDraft}
                   onCleanupStatusChange={setCleanupStatus}
+                  onDraftSnapshotChange={handleDraftSnapshotChange}
                 />
               )}
             </div>
@@ -996,75 +1352,113 @@ function AudioToTabWorkspace() {
               <span>{busyLabel}</span>
             </div>
           ) : (
-            /* Stage 1: Centered max-w-3xl Empty Dropzone (zero empty score skeleton) */
+            /* Stage 1: Centered max-w-3xl Empty Dropzone or In-Place Record Riff Hardware Recorder */
             <div className="mx-auto max-w-3xl">
-              <div
-                data-testid="audio-to-tab-dropzone"
-                onDragOver={handleDropzoneDragOver}
-                onDragLeave={handleDropzoneDragLeave}
-                onDrop={handleDropzoneDrop}
-                className={`rounded-xl border border-dashed px-6 py-10 text-center transition-colors sm:py-12 ${
-                  isDragOver
-                    ? 'border-accent bg-accent-soft/40'
-                    : 'border-border-strong bg-surface-1'
-                }`}
-              >
-                <p className="text-balance text-sm font-semibold text-ink-primary">
-                  Drop an audio file here or choose a file
-                </p>
-                <p className="mx-auto mt-1.5 max-w-md text-pretty text-xs leading-relaxed text-ink-secondary">
-                  MP3, WAV, M4A, OGG, or FLAC up to 25 MB. Best results with clean solo guitar or
-                  bass recordings.
-                </p>
+              {isRecordingRiff ? (
+                <Stage1RiffRecorder
+                  onRecordedFile={handleRecordedRiffFile}
+                  onCancel={() => setIsRecordingRiff(false)}
+                />
+              ) : (
+                <div
+                  data-testid="audio-to-tab-dropzone"
+                  onDragOver={handleDropzoneDragOver}
+                  onDragLeave={handleDropzoneDragLeave}
+                  onDrop={handleDropzoneDrop}
+                  className={`rounded-xl border border-dashed px-6 py-10 text-center transition-colors sm:py-12 ${
+                    isDragOver
+                      ? 'border-accent bg-accent-soft/40'
+                      : 'border-border-strong bg-surface-1'
+                  }`}
+                >
+                  <p className="text-balance text-sm font-semibold text-ink-primary">
+                    Start with audio
+                  </p>
+                  <p
+                    data-testid="audio-to-tab-dropzone-subline"
+                    className="mx-auto mt-1.5 max-w-md text-pretty text-xs leading-relaxed text-ink-secondary"
+                  >
+                    Drop an audio file, choose a file, or record a riff. Supports MP3, WAV, M4A, OGG, or FLAC up to 25 MB.
+                  </p>
 
-                <div className="mt-5 flex justify-center">
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="audio-to-tab-choose-file-btn"
+                      disabled={Boolean(busyLabel)}
+                      onClick={handleOpenFilePicker}
+                      className="inline-flex min-h-[44px] select-none items-center justify-center gap-2 rounded-lg border border-border-strong bg-surface-2 px-4 py-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[36px]"
+                    >
+                      {busyLabel && !busyLabel.includes('sample') ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                          <span>{busyLabel}</span>
+                        </>
+                      ) : (
+                        <span>Choose file</span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="audio-to-tab-record-riff-btn"
+                      disabled={Boolean(busyLabel)}
+                      onClick={handleStartRecordRiff}
+                      className="inline-flex min-h-[44px] select-none items-center justify-center gap-2 rounded-lg border border-border-strong bg-surface-2 px-4 py-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[36px]"
+                    >
+                      <span>Record riff</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!isRecordingRiff && (
+                <div className="mt-3 flex justify-center">
                   <button
                     type="button"
-                    data-testid="audio-to-tab-choose-file-btn"
+                    data-testid="audio-to-tab-sample-riff-btn"
                     disabled={Boolean(busyLabel)}
-                    onClick={handleOpenFilePicker}
-                    className="inline-flex min-h-[44px] select-none items-center justify-center gap-2 rounded-lg border border-border-strong bg-surface-2 px-4 py-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[36px]"
+                    onClick={() => void handleLoadSampleRiff()}
+                    className="inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-md px-3 text-xs font-medium text-accent underline-offset-2 transition-opacity hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
                   >
-                    {busyLabel && !busyLabel.includes('sample') ? (
+                    {busyLabel && busyLabel.includes('sample') ? (
                       <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-                        <span>{busyLabel}</span>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Loading sample riff...</span>
                       </>
                     ) : (
-                      <span>Choose a file</span>
+                      <span>Or try a sample riff</span>
                     )}
                   </button>
                 </div>
-              </div>
-
-              <div className="mt-3 flex justify-center">
-                <button
-                  type="button"
-                  data-testid="audio-to-tab-sample-riff-btn"
-                  disabled={Boolean(busyLabel)}
-                  onClick={() => void handleLoadSampleRiff()}
-                  className="inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-md px-3 text-xs font-medium text-accent underline-offset-2 transition-opacity hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
-                >
-                  {busyLabel && busyLabel.includes('sample') ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Loading sample riff...</span>
-                    </>
-                  ) : (
-                    <span>Or try a sample riff</span>
-                  )}
-                </button>
-              </div>
+              )}
             </div>
           )}
         </div>
       </main>
+
+      {/* Collapsible Recent Drafts Drawer (Desktop 300px slide-over / Mobile bottom sheet, zero Dexie) */}
+      {recentDrawerOpen && (
+        <RecentDraftsDrawer
+          open
+          drafts={recentDrafts}
+          activeDraftId={stage3Session?.draftId ?? null}
+          onSelectDraft={handleOpenRecentDraft}
+          onDeleteDraft={handleDeleteRecentDraft}
+          onClose={() => setRecentDrawerOpen(false)}
+        />
+      )}
 
       {/* First-Visit Intro Modal (reopenable anytime via ?) */}
       <AudioToTabIntroModal
         open={introOpen}
         onClose={handleCloseIntro}
         onClearedModels={handleClearedModels}
+        recentDraftsCount={recentDrafts.length}
+        onClearedDrafts={() => {
+          setRecentDrafts([]);
+          setRecentDrawerOpen(false);
+        }}
       />
 
       {/* Unsaved Cleanup Leave Guard */}

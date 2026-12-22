@@ -1,5 +1,6 @@
 import { TRANSCRIBE_WORKER_FAILED_MESSAGE } from '../messages';
-import type { NoteArticulation } from '../draftDocument';
+import type { MeterId, NoteArticulation } from '../draftDocument';
+import type { DetectedKeySignature } from '../keySignature';
 import { detectDeviceTier, type DeviceTierEnvironment } from '../deviceTier';
 import type {
   InferenceBackendTier,
@@ -9,6 +10,10 @@ import type {
   TranscriptionRoute,
 } from '../modelCache';
 import type { TranscribeInstrument } from '../tunings';
+
+export type NoteEngineId = 'guitab' | 'okarina' | 'transkun' | 'game' | 'swift_f0' | 'adtof';
+
+export type DrumPieceId = 'kick' | 'snare' | 'tom' | 'hihat-closed' | 'hihat-open' | 'cymbal';
 
 export interface RawNoteCandidate {
   startSec: number;
@@ -22,14 +27,26 @@ export interface RawNoteCandidate {
   detectedFret?: number;
   /** Optional pure-TS detected guitar bend / legato slide articulation. */
   articulation?: NoteArticulation;
+  /** Optional canonical drum kit piece for Drums tracks (with closed/open hi-hat distinction). */
+  drumPiece?: DrumPieceId;
+  /** Optional MIDI velocity (`1..127`) predicted by `Transkun v2` for piano notes and `PM2S`. */
+  velocity?: number;
+  /** Optional sustain-pedal (CC64) extended release timestamp in seconds for piano `Let notes ring`. */
+  sustainedEndSec?: number;
+  /** Optional hand-part assignment (`'right'` Treble G2 / `'left'` Bass F4) from `PM2S` or C4 fallback. */
+  hand?: 'right' | 'left';
 }
 
 export interface RawTrackTranscription {
   instrument: TranscribeInstrument;
-  noteEngine: 'guitab' | 'okarina';
+  noteEngine: NoteEngineId;
   notes: RawNoteCandidate[];
   chords?: RawChordSpan[];
   tuningOffsetCents?: number;
+  /** Optional symbolic key signature predicted by `PM2S` for Piano tracks. */
+  detectedKeySignature?: DetectedKeySignature;
+  /** Optional symbolic meter predicted by `PM2S` for Piano tracks. */
+  detectedMeter?: MeterId;
 }
 
 export interface RawChordSpan {
@@ -56,7 +73,7 @@ export interface RawTranscriptionResult {
   elapsedMs: number;
   /** Estimated global tuning drift from A440 in cents (clamped within +/-45 cents, 0 when in tune). */
   tuningOffsetCents?: number;
-  noteEngine?: 'guitab' | 'okarina';
+  noteEngine?: NoteEngineId;
   modelTier?: ModelSizeTier;
   stemModelId?: StemModelAssetId;
   stemBackendUsed?: InferenceBackendTier;
@@ -65,12 +82,16 @@ export interface RawTranscriptionResult {
   stemFallbackUsed?: boolean;
   /** True when HTDemucs-6s rescued low-energy guitar stem using the `other` stem. */
   stemRescuedWithOther?: boolean;
-  /** Multi-track transcription seam for single-pass dual `guitar` + `bass` extraction (Phase 2.2-11). */
+  /** Optional symbolic key signature predicted by `PM2S` for Piano tracks. */
+  detectedKeySignature?: DetectedKeySignature;
+  /** Optional symbolic meter predicted by `PM2S` for Piano tracks. */
+  detectedMeter?: MeterId;
+  /** Multi-track transcription seam for single-pass multi-stem extraction. */
   tracks?: Partial<Record<TranscribeInstrument, RawTrackTranscription>>;
   /** Transient 16-bit stereo WAV buffer transferred from worker; stripped before storing `raw`. */
   isolatedStemWavBuffer?: ArrayBuffer;
-  /** Transient per-stem 16-bit stereo WAV buffers transferred from worker for dual-stem runs. */
-  isolatedStemWavBuffers?: Partial<Record<'guitar' | 'bass', ArrayBuffer>>;
+  /** Transient per-stem 16-bit stereo WAV buffers transferred from worker for multi-stem runs. */
+  isolatedStemWavBuffers?: Partial<Record<'guitar' | 'bass' | 'piano' | 'drums' | 'vocals', ArrayBuffer>>;
 }
 
 export type TranscribeProgressPhase = 'downloading' | 'separating' | 'transcribing';
@@ -86,12 +107,14 @@ export interface TranscribeProgress {
 
 export interface TranscriptionEngineInput {
   pcm22050Mono: Float32Array;
+  /** Optional full-bandwidth 44.1 kHz mono slice supplied for Solo Drums and Desktop Vocals. */
+  pcm44100Mono?: Float32Array;
   /** 44.1 kHz stereo slice supplied strictly for Desktop `Full mix` stem separation. */
   stereo44100?: {
     left: Float32Array;
     right: Float32Array;
   };
-  sampleRate: 22050;
+  sampleRate: 22050 | 44100;
   durationSec: number;
   route: TranscriptionRoute;
   /** Optional pre-estimated global A440 tuning offset in cents (clamped +/-45 cents). */

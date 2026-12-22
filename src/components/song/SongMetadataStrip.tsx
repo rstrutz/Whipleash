@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
+  CloudOff,
   Gauge,
   ImagePlus,
   Loader2,
@@ -38,6 +39,10 @@ interface SongMetadataStripProps {
   song: Song;
   folders: Folder[];
   allTagSuggestions: string[];
+  showCloudSyncToggle?: boolean;
+  isLocalOnly?: boolean;
+  cloudSyncBusy?: boolean;
+  onToggleCloudSync?: () => void;
   onOpenMetronomeOptions?: () => void;
   onOpenAutoFill?: (tab: 'details' | 'lyrics') => void;
 }
@@ -109,6 +114,10 @@ interface SongMetadataEditorBodyProps {
   song: Song;
   folders: Folder[];
   allTagSuggestions: string[];
+  showCloudSyncToggle?: boolean;
+  isLocalOnly?: boolean;
+  cloudSyncBusy?: boolean;
+  onToggleCloudSync?: () => void;
   onOpenMetronomeOptions?: () => void;
   onOpenAutoFill?: (tab: 'details' | 'lyrics') => void;
 }
@@ -121,6 +130,10 @@ export function SongMetadataEditorBody({
   song,
   folders,
   allTagSuggestions,
+  showCloudSyncToggle = false,
+  isLocalOnly = false,
+  cloudSyncBusy = false,
+  onToggleCloudSync,
   onOpenMetronomeOptions,
   onOpenAutoFill,
 }: SongMetadataEditorBodyProps) {
@@ -276,7 +289,7 @@ export function SongMetadataEditorBody({
               type="button"
               data-testid="metadata-autofill-details-btn"
               onClick={() => onOpenAutoFill('details')}
-              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[30px]"
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[30px]"
             >
               Auto-fill details
             </button>
@@ -284,7 +297,7 @@ export function SongMetadataEditorBody({
               type="button"
               data-testid="metadata-find-lyrics-btn"
               onClick={() => onOpenAutoFill('lyrics')}
-              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[30px]"
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[30px]"
             >
               Find lyrics
             </button>
@@ -333,7 +346,7 @@ export function SongMetadataEditorBody({
             data-testid="song-cover-upload-btn"
             disabled={coverBusy}
             onClick={() => coverInputRef.current?.click()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:opacity-50 fine-md:min-h-[36px]"
           >
             {coverBusy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
@@ -349,7 +362,7 @@ export function SongMetadataEditorBody({
               data-testid="song-cover-remove-btn"
               disabled={coverBusy}
               onClick={() => void handleRemoveCover()}
-              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-danger-soft hover:text-danger disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-danger-soft hover:text-danger disabled:opacity-50 fine-md:min-h-[36px]"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Remove</span>
@@ -455,7 +468,7 @@ export function SongMetadataEditorBody({
                         true,
                       )
                     }
-                    className={`rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                    className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors fine-md:min-h-0 fine-md:min-w-0 fine-md:px-2 ${
                       active
                         ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                         : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
@@ -525,7 +538,7 @@ export function SongMetadataEditorBody({
                 setTapFlash(true);
                 window.setTimeout(() => setTapFlash(false), 110);
               }}
-              className={`inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:px-2.5 ${
+              className={`inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] fine-md:px-2.5 ${
                 tapFlash
                   ? 'bg-accent-bg text-accent-fg'
                   : 'bg-accent-soft text-accent ring-1 ring-accent-border hover:opacity-90'
@@ -540,7 +553,7 @@ export function SongMetadataEditorBody({
                 onClick={onOpenMetronomeOptions}
                 title="Metronome options"
                 aria-label="Metronome options"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:min-w-0 md:px-2"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] fine-md:min-w-0 fine-md:px-2"
               >
                 <Gauge className="h-4 w-4 shrink-0 text-accent md:h-3.5 md:w-3.5" />
                 <span>Options</span>
@@ -688,13 +701,54 @@ export function SongMetadataEditorBody({
           />
         </div>
       </div>
+
+      {/* Per-Song Cloud Sync toggle (strictly visible only when a cloud provider is connected) */}
+      {showCloudSyncToggle && onToggleCloudSync && (
+        <div
+          data-testid="song-info-cloud-sync-row"
+          className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-1 px-3 py-2.5"
+        >
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-ink-primary">Sync to cloud</p>
+            <p className="text-[11px] text-ink-secondary">
+              {isLocalOnly
+                ? 'Local only'
+                : 'Included in your connected cloud sync.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!isLocalOnly}
+            aria-label="Sync to cloud"
+            data-testid="song-info-cloud-sync-toggle"
+            disabled={cloudSyncBusy}
+            onClick={onToggleCloudSync}
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-md px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
+          >
+            <span
+              className={`relative inline-flex h-6 w-11 items-center rounded-full border transition-colors ${
+                !isLocalOnly
+                  ? 'border-accent-border bg-accent-bg'
+                  : 'border-border-strong bg-surface-2'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full bg-canvas transition-transform ${
+                  !isLocalOnly ? 'translate-x-5' : 'translate-x-1'
+                }`}
+              />
+            </span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 /**
  * Compact 1-tap Tempo button used both beside the BPM pill in the collapsed Desktop
- * SongMetadataStrip and in Mobile's slim utility bar beside Transpose (H6).
+ * SongMetadataStrip and in Mobile's slim utility bar beside Transpose.
  */
 export function CompactTapTempoButton({
   songId,
@@ -725,8 +779,8 @@ export function CompactTapTempoButton({
       }}
       className={`inline-flex shrink-0 select-none items-center justify-center rounded-md font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
         compact
-          ? 'min-h-[44px] min-w-[44px] px-3 py-1 text-xs md:min-h-[28px]'
-          : 'px-2 py-0.5 text-[11px]'
+          ? 'min-h-[44px] min-w-[44px] px-3 py-1 text-xs fine-md:min-h-[28px]'
+          : 'min-h-[44px] min-w-[44px] px-2.5 py-1 text-[11px] fine-md:min-h-0 fine-md:min-w-0 fine-md:px-2 fine-md:py-0.5'
       } ${
         tapFlash
           ? 'bg-accent-bg text-accent-fg'
@@ -746,6 +800,10 @@ export function SongMetadataStrip({
   song,
   folders,
   allTagSuggestions,
+  showCloudSyncToggle = false,
+  isLocalOnly = false,
+  cloudSyncBusy = false,
+  onToggleCloudSync,
   onOpenMetronomeOptions,
   onOpenAutoFill,
 }: SongMetadataStripProps) {
@@ -939,6 +997,22 @@ export function SongMetadataStrip({
     });
   }
 
+  if (showCloudSyncToggle && isLocalOnly) {
+    inlineSegments.push({
+      key: 'local-only',
+      node: (
+        <span
+          data-testid="song-local-only-indicator"
+          title="Local only"
+          className="inline-flex items-center gap-1 text-ink-muted"
+        >
+          <CloudOff className="h-3 w-3 shrink-0 text-ink-muted" aria-hidden="true" />
+          <span>Local only</span>
+        </span>
+      ),
+    });
+  }
+
   return (
     <section
       aria-label="Song metadata"
@@ -961,7 +1035,7 @@ export function SongMetadataStrip({
             </span>
           )}
 
-          {hasAnyPopulatedInfo ? (
+          {hasAnyPopulatedInfo || (showCloudSyncToggle && isLocalOnly) ? (
             inlineSegments.map((seg, idx) => (
               <span key={seg.key} className="inline-flex items-center gap-1.5">
                 {idx > 0 && (
@@ -983,7 +1057,7 @@ export function SongMetadataStrip({
               type="button"
               data-testid="strip-sparse-autofill-btn"
               onClick={() => onOpenAutoFill('details')}
-              className="inline-flex shrink-0 items-center rounded-md border border-border-subtle bg-canvas px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-md border border-border-subtle bg-canvas px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[28px]"
             >
               Auto-fill
             </button>
@@ -996,7 +1070,7 @@ export function SongMetadataStrip({
             data-testid="desktop-edit-info-btn"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
-            className={`inline-flex shrink-0 items-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`inline-flex min-h-[44px] shrink-0 select-none items-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors fine-md:min-h-[28px] ${
               expanded
                 ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                 : 'bg-surface-2 text-ink-primary ring-1 ring-border-subtle hover:bg-surface-hover'
@@ -1013,6 +1087,10 @@ export function SongMetadataStrip({
             song={song}
             folders={folders}
             allTagSuggestions={allTagSuggestions}
+            showCloudSyncToggle={showCloudSyncToggle}
+            isLocalOnly={isLocalOnly}
+            cloudSyncBusy={cloudSyncBusy}
+            onToggleCloudSync={onToggleCloudSync}
             onOpenMetronomeOptions={onOpenMetronomeOptions}
             onOpenAutoFill={onOpenAutoFill}
           />

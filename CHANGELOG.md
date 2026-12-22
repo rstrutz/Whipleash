@@ -4,6 +4,19 @@ All notable changes to Whipleash are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-22
+
+### Added
+- **8-Instrument Audio to Tab:** Transcribe **6- or 7-string guitar**, **4- or 5-string bass**, **ukulele**, **piano** (with automatic right- and left-hand grand-staff engraving), **drums** (notation and text drum tab), and **vocals** directly on your device with zero uploads, or extract multiple instruments together in one pass from desktop **Full mix** recordings.
+- **Record Riff, Recent Drafts, Print & Chord Export:** Record a quick riff straight into **Audio to Tab** from your microphone, revisit recent drafts from the **Recent** drawer without saving to your songbook first, save detected chords straight into a song's **Chord Chart**, print clean black-and-white sheets or save as PDF, and launch **Audio to Tab** directly from the inline button on any song's Audio card.
+- **Per-Element Instrument Tagging & Filtering:** Tag any song element with one or more band roles (**Lead Guitar**, **Rhythm Guitar**, **Bass**, **Drums**, **Keys / Piano**, **Vocals**, **Acoustic / Other**), filter a song down to your instrument with an auto-hiding strip and **Hide untagged** option, and carry your active instrument filter automatically from song to song.
+- **Desktop Same-Tab Dual Split & Live Tab Preview:** Compare two tracks from the same interactive score side-by-side in 50/50 Dual Split with synchronized lockstep playback and a single shared audio engine, while keeping a live visual tab preview on the main song workspace on wide desktop screens.
+- **Per-Song Cloud Sync Control:** Turn **Sync to cloud** off for any individual song (or mark new Audio to Tab saves as **Keep on this device only**) to keep private sketches or large practice files strictly on this device, with a clear choice to either leave an existing cloud copy alone or remove it from the cloud.
+
+### Fixed
+- **Multi-Measure Rest Playback & Bar Looping:** Fixed playback cursor progression and click-to-seek across collapsed multi-measure rests in interactive scores, and resolved paused **Set B** clicks on a collapsed rest to the closing bar of that rest span.
+- **Instrument-Aware Note Cleanup & Engraving Polish:** Expanded **Clean up notes** with dedicated tools for Piano (right/left hand switching), Drums (kit-piece moves), and Vocals, improved chord recognition and key detection, refined Outdoor Light bar-number contrast and tablet touch targets, and fixed track switching between score-only and fretted previews.
+
 ## [2.2.0] - 2026-12-19
 
 ### Added

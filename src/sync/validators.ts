@@ -3,6 +3,7 @@ import {
   ALLOWED_FOLDER_ICONS,
   BLUEPRINT_BLOCK_TYPES,
   CANONICAL_PITCHES,
+  INSTRUMENT_ROLE_IDS,
   isUnknownSongBlock,
   KNOWN_SONG_BLOCK_TYPES,
   SUPPORTED_SCHEMA_VERSION,
@@ -18,6 +19,7 @@ import {
   type Folder,
   type FolderColorId,
   type FolderSongBlueprint,
+  type InstrumentRoleId,
   type KnownSongBlockType,
   type LyricsBlock,
   type NotesBlock,
@@ -52,6 +54,7 @@ const SETLIST_START_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const ALLOWED_FOLDER_ICON_SET = new Set<string>(ALLOWED_FOLDER_ICONS);
 const ALLOWED_FOLDER_COLOR_SET = new Set<string>(ALLOWED_FOLDER_COLORS);
 const BLUEPRINT_BLOCK_TYPE_SET = new Set<string>(BLUEPRINT_BLOCK_TYPES);
+const INSTRUMENT_ROLE_ID_SET = new Set<string>(INSTRUMENT_ROLE_IDS);
 const KNOWN_BLOCK_TYPE_SET = new Set<string>(KNOWN_SONG_BLOCK_TYPES);
 const CANONICAL_PITCH_SET = new Set<string>(CANONICAL_PITCHES);
 const MAX_BLUEPRINT_META_CHARS = 64;
@@ -225,6 +228,24 @@ export function parseJsonArrayBuffer(buffer: ArrayBuffer, filePath?: string): un
 // ---------------------------------------------------------------------------
 // Field Sanitizers (Frozen Guardrail #2)
 // ---------------------------------------------------------------------------
+
+/**
+ * Validates and normalizes optional per-element instrument role tags:
+ * - Deduplicates preserving canonical `INSTRUMENT_ROLE_IDS` order.
+ * - Silently ignores unrecognized strings / non-strings for forward compatibility.
+ * - Returns `undefined` when empty so untagged blocks stay clean without `instruments: []`.
+ */
+export function normalizeBlockInstruments(raw: unknown): InstrumentRoleId[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item === 'string' && INSTRUMENT_ROLE_ID_SET.has(item)) {
+      seen.add(item);
+    }
+  }
+  if (seen.size === 0) return undefined;
+  return INSTRUMENT_ROLE_IDS.filter((id) => seen.has(id));
+}
 
 export function sanitizeAudioLoops(rawLoops: unknown[]): SavedAudioLoop[] {
   const valid: SavedAudioLoop[] = [];
@@ -401,12 +422,21 @@ export function validateSongBlock(raw: unknown, filePath?: string): SongBlock {
     return unknownBlock;
   }
 
+  const instruments = normalizeBlockInstruments(raw.instruments);
+  const instrumentPatch = instruments ? { instruments } : {};
+
   switch (raw.type as KnownSongBlockType) {
     case 'lyrics': {
       if (typeof raw.content !== 'string') {
         throw new SyncValidationError('Lyrics block missing string content.', filePath);
       }
-      const block: LyricsBlock = { id, title, type: 'lyrics', content: raw.content };
+      const block: LyricsBlock = {
+        id,
+        title,
+        ...instrumentPatch,
+        type: 'lyrics',
+        content: raw.content,
+      };
       return block;
     }
 
@@ -414,7 +444,13 @@ export function validateSongBlock(raw: unknown, filePath?: string): SongBlock {
       if (typeof raw.content !== 'string') {
         throw new SyncValidationError('Notes block missing string content.', filePath);
       }
-      const block: NotesBlock = { id, title, type: 'notes', content: raw.content };
+      const block: NotesBlock = {
+        id,
+        title,
+        ...instrumentPatch,
+        type: 'notes',
+        content: raw.content,
+      };
       return block;
     }
 
@@ -425,6 +461,7 @@ export function validateSongBlock(raw: unknown, filePath?: string): SongBlock {
       const block: ChordsBlock = {
         id,
         title,
+        ...instrumentPatch,
         type: 'chords',
         sections: raw.sections.map((sec) => validateChordSection(sec, filePath)),
       };
@@ -435,7 +472,13 @@ export function validateSongBlock(raw: unknown, filePath?: string): SongBlock {
       if (typeof raw.content !== 'string') {
         throw new SyncValidationError('Tab block missing string content.', filePath);
       }
-      const block: TabBlock = { id, title, type: 'tab', content: raw.content };
+      const block: TabBlock = {
+        id,
+        title,
+        ...instrumentPatch,
+        type: 'tab',
+        content: raw.content,
+      };
       return block;
     }
 
@@ -446,6 +489,7 @@ export function validateSongBlock(raw: unknown, filePath?: string): SongBlock {
       const block: ScoreBlock = {
         id,
         title,
+        ...instrumentPatch,
         type: 'score',
         mediaId: raw.mediaId,
         fileName: raw.fileName,
@@ -467,6 +511,7 @@ export function validateSongBlock(raw: unknown, filePath?: string): SongBlock {
       const block: PdfBlock = {
         id,
         title,
+        ...instrumentPatch,
         type: 'pdf',
         mediaId: raw.mediaId,
         fileName: raw.fileName,
@@ -485,6 +530,7 @@ export function validateSongBlock(raw: unknown, filePath?: string): SongBlock {
       const block: AudioBlock = {
         id,
         title,
+        ...instrumentPatch,
         type: 'audio',
         mediaId: raw.mediaId,
         fileName: raw.fileName,
@@ -503,6 +549,7 @@ export function validateSongBlock(raw: unknown, filePath?: string): SongBlock {
       const block: YoutubeBlock = {
         id,
         title,
+        ...instrumentPatch,
         type: 'youtube',
         url: raw.url,
       };
@@ -523,6 +570,7 @@ export function validateSongBlock(raw: unknown, filePath?: string): SongBlock {
       const block: FileBlock = {
         id,
         title,
+        ...instrumentPatch,
         type: 'file',
         mediaId: raw.mediaId,
         fileName: raw.fileName,

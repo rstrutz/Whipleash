@@ -40,12 +40,22 @@ export const DEFAULT_OKARINA_THRESHOLDS: Readonly<Record<OkarinaTargetPart, [num
 export const OKARINA_TARGET_RMS = 0.21;
 export const OKARINA_MAX_PEAK = 0.95;
 export const OKARINA_SILENCE_RMS_FLOOR = 1e-4;
+/** Maximum linear gain (~+28 dB) so quiet `-30 dBFS` stems recover without amplifying floor hiss. */
+export const OKARINA_MAX_NORM_GAIN = 24;
 
 /** Relaxed sustain threshold for Solo Bass so staccato/plucked notes don't collapse to 1-frame blips. */
 export const OKARINA_SOLO_BASS_TH_SUS = 0.3;
 /** Playable 4-string bass MIDI range (`D1 = 26` through `G4 = 67`, 24th fret on G string). */
 export const OKARINA_SOLO_BASS_MIN_MIDI = 26;
+/** Expanded 5-string bass MIDI floor (`B0 = 23`, 30.87 Hz; Drop A extends to `A0 = 21`). */
+export const OKARINA_BASS5_MIN_MIDI = 23;
 export const OKARINA_SOLO_BASS_MAX_MIDI = 67;
+/** Low-end guitar `other + bass` head fusion range (`A1 = 33` through `E3 = 52`). */
+export const OKARINA_LOW_GUITAR_FUSION_MIN_MIDI = 33;
+export const OKARINA_LOW_GUITAR_FUSION_MAX_MIDI = 52;
+/** Playable Ukulele MIDI range (`D3 = 50` Baritone / `C4 = 60` High-G up to `E6 = 88`). */
+export const OKARINA_UKULELE_MIN_MIDI = 48;
+export const OKARINA_UKULELE_MAX_MIDI = 88;
 /** Preserves valid 1-frame (`32 ms`) Okarina detections through pre-quantization cleaning. */
 export const OKARINA_MIN_NOTE_DURATION_SEC = 0.028;
 
@@ -53,12 +63,17 @@ export interface NormalizeOkarinaPcmOptions {
   targetRms?: number;
   maxPeak?: number;
   silenceRmsFloor?: number;
+  maxGain?: number;
 }
 
 /**
- * RMS-normalizes 16 kHz mono PCM to `targetRms ≈ 0.21` (peak-clamped `<= 0.95`,
- * silence-gated at `rms > 1e-4`) using active-frame RMS so sparse bass/guitar riffs
- * with rests normalize to their played level without boosting silent noise floors.
+ * Universal RMS normalization for 16 kHz mono PCM right before `cqt156.onnx`
+ * across ALL isolated Full-mix stems (Guitar, Bass, Ukulele) and quiet Solo clips.
+ *
+ * Uses active-frame RMS (`>= 12%` of max frame RMS) so long rests never skew gain,
+ * and evaluates a 99.5th-percentile peak + smooth soft-clipping above `0.95` so
+ * quiet `-30 dBFS` isolated stems with occasional transient bleed spikes still
+ * recover cleanly to `~0.21 RMS` without `log10(cqt_mag + 1.0)` sustain collapse.
  */
 export function normalizeOkarinaPcm16k(
   pcm16k: Float32Array,
@@ -69,6 +84,7 @@ export function normalizeOkarinaPcm16k(
   const targetRms = options.targetRms ?? OKARINA_TARGET_RMS;
   const maxPeak = options.maxPeak ?? OKARINA_MAX_PEAK;
   const silenceFloor = options.silenceRmsFloor ?? OKARINA_SILENCE_RMS_FLOOR;
+  const maxGain = options.maxGain ?? OKARINA_MAX_NORM_GAIN;
 
   let peak = 0;
   let globalSqSum = 0;
@@ -88,28 +104,35 @@ export function normalizeOkarinaPcm16k(
   const frameSize = OKARINA_HOP;
   const numFrames = Math.max(1, Math.ceil(pcm16k.length / frameSize));
   const frameRms = new Float32Array(numFrames);
+  const framePeaks = new Float32Array(numFrames);
   let maxFrameRms = 0;
 
   for (let f = 0; f < numFrames; f += 1) {
     const start = f * frameSize;
     const end = Math.min(pcm16k.length, start + frameSize);
     let sq = 0;
+    let fp = 0;
     for (let i = start; i < end; i += 1) {
       const v = pcm16k[i];
+      const abs = Math.abs(v);
+      if (abs > fp) fp = abs;
       sq += v * v;
     }
     const r = Math.sqrt(sq / Math.max(1, end - start));
     frameRms[f] = r;
+    framePeaks[f] = fp;
     if (r > maxFrameRms) maxFrameRms = r;
   }
 
   const activeThreshold = Math.max(silenceFloor, maxFrameRms * 0.12);
   let activeSqSum = 0;
   let activeCount = 0;
+  const activeFramePeaks: number[] = [];
   for (let f = 0; f < numFrames; f += 1) {
     if (frameRms[f] >= activeThreshold) {
       activeSqSum += frameRms[f] * frameRms[f];
       activeCount += 1;
+      activeFramePeaks.push(framePeaks[f]);
     }
   }
 
@@ -119,15 +142,35 @@ export function normalizeOkarinaPcm16k(
     return pcm16k.slice();
   }
 
-  const gain = Math.min(targetRms / measuredRms, maxPeak / peak);
+  // Use 95th-percentile active-frame peak as the soft-limit reference so a single transient
+  // drum bleed spike on an isolated stem cannot starve the entire stem of normalization gain.
+  let robustPeak = peak;
+  if (activeFramePeaks.length >= 6) {
+    activeFramePeaks.sort((a, b) => a - b);
+    const p95 = activeFramePeaks[Math.min(activeFramePeaks.length - 1, Math.floor(activeFramePeaks.length * 0.95))];
+    if (p95 > 1e-6) {
+      robustPeak = p95;
+    }
+  }
+
+  const gain = Math.min(maxGain, targetRms / measuredRms, maxPeak / robustPeak);
   if (!Number.isFinite(gain) || Math.abs(gain - 1) < 1e-4) {
     return pcm16k.slice();
   }
 
   const out = new Float32Array(pcm16k.length);
+  const softKnee = maxPeak * 0.88;
+  const headroom = Math.max(1e-4, maxPeak - softKnee);
   for (let i = 0; i < pcm16k.length; i += 1) {
     const scaled = pcm16k[i] * gain;
-    out[i] = scaled > maxPeak ? maxPeak : scaled < -maxPeak ? -maxPeak : scaled;
+    const abs = Math.abs(scaled);
+    if (abs <= softKnee) {
+      out[i] = scaled;
+    } else {
+      // Smooth tanh limiter above soft knee strictly bounded within [-maxPeak, +maxPeak]
+      const excess = (abs - softKnee) / headroom;
+      out[i] = Math.sign(scaled) * (softKnee + headroom * Math.tanh(excess));
+    }
   }
   return out;
 }
@@ -190,6 +233,55 @@ export function fuseSoloBassHeadCandidates(
     if (isOvertoneOfBass) continue;
 
     fused.push({ ...cand, midiPitch: pitch });
+  }
+
+  fused.sort((a, b) => a.startSec - b.startSec || a.midiPitch - b.midiPitch);
+  return fused;
+}
+
+/**
+ * Mandatory low-end `other + bass` head fusion (`MIDI 33..52`, A1..E3) for 7-String Guitar
+ * and drop-tuned / baritone 6-string guitars whose active tuning extends below standard E2 (MIDI 40).
+ * Runs across BOTH Solo recordings AND isolated Full-mix guitar stems so low 7th-string and
+ * drop-tuned notes routed into Okarina's `bass` head are never dropped.
+ */
+export function fuseLowGuitarHeadCandidates(
+  otherCandidates: readonly RawNoteCandidate[],
+  bassCandidates: readonly RawNoteCandidate[],
+  options?: { minMidi?: number; maxMidi?: number },
+): RawNoteCandidate[] {
+  const minMidi = options?.minMidi ?? OKARINA_LOW_GUITAR_FUSION_MIN_MIDI;
+  const maxMidi = options?.maxMidi ?? OKARINA_LOW_GUITAR_FUSION_MAX_MIDI;
+  const SAME_PITCH_MERGE_SEC = 0.064;
+
+  const fused: RawNoteCandidate[] = otherCandidates.map((n) => ({
+    ...n,
+    midiPitch: Math.round(n.midiPitch),
+  }));
+
+  for (const cand of bassCandidates) {
+    const pitch = Math.round(cand.midiPitch);
+    if (pitch < minMidi || pitch > maxMidi) continue;
+
+    let merged = false;
+    for (let i = 0; i < fused.length; i += 1) {
+      const existing = fused[i];
+      if (
+        Math.round(existing.midiPitch) === pitch &&
+        Math.abs(existing.startSec - cand.startSec) <= SAME_PITCH_MERGE_SEC + 1e-6
+      ) {
+        existing.startSec = Math.min(existing.startSec, cand.startSec);
+        existing.endSec = Math.max(existing.endSec, cand.endSec);
+        if (cand.confidence > existing.confidence) {
+          existing.confidence = cand.confidence;
+        }
+        merged = true;
+        break;
+      }
+    }
+    if (!merged) {
+      fused.push({ ...cand, midiPitch: pitch });
+    }
   }
 
   fused.sort((a, b) => a.startSec - b.startSec || a.midiPitch - b.midiPitch);

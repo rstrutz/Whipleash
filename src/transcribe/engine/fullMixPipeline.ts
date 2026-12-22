@@ -3,10 +3,15 @@ import {
   clampTuningOffsetCents,
   estimateTuningOffsetCents,
 } from '../tuningCalibration';
-import type { TranscribeInstrument } from '../tunings';
+import {
+  getStemForInstrument,
+  isBassInstrument,
+  type TranscribeInstrument,
+} from '../tunings';
 import { BEAT_THIS_SAMPLE_RATE } from './dsp';
 import {
   downmixStereo44100ToMono22050,
+  downmixStereoToMono44100,
   encodeStereoPcmToWavBytes,
 } from './stemDsp';
 import type { StemTargetName, StereoStemTrack } from './stemSeparator';
@@ -30,8 +35,12 @@ export interface FullMixStemOutput {
 
 export interface FullMixStage2Input {
   isolatedMono22050: Float32Array;
-  /** Optional per-stem mono 22.05 kHz buffers for single-pass dual guitar + bass runs. */
+  /** Optional full-bandwidth 44.1 kHz mono buffer for single-stem Drums or Vocals runs. */
+  isolatedMono44100?: Float32Array;
+  /** Optional per-stem mono 22.05 kHz buffers for single-pass multi-stem runs. */
   isolatedStemsMono22050?: Partial<Record<StemTargetName, Float32Array>>;
+  /** Optional per-stem full-bandwidth 44.1 kHz mono buffers for Drums & Vocals stems. */
+  isolatedStemsMono44100?: Partial<Record<StemTargetName, Float32Array>>;
   originalMixMono22050: Float32Array;
   tuningOffsetCents: number;
   tuningOffsetCentsByStem?: Partial<Record<StemTargetName, number>>;
@@ -48,6 +57,8 @@ export interface FullMixPipelineDeps {
   stereoInput: MutableStereoInput;
   stemModelId: StemModelAssetId;
   instrument?: TranscribeInstrument;
+  /** Optional multi-instrument targets so A440 calibration receives the exact stem instrument (e.g. `bass-5` 30 Hz floor). */
+  targets?: readonly TranscribeInstrument[];
   separateStem: (
     mixLeft: Float32Array,
     mixRight: Float32Array,
@@ -126,18 +137,54 @@ export async function runFullMixTwoStagePipeline(
   deps.onOriginalStereoReleased?.();
 
   // Encode compact 16-bit stereo WAV(s) for Stage 3 Isolated stem audition, then downmix the
-  // isolated stem(s) to 22,050 Hz mono and drop the separated stereo Float32Arrays.
-  const primaryStemName: StemTargetName = deps.instrument === 'bass-4' ? 'bass' : 'guitar';
+  // isolated stem(s) to 22,050 Hz mono (and full-bandwidth 44.1 kHz mono for drums/vocals)
+  // and drop the separated stereo Float32Arrays.
+  const resolvePrimaryStem = (): StemTargetName => {
+    const raw = deps.instrument ? getStemForInstrument(deps.instrument) : 'guitar';
+    if (
+      raw === 'bass' ||
+      raw === 'piano' ||
+      raw === 'drums' ||
+      raw === 'vocals' ||
+      raw === 'guitar'
+    ) {
+      return raw;
+    }
+    return isBassInstrument(deps.instrument) ? 'bass' : 'guitar';
+  };
+  const primaryStemName: StemTargetName = resolvePrimaryStem();
+  const resolveInstrumentForStem = (stemKey: StemTargetName): TranscribeInstrument => {
+    const matched = deps.targets?.find((inst) => getStemForInstrument(inst) === stemKey);
+    if (matched) return matched;
+    if (deps.instrument && getStemForInstrument(deps.instrument) === stemKey) {
+      return deps.instrument;
+    }
+    if (stemKey === 'bass') return 'bass-4';
+    if (stemKey === 'piano') return 'piano';
+    if (stemKey === 'drums') return 'drums';
+    if (stemKey === 'vocals') return 'vocals';
+    return 'guitar-6';
+  };
+  const needsFullBandwidth44k = (stemKey: StemTargetName): boolean =>
+    stemKey === 'piano' || stemKey === 'drums' || stemKey === 'vocals';
+  const needsA440Calibration = (stemKey: StemTargetName): boolean =>
+    stemKey === 'guitar' || stemKey === 'bass';
+
   const isolatedStemWav = encodeStereoPcmToWavBytes(sepResult.left, sepResult.right, 44100);
   const isolatedMono22050 = downmixStereo44100ToMono22050(sepResult.left, sepResult.right);
+  const isolatedMono44100 = needsFullBandwidth44k(primaryStemName)
+    ? downmixStereoToMono44100(sepResult.left, sepResult.right)
+    : undefined;
 
   let isolatedStemWavBuffers: Partial<Record<StemTargetName, ArrayBuffer>> | undefined;
   let isolatedStemsMono22050: Partial<Record<StemTargetName, Float32Array>> | undefined;
+  let isolatedStemsMono44100: Partial<Record<StemTargetName, Float32Array>> | undefined;
   let tuningOffsetCentsByStem: Partial<Record<StemTargetName, number>> | undefined;
 
   if (sepResult.stems && Object.keys(sepResult.stems).length > 1) {
     isolatedStemWavBuffers = {};
     isolatedStemsMono22050 = {};
+    isolatedStemsMono44100 = {};
     tuningOffsetCentsByStem = {};
     for (const [stemKey, stereo] of Object.entries(sepResult.stems) as Array<
       [StemTargetName, StereoStemTrack | undefined]
@@ -147,16 +194,24 @@ export async function runFullMixTwoStagePipeline(
         stemKey === primaryStemName
           ? isolatedStemWav
           : encodeStereoPcmToWavBytes(stereo.left, stereo.right, 44100);
-      const mono =
+      const mono22 =
         stemKey === primaryStemName
           ? isolatedMono22050
           : downmixStereo44100ToMono22050(stereo.left, stereo.right);
-      isolatedStemsMono22050[stemKey] = mono;
-      tuningOffsetCentsByStem[stemKey] = clampTuningOffsetCents(
-        estimateTuningOffsetCents(mono, BEAT_THIS_SAMPLE_RATE, {
-          instrument: stemKey === 'bass' ? 'bass-4' : 'guitar-6',
-        }),
-      );
+      isolatedStemsMono22050[stemKey] = mono22;
+      if (needsFullBandwidth44k(stemKey)) {
+        isolatedStemsMono44100[stemKey] =
+          stemKey === primaryStemName && isolatedMono44100
+            ? isolatedMono44100
+            : downmixStereoToMono44100(stereo.left, stereo.right);
+      }
+      tuningOffsetCentsByStem[stemKey] = needsA440Calibration(stemKey)
+        ? clampTuningOffsetCents(
+            estimateTuningOffsetCents(mono22, BEAT_THIS_SAMPLE_RATE, {
+              instrument: resolveInstrumentForStem(stemKey),
+            }),
+          )
+        : 0;
     }
   }
 
@@ -166,20 +221,26 @@ export async function runFullMixTwoStagePipeline(
   const stemRescuedWithOther = sepResult.rescuedWithOther;
   sepResult = null;
 
-  // A440 calibration runs strictly on the isolated target instrument stem (40 Hz floor for Bass)
+  // A440 calibration runs strictly on isolated fretted stems (skipped for drums & vocals)
   const tuningOffsetCents =
     tuningOffsetCentsByStem?.[primaryStemName] ??
-    clampTuningOffsetCents(
-      estimateTuningOffsetCents(isolatedMono22050, BEAT_THIS_SAMPLE_RATE, {
-        instrument: deps.instrument,
-      }),
-    );
+    (needsA440Calibration(primaryStemName)
+      ? clampTuningOffsetCents(
+          estimateTuningOffsetCents(isolatedMono22050, BEAT_THIS_SAMPLE_RATE, {
+            instrument: deps.instrument,
+          }),
+        )
+      : 0);
 
   await deps.onStage2Start?.(tuningOffsetCents);
 
   const result = await deps.finalizeStage2({
     isolatedMono22050,
+    ...(isolatedMono44100 ? { isolatedMono44100 } : {}),
     ...(isolatedStemsMono22050 ? { isolatedStemsMono22050 } : {}),
+    ...(isolatedStemsMono44100 && Object.keys(isolatedStemsMono44100).length > 0
+      ? { isolatedStemsMono44100 }
+      : {}),
     originalMixMono22050,
     tuningOffsetCents,
     ...(tuningOffsetCentsByStem ? { tuningOffsetCentsByStem } : {}),

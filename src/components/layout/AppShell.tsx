@@ -566,7 +566,7 @@ export function AppShell({ children }: AppShellProps) {
           <div
             role={globalNotice.kind === 'error' ? 'alert' : 'status'}
             data-testid="global-notice-toast"
-            className={`fixed left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium shadow-xl ${
+            className={`fixed left-1/2 z-40 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium shadow-xl ${
               globalNotice.kind === 'error'
                 ? 'border-danger-border bg-surface-1 text-danger'
                 : 'border-success-border bg-surface-1 text-success'
@@ -577,7 +577,7 @@ export function AppShell({ children }: AppShellProps) {
                 : 'calc(1rem + env(safe-area-inset-bottom))',
             }}
           >
-            <span className="truncate">{globalNotice.text}</span>
+            <span className="min-w-0 flex-1 line-clamp-2 leading-snug">{globalNotice.text}</span>
             {globalNotice.action && (
               <button
                 type="button"
@@ -587,7 +587,7 @@ export function AppShell({ children }: AppShellProps) {
                   clearGlobalNotice();
                   action?.onAction();
                 }}
-                className="min-h-[44px] shrink-0 select-none rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px]"
+                className="min-h-[44px] shrink-0 select-none rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 fine-md:min-h-[28px]"
               >
                 {globalNotice.action.label}
               </button>
@@ -596,7 +596,7 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               onClick={clearGlobalNotice}
               aria-label="Dismiss notification"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary md:h-6 md:w-6"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary fine-md:h-6 fine-md:w-6"
             >
               <X className="h-3.5 w-3.5" />
             </button>

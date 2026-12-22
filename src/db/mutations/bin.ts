@@ -3,6 +3,7 @@ import { cleanupUnusedLocalMedia, type OrphanCleanupResult } from '../media';
 import { isAudioBlock, type EpochMs, type Folder, type Song } from '../schema';
 import { serializeSyncKVValue } from '../syncKV';
 import { pruneCollapsedBlockIds } from '../../hooks/useCollapsedBlocks';
+import { pruneLocalOnlySongIds } from '../../sync/localOnlySongs';
 import { pruneAutoScrollSpeeds } from '../../utils/autoScroll';
 import { pruneCardHeights } from '../../utils/cardHeights';
 import { pruneWaveformPeaks } from '../../utils/waveformPeaks';
@@ -130,6 +131,7 @@ export async function enforceBinCap(
   }
   if (purgedSongIds.length > 0) {
     pruneAutoScrollSpeeds(purgedSongIds);
+    await pruneLocalOnlySongIds(purgedSongIds, database);
   }
   if (audioMediaIdsToPrune.length > 0) {
     pruneWaveformPeaks(audioMediaIdsToPrune);
@@ -264,6 +266,7 @@ export async function purgeSongForever(
     pruneWaveformPeaks(audioMediaIds);
   }
   pruneAutoScrollSpeeds([songId]);
+  await pruneLocalOnlySongIds([songId], database);
 
   return cleanupUnusedLocalMedia(database);
 }
@@ -339,6 +342,7 @@ export async function emptyBin(
   }
   if (purgedSongIds.length > 0) {
     pruneAutoScrollSpeeds(purgedSongIds);
+    await pruneLocalOnlySongIds(purgedSongIds, database);
   }
   if (audioMediaIds.length > 0) {
     pruneWaveformPeaks(audioMediaIds);

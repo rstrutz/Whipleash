@@ -1,9 +1,12 @@
 import { db as defaultDb, type WhipleashDB } from '../db';
-import { enforceBinCap } from '../db/mutations/bin';
-import { isMediaBlock, type EpochMs, type Song } from '../db/schema';
+import { enforceBinCap, toPurgedSongRecord } from '../db/mutations/bin';
+import { nextWalTimestamp } from '../db/mutations/wal';
+import { isMediaBlock, type EpochMs, type Setlist, type Song } from '../db/schema';
 import { pruneCollapsedBlockIds } from '../hooks/useCollapsedBlocks';
 import {
   getSyncKV,
+  parseSyncKVValue,
+  serializeSyncKVValue,
   setSyncKV,
   type SyncRemoteIndexState,
 } from '../db/syncKV';
@@ -16,6 +19,12 @@ import {
   runInboxAutoIngest,
   type InboxIngestSummary,
 } from './inboxIngest';
+import {
+  collectMediaIdsBySyncScope,
+  enrichSetlistsWithLocalOnlySnapshots,
+  getLocalOnlySongIdSet,
+  normalizeLocalOnlySongIds,
+} from './localOnlySongs';
 import { mergeFolders, type SyncConflictItem } from './mergeFolders';
 import { mergeSetlists } from './mergeSetlists';
 import { isUntouchedSampleLibrary, mergeSingleSong, toPurgedSongStub } from './mergeSongs';
@@ -29,6 +38,7 @@ import {
 import {
   cacheRemoteMedia,
   cleanupOrphanRemoteMedia,
+  extractMediaIdFromRemoteName,
   uploadLocalMedia,
   type MediaSyncErrorItem,
 } from './syncMedia';
@@ -220,12 +230,40 @@ export async function hasPendingDirtyRecords(
 export async function countPendingDirtyRecords(
   database: WhipleashDB = defaultDb,
 ): Promise<number> {
-  const [dirtyFolders, dirtySongs, dirtySetlists, localMedia] = await Promise.all([
+  const localOnlySongIds = await getLocalOnlySongIdSet(database);
+
+  if (localOnlySongIds.size === 0) {
+    const [dirtyFolders, dirtySongs, dirtySetlists, localMedia] = await Promise.all([
+      database.folders.where('localDirty').equals(1).count(),
+      database.songs.where('localDirty').equals(1).count(),
+      database.setlists.where('localDirty').equals(1).count(),
+      database.mediaMeta.where('syncStatus').equals('local-only').count(),
+    ]);
+    return dirtyFolders + dirtySongs + dirtySetlists + localMedia;
+  }
+
+  const [dirtyFolders, allSongs, dirtySetlists, localOnlyMediaMetas] = await Promise.all([
     database.folders.where('localDirty').equals(1).count(),
-    database.songs.where('localDirty').equals(1).count(),
+    database.songs.toArray(),
     database.setlists.where('localDirty').equals(1).count(),
-    database.mediaMeta.where('syncStatus').equals('local-only').count(),
+    database.mediaMeta.where('syncStatus').equals('local-only').toArray(),
   ]);
+
+  let dirtySongs = 0;
+  for (const song of allSongs) {
+    if (song.localDirty === 1 && !localOnlySongIds.has(song.id)) {
+      dirtySongs += 1;
+    }
+  }
+
+  const { localOnlyExclusiveMediaIds } = collectMediaIdsBySyncScope(allSongs, localOnlySongIds);
+  let localMedia = 0;
+  for (const meta of localOnlyMediaMetas) {
+    if (!localOnlyExclusiveMediaIds.has(meta.mediaId)) {
+      localMedia += 1;
+    }
+  }
+
   return dirtyFolders + dirtySongs + dirtySetlists + localMedia;
 }
 
@@ -358,6 +396,7 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
       });
 
       const storedIndex = await getSyncKV('syncRemoteIndex', database);
+      const localOnlySongIds = await getLocalOnlySongIdSet(database);
       const remoteIndex: SyncRemoteIndexState = {
         folders: { ...(storedIndex?.folders ?? {}) },
         setlists: { ...(storedIndex?.setlists ?? {}) },
@@ -398,6 +437,7 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
             ]);
 
           if (
+            localOnlySongIds.size === 0 &&
             isUntouchedSampleLibrary(
               localFoldersCheck,
               localSongsCheck,
@@ -419,9 +459,16 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           }
         }
 
-        // 3. Upload local media BEFORE writing any song JSONs
+        // 3. Upload local media BEFORE writing any song JSONs (skipping media exclusive to local-only songs)
+        const preUploadSongs = localOnlySongIds.size > 0 ? await database.songs.toArray() : [];
+        const { localOnlyExclusiveMediaIds } =
+          localOnlySongIds.size > 0
+            ? collectMediaIdsBySyncScope(preUploadSongs, localOnlySongIds)
+            : { localOnlyExclusiveMediaIds: new Set<string>() };
+
         const uploadRes = await uploadLocalMedia(activeProvider, database, initialMediaFiles, {
           signal: options.signal,
+          excludedMediaIds: localOnlyExclusiveMediaIds,
           onProgress: (completed, total, label) =>
             onProgress?.({ phase: 'uploading-media', label, completed, total }),
         });
@@ -510,9 +557,18 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
             { now: nowFn() },
           );
 
-          if (merged.needsUpload) {
+          const snapshotEnriched =
+            localOnlySongIds.size > 0
+              ? enrichSetlistsWithLocalOnlySnapshots(
+                  merged.mergedRemoteDTOs,
+                  preUploadSongs,
+                  localOnlySongIds,
+                )
+              : { setlists: merged.mergedRemoteDTOs, enriched: false };
+
+          if (merged.needsUpload || snapshotEnriched.enriched) {
             const payload = JSON.stringify(
-              serializeSetlistsEnvelope(merged.mergedRemoteDTOs, nowFn()),
+              serializeSetlistsEnvelope(snapshotEnriched.setlists, nowFn()),
             );
             await activeProvider.writeFile('meta/setlists.json', payload, {
               contentType: 'application/json',
@@ -723,9 +779,12 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           }
         };
 
-        // Incremental filter: SKIP unchanged songs with ZERO readFile() calls
+        // Incremental filter: SKIP local-only songs & unchanged songs with ZERO readFile() calls
         const songsToProcess: Array<{ songId: string; remoteFile?: RemoteFileMeta }> = [];
         for (const songId of allSongIds) {
+          if (localOnlySongIds.has(songId)) {
+            continue;
+          }
           const local: Song | undefined = localSongMap.get(songId);
           const remoteFile = remoteSongFileMap.get(songId);
           const cached = remoteIndex.songs?.[songId];
@@ -775,6 +834,7 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
         // 7. Sequential Media Caching Pass (honors mediaCacheMode + always caches <= 30 KB covers)
         const cacheRes = await cacheRemoteMedia(activeProvider, database, remoteMediaFiles, {
           signal: options.signal,
+          excludedSongIds: localOnlySongIds,
           onProgress: (completed, total, label) =>
             onProgress?.({ phase: 'caching-media', label, completed, total }),
         });
@@ -890,5 +950,303 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
       }
     },
     () => emptyResult('busy'),
+  );
+}
+
+export interface RemoveSongFromCloudResult {
+  status: 'removed' | 'offline' | 'auth-required' | 'busy' | 'error';
+  newSongId?: string;
+  deletedRemoteMediaCount: number;
+  repointedSetlistCount?: number;
+  errorMessage?: string;
+}
+
+/**
+ * Atomic cross-device-safe Option 2 detach ("Remove from cloud, keep here only"):
+ * 1. Pushes a standard `purgedAt` tombstone stub on the old synced ID across all 5
+ *    `SyncProvider` adapters so remote deletion propagates across synced devices without
+ *    resurrection or local wipe (and deletes remote media exclusive to this song).
+ * 2. Atomically clones the local song onto a fresh UUID (preserving blocks & local media),
+ *    re-points active local Setlist items to the new UUID with `titleSnapshot`, writes the
+ *    `purgedAt` tombstone locally on the old ID, adds the new UUID to `syncKV.localOnlySongIds`,
+ *    updates `syncRemoteIndex`, and resets cached exclusive `mediaMeta` to `'local-only'`
+ *    via sequential `.get(id)` (zero `mediaBlobs.toArray()`).
+ * Runs under `withSyncLock` (`navigator.locks`) so it never races with Auto-Pull.
+ */
+export async function removeSongFromCloudAndMarkLocalOnly(
+  songId: string,
+  options: {
+    database?: WhipleashDB;
+    provider?: SyncProvider;
+    isOnline?: () => boolean;
+    signal?: AbortSignal;
+    now?: () => EpochMs;
+    createId?: () => string;
+  } = {},
+): Promise<RemoveSongFromCloudResult> {
+  const database = options.database ?? defaultDb;
+  const isOnline =
+    options.isOnline ??
+    (() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const nowFn = options.now ?? (() => nextWalTimestamp());
+  const createId = options.createId ?? (() => crypto.randomUUID());
+
+  if (!isOnline()) {
+    return {
+      status: 'offline',
+      deletedRemoteMediaCount: 0,
+      errorMessage: 'Go online to remove the cloud copy, or stop syncing on this device now.',
+    };
+  }
+
+  let provider = options.provider;
+  if (!provider) {
+    const conn = await getSyncKV('activeConnection', database);
+    if (!conn) {
+      return {
+        status: 'auth-required',
+        deletedRemoteMediaCount: 0,
+        errorMessage: 'No cloud storage connected.',
+      };
+    }
+    provider = getSyncProvider(conn.provider);
+  }
+
+  const authed = await provider.isAuthenticated();
+  if (!authed) {
+    return {
+      status: 'auth-required',
+      deletedRemoteMediaCount: 0,
+      errorMessage: 'Reconnect cloud storage to remove the cloud copy.',
+    };
+  }
+
+  const activeProvider = provider;
+
+  return withSyncLock<RemoveSongFromCloudResult>(
+    async () => {
+      let deletedRemoteMediaCount = 0;
+
+      try {
+        const [allSongs, existingLocalOnly, storedIndex] = await Promise.all([
+          database.songs.toArray(),
+          getLocalOnlySongIdSet(database),
+          getSyncKV('syncRemoteIndex', database),
+        ]);
+
+        const targetSong = allSongs.find((s) => s.id === songId);
+        if (!targetSong || targetSong.purgedAt != null) {
+          return {
+            status: 'error',
+            deletedRemoteMediaCount: 0,
+            errorMessage: 'Song could not be found locally.',
+          };
+        }
+
+        const detachTime = nowFn();
+        const purgedOldRecord = toPurgedSongRecord(targetSong, detachTime);
+        const purgedStubDTO = toPurgedSongStub(purgedOldRecord, detachTime);
+        const serializedPurgedStub = JSON.stringify(serializeSongEnvelope(purgedStubDTO));
+        const remotePath = `songs/${songId}.json`;
+        const cachedRev = storedIndex?.songs?.[songId]?.remoteRev;
+
+        // 1. Write standard purgedAt tombstone to cloud storage (propagates deletion across devices
+        //    with zero resurrection; aborts before any local mutation if remote write fails).
+        let writtenStubMeta: RemoteFileMeta;
+        try {
+          writtenStubMeta = await activeProvider.writeFile(remotePath, serializedPurgedStub, {
+            contentType: 'application/json',
+            ...(cachedRev ? { expectedRev: cachedRev } : {}),
+            signal: options.signal,
+          });
+        } catch (err) {
+          if (err instanceof SyncConflictError) {
+            const refreshedSongs = await activeProvider.listFiles('songs', options.signal);
+            const currentRemote = refreshedSongs.find((f) => f.name === `${songId}.json`);
+            writtenStubMeta = await activeProvider.writeFile(remotePath, serializedPurgedStub, {
+              contentType: 'application/json',
+              ...(currentRemote?.rev ? { expectedRev: currentRemote.rev } : {}),
+              signal: options.signal,
+            });
+          } else {
+            throw err;
+          }
+        }
+
+        // 2. Delete remote media files referenced ONLY by this song (never shared synced media)
+        const targetScope = new Set(existingLocalOnly);
+        targetScope.add(songId);
+        const { syncedMediaIds } = collectMediaIdsBySyncScope(allSongs, targetScope);
+
+        const exclusiveToTarget = new Set<string>();
+        if (targetSong.coverMediaId && !syncedMediaIds.has(targetSong.coverMediaId)) {
+          exclusiveToTarget.add(targetSong.coverMediaId);
+        }
+        for (const block of targetSong.blocks) {
+          if (isMediaBlock(block) && !syncedMediaIds.has(block.mediaId)) {
+            exclusiveToTarget.add(block.mediaId);
+          }
+        }
+
+        if (exclusiveToTarget.size > 0) {
+          const remoteMediaFiles = await activeProvider.listFiles('media', options.signal);
+          for (const rf of remoteMediaFiles) {
+            const mediaId = extractMediaIdFromRemoteName(rf.name);
+            if (!exclusiveToTarget.has(mediaId)) continue;
+            try {
+              await activeProvider.deleteFile(rf.path, options.signal);
+              deletedRemoteMediaCount += 1;
+            } catch (err) {
+              if (err instanceof SyncAuthError) throw err;
+              // Best-effort remote media cleanup; purged tombstone is already written
+            }
+          }
+        }
+
+        // 3. Atomic local detach: clone to fresh UUID, re-point local Setlists, write purgedAt
+        //    tombstone on old ID, add new UUID to localOnlySongIds, update syncRemoteIndex,
+        //    and reset locally cached exclusive mediaMeta to 'local-only'.
+        const newSongId = createId();
+        let repointedSetlistCount = 0;
+
+        await database.transaction(
+          'rw',
+          [
+            database.songs,
+            database.setlists,
+            database.mediaMeta,
+            database.mediaBlobs,
+            database.syncKV,
+          ],
+          async () => {
+            const latestSong = (await database.songs.get(songId)) ?? targetSong;
+            const detachedClone: Song = {
+              ...latestSong,
+              id: newSongId,
+              updatedAt: detachTime,
+              deletedAt: null,
+              purgedAt: undefined,
+              localDirty: 0,
+            };
+
+            await database.songs.put(detachedClone);
+            await database.songs.put({
+              ...purgedStubDTO,
+              previousFolderId: null,
+              coverMediaId: undefined,
+              localDirty: 0,
+            });
+
+            // Re-point active local Setlist items referencing old songId to newSongId
+            const allSetlists = await database.setlists.toArray();
+            const setlistsToUpdate: Setlist[] = [];
+            for (const sl of allSetlists) {
+              if (sl.deletedAt !== null) continue;
+              let changed = false;
+              const nextItems = sl.items.map((item) => {
+                if (item.type === 'song' && item.songId === songId) {
+                  changed = true;
+                  return {
+                    ...item,
+                    songId: newSongId,
+                    titleSnapshot: latestSong.title || item.titleSnapshot,
+                  };
+                }
+                return item;
+              });
+              if (changed) {
+                setlistsToUpdate.push({
+                  ...sl,
+                  items: nextItems,
+                  updatedAt: detachTime,
+                  localDirty: 1,
+                });
+              }
+            }
+            if (setlistsToUpdate.length > 0) {
+              await database.setlists.bulkPut(setlistsToUpdate);
+              repointedSetlistCount = setlistsToUpdate.length;
+            }
+
+            const existingRow = await database.syncKV.get('localOnlySongIds');
+            const currentIds = new Set(
+              normalizeLocalOnlySongIds(
+                parseSyncKVValue('localOnlySongIds', existingRow?.value),
+              ),
+            );
+            currentIds.delete(songId);
+            currentIds.add(newSongId);
+            await database.syncKV.put({
+              key: 'localOnlySongIds',
+              value: serializeSyncKVValue<'localOnlySongIds'>(Array.from(currentIds).sort()),
+            });
+
+            const idxRow = await database.syncKV.get('syncRemoteIndex');
+            const idx = parseSyncKVValue('syncRemoteIndex', idxRow?.value) ?? {
+              folders: {},
+              setlists: {},
+              songs: {},
+            };
+            await database.syncKV.put({
+              key: 'syncRemoteIndex',
+              value: serializeSyncKVValue<'syncRemoteIndex'>({
+                ...idx,
+                songs: {
+                  ...(idx.songs ?? {}),
+                  [songId]: {
+                    updatedAt: purgedStubDTO.updatedAt,
+                    remoteRev: writtenStubMeta.rev,
+                    remoteModifiedTime: writtenStubMeta.modifiedTime,
+                  },
+                },
+              }),
+            });
+
+            await database.syncKV.put({
+              key: 'hasUserEdited',
+              value: serializeSyncKVValue<'hasUserEdited'>(true),
+            });
+
+            // Reset locally cached exclusive mediaMeta to 'local-only' so toggling cloud sync
+            // back ON later re-uploads them cleanly (zero mediaBlobs.toArray() scan).
+            for (const mediaId of exclusiveToTarget) {
+              const [blob, meta] = await Promise.all([
+                database.mediaBlobs.get(mediaId),
+                database.mediaMeta.get(mediaId),
+              ]);
+              if (blob && meta && meta.syncStatus === 'synced') {
+                await database.mediaMeta.update(mediaId, { syncStatus: 'local-only' });
+              }
+            }
+          },
+        );
+
+        return {
+          status: 'removed',
+          newSongId,
+          deletedRemoteMediaCount,
+          repointedSetlistCount,
+        };
+      } catch (err) {
+        if (err instanceof SyncAuthError) {
+          return {
+            status: 'auth-required',
+            deletedRemoteMediaCount,
+            errorMessage: 'Cloud session expired. Reconnect in Settings to remove the cloud copy.',
+          };
+        }
+        return {
+          status: 'error',
+          deletedRemoteMediaCount,
+          errorMessage:
+            err instanceof Error ? err.message : 'Could not remove the cloud copy right now.',
+        };
+      }
+    },
+    () => ({
+      status: 'busy',
+      deletedRemoteMediaCount: 0,
+      errorMessage: 'Sync is currently in progress. Please wait a moment and try again.',
+    }),
   );
 }

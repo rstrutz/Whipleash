@@ -1,5 +1,6 @@
 import {
   sliceAudioFileToMono22050,
+  sliceAudioFileToMono44100,
   sliceAudioFileToStereo44100,
 } from './audioSlice';
 import {
@@ -42,7 +43,11 @@ import {
 import { estimateTuningOffsetCents } from './tuningCalibration';
 import {
   getDefaultTuningIdForInstrument,
+  getStemForInstrument,
+  isBassInstrument,
+  isInstrumentImplemented,
   resolveTuningFromSongMetadata,
+  supportsCapo,
   type TranscribeInstrument,
   type TuningSelectionId,
 } from './tunings';
@@ -120,7 +125,7 @@ export function resolveInitialMusicalSettings(
         (songOverride?.tuningId === 'custom' ? songOverride.customTuning : prefs.customTuning)
       : undefined;
   const capo =
-    instrument === 'bass-4'
+    !supportsCapo(instrument)
       ? 0
       : songOverride && songOverride.instrument === instrument
         ? songOverride.capo
@@ -133,9 +138,10 @@ export function resolveInitialMusicalSettings(
     customTuning,
     capo,
     timingGrid: prefs.timingGrid,
-    letNotesRing: prefs.letNotesRing,
-    showChords: prefs.showChords,
+    letNotesRing: instrument === 'drums' ? false : prefs.letNotesRing,
+    showChords: instrument === 'drums' ? false : prefs.showChords,
     twoVoiceGuitar: prefs.twoVoiceGuitar,
+    vocalClef: prefs.vocalClef,
     title: baseTitle,
   };
 }
@@ -166,12 +172,28 @@ export async function runSelectionTranscription(
   const recordingMode: RecordingMode =
     fullMixCapability.supported && requestedRecordingMode === 'full-mix' ? 'full-mix' : 'solo';
 
-  const requestedTargets: TranscribeInstrument[] =
+  const rawTargets =
     recordingMode === 'full-mix' && payload.targets && payload.targets.length > 0
-      ? (['guitar-6', 'bass-4'] as const).filter((inst) => payload.targets!.includes(inst))
-      : [payload.instrument ?? prefs.instrument];
+      ? payload.targets.filter((inst) => isInstrumentImplemented(inst))
+      : [payload.instrument ?? prefs.instrument].filter((inst) => isInstrumentImplemented(inst));
+  const guitarTarget = rawTargets.find((inst) => getStemForInstrument(inst) === 'guitar');
+  const bassTarget = rawTargets.find((inst) => getStemForInstrument(inst) === 'bass');
+  const pianoTarget = rawTargets.find((inst) => inst === 'piano');
+  const drumsTarget = rawTargets.find((inst) => inst === 'drums');
+  const vocalsTarget = rawTargets.find((inst) => inst === 'vocals');
+  const requestedTargets: TranscribeInstrument[] = [
+    ...(guitarTarget ? [guitarTarget] : []),
+    ...(bassTarget ? [bassTarget] : []),
+    ...(pianoTarget ? [pianoTarget] : []),
+    ...(drumsTarget ? [drumsTarget] : []),
+    ...(vocalsTarget ? [vocalsTarget] : []),
+  ];
   const primaryInstrument: TranscribeInstrument =
-    requestedTargets.length > 0 ? requestedTargets[0] : (payload.instrument ?? prefs.instrument);
+    requestedTargets.length > 0
+      ? requestedTargets[0]
+      : isInstrumentImplemented(payload.instrument ?? prefs.instrument)
+        ? (payload.instrument ?? prefs.instrument)
+        : 'guitar-6';
 
   const baseSettings = resolveInitialMusicalSettings({
     ...payload,
@@ -184,6 +206,7 @@ export async function runSelectionTranscription(
   const initialRoute = resolveTranscriptionRoute({
     instrument: baseSettings.instrument,
     tuningId: baseSettings.tuningId,
+    ...(baseSettings.customTuning ? { customTuning: baseSettings.customTuning } : {}),
     guitarTone,
     modelTier,
     recordingMode,
@@ -250,30 +273,50 @@ export async function runSelectionTranscription(
       },
     );
 
+    const activeGuitarInst: TranscribeInstrument =
+      guitarTarget ??
+      (getStemForInstrument(baseSettings.instrument) === 'guitar'
+        ? baseSettings.instrument
+        : 'guitar-6');
+    const activeBassInst: TranscribeInstrument =
+      bassTarget ?? (isBassInstrument(baseSettings.instrument) ? baseSettings.instrument : 'bass-4');
+
+    const stemToInstrumentMap: Record<
+      'guitar' | 'bass' | 'piano' | 'drums' | 'vocals',
+      TranscribeInstrument
+    > = {
+      guitar: activeGuitarInst,
+      bass: activeBassInst,
+      piano: 'piano',
+      drums: 'drums',
+      vocals: 'vocals',
+    };
+
     if (rawEngineOut.isolatedStemWavBuffers) {
-      const gtrBuf = rawEngineOut.isolatedStemWavBuffers.guitar;
-      if (gtrBuf && gtrBuf.byteLength > 44) {
-        isolatedStemsByInstrument['guitar-6'] = {
-          wavBlob: new Blob([gtrBuf], { type: 'audio/wav' }),
-          sampleRate: 44100,
-          durationSec: stereo.durationSec,
-          targetStem: 'guitar',
-        };
-      }
-      const bassBuf = rawEngineOut.isolatedStemWavBuffers.bass;
-      if (bassBuf && bassBuf.byteLength > 44) {
-        isolatedStemsByInstrument['bass-4'] = {
-          wavBlob: new Blob([bassBuf], { type: 'audio/wav' }),
-          sampleRate: 44100,
-          durationSec: stereo.durationSec,
-          targetStem: 'bass',
-        };
+      for (const stemKey of ['guitar', 'bass', 'piano', 'drums', 'vocals'] as const) {
+        const buf = rawEngineOut.isolatedStemWavBuffers[stemKey];
+        if (buf && buf.byteLength > 44) {
+          isolatedStemsByInstrument[stemToInstrumentMap[stemKey]] = {
+            wavBlob: new Blob([buf], { type: 'audio/wav' }),
+            sampleRate: 44100,
+            durationSec: stereo.durationSec,
+            targetStem: stemKey,
+          };
+        }
       }
     }
 
     if (rawEngineOut.isolatedStemWavBuffer && rawEngineOut.isolatedStemWavBuffer.byteLength > 44) {
-      const targetStem = route.stemTarget ?? (baseSettings.instrument === 'bass-4' ? 'bass' : 'guitar');
-      const targetInst: TranscribeInstrument = targetStem === 'bass' ? 'bass-4' : 'guitar-6';
+      const rawTargetStem = route.stemTarget ?? getStemForInstrument(baseSettings.instrument);
+      const targetStem: 'guitar' | 'bass' | 'piano' | 'drums' | 'vocals' =
+        rawTargetStem === 'bass' ||
+        rawTargetStem === 'piano' ||
+        rawTargetStem === 'drums' ||
+        rawTargetStem === 'vocals' ||
+        rawTargetStem === 'guitar'
+          ? rawTargetStem
+          : 'guitar';
+      const targetInst: TranscribeInstrument = stemToInstrumentMap[targetStem];
       isolatedStem = isolatedStemsByInstrument[targetInst] ?? {
         wavBlob: new Blob([rawEngineOut.isolatedStemWavBuffer], { type: 'audio/wav' }),
         sampleRate: 44100,
@@ -289,33 +332,68 @@ export async function runSelectionTranscription(
   } else {
     onProgress?.({ phase: 'transcribing', percent: 0 });
 
-    const sliced = await sliceAudioFileToMono22050(
-      payload.file,
-      payload.startSec,
-      payload.endSec,
-      signal,
-    );
+    const wantsFullBandwidth44k =
+      route.noteEngine === 'adtof' ||
+      route.noteEngine === 'game' ||
+      route.noteEngine === 'transkun';
 
-    const tuningOffsetCents = estimateTuningOffsetCents(sliced.pcm22050Mono, sliced.sampleRate, {
-      instrument: baseSettings.instrument,
-    });
-
-    rawEngineOut = await engine.transcribe(
-      {
-        pcm22050Mono: sliced.pcm22050Mono,
-        sampleRate: sliced.sampleRate,
-        durationSec: sliced.durationSec,
-        tuningOffsetCents,
-        route,
-        modelsBaseUrl,
-        manifest,
-      },
-      {
+    if (wantsFullBandwidth44k) {
+      const sliced44 = await sliceAudioFileToMono44100(
+        payload.file,
+        payload.startSec,
+        payload.endSec,
         signal,
-        backendTier,
-        onProgress,
-      },
-    );
+      );
+
+      rawEngineOut = await engine.transcribe(
+        {
+          pcm22050Mono: new Float32Array(0),
+          pcm44100Mono: sliced44.pcm44100Mono,
+          sampleRate: 44100,
+          durationSec: sliced44.durationSec,
+          tuningOffsetCents: 0,
+          route,
+          modelsBaseUrl,
+          manifest,
+        },
+        {
+          signal,
+          backendTier,
+          onProgress,
+        },
+      );
+    } else {
+      const sliced = await sliceAudioFileToMono22050(
+        payload.file,
+        payload.startSec,
+        payload.endSec,
+        signal,
+      );
+
+      const tuningOffsetCents =
+        baseSettings.instrument === 'vocals' || baseSettings.instrument === 'drums'
+          ? 0
+          : estimateTuningOffsetCents(sliced.pcm22050Mono, sliced.sampleRate, {
+              instrument: baseSettings.instrument,
+            });
+
+      rawEngineOut = await engine.transcribe(
+        {
+          pcm22050Mono: sliced.pcm22050Mono,
+          sampleRate: sliced.sampleRate,
+          durationSec: sliced.durationSec,
+          tuningOffsetCents,
+          route,
+          modelsBaseUrl,
+          manifest,
+        },
+        {
+          signal,
+          backendTier,
+          onProgress,
+        },
+      );
+    }
   }
 
   if (rawEngineOut.stemFallbackUsed) {
@@ -338,13 +416,14 @@ export async function runSelectionTranscription(
       : { ...cleanRawBase, beats: normalizedBeats };
 
   const detectedBpm = resolveInitialDetectedBpm(raw.beats);
-  const detectedMeter = inferDetectedMeter(raw.beats);
+  const detectedMeter = raw.detectedMeter ?? inferDetectedMeter(raw.beats);
   const hasConfidentBeats =
     raw.beats.confidence >= BEAT_CONFIDENCE_FLOOR && raw.beats.beatsSec.length >= 4;
 
   const buildTrackSettings = (
     inst: TranscribeInstrument,
     trackNotes: RawTranscriptionResult['notes'],
+    trackMeterOverride?: RawTranscriptionResult['detectedMeter'],
   ): MusicalTranscribeSettings => {
     const instBase =
       inst === baseSettings.instrument
@@ -363,7 +442,7 @@ export async function runSelectionTranscription(
     return {
       ...instBase,
       bpm: detectedBpm,
-      meter: detectedMeter,
+      meter: trackMeterOverride ?? detectedMeter,
       followTempoDrift: route.recordingMode === 'solo' && hasConfidentBeats,
       useDetectedFingerings: hasDetectedFingerings,
     };
@@ -371,8 +450,13 @@ export async function runSelectionTranscription(
 
   const tracks: TranscribedTrackData[] = [];
   if (raw.tracks && Object.keys(raw.tracks).length > 1) {
-    const trackOrder = (['guitar-6', 'bass-4'] as const).filter((inst) => Boolean(raw.tracks?.[inst]));
-    for (const inst of trackOrder) {
+    const orderedKeys = Array.from(
+      new Set<TranscribeInstrument>([
+        ...requestedTargets,
+        ...(Object.keys(raw.tracks) as TranscribeInstrument[]),
+      ]),
+    ).filter((inst) => Boolean(raw.tracks?.[inst]));
+    for (const inst of orderedKeys) {
       const tr = raw.tracks[inst]!;
       const trackRaw: RawTranscriptionResult = {
         ...raw,
@@ -380,9 +464,11 @@ export async function runSelectionTranscription(
         chords: tr.chords,
         noteEngine: tr.noteEngine,
         ...(tr.tuningOffsetCents !== undefined ? { tuningOffsetCents: tr.tuningOffsetCents } : {}),
+        ...(tr.detectedKeySignature ? { detectedKeySignature: tr.detectedKeySignature } : {}),
+        ...(tr.detectedMeter ? { detectedMeter: tr.detectedMeter } : {}),
         tracks: undefined,
       };
-      const trackSettings = buildTrackSettings(inst, tr.notes);
+      const trackSettings = buildTrackSettings(inst, tr.notes, tr.detectedMeter);
       const trackStem = isolatedStemsByInstrument[inst];
       tracks.push({
         instrument: inst,
@@ -393,7 +479,7 @@ export async function runSelectionTranscription(
     }
   }
 
-  const settings = buildTrackSettings(baseSettings.instrument, raw.notes);
+  const settings = buildTrackSettings(baseSettings.instrument, raw.notes, raw.detectedMeter);
   if (tracks.length === 0) {
     tracks.push({
       instrument: baseSettings.instrument,

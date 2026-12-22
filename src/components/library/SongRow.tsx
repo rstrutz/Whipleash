@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Music2, Share2 } from 'lucide-react';
+import { CloudOff, Music2, Share2 } from 'lucide-react';
 import { FolderIconGlyph } from '../../config/folderIcons';
 import { STATUS_STYLE } from '../../config/statusStyles';
 import type { Folder, Song } from '../../db/schema';
@@ -12,6 +12,7 @@ interface SongRowProps extends SongActionCallbacks {
   folder?: Folder;
   showFolderBadge?: boolean;
   showCoverColumn?: boolean;
+  isLocalOnly?: boolean;
   isSelected?: boolean;
   linkState?: Record<string, unknown>;
   isTagSelected: (tag: string) => boolean;
@@ -60,6 +61,7 @@ export function SongRow({
   folder,
   showFolderBadge = false,
   showCoverColumn = false,
+  isLocalOnly = false,
   isSelected = false,
   linkState,
   isTagSelected,
@@ -128,6 +130,17 @@ export function SongRow({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
+                {isLocalOnly && (
+                  <span
+                    data-testid={`song-row-local-only-${song.id}`}
+                    title="Local only"
+                    aria-label="Local only"
+                    className="inline-flex shrink-0 items-center text-ink-muted"
+                  >
+                    <CloudOff className="h-3 w-3" aria-hidden="true" />
+                  </span>
+                )}
+
                 {song.metadata.tuning && (
                   <span className="text-[11px] font-medium text-ink-secondary">
                     {song.metadata.tuning}

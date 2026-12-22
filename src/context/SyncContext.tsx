@@ -49,8 +49,10 @@ import {
 import {
   countPendingDirtyRecords,
   hasPendingDirtyRecords,
+  removeSongFromCloudAndMarkLocalOnly,
   runSync,
   subscribeSyncChannel,
+  type RemoveSongFromCloudResult,
   type SyncConflictItem,
   type SyncProgress,
   type SyncRunResult,
@@ -108,6 +110,8 @@ interface SyncContextValue {
   disconnectAndKeepLocal: () => Promise<void>;
   disconnectAndClearLocal: () => Promise<void>;
   syncNow: (reason?: SyncTriggerReason) => Promise<SyncRunResult>;
+  hasRemoteSongCopy: (songId: string) => Promise<boolean>;
+  removeSongFromCloudAndKeepLocal: (songId: string) => Promise<RemoveSongFromCloudResult>;
   downloadLargeMedia: (
     mediaId: string,
   ) => Promise<
@@ -621,6 +625,26 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     return res;
   }, []);
 
+  const hasRemoteSongCopy = useCallback(async (songId: string): Promise<boolean> => {
+    if (!activeConnectionRef.current) return false;
+    const idx = await getSyncKV('syncRemoteIndex', db);
+    return Boolean(idx?.songs?.[songId]);
+  }, []);
+
+  const removeSongFromCloudAndKeepLocal = useCallback(
+    async (songId: string): Promise<RemoveSongFromCloudResult> => {
+      const res = await removeSongFromCloudAndMarkLocalOnly(songId);
+      if (res.status === 'auth-required') {
+        setIsAuthenticated(false);
+        setReconnectNeeded(true);
+      } else if (res.status === 'removed' && (res.repointedSetlistCount ?? 0) > 0) {
+        void syncNow('post-edit');
+      }
+      return res;
+    },
+    [syncNow],
+  );
+
   const dismissConflicts = useCallback(() => setConflicts([]), []);
   const dismissReconnectBanner = useCallback(() => setReconnectNeeded(false), []);
   const clearSyncError = useCallback(() => setSyncError(null), []);
@@ -670,6 +694,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       disconnectAndKeepLocal,
       disconnectAndClearLocal,
       syncNow,
+      hasRemoteSongCopy,
+      removeSongFromCloudAndKeepLocal,
       downloadLargeMedia,
       dismissConflicts,
       dismissReconnectBanner,
@@ -707,6 +733,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       disconnectAndKeepLocal,
       disconnectAndClearLocal,
       syncNow,
+      hasRemoteSongCopy,
+      removeSongFromCloudAndKeepLocal,
       downloadLargeMedia,
       dismissConflicts,
       dismissReconnectBanner,

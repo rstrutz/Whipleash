@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import {
   AlertCircle,
+  AudioWaveform,
   ChevronDown,
   Download,
   Gauge,
@@ -22,6 +23,11 @@ import {
   useSongAudioPool,
 } from '../../context/SongAudioPoolContext';
 import { formatUserError } from '../../utils/errors';
+import {
+  AUDIO_TO_TAB_MAX_BYTES,
+  buildAudioToTabHandoffUrl,
+  getAudioToTabButtonState,
+} from '../../utils/audioToTabHandoff';
 import { isDemoMediaId } from '../../db/demoPack';
 import { AudioLoopTray } from './AudioLoopTray';
 import { AudioSavedLoopsBar, RemoteAudioLoopsPreview } from './AudioSavedLoopsBar';
@@ -123,16 +129,79 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
   const ext = extractLowerExtension(fileName) || 'audio';
   const savedLoops = block.loops ?? [];
 
-  const BPM_MAX_BYTES = 25 * 1024 * 1024;
   const canDetectBpm =
     !readOnly &&
     song.metadata.bpm === undefined &&
     fileSize !== undefined &&
     fileSize > 0 &&
-    fileSize <= BPM_MAX_BYTES &&
+    fileSize <= AUDIO_TO_TAB_MAX_BYTES &&
     blobExists !== false &&
     !snapshot.codecError &&
     bpmState.status !== 'dismissed';
+
+  const audioToTabState = getAudioToTabButtonState({
+    mediaMeta,
+    blobExists,
+    loading: snapshot.loading,
+    codecError: snapshot.codecError,
+  });
+
+  const audioToTabUrl = buildAudioToTabHandoffUrl({
+    songId: song.id,
+    blockId: block.id,
+    loopEnabled: snapshot.loopEnabled,
+    loopA: snapshot.loopA,
+    loopB: snapshot.loopB,
+  });
+
+  const renderAudioToTabAction = () => {
+    if (readOnly) return null;
+    const baseClass =
+      'inline-flex min-h-[44px] max-w-full shrink-0 select-none items-center gap-1.5 rounded-md border border-border-subtle bg-surface-1 px-2.5 text-xs font-medium text-ink-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:text-[11px]';
+    const content = (
+      <>
+        <AudioWaveform className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+        <span className="truncate">Audio to Tab</span>
+        <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+          BETA
+        </span>
+      </>
+    );
+
+    if (audioToTabState.disabled) {
+      return (
+        <button
+          type="button"
+          disabled
+          data-testid={`audio-to-tab-btn-${block.id}`}
+          title={audioToTabState.disabledReason}
+          aria-label={
+            audioToTabState.disabledReason
+              ? `Audio to Tab (Beta): ${audioToTabState.disabledReason}`
+              : 'Audio to Tab (Beta)'
+          }
+          className={`${baseClass} cursor-not-allowed opacity-50`}
+        >
+          {content}
+        </button>
+      );
+    }
+
+    return (
+      <a
+        href={audioToTabUrl}
+        data-testid={`audio-to-tab-btn-${block.id}`}
+        title={
+          snapshot.loopEnabled && snapshot.loopA !== null && snapshot.loopB !== null
+            ? 'Open active A-B loop in Audio to Tab'
+            : 'Draft tab from this audio track'
+        }
+        className={`${baseClass} hover:bg-surface-2 hover:text-ink-primary`}
+      >
+        {content}
+      </a>
+    );
+  };
 
   const handleDetectBpm = async () => {
     if (bpmState.status === 'detecting') return;
@@ -142,7 +211,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
         db.mediaBlobs.get(block.mediaId),
         import('../../utils/intake/bpmDetector'),
       ]);
-      if (!record || record.data.byteLength > BPM_MAX_BYTES) {
+      if (!record || record.data.byteLength > AUDIO_TO_TAB_MAX_BYTES) {
         setBpmState({ status: 'empty' });
         return;
       }
@@ -184,6 +253,11 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
       <div>
         <LargeMediaDownloadCard mediaMeta={mediaMeta} />
         <RemoteAudioLoopsPreview loops={block.loops} />
+        {!readOnly && (
+          <div className="no-print mt-2.5 flex flex-wrap items-center gap-1.5">
+            {renderAudioToTabAction()}
+          </div>
+        )}
       </div>
     );
   }
@@ -229,7 +303,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
         <a
           href={snapshot.url}
           download={fileName}
-          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
+          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[36px]"
         >
           <Download className="h-3.5 w-3.5 text-success" />
           <span>Download Raw File</span>
@@ -388,7 +462,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
             onClick={() => controls.skipBy(-5)}
             aria-label="Skip back 5 seconds"
             title="Skip back 5s (←)"
-            className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 md:h-9 md:min-w-[42px]"
+            className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 fine-md:h-9 fine-md:min-w-[42px]"
           >
             <RotateCcw className="h-3.5 w-3.5 shrink-0" />
             <span>5s</span>
@@ -399,7 +473,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
             data-testid={`audio-play-toggle-${block.id}`}
             onClick={() => void controls.togglePlay()}
             aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
-            className="inline-flex h-11 w-12 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas md:h-10 md:w-10"
+            className="inline-flex h-11 w-12 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas fine-md:h-10 fine-md:w-10"
           >
             {isPlaying ? (
               <Pause className="h-4 w-4 fill-current" />
@@ -415,7 +489,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
             onClick={() => controls.skipBy(5)}
             aria-label="Skip forward 5 seconds"
             title="Skip forward 5s (→)"
-            className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 md:h-9 md:min-w-[42px]"
+            className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 fine-md:h-9 fine-md:min-w-[42px]"
           >
             <span>5s</span>
             <RotateCw className="h-3.5 w-3.5 shrink-0" />
@@ -432,7 +506,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
               aria-expanded={speedMenuOpen}
               aria-controls={speedMenuOpen ? speedPopoverId : undefined}
               onClick={() => setSpeedMenuOpen((v) => !v)}
-              className={`inline-flex h-11 min-w-[48px] select-none items-center justify-center gap-0.5 rounded-lg border px-2 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:px-2.5 ${
+              className={`inline-flex h-11 min-w-[48px] select-none items-center justify-center gap-0.5 rounded-lg border px-2 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-9 fine-md:px-2.5 ${
                 playbackRate !== 1.0 || speedMenuOpen
                   ? 'border-border-strong bg-surface-1 text-accent hover:bg-surface-2'
                   : 'border-border-subtle bg-surface-2 text-ink-primary hover:bg-surface-hover'
@@ -467,7 +541,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
                           controls.setSpeed(rate);
                           setSpeedMenuOpen(false);
                         }}
-                        className={`min-h-[44px] rounded-md px-1.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] ${
+                        className={`min-h-[44px] rounded-md px-1.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[30px] ${
                           active
                             ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                             : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -490,7 +564,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
               aria-expanded={abTrayOpen}
               aria-pressed={loopEnabled}
               onClick={() => setAbTrayOpen((v) => !v)}
-              className={`inline-flex h-11 min-w-[48px] select-none items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:px-2.5 ${
+              className={`inline-flex h-11 min-w-[48px] select-none items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-9 fine-md:px-2.5 ${
                 loopEnabled
                   ? 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
                   : abTrayOpen || hasLoopState
@@ -523,104 +597,113 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
         onDeleteLoop={handleDeleteLoop}
       />
 
-      {/* Quiet 1-Tap Detect BPM Chip (only when song BPM is empty & audio <= 25 MB) */}
-      {canDetectBpm && (
+      {/* Utility Row: Inline Audio to Tab (BETA) + Optional 1-Tap Detect BPM (hidden in Stage Mode) */}
+      {!readOnly && (
         <div
-          data-testid={`audio-bpm-chip-row-${block.id}`}
+          data-testid={`audio-utility-row-${block.id}`}
           className="flex flex-wrap items-center gap-1.5 border-t border-border-subtle pt-2"
         >
-          {bpmState.status === 'idle' && (
-            <button
-              type="button"
-              data-testid={`audio-detect-bpm-btn-${block.id}`}
-              onClick={() => void handleDetectBpm()}
-              className="inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-md border border-border-subtle bg-surface-1 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px] md:text-[11px]"
-            >
-              <Gauge className="h-3.5 w-3.5 text-ink-muted" />
-              <span>Detect BPM</span>
-            </button>
-          )}
+          {renderAudioToTabAction()}
 
-          {bpmState.status === 'detecting' && (
-            <span
-              data-testid={`audio-detect-bpm-loading-${block.id}`}
-              className="inline-flex min-h-[28px] items-center gap-1.5 text-xs text-ink-secondary"
-            >
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-              <span>Detecting tempo…</span>
-            </span>
-          )}
-
-          {bpmState.status === 'ready' && (
+          {canDetectBpm && (
             <div
-              data-testid={`audio-detected-bpm-chip-${block.id}`}
-              className="inline-flex flex-wrap items-center gap-1 rounded-md border border-border-subtle bg-surface-1 px-2 py-1 text-xs"
+              data-testid={`audio-bpm-chip-row-${block.id}`}
+              className="inline-flex flex-wrap items-center gap-1.5"
             >
-              <span className="px-1 font-medium text-ink-primary tabular-nums">
-                ~{bpmState.bpm} BPM
-              </span>
-              <button
-                type="button"
-                data-testid={`audio-bpm-half-btn-${block.id}`}
-                disabled={Math.round(bpmState.bpm / 2) < 30}
-                onClick={() =>
-                  setBpmState((prev) =>
-                    prev.status === 'ready' && Math.round(prev.bpm / 2) >= 30
-                      ? { status: 'ready', bpm: Math.round(prev.bpm / 2) }
-                      : prev,
-                  )
-                }
-                aria-label="Halve detected tempo"
-                className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[28px] md:min-w-[28px] md:px-1.5 md:text-[11px]"
-              >
-                ÷2
-              </button>
-              <button
-                type="button"
-                data-testid={`audio-bpm-double-btn-${block.id}`}
-                disabled={Math.round(bpmState.bpm * 2) > 300}
-                onClick={() =>
-                  setBpmState((prev) =>
-                    prev.status === 'ready' && Math.round(prev.bpm * 2) <= 300
-                      ? { status: 'ready', bpm: Math.round(prev.bpm * 2) }
-                      : prev,
-                  )
-                }
-                aria-label="Double detected tempo"
-                className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[28px] md:min-w-[28px] md:px-1.5 md:text-[11px]"
-              >
-                ×2
-              </button>
-              <button
-                type="button"
-                data-testid={`audio-bpm-apply-btn-${block.id}`}
-                onClick={() => void handleApplyDetectedBpm(bpmState.bpm)}
-                className="inline-flex min-h-[44px] select-none items-center rounded-md bg-accent-soft px-2.5 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px] md:px-2 md:text-[11px]"
-              >
-                Apply
-              </button>
-              <button
-                type="button"
-                onClick={() => setBpmState({ status: 'dismissed' })}
-                aria-label="Dismiss tempo suggestion"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px] md:min-w-[28px]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
+              {bpmState.status === 'idle' && (
+                <button
+                  type="button"
+                  data-testid={`audio-detect-bpm-btn-${block.id}`}
+                  onClick={() => void handleDetectBpm()}
+                  className="inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-md border border-border-subtle bg-surface-1 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[28px] fine-md:text-[11px]"
+                >
+                  <Gauge className="h-3.5 w-3.5 text-ink-muted" />
+                  <span>Detect BPM</span>
+                </button>
+              )}
 
-          {bpmState.status === 'empty' && (
-            <div className="inline-flex items-center gap-1.5 text-xs text-ink-secondary">
-              <span>Couldn&apos;t find a steady beat.</span>
-              <button
-                type="button"
-                onClick={() => setBpmState({ status: 'dismissed' })}
-                aria-label="Dismiss tempo notice"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px] md:min-w-[28px]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+              {bpmState.status === 'detecting' && (
+                <span
+                  data-testid={`audio-detect-bpm-loading-${block.id}`}
+                  className="inline-flex min-h-[28px] items-center gap-1.5 text-xs text-ink-secondary"
+                >
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                  <span>Detecting tempo…</span>
+                </span>
+              )}
+
+              {bpmState.status === 'ready' && (
+                <div
+                  data-testid={`audio-detected-bpm-chip-${block.id}`}
+                  className="inline-flex flex-wrap items-center gap-1 rounded-md border border-border-subtle bg-surface-1 px-2 py-1 text-xs"
+                >
+                  <span className="px-1 font-medium text-ink-primary tabular-nums">
+                    ~{bpmState.bpm} BPM
+                  </span>
+                  <button
+                    type="button"
+                    data-testid={`audio-bpm-half-btn-${block.id}`}
+                    disabled={Math.round(bpmState.bpm / 2) < 30}
+                    onClick={() =>
+                      setBpmState((prev) =>
+                        prev.status === 'ready' && Math.round(prev.bpm / 2) >= 30
+                          ? { status: 'ready', bpm: Math.round(prev.bpm / 2) }
+                          : prev,
+                      )
+                    }
+                    aria-label="Halve detected tempo"
+                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 fine-md:min-h-[28px] fine-md:min-w-[28px] fine-md:px-1.5 fine-md:text-[11px]"
+                  >
+                    ÷2
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`audio-bpm-double-btn-${block.id}`}
+                    disabled={Math.round(bpmState.bpm * 2) > 300}
+                    onClick={() =>
+                      setBpmState((prev) =>
+                        prev.status === 'ready' && Math.round(prev.bpm * 2) <= 300
+                          ? { status: 'ready', bpm: Math.round(prev.bpm * 2) }
+                          : prev,
+                      )
+                    }
+                    aria-label="Double detected tempo"
+                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 fine-md:min-h-[28px] fine-md:min-w-[28px] fine-md:px-1.5 fine-md:text-[11px]"
+                  >
+                    ×2
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`audio-bpm-apply-btn-${block.id}`}
+                    onClick={() => void handleApplyDetectedBpm(bpmState.bpm)}
+                    className="inline-flex min-h-[44px] select-none items-center rounded-md bg-accent-soft px-2.5 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 fine-md:min-h-[28px] fine-md:px-2 fine-md:text-[11px]"
+                  >
+                    Apply
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBpmState({ status: 'dismissed' })}
+                    aria-label="Dismiss tempo suggestion"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[28px] fine-md:min-w-[28px]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {bpmState.status === 'empty' && (
+                <div className="inline-flex items-center gap-1.5 text-xs text-ink-secondary">
+                  <span>Couldn&apos;t find a steady beat.</span>
+                  <button
+                    type="button"
+                    onClick={() => setBpmState({ status: 'dismissed' })}
+                    aria-label="Dismiss tempo notice"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[28px] fine-md:min-w-[28px]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

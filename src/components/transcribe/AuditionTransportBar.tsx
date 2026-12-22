@@ -18,6 +18,9 @@ const AUDITION_AUDIO_SOURCES: ReadonlyArray<{ id: AuditionAudioSource; label: st
   { id: 'original-mix', label: 'Original mix' },
 ];
 
+export const RECENT_DRAFT_AUDITION_NOTE =
+  'Tab audition ready. Load audio to compare original.';
+
 interface AuditionTransportBarProps {
   mode: AuditionMode;
   speed: AuditionSpeed;
@@ -26,6 +29,7 @@ interface AuditionTransportBarProps {
   currentBar: number;
   currentTimeSec: number;
   canPlayTab: boolean;
+  hasSourceAudio?: boolean;
   hasIsolatedStem?: boolean;
   audioSource?: AuditionAudioSource;
   statusNotice?: string | null;
@@ -34,6 +38,7 @@ interface AuditionTransportBarProps {
   onChangeSpeed: (speed: AuditionSpeed) => void;
   onChangeAudioSource?: (source: AuditionAudioSource) => void;
   onOpenCleanUp?: () => void;
+  hideCleanUp?: boolean;
   cleanUpEditCount?: number;
 }
 
@@ -53,6 +58,7 @@ export function AuditionTransportBar({
   currentBar,
   currentTimeSec,
   canPlayTab,
+  hasSourceAudio = true,
   hasIsolatedStem = false,
   audioSource = 'isolated-stem',
   statusNotice,
@@ -61,10 +67,13 @@ export function AuditionTransportBar({
   onChangeSpeed,
   onChangeAudioSource,
   onOpenCleanUp,
+  hideCleanUp = false,
   cleanUpEditCount = 0,
 }: AuditionTransportBarProps) {
-  const playDisabled = isLoadingAudio || (mode === 'tab' && !canPlayTab);
+  const effectiveMode: AuditionMode = hasSourceAudio ? mode : 'tab';
+  const playDisabled = isLoadingAudio || (effectiveMode === 'tab' && !canPlayTab);
   const readout = formatAuditionReadout(currentBar, currentTimeSec);
+  const displayedNotice = statusNotice ?? (!hasSourceAudio ? RECENT_DRAFT_AUDITION_NOTE : null);
 
   const playButton = (
     <button
@@ -92,16 +101,18 @@ export function AuditionTransportBar({
       className="inline-flex shrink-0 items-center rounded-lg border border-border-subtle bg-canvas p-0.5"
     >
       {AUDITION_MODES.map((item) => {
-        const active = mode === item.id;
+        const active = effectiveMode === item.id;
+        const modeDisabled = !hasSourceAudio && item.id !== 'tab';
         return (
           <button
             key={item.id}
             type="button"
             role="radio"
             aria-checked={active}
+            disabled={modeDisabled}
             data-testid={`audition-mode-${item.id}`}
             onClick={() => onChangeMode(item.id)}
-            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[28px] fine-md:min-w-0 md:px-2.5 ${
+            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40 fine-md:min-h-[28px] fine-md:min-w-0 md:px-2.5 ${
               active ? ACTIVE_SEGMENT : IDLE_SEGMENT
             }`}
           >
@@ -161,7 +172,7 @@ export function AuditionTransportBar({
     <section
       aria-label="Audio audition transport"
       data-testid="audition-transport-bar"
-      className="overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
+      className="no-print overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
     >
       {/* Desktop & Tablet (>= 768px): Single Row (wraps cleanly on coarse-pointer tablets if needed) */}
       <div className="hidden min-h-[48px] flex-wrap items-center justify-between gap-2.5 px-3.5 py-1.5 md:flex">
@@ -177,7 +188,7 @@ export function AuditionTransportBar({
           </span>
         </div>
 
-        {cleanUpButton}
+        {!hideCleanUp && cleanUpButton}
       </div>
 
       {/* Mobile: Two >= 44px Rows (Row 1: Play + Mode + Readout | Row 2: Speed + Clean up notes) */}
@@ -197,12 +208,12 @@ export function AuditionTransportBar({
 
         <div className="flex min-h-[44px] items-center justify-between gap-2 px-2.5 py-1.5">
           {speedSwitch}
-          {cleanUpButton}
+          {!hideCleanUp && cleanUpButton}
         </div>
       </div>
 
       {/* Quiet Hairline Isolated Stem vs Original Mix Switch (Full-Mix Sessions Only) */}
-      {hasIsolatedStem && onChangeAudioSource && (
+      {hasSourceAudio && hasIsolatedStem && onChangeAudioSource && (
         <div
           data-testid="audition-source-strip"
           className="flex items-center justify-between gap-3 border-t border-border-subtle px-2.5 py-1.5 md:px-3.5"
@@ -235,14 +246,14 @@ export function AuditionTransportBar({
         </div>
       )}
 
-      {/* Calm Offline / Audio Status Line (zero amber banners) */}
-      {statusNotice && (
+      {/* Calm Offline / Audio Status / Reopened Draft Note (zero amber banners) */}
+      {displayedNotice && (
         <div
           role="status"
           data-testid="audition-status-notice"
           className="border-t border-border-subtle bg-canvas px-3.5 py-2 text-xs leading-relaxed text-ink-secondary"
         >
-          {statusNotice}
+          {displayedNotice}
         </div>
       )}
     </section>

@@ -31,8 +31,21 @@ describe('pure-TS Viterbi / DP fretboard solver', () => {
       { startSec: 1.5, endSec: 2.0, midiPitch: 43, confidence: 0.9 },
     ];
 
+    const ukeChord: RawNoteCandidate[] = [
+      // Open C major on Ukulele: C4 (60), E4 (64), G4 (67), C5 (72)
+      { startSec: 0.0, endSec: 0.5, midiPitch: 60, confidence: 0.95 },
+      { startSec: 0.0, endSec: 0.5, midiPitch: 64, confidence: 0.92 },
+      { startSec: 0.0, endSec: 0.5, midiPitch: 67, confidence: 0.92 },
+      { startSec: 0.0, endSec: 0.5, midiPitch: 72, confidence: 0.9 },
+    ];
+
     for (const preset of ALL_TUNING_PRESETS) {
-      const sourceNotes = preset.instrument === 'bass-4' ? bassLine : guitarChord;
+      const sourceNotes =
+        preset.instrument === 'bass-4' || preset.instrument === 'bass-5'
+          ? bassLine
+          : preset.instrument === 'ukulele'
+            ? ukeChord
+            : guitarChord;
       const quantized = quantizeRawNotes(sourceNotes, steady120, 2.0, {
         sensitivity: 0.5,
         timingGrid: '1/8',
@@ -290,5 +303,111 @@ describe('pure-TS Viterbi / DP fretboard solver', () => {
       const n = ev.notes[0];
       expect(dropDDoc.stringMidiHighToLow[n.string - 1] + n.fret).toBe(n.midiPitch);
     }
+  });
+
+  it('solves 7-String Guitar (B1/A1), 5-String Bass (B0/A0), and re-entrant High-G Ukulele without dropping or mis-fretting notes', () => {
+    // 1. 7-String Guitar Drop A: A1 (33) -> B1 (35) -> E2 (40)
+    const g7Notes: RawNoteCandidate[] = [
+      { startSec: 0.0, endSec: 0.45, midiPitch: 33, confidence: 0.94 },
+      { startSec: 0.5, endSec: 0.95, midiPitch: 35, confidence: 0.92 },
+      { startSec: 1.0, endSec: 1.45, midiPitch: 40, confidence: 0.9 },
+    ];
+    const q7 = quantizeRawNotes(g7Notes, steady120, 2.0, {
+      sensitivity: 0.5,
+      timingGrid: '1/8',
+      bpm: 120,
+      tempoMultiplier: 1,
+      meter: '4/4',
+      followTempoDrift: false,
+      bar1OffsetSteps: 0,
+    });
+    const g7Doc = solveFretboard(q7, {
+      instrument: 'guitar-7',
+      tuningId: 'guitar7-drop-a',
+      capo: 0,
+      handPosition: 'open',
+    });
+    expect(g7Doc.stringCount).toBe(7);
+    expect(g7Doc.totalNoteCount).toBe(3);
+    expect(g7Doc.bars[0].events[0].notes[0]).toMatchObject({ string: 7, fret: 0, midiPitch: 33 });
+    expect(g7Doc.bars[0].events[1].notes[0]).toMatchObject({ string: 7, fret: 2, midiPitch: 35 });
+
+    // 2. 5-String Bass Standard: B0 (23 = 30.87 Hz) -> E1 (28) -> A1 (33)
+    const b5Notes: RawNoteCandidate[] = [
+      { startSec: 0.0, endSec: 0.45, midiPitch: 23, confidence: 0.95 },
+      { startSec: 0.5, endSec: 0.95, midiPitch: 28, confidence: 0.93 },
+      { startSec: 1.0, endSec: 1.45, midiPitch: 33, confidence: 0.92 },
+    ];
+    const q5 = quantizeRawNotes(b5Notes, steady120, 2.0, {
+      sensitivity: 0.5,
+      timingGrid: '1/8',
+      bpm: 120,
+      tempoMultiplier: 1,
+      meter: '4/4',
+      followTempoDrift: false,
+      bar1OffsetSteps: 0,
+      instrument: 'bass-5',
+    });
+    const b5Doc = solveFretboard(q5, {
+      instrument: 'bass-5',
+      tuningId: 'bass5-standard',
+      capo: 0,
+      handPosition: 'open',
+    });
+    expect(b5Doc.stringCount).toBe(5);
+    expect(b5Doc.totalNoteCount).toBe(3);
+    expect(b5Doc.bars[0].events[0].notes[0]).toMatchObject({ string: 5, fret: 0, midiPitch: 23 });
+
+    // 3. Re-entrant High-G Ukulele (`A4=69, E4=64, C4=60, G4=67`):
+    // Open C major chord (C4, E4, G4, C5) MUST assign open strings 3(C4), 2(E4), 4(G4), and string 1 fret 3 (C5)!
+    const ukeOpenC: RawNoteCandidate[] = [
+      { startSec: 0.0, endSec: 0.8, midiPitch: 60, confidence: 0.95 }, // C4 -> string 3 fret 0
+      { startSec: 0.0, endSec: 0.8, midiPitch: 64, confidence: 0.93 }, // E4 -> string 2 fret 0
+      { startSec: 0.0, endSec: 0.8, midiPitch: 67, confidence: 0.94 }, // G4 -> string 4 fret 0 (re-entrant!)
+      { startSec: 0.0, endSec: 0.8, midiPitch: 72, confidence: 0.92 }, // C5 -> string 1 fret 3
+    ];
+    const qUke = quantizeRawNotes(ukeOpenC, steady120, 1.5, {
+      sensitivity: 0.5,
+      timingGrid: '1/8',
+      bpm: 120,
+      tempoMultiplier: 1,
+      meter: '4/4',
+      followTempoDrift: false,
+      bar1OffsetSteps: 0,
+    });
+    const ukeDoc = solveFretboard(qUke, {
+      instrument: 'ukulele',
+      tuningId: 'ukulele-high-g',
+      capo: 0,
+      handPosition: 'open',
+    });
+    expect(ukeDoc.stringCount).toBe(4);
+    expect(ukeDoc.totalNoteCount).toBe(4);
+    const byStr = new Map(ukeDoc.bars[0].events[0].notes.map((n) => [n.string, n.fret]));
+    expect(byStr.get(4)).toBe(0); // Open re-entrant G4 on string 4
+    expect(byStr.get(3)).toBe(0); // Open C4 on string 3
+    expect(byStr.get(2)).toBe(0); // Open E4 on string 2
+    expect(byStr.get(1)).toBe(3); // Fret 3 (C5) on string 1
+
+    // Ukulele max fret capped at 18 (A4=69 + 18 = 87; MIDI 88 unplayable on standard High-G uke)
+    const ukeCapoDoc = solveFretboard(
+      quantizeRawNotes([{ startSec: 0.0, endSec: 0.5, midiPitch: 74, confidence: 0.9 }], steady120, 1.0, {
+        sensitivity: 0.5,
+        timingGrid: '1/8',
+        bpm: 120,
+        tempoMultiplier: 1,
+        meter: '4/4',
+        followTempoDrift: false,
+        bar1OffsetSteps: 0,
+      }),
+      {
+        instrument: 'ukulele',
+        tuningId: 'ukulele-high-g',
+        capo: 2,
+        handPosition: 'open',
+      },
+    );
+    expect(ukeCapoDoc.capo).toBe(2);
+    expect(ukeCapoDoc.bars[0].events[0].notes[0].fret).toBeLessThanOrEqual(16);
   });
 });

@@ -8,7 +8,11 @@ import type {
   NoteArticulation,
 } from './draftDocument';
 import type { QuantizationResult, QuantizedPitchNote } from './quantizer';
-import { resolveTuning, type ResolvedTuning } from './tunings';
+import {
+  getMaxFretForInstrument,
+  resolveTuning,
+  type ResolvedTuning,
+} from './tunings';
 
 export const MAX_NECK_FRET = 24;
 const MAX_CANDIDATES_PER_SLOT = 24;
@@ -54,7 +58,7 @@ function getPlayablePositionsForPitch(
   midiPitch: number,
   tuning: ResolvedTuning,
 ): Array<{ string: number; fret: number }> {
-  const maxFret = Math.max(0, MAX_NECK_FRET - tuning.capo);
+  const maxFret = Math.max(0, getMaxFretForInstrument(tuning.instrument) - tuning.capo);
   const positions: Array<{ string: number; fret: number }> = [];
 
   for (let sIdx = 0; sIdx < tuning.midiHighToLow.length; sIdx += 1) {
@@ -71,6 +75,7 @@ function scoreCandidate(
   assignments: NoteAssignment[],
   handPosition: HandPosition,
   preferDetectedFingerings: boolean,
+  tuning: ResolvedTuning,
 ): SlotCandidate {
   const { targetFret, openStringBonus, highFretSlope } = getHandPositionTarget(handPosition);
 
@@ -116,12 +121,14 @@ function scoreCandidate(
       }
     }
 
-    // Prefer lower pitches on thicker (higher-numbered) strings, higher pitches on thinner strings
+    // Prefer lower pitches on lower-pitched open strings (safe for non-monotonic re-entrant tunings like High-G Ukulele)
     for (let i = 0; i < assignments.length - 1; i += 1) {
       for (let j = i + 1; j < assignments.length; j += 1) {
         const low = assignments[i];
         const high = assignments[j];
-        if (low.midiPitch < high.midiPitch && low.string < high.string) {
+        const lowOpenMidi = tuning.midiHighToLow[low.string - 1] ?? 0;
+        const highOpenMidi = tuning.midiHighToLow[high.string - 1] ?? 0;
+        if (low.midiPitch < high.midiPitch && lowOpenMidi > highOpenMidi) {
           cost += 2.5;
         }
       }
@@ -191,7 +198,7 @@ function buildSlotCandidates(
     const dfs = (idx: number) => {
       if (idx === ordered.length) {
         const sortedAssign = [...chosen].sort((a, b) => a.midiPitch - b.midiPitch);
-        results.push(scoreCandidate(sortedAssign, handPosition, preferDetectedFingerings));
+        results.push(scoreCandidate(sortedAssign, handPosition, preferDetectedFingerings, tuning));
         return;
       }
 

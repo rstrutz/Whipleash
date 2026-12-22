@@ -70,7 +70,8 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
 
     // Verify ASCII Tab header & exact equal string line lengths (even with fret 12)
     const blocks = out.asciiTab.split('\n\n');
-    expect(blocks[0]).toContain('Guitar | Standard (E A D G B E) | Capo 2 | 120 BPM | 4/4');
+    expect(blocks[0]).toContain('Guitar | Standard (E A D G B E) | Capo 2 |');
+    expect(blocks[0]).toContain('| 120 BPM | 4/4');
     const staffLines = blocks[1].split('\n');
     expect(staffLines).toHaveLength(6);
     const widths = new Set(staffLines.map((l) => l.length));
@@ -423,5 +424,260 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
     const staffLines = out.asciiTab.split('\n\n')[1].split('\n');
     expect(staffLines).toHaveLength(6);
     expect(new Set(staffLines.map((l) => l.length)).size).toBe(1);
+  });
+
+  it('round-trips 7-String Guitar, 5-String Bass, and re-entrant High-G Ukulele with \\ks through alphaTab 1.9 + Gp7Exporter and aligned ASCII Tab', () => {
+    const steadyBeats = {
+      beatsSec: [0, 0.5, 1.0, 1.5],
+      downbeatsSec: [0],
+      estimatedBpm: 120,
+      confidence: 0.9,
+    };
+
+    // 1. 7-String Guitar in B Standard with E minor chords (1 sharp -> \ks Eminor)
+    const g7Out = buildDraftTabFromRaw(
+      {
+        engineId: 'okarina_l+beat_this_final0+chords_lvc',
+        backendUsed: 'wasm',
+        durationSec: 2.0,
+        elapsedMs: 12,
+        beats: steadyBeats,
+        notes: [
+          { startSec: 0.0, endSec: 0.45, midiPitch: 35, confidence: 0.95 }, // B1 open 7th string
+          { startSec: 0.5, endSec: 0.95, midiPitch: 40, confidence: 0.92 }, // E2
+          { startSec: 1.0, endSec: 1.45, midiPitch: 43, confidence: 0.9 }, // G2
+          { startSec: 1.5, endSec: 1.95, midiPitch: 47, confidence: 0.9 }, // B2
+        ],
+        chords: [{ startSec: 0.0, endSec: 2.0, label: 'Em' }],
+      },
+      {
+        ...DEFAULT_MUSICAL_SETTINGS,
+        instrument: 'guitar-7',
+        tuningId: 'guitar7-standard',
+        capo: 0,
+        bpm: 120,
+        timingGrid: '1/8',
+      },
+    );
+    expect(g7Out.scoreNotation).toContain('\\track "Guitar (7)"');
+    expect(g7Out.scoreNotation).toContain('\\tuning (E4 B3 G3 D3 A2 E2 B1)');
+    expect(g7Out.scoreNotation).toContain('\\ks Eminor');
+    const g7Score = assertAlphaTabRoundTrip(g7Out.scoreNotation, g7Out.draft.bars.length, 0);
+    expect(g7Score.masterBars[0].keySignature).toBe(1);
+    const g7AsciiLines = g7Out.asciiTab.split('\n\n')[1].split('\n');
+    expect(g7AsciiLines).toHaveLength(8); // 1 chord header + 7 strings
+    expect(new Set(g7AsciiLines.slice(1).map((l) => l.length)).size).toBe(1);
+    expect(g7AsciiLines[7].startsWith('B|')).toBe(true);
+
+    // 2. 5-String Bass in B Standard with Bb major progression (2 flats -> \ks Bb)
+    const b5Out = buildDraftTabFromRaw(
+      {
+        engineId: 'okarina_l+beat_this_final0+chords_lvc',
+        backendUsed: 'wasm',
+        durationSec: 2.0,
+        elapsedMs: 12,
+        beats: steadyBeats,
+        notes: [
+          { startSec: 0.0, endSec: 0.45, midiPitch: 23, confidence: 0.95 }, // B0 open 5th string
+          { startSec: 0.5, endSec: 0.95, midiPitch: 34, confidence: 0.92 }, // Bb1
+          { startSec: 1.0, endSec: 1.45, midiPitch: 39, confidence: 0.92 }, // Eb2
+          { startSec: 1.5, endSec: 1.95, midiPitch: 41, confidence: 0.92 }, // F2
+        ],
+        chords: [
+          { startSec: 0.0, endSec: 1.0, label: 'Bb' },
+          { startSec: 1.0, endSec: 1.5, label: 'Eb' },
+          { startSec: 1.5, endSec: 2.0, label: 'F7' },
+        ],
+      },
+      {
+        ...DEFAULT_MUSICAL_SETTINGS,
+        instrument: 'bass-5',
+        tuningId: 'bass5-standard',
+        capo: 0,
+        bpm: 120,
+        timingGrid: '1/8',
+      },
+    );
+    expect(b5Out.scoreNotation).toContain('\\track "Bass (5)"');
+    expect(b5Out.scoreNotation).toContain('\\tuning (G2 D2 A1 E1 B0)');
+    expect(b5Out.scoreNotation).toContain('\\ks Bb');
+    const b5Score = assertAlphaTabRoundTrip(b5Out.scoreNotation, b5Out.draft.bars.length, 0);
+    expect(b5Score.masterBars[0].keySignature).toBe(-2);
+    const b5AsciiLines = b5Out.asciiTab.split('\n\n')[1].split('\n');
+    expect(b5AsciiLines).toHaveLength(6); // 1 chord header + 5 strings
+    expect(new Set(b5AsciiLines.slice(1).map((l) => l.length)).size).toBe(1);
+
+    // 3. Re-entrant High-G Ukulele (`A E C G`) + Capo 2 + C major chords
+    const ukeOut = buildDraftTabFromRaw(
+      {
+        engineId: 'okarina_l+beat_this_final0+chords_lvc',
+        backendUsed: 'wasm',
+        durationSec: 2.0,
+        elapsedMs: 12,
+        beats: steadyBeats,
+        notes: [
+          { startSec: 0.0, endSec: 0.5, midiPitch: 62, confidence: 0.95 }, // C4 + capo 2
+          { startSec: 0.0, endSec: 0.5, midiPitch: 66, confidence: 0.93 }, // E4 + capo 2
+          { startSec: 0.0, endSec: 0.5, midiPitch: 69, confidence: 0.93 }, // G4 + capo 2
+          { startSec: 0.5, endSec: 1.0, midiPitch: 74, confidence: 0.9 },
+        ],
+        chords: [{ startSec: 0.0, endSec: 2.0, label: 'D' }],
+      },
+      {
+        ...DEFAULT_MUSICAL_SETTINGS,
+        instrument: 'ukulele',
+        tuningId: 'ukulele-high-g',
+        capo: 2,
+        bpm: 120,
+        timingGrid: '1/8',
+      },
+    );
+    expect(ukeOut.scoreNotation).toContain('\\track "Ukulele"');
+    expect(ukeOut.scoreNotation).toContain('\\tuning (A4 E4 C4 G4)');
+    expect(ukeOut.scoreNotation).toContain('\\capo 2');
+    assertAlphaTabRoundTrip(ukeOut.scoreNotation, ukeOut.draft.bars.length, 2);
+    const ukeAscii = ukeOut.asciiTab.split('\n\n');
+    expect(ukeAscii[0]).toContain('Ukulele | High-G (G C E A) | Capo 2 |');
+    const ukeStaff = ukeAscii[1].split('\n').slice(1); // skip chord header
+    expect(ukeStaff).toHaveLength(4);
+    expect(ukeStaff.map((l) => l.slice(0, 2))).toEqual(['A|', 'E|', 'C|', 'G|']);
+    expect(new Set(ukeStaff.map((l) => l.length)).size).toBe(1);
+  });
+
+  it('round-trips Vocal Staff (Treble & Treble 8vb, \\ks, ties, chords) through alphaTab 1.9 + Gp7Exporter + ScoreLoader', () => {
+    const rawVocals: RawTranscriptionResult = {
+      engineId: 'game_small+beat_this_final0+chords_lvc',
+      backendUsed: 'wasm',
+      durationSec: 4.0,
+      elapsedMs: 14,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5],
+        downbeatsSec: [0, 2.0],
+        estimatedBpm: 120,
+        confidence: 0.92,
+      },
+      notes: [
+        { startSec: 0.0, endSec: 0.5, midiPitch: 60, confidence: 0.9 }, // C4
+        { startSec: 0.5, endSec: 1.0, midiPitch: 64, confidence: 0.9 }, // E4
+        { startSec: 1.0, endSec: 1.5, midiPitch: 67, confidence: 0.9 }, // G4
+        { startSec: 1.5, endSec: 2.5, midiPitch: 69, confidence: 0.9 }, // A4 tied across barline
+        { startSec: 2.5, endSec: 3.5, midiPitch: 72, confidence: 0.9 }, // C5
+      ],
+      chords: [
+        { startSec: 0.0, endSec: 2.0, label: 'C' },
+        { startSec: 2.0, endSec: 4.0, label: 'Am' },
+      ],
+    };
+
+    const trebleOut = buildDraftTabFromRaw(rawVocals, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'vocals',
+      vocalClef: 'treble',
+      bpm: 120,
+      timingGrid: '1/8',
+      letNotesRing: true,
+      showChords: true,
+    });
+
+    expect(trebleOut.asciiTab).toBe('');
+    expect(trebleOut.scoreNotation).toContain('\\staff {score}');
+    expect(trebleOut.scoreNotation).toContain('\\instrument 52');
+    expect(trebleOut.scoreNotation).toContain('\\tuning none');
+    expect(trebleOut.scoreNotation).toContain('\\clef G2');
+    expect(trebleOut.scoreNotation).not.toContain('\\ottava 8vb');
+    expect(trebleOut.scoreNotation).toContain('{t}');
+    expect(trebleOut.scoreNotation).toContain('ch "C"');
+    const trebleScore = assertAlphaTabRoundTrip(trebleOut.scoreNotation, trebleOut.draft.bars.length, 0);
+    const trebleGp7 = new alphaTab.exporter.Gp7Exporter().export(trebleScore, new alphaTab.Settings());
+    const reloadedTreble = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+      trebleGp7,
+      new alphaTab.Settings(),
+    );
+    expect(reloadedTreble.masterBars.length).toBe(2);
+
+    const clef8vbOut = buildDraftTabFromRaw(rawVocals, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'vocals',
+      vocalClef: 'treble-8vb',
+      bpm: 120,
+      timingGrid: '1/8',
+      showChords: true,
+    });
+    expect(clef8vbOut.scoreNotation).toContain('\\clef G2 \\ottava 8vb');
+    const score8vb = assertAlphaTabRoundTrip(clef8vbOut.scoreNotation, clef8vbOut.draft.bars.length, 0);
+    const gp78vb = new alphaTab.exporter.Gp7Exporter().export(score8vb, new alphaTab.Settings());
+    const reloaded8vb = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+      gp78vb,
+      new alphaTab.Settings(),
+    );
+    expect(reloaded8vb.tracks[0].staves[0].bars[0].clefOttava).toBe(alphaTab.model.Ottavia._8vb);
+  });
+
+  it('round-trips Drum Staff (\\instrument percussion) through alphaTab 1.9 + Gp7Exporter and emits aligned 5-row ASCII Drum Tab (CC | HH | SN | T1 | BD)', () => {
+    const rawDrums: RawTranscriptionResult = {
+      engineId: 'adtof_drums+beat_this_final0',
+      backendUsed: 'wasm',
+      durationSec: 2.0,
+      elapsedMs: 12,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5],
+        downbeatsSec: [0],
+        estimatedBpm: 120,
+        confidence: 0.94,
+      },
+      notes: [
+        // Beat 1: Crash + Kick + High Tom (48 = Kick 36 + 12: must NOT be dropped by overtone ghost filter!)
+        { startSec: 0.0, endSec: 0.1, midiPitch: 49, confidence: 0.9, drumPiece: 'cymbal' },
+        { startSec: 0.0, endSec: 0.1, midiPitch: 36, confidence: 0.95, drumPiece: 'kick' },
+        { startSec: 0.0, endSec: 0.1, midiPitch: 48, confidence: 0.85, drumPiece: 'tom' },
+        // Beat 1.5: Closed Hi-Hat
+        { startSec: 0.25, endSec: 0.35, midiPitch: 42, confidence: 0.88, drumPiece: 'hihat-closed' },
+        // Beat 2: Snare + Closed Hi-Hat
+        { startSec: 0.5, endSec: 0.6, midiPitch: 38, confidence: 0.92, drumPiece: 'snare' },
+        { startSec: 0.5, endSec: 0.6, midiPitch: 42, confidence: 0.86, drumPiece: 'hihat-closed' },
+        // Beat 3.5: Open Hi-Hat
+        { startSec: 1.25, endSec: 1.45, midiPitch: 46, confidence: 0.87, drumPiece: 'hihat-open' },
+      ],
+    };
+
+    const drumOut = buildDraftTabFromRaw(rawDrums, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      instrument: 'drums',
+      bpm: 120,
+      timingGrid: '1/8',
+      showChords: false,
+    });
+
+    expect(drumOut.draft.keySignature).toBeUndefined();
+    expect(drumOut.scoreNotation).toContain('\\instrument percussion');
+    expect(drumOut.scoreNotation).toContain('\\articulation defaults');
+    expect(drumOut.scoreNotation).toContain('\\clef neutral');
+    expect(drumOut.scoreNotation).toContain('"Kick (Hit)"');
+    expect(drumOut.scoreNotation).toContain('"High Tom (Hit)"');
+    expect(drumOut.scoreNotation).toContain('"Hi-Hat (Closed)"');
+    expect(drumOut.scoreNotation).toContain('"Hi-Hat (Open)"');
+    expect(drumOut.scoreNotation).toContain('"Crash High (Hit)"');
+
+    const drumScore = assertAlphaTabRoundTrip(drumOut.scoreNotation, drumOut.draft.bars.length, 0);
+    const drumGp7 = new alphaTab.exporter.Gp7Exporter().export(drumScore, new alphaTab.Settings());
+    const reloadedDrums = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+      drumGp7,
+      new alphaTab.Settings(),
+    );
+    expect(reloadedDrums.tracks[0].staves[0].isPercussion).toBe(true);
+    expect(reloadedDrums.tracks[0].staves[0].bars[0].clef).toBe(alphaTab.model.Clef.Neutral);
+
+    const blocks = drumOut.asciiTab.split('\n\n');
+    expect(blocks[0]).toBe('Drums | 120 BPM | 4/4');
+    const lines = blocks[1].split('\n');
+    expect(lines).toHaveLength(5);
+    expect(lines.map((l) => l.slice(0, 3))).toEqual(['CC|', 'HH|', 'SN|', 'T1|', 'BD|']);
+    expect(new Set(lines.map((l) => l.length)).size).toBe(1);
+    expect(lines[0]).toContain('X'); // Crash
+    expect(lines[1]).toContain('x'); // Closed hi-hat
+    expect(lines[1]).toContain('o'); // Open hi-hat
+    expect(lines[2]).toContain('o'); // Snare
+    expect(lines[3]).toContain('o'); // Tom (survived +12 over Kick!)
+    expect(lines[4]).toContain('o'); // Kick
   });
 });

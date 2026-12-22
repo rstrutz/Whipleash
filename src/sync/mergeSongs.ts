@@ -5,6 +5,7 @@ import { toRemoteSongDTO, type RemoteSongDTO } from './validators';
 export interface MergeSongOptions {
   now?: EpochMs;
   createId?: () => string;
+  isLocalOnly?: boolean;
 }
 
 export interface SongMergeDecision {
@@ -83,6 +84,11 @@ export function mergeSingleSong(
 ): SongMergeDecision {
   const now = options.now ?? Date.now();
   const createId = options.createId ?? (() => crypto.randomUUID());
+
+  // 0. Per-song device-local exclusion: never overwrite locally or upload to cloud
+  if (options.isLocalOnly) {
+    return { localToPut: [], nextIndexEntries: [] };
+  }
 
   // 1. Remote only
   if (remote && !local) {

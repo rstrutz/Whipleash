@@ -273,7 +273,7 @@ export function SongMetronomeSlot({
         <div
           onContextMenu={handleDesktopContextMenu}
           className={`inline-flex items-center overflow-hidden rounded-md border transition-colors ${
-            isStage ? 'h-9' : 'h-8'
+            isStage ? 'fine-md:h-9' : 'fine-md:h-8'
           } ${
             snap.isPlaying
               ? 'border-accent-border bg-accent-soft text-accent'
@@ -298,7 +298,7 @@ export function SongMetronomeSlot({
                 ? `Stop metronome (${displayBpm} BPM, ${activeMeter})`
                 : `Start metronome (${displayBpm} BPM, ${activeMeter})`
             }
-            className={`relative inline-flex h-full select-none items-center gap-1.5 overflow-hidden tabular-nums transition-colors hover:bg-surface-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
+            className={`relative inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1.5 overflow-hidden tabular-nums transition-colors hover:bg-surface-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent fine-md:h-full fine-md:min-h-0 fine-md:min-w-0 ${
               isStage ? 'px-2.5 text-sm font-semibold lg:text-base' : 'px-2 text-xs font-semibold'
             }`}
           >
@@ -325,7 +325,7 @@ export function SongMetronomeSlot({
             aria-label="Metronome options"
             title="Metronome options"
             onClick={() => (optionsOpen ? onCloseOptions() : onOpenOptions())}
-            className={`inline-flex h-full w-6 select-none items-center justify-center border-l transition-colors hover:bg-surface-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
+            className={`inline-flex min-h-[44px] w-11 select-none items-center justify-center border-l transition-colors hover:bg-surface-hover/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent fine-md:h-full fine-md:min-h-0 fine-md:w-6 ${
               snap.isPlaying ? 'border-accent-border' : 'border-border-subtle text-ink-secondary'
             }`}
           >
@@ -343,7 +343,7 @@ export function SongMetronomeSlot({
           onContextMenu={handleDesktopContextMenu}
           title="Set Song Tempo & Metronome (M)"
           aria-label="Set song tempo for metronome"
-          className="relative inline-flex h-8 select-none items-center gap-1.5 overflow-hidden rounded-md border border-border-subtle bg-surface-2 px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="relative inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-1.5 overflow-hidden rounded-md border border-border-subtle bg-surface-2 px-2 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-8 fine-md:min-w-0"
         >
           <span
             ref={pulseRingRef}

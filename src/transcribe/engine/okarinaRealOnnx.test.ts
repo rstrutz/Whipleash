@@ -12,6 +12,7 @@ import {
   OkarinaStreamingDecoder,
   convertOkarinaNotesToCandidates,
   fillOkarinaAudioWindow,
+  fuseLowGuitarHeadCandidates,
   fuseSoloBassHeadCandidates,
   maskOkarinaCqtOutOfRange,
   normalizeOkarinaPcm16k,
@@ -258,4 +259,48 @@ describe.skipIf(!HAS_LOCAL_MODELS)('real Node ONNX Okarina Solo Bass verificatio
       await mSess.release();
     }
   }, 60_000);
+});
+
+describe('universal Okarina RMS stem normalization & low-end guitar head fusion', () => {
+  it('recovers a quiet -30 dBFS isolated stem (even with a brief transient spike) without hard clipping', () => {
+    const sr = OKARINA_SAMPLE_RATE;
+    const pcm = new Float32Array(sr * 2);
+    for (let i = 0; i < pcm.length; i += 1) {
+      pcm[i] = 0.031 * Math.sin((2 * Math.PI * 220 * i) / sr);
+    }
+    pcm[1000] = 0.35;
+
+    const normalized = normalizeOkarinaPcm16k(pcm);
+    let sumSq = 0;
+    let peak = 0;
+    for (let i = 0; i < normalized.length; i += 1) {
+      const v = normalized[i];
+      sumSq += v * v;
+      const a = Math.abs(v);
+      if (a > peak) peak = a;
+    }
+    const rms = Math.sqrt(sumSq / normalized.length);
+    expect(rms).toBeGreaterThan(0.16);
+    expect(peak).toBeLessThanOrEqual(1.0);
+  });
+
+  it('fuses low-end MIDI 33..52 bass-head notes into 7-String / Drop-tuned Guitar other-head candidates', () => {
+    const otherCands: RawNoteCandidate[] = [
+      { startSec: 0.5, endSec: 1.0, midiPitch: 40, confidence: 0.82 },
+      { startSec: 1.0, endSec: 1.5, midiPitch: 55, confidence: 0.9 },
+    ];
+    const bassCands: RawNoteCandidate[] = [
+      { startSec: 0.0, endSec: 0.48, midiPitch: 33, confidence: 0.88 },
+      { startSec: 0.25, endSec: 0.48, midiPitch: 35, confidence: 0.86 },
+      { startSec: 0.51, endSec: 1.02, midiPitch: 40, confidence: 0.91 },
+      { startSec: 1.2, endSec: 1.5, midiPitch: 28, confidence: 0.95 },
+      { startSec: 1.6, endSec: 1.9, midiPitch: 60, confidence: 0.95 },
+    ];
+
+    const fused = fuseLowGuitarHeadCandidates(otherCands, bassCands);
+    expect(fused.map((n) => n.midiPitch)).toEqual([33, 35, 40, 55]);
+    const e2 = fused.find((n) => n.midiPitch === 40)!;
+    expect(e2.confidence).toBe(0.91);
+    expect(e2.endSec).toBe(1.02);
+  });
 });

@@ -23,6 +23,7 @@ import {
   serializeFoldersEnvelope,
   serializeSetlistsEnvelope,
   serializeSongEnvelope,
+  normalizeBlockInstruments,
   toRemoteFolderDTO,
   toRemoteSetlistDTO,
   toRemoteSongDTO,
@@ -679,5 +680,92 @@ describe('V2 runtime validators & forward-compat shield (validators.ts)', () => 
       deletedAt: null,
     });
     expect(serialized.color).toBe('cobalt');
+  });
+
+  it('validates, deduplicates in canonical order, forward-compat strips unknown roles, and omits empty SongBlock.instruments', () => {
+    expect(normalizeBlockInstruments(['keys', 'vocals', 'keys', 'future-banjo', 123, null])).toEqual([
+      'vocals',
+      'keys',
+    ]);
+    expect(normalizeBlockInstruments(['unknown-only'])).toBeUndefined();
+    expect(normalizeBlockInstruments([])).toBeUndefined();
+    expect(normalizeBlockInstruments('vocals')).toBeUndefined();
+
+    const env = validateSongEnvelope({
+      schemaVersion: 2,
+      song: {
+        id: 'song-instruments',
+        folderId: null,
+        title: 'Role Test',
+        metadata: {},
+        tags: [],
+        updatedAt: 5_000,
+        deletedAt: null,
+        blocks: [
+          {
+            id: 'b-1',
+            type: 'tab',
+            title: 'Solo',
+            content: 'e|---|',
+            instruments: ['other', 'lead-guitar', 'vocals', 'lead-guitar', 'future-harp'],
+          },
+          {
+            id: 'b-2',
+            type: 'lyrics',
+            title: 'Empty Roles',
+            content: 'Hi',
+            instruments: [],
+          },
+          {
+            id: 'b-3',
+            type: 'notes',
+            title: 'Only Unknown Roles',
+            content: 'Note',
+            instruments: ['future-cello'],
+          },
+          {
+            id: 'b-4',
+            type: 'futureWidget',
+            title: 'Future',
+            instruments: ['future-cello', 'vocals'],
+            payload: { a: 1 },
+          },
+        ],
+      },
+    });
+
+    expect(env.song.blocks[0].instruments).toEqual(['vocals', 'lead-guitar', 'other']);
+    expect('instruments' in env.song.blocks[1]).toBe(false);
+    expect('instruments' in env.song.blocks[2]).toBe(false);
+    // UnknownSongBlock stays strictly lossless
+    expect(isUnknownSongBlock(env.song.blocks[3])).toBe(true);
+    expect(env.song.blocks[3].instruments).toEqual(['future-cello', 'vocals']);
+
+    // Outgoing serialization normalizes and omits empty instruments
+    const outgoing = toRemoteSongDTO({
+      ...env.song,
+      blocks: [
+        {
+          id: 'b-out-1',
+          type: 'audio',
+          title: 'Backing',
+          mediaId: 'm-1',
+          fileName: 'a.m4a',
+          mimeType: 'audio/mp4',
+          instruments: [],
+        },
+        {
+          id: 'b-out-2',
+          type: 'score',
+          title: 'Bass GP',
+          mediaId: 'm-2',
+          fileName: 's.gp',
+          instruments: ['drums', 'bass'],
+        },
+      ],
+      localDirty: 1,
+    });
+    expect('instruments' in outgoing.blocks[0]).toBe(false);
+    expect(outgoing.blocks[1].instruments).toEqual(['bass', 'drums']);
   });
 });

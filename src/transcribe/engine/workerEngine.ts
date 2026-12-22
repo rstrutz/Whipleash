@@ -100,14 +100,24 @@ export class EngineV2WorkerEngine implements TranscriptionEngine {
     const worker = this.ensureWorker();
 
     const isStereo = Boolean(input.stereo44100 && input.route.stemModelId);
+    const monoInputBuffer =
+      !isStereo && input.sampleRate === 44100 && input.pcm44100Mono
+        ? input.pcm44100Mono
+        : input.pcm22050Mono;
+    const monoSampleRate: 22050 | 44100 =
+      !isStereo && input.sampleRate === 44100 && input.pcm44100Mono ? 44100 : 22050;
 
     return new Promise<RawTranscriptionResult>((resolve, reject) => {
       let settled = false;
       let nextChunkIndex = 0;
       const totalSamples = isStereo
         ? Math.min(input.stereo44100!.left.length, input.stereo44100!.right.length)
-        : input.pcm22050Mono.length;
-      const chunkSpan = isStereo ? WORKER_STEREO_CHUNK_SAMPLES : WORKER_PCM_CHUNK_SAMPLES;
+        : monoInputBuffer.length;
+      const chunkSpan = isStereo
+        ? WORKER_STEREO_CHUNK_SAMPLES
+        : monoSampleRate === 44100
+          ? WORKER_STEREO_CHUNK_SAMPLES
+          : WORKER_PCM_CHUNK_SAMPLES;
       const totalChunks = Math.max(1, Math.ceil(totalSamples / chunkSpan));
 
       const cleanup = () => {
@@ -162,7 +172,7 @@ export class EngineV2WorkerEngine implements TranscriptionEngine {
           return;
         }
 
-        const slice = input.pcm22050Mono.slice(start, end);
+        const slice = monoInputBuffer.slice(start, end);
         const msg: WorkerRequestMessage = {
           type: 'pcm-chunk',
           runId,
@@ -236,8 +246,8 @@ export class EngineV2WorkerEngine implements TranscriptionEngine {
         tuningOffsetCents: input.tuningOffsetCents ?? 0,
         route: input.route,
         modelsBaseUrl: input.modelsBaseUrl ?? getTranscribeModelsBaseUrl(),
-        manifest: input.manifest ?? { version: 2, ortVersion: '1.31.1', files: {} },
-        ...(isStereo ? { hasStereoInput: true } : {}),
+        manifest: input.manifest ?? { version: 3, ortVersion: '1.31.1', files: {} },
+        ...(isStereo ? { hasStereoInput: true } : { pcmSampleRate: monoSampleRate }),
       };
       worker.postMessage(initMsg);
     });

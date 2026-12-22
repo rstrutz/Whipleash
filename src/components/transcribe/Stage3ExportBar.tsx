@@ -9,7 +9,10 @@ import {
   triggerBrowserDownload,
 } from '../../transcribe/exportDraft';
 import type { TranscribeInstrument } from '../../transcribe/tunings';
-import { getTrackDisplayLabel } from '../../transcribe/workbenchLogic';
+import {
+  getInstrumentExportSuffix,
+  getTrackDisplayLabel,
+} from '../../transcribe/workbenchLogic';
 import { Modal } from '../ui/Modal';
 
 interface Stage3ExportBarProps {
@@ -21,8 +24,10 @@ interface Stage3ExportBarProps {
   sourceFileName: string;
   scoreNotation: string;
   asciiTab: string;
+  chordsText?: string;
+  onPrint?: () => void;
   onOpenSaveModal: () => void;
-  onExportCompleted?: (kind: 'gp' | 'copy' | 'txt') => void;
+  onExportCompleted?: (kind: 'gp' | 'copy' | 'txt' | 'chords' | 'print') => void;
 }
 
 /**
@@ -41,6 +46,8 @@ export function Stage3ExportBar({
   sourceFileName,
   scoreNotation,
   asciiTab,
+  chordsText = '',
+  onPrint,
   onOpenSaveModal,
   onExportCompleted,
 }: Stage3ExportBarProps) {
@@ -50,18 +57,27 @@ export function Stage3ExportBar({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [exportingGp, setExportingGp] = useState(false);
-  const [copiedFeedback, setCopiedFeedback] = useState(false);
+  const [copiedKind, setCopiedKind] = useState<'tab' | 'chords' | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   const activeTrackLabel = getTrackDisplayLabel(activeTrackInstrument);
-  const instrumentSuffix: 'guitar' | 'bass' | undefined = isMultiTrack
-    ? activeTrackInstrument === 'bass-4'
-      ? 'bass'
-      : 'guitar'
-    : undefined;
+  const supportsTextExport =
+    activeTrackInstrument !== 'vocals' &&
+    activeTrackInstrument !== 'piano' &&
+    asciiTab.trim().length > 0;
+  const supportsChordsCopy =
+    activeTrackInstrument !== 'drums' && chordsText.trim().length > 0;
+  const copiedFeedback = copiedKind !== null;
+  const instrumentSuffix =
+    isMultiTrack ||
+    activeTrackInstrument === 'piano' ||
+    activeTrackInstrument === 'vocals' ||
+    activeTrackInstrument === 'drums'
+      ? getInstrumentExportSuffix(activeTrackInstrument)
+      : undefined;
   const effectiveSaveDisabled = saveDisabled !== undefined ? saveDisabled : disabled;
 
   // Register Desktop popover on OverlayContext Layer 1 (Mobile uses <Modal mobileSheet>)
@@ -102,10 +118,25 @@ export function Stage3ExportBar({
       triggerBrowserDownload(file, `${baseName}.gp`);
       onExportCompleted?.('gp');
     } catch {
-      setExportError('Could not generate the .gp file. Try downloading the .txt tab instead.');
+      setExportError(
+        supportsTextExport
+          ? 'Could not generate the .gp file. Try downloading the .txt tab instead.'
+          : 'Could not generate the .gp file. Please try again.',
+      );
     } finally {
       setExportingGp(false);
     }
+  };
+
+  const showCopiedNotice = (kind: 'tab' | 'chords') => {
+    setCopiedKind(kind);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedKind(null);
+    }, 2200);
   };
 
   const handleCopyTextTab = async () => {
@@ -119,15 +150,35 @@ export function Stage3ExportBar({
       return;
     }
 
-    setCopiedFeedback(true);
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
-    }
-    copyTimerRef.current = window.setTimeout(() => {
-      copyTimerRef.current = null;
-      setCopiedFeedback(false);
-    }, 2200);
+    showCopiedNotice('tab');
     onExportCompleted?.('copy');
+  };
+
+  const handleCopyChords = async () => {
+    if (disabled || !supportsChordsCopy) return;
+    setMenuOpen(false);
+    setExportError(null);
+
+    const ok = await copyPlainTextToClipboard(chordsText);
+    if (!ok) {
+      setExportError('Could not copy to clipboard on this browser.');
+      return;
+    }
+
+    showCopiedNotice('chords');
+    onExportCompleted?.('chords');
+  };
+
+  const handlePrintPdf = () => {
+    if (disabled) return;
+    setMenuOpen(false);
+    setExportError(null);
+    if (onPrint) {
+      onPrint();
+    } else if (typeof window !== 'undefined' && typeof window.print === 'function') {
+      window.setTimeout(() => window.print(), 60);
+    }
+    onExportCompleted?.('print');
   };
 
   const handleDownloadTxt = () => {
@@ -146,41 +197,76 @@ export function Stage3ExportBar({
 
   const primaryCtaLabel = isSongHandoff ? 'Add to song' : 'Add to Whipleash';
 
+  const gpDescription =
+    activeTrackInstrument === 'piano' ||
+    activeTrackInstrument === 'vocals' ||
+    activeTrackInstrument === 'drums'
+      ? 'Guitar Pro interactive score file'
+      : 'Guitar Pro interactive tab file';
+
   const exportMenuItems = [
     {
       id: 'download-gp',
       label: 'Download .gp',
-      description: 'Guitar Pro interactive tab file',
+      description: gpDescription,
       trailing: null,
       testId: 'export-download-gp-btn',
       onClick: () => void handleDownloadGp(),
     },
+    ...(supportsTextExport
+      ? [
+          {
+            id: 'copy-text',
+            label: copiedKind === 'tab' ? 'Copied' : 'Copy text tab',
+            description: 'Plain-text tab to clipboard',
+            trailing:
+              copiedKind === 'tab' ? (
+                <Check className="h-4 w-4 text-success" aria-hidden="true" />
+              ) : null,
+            testId: 'export-copy-text-btn',
+            onClick: () => void handleCopyTextTab(),
+          },
+          {
+            id: 'download-txt',
+            label: 'Download .txt',
+            description: 'Plain-text tab document',
+            trailing: null,
+            testId: 'export-download-txt-btn',
+            onClick: handleDownloadTxt,
+          },
+        ]
+      : []),
+    ...(supportsChordsCopy
+      ? [
+          {
+            id: 'copy-chords',
+            label: copiedKind === 'chords' ? 'Copied' : 'Copy chords',
+            description: 'Bar-grouped chord progression',
+            trailing:
+              copiedKind === 'chords' ? (
+                <Check className="h-4 w-4 text-success" aria-hidden="true" />
+              ) : null,
+            testId: 'export-copy-chords-btn',
+            onClick: () => void handleCopyChords(),
+          },
+        ]
+      : []),
     {
-      id: 'copy-text',
-      label: copiedFeedback ? 'Copied' : 'Copy text tab',
-      description: 'Plain-text tab to clipboard',
-      trailing: copiedFeedback ? (
-        <Check className="h-4 w-4 text-success" aria-hidden="true" />
-      ) : null,
-      testId: 'export-copy-text-btn',
-      onClick: () => void handleCopyTextTab(),
-    },
-    {
-      id: 'download-txt',
-      label: 'Download .txt',
-      description: 'Plain-text tab document',
+      id: 'print-pdf',
+      label: 'Print / Save PDF',
+      description: 'Clean white-paper sheet print',
       trailing: null,
-      testId: 'export-download-txt-btn',
-      onClick: handleDownloadTxt,
+      testId: 'export-print-pdf-btn',
+      onClick: handlePrintPdf,
     },
-  ] as const;
+  ];
 
   return (
     <>
     <section
       aria-label="Export and save draft tab"
       data-testid="stage3-export-bar"
-      className="rounded-xl border border-border-subtle bg-surface-1 px-3 py-2.5 sm:px-4"
+      className="no-print rounded-xl border border-border-subtle bg-surface-1 px-3 py-2.5 sm:px-4"
     >
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         {/* Quiet inline status readout (Desktop left / Mobile above buttons when active) */}

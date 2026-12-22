@@ -241,8 +241,12 @@ export function applyNaturalTempoPrior(beats: BeatEstimate): BeatEstimate {
     downbeatsSec.length >= 2 && medianBpb !== null && medianBpb >= 3 && medianBpb <= 6;
   const isUnambiguous =
     beats.confidence >= AMBIGUOUS_BEAT_CONFIDENCE_CEILING && hasCleanDownbeatGrouping;
+  // Preserve clear compound 6/8 eighth-note pulse groupings (6 beats per downbeat, 130..220 BPM)
+  // so 6/8 clips are never mistakenly halved into 3/4.
+  const isCompoundSixEightGrouping =
+    downbeatsSec.length >= 2 && medianBpb === 6 && bpm >= 130 && bpm <= 220;
 
-  if (bpm > DOUBLE_TIME_THRESHOLD_BPM) {
+  if (bpm > DOUBLE_TIME_THRESHOLD_BPM && !isCompoundSixEightGrouping) {
     const looksDoubleTimeGrouping = medianBpb !== null && medianBpb >= 7;
     if (!isUnambiguous || looksDoubleTimeGrouping || bpm > 220) {
       while (bpm > DOUBLE_TIME_THRESHOLD_BPM && bpm * 0.5 >= NATURAL_TEMPO_MIN_BPM) {
