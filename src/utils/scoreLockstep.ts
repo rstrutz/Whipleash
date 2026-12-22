@@ -40,7 +40,7 @@ export interface ScoreLockstepMasterCommands {
   setSpeed: (nextSpeed: number) => void;
   toggleCountIn: () => void;
   setLoopA: () => void;
-  setLoopB: () => void;
+  setLoopB: (endBar?: number) => void;
   toggleLoop: () => void;
   clearLoop: () => void;
   setMasterVolume: (nextVolume: number) => void;
@@ -152,8 +152,8 @@ export class ScoreLockstepBridge {
     this.masterCommands?.setLoopA();
   }
 
-  requestSetLoopB(): void {
-    this.masterCommands?.setLoopB();
+  requestSetLoopB(endBar?: number): void {
+    this.masterCommands?.setLoopB(endBar);
   }
 
   requestToggleLoop(): void {

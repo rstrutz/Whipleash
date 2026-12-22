@@ -281,8 +281,8 @@ interface CleanUpNotesSheetProps {
 }
 
 /**
- * Dedicated Fullscreen `Clean up notes` Sheet (`h-dvh`, Hard Anti-DAW Boundary):
- * - Strictly 4 surgical actions (Delete, String ↑/↓, Pitch ±1/±8va, Rhythm Beat ‹/› + Length −/+)
+ * Dedicated Fullscreen `Clean up notes` Sheet (`h-dvh`):
+ * - 4 focused actions (Delete, String ↑/↓, Pitch ±1/±8va, Rhythm Beat ‹/› + Length −/+)
  * - Per-bar raw re-quantize (`1/8 | 1/16 | Triplets`) + undoable `Reset bar` + `Undo` / `Redo`
  * - Desktop (`>= 1024px`) live 3-bar notation preview strip above interactive fret grid
  * - Tap-pluck Web Audio preview (zero premature `sonivox.sf2` fetch) + active-bar loop audition
@@ -671,7 +671,7 @@ export function CleanUpNotesSheet({
         const barStartFileSec = tl.tabSecToFileSec(barStartTabSec);
         const barEndFileSec = tl.tabSecToFileSec(barStartTabSec + tl.barDurationSec);
 
-        // Detect loop wrap cleanly when currentTick jumps backwards
+        // Detect loop wrap when currentTick jumps backwards
         const prevTick = lastBarTickRef.current;
         lastBarTickRef.current = args.currentTick;
         if (prevTick !== null && args.currentTick + 120 < prevTick) {
@@ -1800,7 +1800,11 @@ export function CleanUpNotesSheet({
             data-testid="cleanup-desktop-preview-strip"
             className="shrink-0 border-b border-border-subtle bg-surface-1/40 px-4 py-2"
           >
-            <div className="alphatab-surface mx-auto max-h-[176px] w-full max-w-5xl overflow-y-auto overflow-x-hidden">
+            <div
+              className={`alphatab-surface mx-auto w-full max-w-5xl overflow-y-auto overflow-x-hidden ${
+                instrumentKind === 'piano' ? 'max-h-[272px]' : 'max-h-[212px]'
+              }`}
+            >
               <div ref={previewMountRef} className="w-full" />
             </div>
           </div>
@@ -2192,7 +2196,7 @@ export function CleanUpNotesSheet({
         </div>
       </div>
 
-      {/* Fixed Bottom Instrument-Aware Note Dock (STRICTLY anti-DAW, zero layout jump) */}
+      {/* Fixed Bottom Instrument-Aware Note Dock (zero layout jump) */}
       <footer
         data-testid="cleanup-note-dock"
         className="shrink-0 border-t border-border-subtle bg-surface-1"
@@ -2233,7 +2237,7 @@ export function CleanUpNotesSheet({
                   disabled={!availability.canMoveStringUp}
                   onClick={() => handleMoveString('up')}
                   aria-label="Move note up one string"
-                  className={`${dockButtonBase} h-9 px-2.5`}
+                  className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
                 >
                   ↑
                 </button>
@@ -2243,7 +2247,7 @@ export function CleanUpNotesSheet({
                   disabled={!availability.canMoveStringDown}
                   onClick={() => handleMoveString('down')}
                   aria-label="Move note down one string"
-                  className={`${dockButtonBase} h-9 px-2.5`}
+                  className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
                 >
                   ↓
                 </button>
@@ -2260,7 +2264,7 @@ export function CleanUpNotesSheet({
                   disabled={!availability.canMoveStringUp}
                   onClick={() => handleMoveString('up')}
                   aria-label="Move kit piece up"
-                  className={`${dockButtonBase} h-9 px-2.5`}
+                  className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
                 >
                   ↑
                 </button>
@@ -2270,7 +2274,7 @@ export function CleanUpNotesSheet({
                   disabled={!availability.canMoveStringDown}
                   onClick={() => handleMoveString('down')}
                   aria-label="Move kit piece down"
-                  className={`${dockButtonBase} h-9 px-2.5`}
+                  className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
                 >
                   ↓
                 </button>
@@ -2287,7 +2291,7 @@ export function CleanUpNotesSheet({
                   disabled={!availability.canSwitchHand}
                   onClick={handleSwitchHand}
                   aria-label="Switch hand between right hand and left hand"
-                  className={`${dockButtonBase} h-9 px-2.5`}
+                  className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
                 >
                   Switch hand
                 </button>
@@ -2307,7 +2311,7 @@ export function CleanUpNotesSheet({
                   data-testid="cleanup-action-pitch-down1"
                   disabled={!availability.canPitchDown1}
                   onClick={() => handleShiftPitch(-1)}
-                  className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
+                  className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 tabular-nums fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
                 >
                   −1
                 </button>
@@ -2316,7 +2320,7 @@ export function CleanUpNotesSheet({
                   data-testid="cleanup-action-pitch-up1"
                   disabled={!availability.canPitchUp1}
                   onClick={() => handleShiftPitch(1)}
-                  className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
+                  className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 tabular-nums fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
                 >
                   +1
                 </button>
@@ -2325,7 +2329,7 @@ export function CleanUpNotesSheet({
                   data-testid="cleanup-action-pitch-down8va"
                   disabled={!availability.canPitchDownOctave}
                   onClick={() => handleShiftPitch(-12)}
-                  className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
+                  className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 tabular-nums fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
                 >
                   −8va
                 </button>
@@ -2334,7 +2338,7 @@ export function CleanUpNotesSheet({
                   data-testid="cleanup-action-pitch-up8va"
                   disabled={!availability.canPitchUpOctave}
                   onClick={() => handleShiftPitch(12)}
-                  className={`${dockButtonBase} h-9 px-2.5 tabular-nums`}
+                  className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 tabular-nums fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
                 >
                   +8va
                 </button>
@@ -2350,7 +2354,7 @@ export function CleanUpNotesSheet({
                 disabled={!availability.canNudgeLeft}
                 onClick={() => handleNudgeBeat(-1)}
                 aria-label="Move one slot earlier"
-                className={`${dockButtonBase} h-9 px-2.5`}
+                className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
               >
                 ‹
               </button>
@@ -2360,7 +2364,7 @@ export function CleanUpNotesSheet({
                 disabled={!availability.canNudgeRight}
                 onClick={() => handleNudgeBeat(1)}
                 aria-label="Move one slot later"
-                className={`${dockButtonBase} h-9 px-2.5`}
+                className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
               >
                 ›
               </button>
@@ -2374,7 +2378,7 @@ export function CleanUpNotesSheet({
                     disabled={!availability.canLengthShorter}
                     onClick={() => handleStepLength('shorter')}
                     aria-label="Shorten note length"
-                    className={`${dockButtonBase} h-9 px-2.5`}
+                    className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
                   >
                     −
                   </button>
@@ -2384,7 +2388,7 @@ export function CleanUpNotesSheet({
                     disabled={!availability.canLengthLonger}
                     onClick={() => handleStepLength('longer')}
                     aria-label="Lengthen note length"
-                    className={`${dockButtonBase} h-9 px-2.5`}
+                    className={`${dockButtonBase} min-h-[44px] min-w-[44px] px-2.5 fine-md:min-h-0 fine-md:min-w-0 fine-md:h-9`}
                   >
                     +
                   </button>
@@ -2399,7 +2403,7 @@ export function CleanUpNotesSheet({
             data-testid="cleanup-action-delete"
             disabled={!availability.canDelete}
             onClick={handleDeleteSelected}
-            className="inline-flex h-9 shrink-0 select-none items-center justify-center gap-1.5 rounded-lg border border-danger-border bg-danger-soft px-3 text-xs font-medium text-danger transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35"
+            className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center gap-1.5 rounded-lg border border-danger-border bg-danger-soft px-3 text-xs font-medium text-danger transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35 fine-md:min-h-0 fine-md:h-9"
           >
             <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Delete</span>

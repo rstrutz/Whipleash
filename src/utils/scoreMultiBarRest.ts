@@ -145,3 +145,33 @@ export function resolveMultiBarRestCursorRange(
     endX: barRight,
   };
 }
+
+/**
+ * When paused on a collapsed multi-measure rest (where clicking the rest glyph sets
+ * `currentBar` to the opening bar, e.g. Bar 2 for Bars 2-5), resolves `Set B` to the
+ * closing bar of that collapsed span so looping includes the entire rest.
+ */
+export function resolveMultiBarRestClosingBar(
+  boundsLookup: AlphaTabTypes.rendering.BoundsLookup | null | undefined,
+  totalBars: number,
+  barNumber: number,
+): number {
+  const safeTotal = Math.max(1, totalBars);
+  const safeBar = Math.max(1, Math.min(safeTotal, barNumber));
+  if (!boundsLookup || safeTotal <= 1) return safeBar;
+
+  const startIdx = safeBar - 1;
+  const masterBarBounds = boundsLookup.findMasterBarByIndex(startIdx);
+  if (!masterBarBounds) return safeBar;
+
+  const isRestBar = masterBarBounds.bars.some(
+    (b) => b.bar?.isRestOnly || b.beats.some((bb) => isSyntheticMultiBarRestBeatBounds(bb)),
+  );
+  if (!isRestBar) return safeBar;
+
+  let endIdx = startIdx;
+  while (endIdx + 1 < safeTotal && boundsLookup.findMasterBarByIndex(endIdx + 1) === null) {
+    endIdx += 1;
+  }
+  return endIdx + 1;
+}

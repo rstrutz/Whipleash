@@ -19,7 +19,7 @@ interface RecentDraftsDrawerProps {
 }
 
 /**
- * Collapsible `Recent` Drafts Drawer (`2D1`, zero Dexie):
+ * Collapsible `Recent` Drafts Drawer (zero Dexie):
  * - Desktop (`>= 1024px`): 300px right slide-over drawer with hairline border & `Esc` Layer 1 close
  * - Tablet & Mobile (`< 1024px`): Accessible bottom sheet via `<Modal mobileSheet>` (`>= 44x44px` rows)
  * - Focuses panel on mount (never auto-focuses Close `×`)

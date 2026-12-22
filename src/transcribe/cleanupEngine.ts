@@ -42,7 +42,7 @@ export const DRUM_KIT_ROWS: readonly DrumKitRowSpec[] = [
 
 /**
  * Vertical top-to-bottom drum piece order for `Move kit piece ↑ / ↓`:
- * stepping through Hi-Hat flips cleanly between Open (`o`) and Closed (`x`) in place.
+ * stepping through Hi-Hat flips between Open (`o`) and Closed (`x`) in place.
  */
 export const DRUM_KIT_MOVE_ORDER: readonly DrumPieceId[] = [
   'cymbal',
@@ -222,7 +222,7 @@ export function cloneDraftTabBars(bars: readonly DraftTabBar[]): DraftTabBar[] {
 }
 
 /**
- * Exact discrete musical duration ladder mapped cleanly onto integer grid steps
+ * Exact discrete musical duration ladder mapped onto integer grid steps
  * for every `(meter, grid)` pair (`1/16`, `1/8`, `dotted 1/8`, `1/4`, `dotted 1/4`, `1/2`, `whole`).
  */
 export function getDurationLadder(meter: MeterId, grid: TimingGrid): readonly DurationLadderStep[] {
@@ -928,7 +928,7 @@ export function stepNoteLengthInBar(
 }
 
 // ---------------------------------------------------------------------------
-// Drums, Vocals & Piano Surgical Cleanup Mutations (1D1, Strictly Anti-DAW)
+// Drums, Vocals & Piano Cleanup Mutations
 // ---------------------------------------------------------------------------
 
 function serializeDrumBarSpans(

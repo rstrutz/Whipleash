@@ -132,12 +132,14 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     await expect(startInput).toHaveValue('0:00.0');
     await expect(endInput).toHaveValue(initialEnd);
 
-    // Verify Stage 2 source controls (Guitar | Bass + conditional Clean / Acoustic | Distorted)
+    // Verify Stage 2 source controls (Solo 8-instrument select + conditional Clean / Acoustic | Distorted)
     await expect(page.getByTestId('trimmer-source-controls')).toBeVisible();
     await expect(page.getByTestId('trimmer-tone-group')).toBeVisible();
-    await page.getByTestId('trimmer-instrument-bass-4').click();
+    const instSelect = page.getByTestId('trimmer-instrument-select');
+    await expect(instSelect).toHaveValue('guitar-6');
+    await instSelect.selectOption('bass-4');
     await expect(page.getByTestId('trimmer-tone-group')).toHaveCount(0);
-    await page.getByTestId('trimmer-instrument-guitar-6').click();
+    await instSelect.selectOption('guitar-6');
     await expect(page.getByTestId('trimmer-tone-group')).toBeVisible();
     await expect(page.getByTestId('trimmer-tone-clean')).toHaveAttribute('aria-checked', 'true');
 
@@ -730,8 +732,7 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
       );
       const touchMetrics = await page.evaluate(() => {
         const ids = [
-          'trimmer-instrument-guitar-6',
-          'trimmer-instrument-bass-4',
+          'trimmer-instrument-select',
           'trimmer-recording-solo',
           'trimmer-recording-full-mix',
           'trimmer-tone-clean',
@@ -775,8 +776,8 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     await fullMixBtn.click();
     await expect(fullMixBtn).toHaveAttribute('aria-checked', 'true');
 
-    const gtrToggle = page.getByTestId('trimmer-instrument-guitar-6');
-    const bassToggle = page.getByTestId('trimmer-instrument-bass-4');
+    const gtrToggle = page.getByTestId('trimmer-stem-guitar');
+    const bassToggle = page.getByTestId('trimmer-stem-bass');
 
     // Default Guitar active alone -> clicking Guitar again is blocked by min-1 guard
     await expect(gtrToggle).toHaveAttribute('aria-pressed', 'true');
@@ -974,10 +975,10 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
 
     // Select Full mix + Bass only (SCNet Base fast path)
     await page.getByTestId('trimmer-recording-full-mix').click();
-    await page.getByTestId('trimmer-instrument-bass-4').click();
-    await page.getByTestId('trimmer-instrument-guitar-6').click();
-    await expect(page.getByTestId('trimmer-instrument-guitar-6')).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByTestId('trimmer-instrument-bass-4')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('trimmer-stem-bass').click();
+    await page.getByTestId('trimmer-stem-guitar').click();
+    await expect(page.getByTestId('trimmer-stem-guitar')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('trimmer-stem-bass')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('trimmer-tone-group')).toHaveCount(0);
 
     await page.getByTestId('trimmer-transcribe-cta').click();
@@ -1006,8 +1007,8 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     });
     await expect(page.getByTestId('audio-trimmer-rack')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('trimmer-recording-full-mix')).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByTestId('trimmer-instrument-bass-4')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('trimmer-instrument-guitar-6')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('trimmer-stem-bass')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('trimmer-stem-guitar')).toHaveAttribute('aria-pressed', 'false');
     await page.getByTestId('trimmer-transcribe-cta').click();
     await expect(page.getByTestId('audio-to-tab-workbench')).toBeVisible({ timeout: 240_000 });
     await expect(page.getByTestId('audition-source-strip')).toBeVisible();

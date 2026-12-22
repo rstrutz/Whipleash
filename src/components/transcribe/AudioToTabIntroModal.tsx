@@ -19,8 +19,8 @@ const INTRO_BULLETS = [
     body: 'Results are not 100% accurate. Use the live preview and Clean Up tools to refine notes by ear.',
   },
   {
-    lead: 'Solo or desktop full mix:',
-    body: 'Clean solo guitar, bass, ukulele, piano, drum, or vocal recordings work best. On desktop, switch to Full mix to extract guitar, bass, piano, drums, or vocals together.',
+    lead: 'Instruments:',
+    body: 'Works with 6- or 7-string guitar, 4- or 5-string bass, ukulele, piano, drums, and vocals. Solo recordings work on any device, and desktop browsers can isolate instruments from full mixes.',
   },
   {
     lead: 'Trim to one section:',
@@ -28,7 +28,7 @@ const INTRO_BULLETS = [
   },
   {
     lead: 'Private on your device:',
-    body: 'Your audio stays on your device and is never uploaded. Audio models download once on demand (about 2 to 164 MB on mobile, 2 to 179 MB on desktop solo, or 25 to 520 MB on desktop full mix) and stay cached offline.',
+    body: 'Your audio stays on your device and is never uploaded. Audio models download once on demand (about 25 to 165 MB on mobile, 44 to 179 MB on desktop solo, or 104 to 532 MB on desktop full mix) and stay cached offline.',
   },
 ] as const;
 

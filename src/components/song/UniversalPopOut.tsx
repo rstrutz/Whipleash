@@ -416,7 +416,7 @@ function PopOutPane({
               onClick={onSwap}
               title={isVerticalSplit ? 'Swap top & bottom panes' : 'Swap left & right panes'}
               aria-label={isVerticalSplit ? 'Swap top and bottom panes' : 'Swap left and right panes'}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[28px] fine-md:min-w-0 fine-md:px-2"
             >
               <span>Swap</span>
             </button>
@@ -430,7 +430,7 @@ function PopOutPane({
               onClick={isFullscreen ? onExitFullscreen : onEnterFullscreen}
               title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Full Screen'}
               aria-label={isFullscreen ? 'Exit full screen' : 'Enter full screen'}
-              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary md:min-h-[28px]"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary fine-md:min-h-[28px] fine-md:min-w-0 fine-md:px-2"
             >
               <span>{isFullscreen ? 'Exit Full' : 'Full'}</span>
             </button>
@@ -444,7 +444,7 @@ function PopOutPane({
               onClick={onClosePaneB}
               title="Close Split Pane B (Esc)"
               aria-label="Close second split pane"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary md:min-h-[28px] md:min-w-0 md:px-2"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary fine-md:min-h-[28px] fine-md:min-w-0 fine-md:px-2"
             >
               <span>Close</span>
             </button>
@@ -455,7 +455,7 @@ function PopOutPane({
               onClick={onDockAll}
               title={isDesktop ? 'Dock back inline' : 'Close full screen'}
               aria-label={isDesktop ? 'Dock back inline' : 'Close full screen'}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px] md:min-w-0 md:px-2"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[28px] fine-md:min-w-0 fine-md:px-2"
             >
               <span>{isDesktop ? 'Dock' : 'Done'}</span>
             </button>

@@ -78,6 +78,7 @@ import {
   clampMultiBarRestBeatX,
   installMultiBarRestBoundsHook,
   isSyntheticMultiBarRestBeatBounds,
+  resolveMultiBarRestClosingBar,
   resolveMultiBarRestCursorRange,
 } from '../../utils/scoreMultiBarRest';
 import type { ScoreLockstepBridge, ScoreLockstepRange } from '../../utils/scoreLockstep';
@@ -200,7 +201,7 @@ function applyThemeResources(
     res.staffLineColor = Color.fromJson('#A1A1AA') ?? res.staffLineColor;
     res.barSeparatorColor = Color.fromJson('#52525B') ?? res.barSeparatorColor;
     res.scoreInfoColor = Color.fromJson('#09090B') ?? res.scoreInfoColor;
-    res.barNumberColor = Color.fromJson('#B45309') ?? res.barNumberColor;
+    res.barNumberColor = Color.fromJson('#92400E') ?? res.barNumberColor;
   }
 }
 
@@ -351,7 +352,7 @@ export function ScoreViewerCore({
     setSpeed: (nextSpeed: number) => void;
     toggleCountIn: () => void;
     setLoopA: () => void;
-    setLoopB: () => void;
+    setLoopB: (endBar?: number) => void;
     toggleLoop: () => void;
     clearLoop: () => void;
     setMasterVolume: (nextVolume: number) => void;
@@ -436,7 +437,7 @@ export function ScoreViewerCore({
 
   // In alphaTab@1.9.0, AlphaSynth.pause() mid-count-in leaves _notPlayedSamples > 0
   // while output.play() clears the ring buffer on resume, deadlocking checkForFinish().
-  // Calling api.stop() resets _notPlayedSamples = 0 cleanly; restore saved beat tick if needed.
+  // Calling api.stop() resets _notPlayedSamples = 0; restore saved beat tick if needed.
   const pauseOrStopScore = useCallback((api: AlphaTabTypes.AlphaTabApi | null) => {
     if (!api) return;
     if (shouldFreezeBeatCursor(countInStateRef.current)) {
@@ -758,7 +759,7 @@ export function ScoreViewerCore({
 
         // Pin .at-cursor-beat stationary during 1-bar MIDI count-in so racing seek/reflow
         // frames never animate the playhead forward and snap it back when notes start,
-        // and keep collapsed multi-bar rest sweeps bounded cleanly inside the rest bar.
+        // and keep collapsed multi-bar rest sweeps bounded inside the rest bar.
         const defaultCursorHandler = new alphaTab.ToNextBeatAnimatingCursorHandler();
         api.customCursorHandler = {
           onAttach(cursors) {
@@ -1386,12 +1387,18 @@ export function ScoreViewerCore({
     }
   };
 
-  const handleSetLoopB = () => {
+  const handleSetLoopB = (explicitEndBar?: number) => {
+    const resolvedPausedBar =
+      typeof explicitEndBar === 'number' && Number.isFinite(explicitEndBar)
+        ? explicitEndBar
+        : !isPlayingRef.current
+          ? resolveMultiBarRestClosingBar(apiRef.current?.boundsLookup, totalBars || 1, currentBar)
+          : currentBar;
     if (isFollowerRole) {
-      lockstepBridgeRef.current?.requestSetLoopB();
+      lockstepBridgeRef.current?.requestSetLoopB(resolvedPausedBar);
       return;
     }
-    const bar = Math.max(1, Math.min(totalBars || 1, currentBar));
+    const bar = Math.max(1, Math.min(totalBars || 1, resolvedPausedBar));
     let nextA = loopStartBar ?? 1;
     if (bar < nextA) {
       nextA = bar;
@@ -1717,7 +1724,7 @@ export function ScoreViewerCore({
       setSpeed: (nextSpeed) => masterCommandsRef.current?.setSpeed(nextSpeed),
       toggleCountIn: () => masterCommandsRef.current?.toggleCountIn(),
       setLoopA: () => masterCommandsRef.current?.setLoopA(),
-      setLoopB: () => masterCommandsRef.current?.setLoopB(),
+      setLoopB: (endBar) => masterCommandsRef.current?.setLoopB(endBar),
       toggleLoop: () => masterCommandsRef.current?.toggleLoop(),
       clearLoop: () => masterCommandsRef.current?.clearLoop(),
       setMasterVolume: (v) => masterCommandsRef.current?.setMasterVolume(v),
@@ -1874,7 +1881,7 @@ export function ScoreViewerCore({
         }
         disabled={zoomIdx === 0}
         aria-label="Zoom out score"
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[28px] md:min-w-[28px]"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 fine-md:min-h-[28px] fine-md:min-w-[28px]"
       >
         <ZoomOut className="h-3.5 w-3.5" />
       </button>
@@ -1883,7 +1890,7 @@ export function ScoreViewerCore({
         data-testid="score-zoom-reset"
         onClick={() => handleScaleChange(isDesktop ? 1.0 : 0.85)}
         title="Reset score zoom"
-        className="inline-flex min-h-[44px] items-center justify-center border-x border-border-subtle px-2.5 py-0.5 text-[11px] font-medium text-ink-primary tabular-nums hover:bg-surface-2 md:min-h-[28px] md:px-1.5"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center border-x border-border-subtle px-2.5 py-0.5 text-[11px] font-medium text-ink-primary tabular-nums hover:bg-surface-2 fine-md:min-h-[28px] fine-md:min-w-0 fine-md:px-1.5"
       >
         {Math.round(scale * 100)}%
       </button>
@@ -1897,7 +1904,7 @@ export function ScoreViewerCore({
         }
         disabled={zoomIdx === SCORE_SCALE_STEPS.length - 1}
         aria-label="Zoom in score"
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[28px] md:min-w-[28px]"
+        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1 text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 fine-md:min-h-[28px] fine-md:min-w-[28px]"
       >
         <ZoomIn className="h-3.5 w-3.5" />
       </button>
@@ -1951,11 +1958,11 @@ export function ScoreViewerCore({
             disabled={disabled}
             data-testid={`score-view-${opt.id}`}
             onClick={() => handleViewModeChange(opt.id)}
-            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-35 md:min-h-[30px] md:min-w-0 md:px-2 md:text-[11px] ${
+            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2 text-xs font-medium transition-colors disabled:opacity-35 fine-md:min-h-[30px] fine-md:min-w-0 fine-md:px-2 fine-md:text-[11px] ${
               fullWidth ? 'flex-1' : ''
             } ${
               active
-                ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                 : 'text-ink-secondary hover:text-ink-primary'
             }`}
           >
@@ -1997,7 +2004,7 @@ export function ScoreViewerCore({
                   aria-checked={isCurrent}
                   data-testid={`score-track-option-${t.index}`}
                   onClick={() => handleSelectTrack(t.index)}
-                  className="min-h-[44px] min-w-0 flex-1 truncate rounded-md px-2 text-left text-xs font-medium text-ink-primary md:min-h-[32px]"
+                  className="min-h-[44px] min-w-0 flex-1 truncate rounded-md px-2 text-left text-xs font-medium text-ink-primary fine-md:min-h-[32px]"
                 >
                   {t.name}
                 </button>
@@ -2010,7 +2017,7 @@ export function ScoreViewerCore({
                       aria-pressed={muted}
                       title={muted ? 'Unmute track' : 'Mute track'}
                       onClick={() => handleToggleTrackMute(t.index)}
-                      className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
+                      className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors fine-md:h-8 fine-md:w-8 fine-md:text-[11px] ${
                         muted
                           ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
                           : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
@@ -2025,7 +2032,7 @@ export function ScoreViewerCore({
                       aria-pressed={solo}
                       title={solo ? 'Unsolo track' : 'Solo track'}
                       onClick={() => handleToggleTrackSolo(t.index)}
-                      className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors md:h-8 md:w-8 md:text-[11px] ${
+                      className={`inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold transition-colors fine-md:h-8 fine-md:w-8 fine-md:text-[11px] ${
                         solo
                           ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                           : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:text-ink-primary'
@@ -2044,7 +2051,7 @@ export function ScoreViewerCore({
                     title={isDefault ? 'Saved default track' : 'Save as default track'}
                     aria-label={isDefault ? 'Saved default track' : `Set ${t.name} as default track`}
                     onClick={() => void handleSaveDefaultTrack(t.index)}
-                    className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors md:h-8 md:w-8 ${
+                    className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors fine-md:h-8 fine-md:w-8 ${
                       isDefault
                         ? 'text-accent'
                         : 'text-ink-muted hover:bg-canvas hover:text-ink-primary'
@@ -2109,7 +2116,7 @@ export function ScoreViewerCore({
               onClick={() => void handlePlayPause()}
               aria-label={isPlaying ? 'Pause score playback' : 'Play score audio'}
               title={isPlaying ? 'Pause score playback' : 'Play score audio'}
-              className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-45 md:h-9 md:w-9"
+              className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-45 fine-md:h-9 fine-md:w-9"
             >
               {loadingSoundfont ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -2133,7 +2140,7 @@ export function ScoreViewerCore({
             }}
             aria-haspopup="menu"
             aria-expanded={trackMenuOpen}
-            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-45 md:min-h-[32px] md:max-w-sm"
+            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-border-subtle bg-canvas px-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-45 fine-md:min-h-[32px] md:max-w-sm"
           >
             <span className="min-w-0 flex-1 truncate">
               {activeTrack ? activeTrack.name : block.fileName || 'Loading tracks…'}
@@ -2156,7 +2163,7 @@ export function ScoreViewerCore({
                     setPracticeMenuOpen(false);
                     setMixMenuOpen((v) => !v);
                   }}
-                  className={`relative inline-flex h-8 shrink-0 select-none items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  className={`relative inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-8 fine-md:min-h-0 fine-md:min-w-0 ${
                     masterMuted
                       ? 'bg-danger-soft text-danger ring-1 ring-danger-border'
                       : mixMenuOpen
@@ -2307,7 +2314,7 @@ export function ScoreViewerCore({
                         onClick={() => handleSpeedChange(rate)}
                         className={`min-h-[44px] select-none rounded-lg px-2 text-xs font-medium tabular-nums transition-colors ${
                           active
-                            ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                            ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                             : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
                         }`}
                       >
@@ -2329,10 +2336,10 @@ export function ScoreViewerCore({
                     data-testid={`score-countin-btn-${block.id}`}
                     aria-pressed={countIn}
                     onClick={handleToggleCountIn}
-                    title="1-bar MIDI Count-In before playback"
+                    title="1-bar count-in before playback"
                     className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg px-3 text-xs font-medium ring-1 transition-colors ${
                       countIn
-                        ? 'bg-accent-soft text-accent ring-accent-border'
+                        ? 'bg-surface-2 text-ink-primary ring-border-strong'
                         : 'bg-canvas text-ink-secondary ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
                     }`}
                   >
@@ -2352,7 +2359,7 @@ export function ScoreViewerCore({
                     type="button"
                     data-testid={`score-loop-b-btn-${block.id}`}
                     disabled={totalBars === 0}
-                    onClick={handleSetLoopB}
+                    onClick={() => handleSetLoopB()}
                     className="min-h-[44px] rounded-lg bg-canvas px-3 text-xs font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2 disabled:opacity-40"
                   >
                     Set B{loopEndBar !== null ? ` (B${loopEndBar})` : ''}
@@ -2365,7 +2372,7 @@ export function ScoreViewerCore({
                     onClick={handleToggleLoop}
                     className={`inline-flex min-h-[44px] items-center gap-1 rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-40 ${
                       loopEnabled
-                        ? 'bg-accent-bg text-accent-fg'
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'bg-canvas text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2'
                     }`}
                   >
@@ -2412,9 +2419,9 @@ export function ScoreViewerCore({
                     data-testid={`score-speed-${Math.round(rate * 100)}`}
                     aria-pressed={active}
                     onClick={() => handleSpeedChange(rate)}
-                    className={`min-h-[28px] shrink-0 select-none rounded-md px-2 text-[11px] font-medium tabular-nums transition-colors ${
+                    className={`min-h-[44px] min-w-[44px] shrink-0 select-none rounded-md px-2 text-[11px] font-medium tabular-nums transition-colors fine-md:min-h-[28px] fine-md:min-w-0 ${
                       active
-                        ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
+                        ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
                     }`}
                   >
@@ -2429,10 +2436,10 @@ export function ScoreViewerCore({
               data-testid={`score-countin-btn-${block.id}`}
               aria-pressed={countIn}
               onClick={handleToggleCountIn}
-              title="1-bar MIDI Count-In before playback"
-              className={`inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium ring-1 transition-colors ${
+              title="1-bar count-in before playback"
+              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-md px-2.5 text-[11px] font-medium ring-1 transition-colors fine-md:min-h-[28px] fine-md:min-w-0 ${
                 countIn
-                  ? 'bg-accent-soft text-accent ring-accent-border'
+                  ? 'bg-surface-2 text-ink-primary ring-border-strong'
                   : 'bg-canvas text-ink-secondary ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
               }`}
             >
@@ -2446,7 +2453,7 @@ export function ScoreViewerCore({
                 data-testid={`score-loop-a-btn-${block.id}`}
                 disabled={totalBars === 0}
                 onClick={handleSetLoopA}
-                className="min-h-[28px] rounded-md bg-canvas px-2.5 text-[11px] font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2 disabled:opacity-40"
+                className="min-h-[44px] min-w-[44px] rounded-md bg-canvas px-2.5 text-[11px] font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2 disabled:opacity-40 fine-md:min-h-[28px] fine-md:min-w-0"
               >
                 Set A{loopStartBar !== null ? ` (B${loopStartBar})` : ''}
               </button>
@@ -2454,8 +2461,8 @@ export function ScoreViewerCore({
                 type="button"
                 data-testid={`score-loop-b-btn-${block.id}`}
                 disabled={totalBars === 0}
-                onClick={handleSetLoopB}
-                className="min-h-[28px] rounded-md bg-canvas px-2.5 text-[11px] font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2 disabled:opacity-40"
+                onClick={() => handleSetLoopB()}
+                className="min-h-[44px] min-w-[44px] rounded-md bg-canvas px-2.5 text-[11px] font-medium text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2 disabled:opacity-40 fine-md:min-h-[28px] fine-md:min-w-0"
               >
                 Set B{loopEndBar !== null ? ` (B${loopEndBar})` : ''}
               </button>
@@ -2465,9 +2472,9 @@ export function ScoreViewerCore({
                 disabled={loopStartBar === null || loopEndBar === null}
                 aria-pressed={loopEnabled}
                 onClick={handleToggleLoop}
-                className={`inline-flex min-h-[28px] items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-md px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-40 fine-md:min-h-[28px] fine-md:min-w-0 ${
                   loopEnabled
-                    ? 'bg-accent-bg text-accent-fg'
+                    ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                     : 'bg-canvas text-ink-primary ring-1 ring-border-subtle hover:bg-surface-2'
                 }`}
               >
@@ -2480,7 +2487,7 @@ export function ScoreViewerCore({
                   data-testid={`score-loop-clear-btn-${block.id}`}
                   onClick={handleClearLoop}
                   aria-label="Clear bar loop"
-                  className="inline-flex min-h-[28px] min-w-[28px] items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[28px] fine-md:min-w-[28px]"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                 </button>
@@ -2547,8 +2554,8 @@ export function ScoreViewerCore({
               Needs a quick online load once to cache the score viewer offline
             </p>
             <p className="max-w-xs text-xs text-ink-secondary">
-              Open a score once while online so Whipleash can cache the engraving engine and
-              Bravura music font locally.
+              Open a score once while online so Whipleash can save the score viewer and music
+              symbols for offline use.
             </p>
           </div>
         ) : ptbError && url ? (
@@ -2576,7 +2583,7 @@ export function ScoreViewerCore({
               href={url}
               download={mediaMeta?.name ?? block.fileName}
               data-testid="score-ptb-download-btn"
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[36px]"
             >
               <Download className="h-3.5 w-3.5 text-accent" />
               <span>Download Raw File</span>

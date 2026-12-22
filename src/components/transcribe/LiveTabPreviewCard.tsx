@@ -465,10 +465,12 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
           api.scoreLoaded.on((loadedScore) => {
             if (cancelled) return;
             scoreRef.current = loadedScore;
+            setRenderError(null);
           });
 
           api.renderFinished.on(() => {
             if (cancelled) return;
+            setRenderError(null);
             setEngineLoading(false);
           });
 
@@ -520,6 +522,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
 
           const initialNotation = scoreNotationRef.current;
           lastPushedNotationRef.current = initialNotation;
+          setRenderError(null);
           api.tex(initialNotation);
         } catch (err) {
           if (cancelled) return;
@@ -572,6 +575,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
         if (!api) return;
         if (nextNotation === lastPushedNotationRef.current) return;
         lastPushedNotationRef.current = nextNotation;
+        setRenderError(null);
         try {
           if (engine && displayModeRef.current !== 'text') {
             const targetProfile = getStaveProfile(engine, displayModeRef.current);
@@ -594,7 +598,9 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
       };
     }, [selectionDurationSec]);
 
-    // Normalize displayMode & sync alphaTab StaveProfile immediately when switching active tracks
+    // Normalize displayMode & sync alphaTab StaveProfile when switching active tracks.
+    // Skip premature updateSettings()/render() while new track notation is pending so
+    // api.tex() updates staveProfile and parses atomically without rendering stale tracks.
     useEffect(() => {
       const nextMode = normalizePreviewModeForInstrument(displayModeRef.current, activeTrack);
       displayModeRef.current = nextMode;
@@ -604,6 +610,8 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
       const api = apiRef.current;
       const engine = engineRef.current;
       if (!api || !engine) return;
+      if (scoreNotationRef.current !== lastPushedNotationRef.current) return;
+
       const nextProfile = getStaveProfile(engine, nextMode);
       if (api.settings.display.staveProfile !== nextProfile) {
         api.settings.display.staveProfile = nextProfile;
@@ -632,7 +640,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
       api.render();
     }, [theme]);
 
-    // Update scale cleanly on Desktop <-> Mobile breakpoint change
+    // Update scale on Desktop <-> Mobile breakpoint change
     useEffect(() => {
       const api = apiRef.current;
       if (!api) return;
@@ -678,6 +686,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
     }, []);
 
     const handleChangeDisplayMode = (nextMode: PreviewDisplayMode) => {
+      displayModeRef.current = nextMode;
       setDisplayMode(nextMode);
       if (nextMode === 'text') return;
 
@@ -704,6 +713,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
     const isMultiTrack = availableTracks.length > 1;
     const isDrums = activeTrack === 'drums';
     const isScoreOnly = activeTrack === 'vocals' || activeTrack === 'piano';
+    const isScoreInstrument = isScoreOnly || isDrums;
     const allowedModes = getAllowedPreviewModes(activeTrack);
     const activeTrackLabel = getTrackDisplayLabel(activeTrack);
     const showVisualEngraver = !isEmpty && displayMode !== 'text' && !engineOffline && !renderError;
@@ -720,7 +730,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
 
     return (
       <section
-        aria-label="Live tab preview"
+        aria-label={isScoreInstrument ? 'Live score preview' : 'Live tab preview'}
         data-testid="live-tab-preview-card"
         data-display-mode={displayMode}
         data-active-track={activeTrack}
@@ -751,7 +761,7 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
             )}
             {isEmpty ? (
               <span className={isMultiTrack ? 'font-medium text-ink-primary' : undefined}>
-                Draft tab
+                {isScoreInstrument ? 'Draft score' : 'Draft tab'}
               </span>
             ) : (
               <>
@@ -896,7 +906,9 @@ const LiveTabPreviewCore = forwardRef<LiveTabPreviewHandle, LiveTabPreviewCardPr
                 className="no-print flex items-center justify-center gap-2 py-12 text-xs text-ink-secondary"
               >
                 <Loader2 className="h-4 w-4 animate-spin text-accent" />
-                <span>Preparing tab preview...</span>
+                <span>
+                  {isScoreInstrument ? 'Preparing score preview...' : 'Preparing tab preview...'}
+                </span>
               </div>
             )}
             <div ref={mountNodeRef} className="w-full cursor-pointer" />

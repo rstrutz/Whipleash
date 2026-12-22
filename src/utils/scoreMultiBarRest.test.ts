@@ -4,6 +4,7 @@ import {
   clampMultiBarRestBeatX,
   isSyntheticMultiBarRestBeatBounds,
   patchMultiBarRestBoundsLookup,
+  resolveMultiBarRestClosingBar,
   resolveMultiBarRestCursorRange,
 } from './scoreMultiBarRest';
 import {
@@ -196,5 +197,37 @@ r.1 | r.1 | r.1 | r.1 | 7.6.4 5.6.4 3.6.4 0.6.4`,
     expect(shouldFreezeBeatCursor(ci)).toBe(true);
     ci = onPlayerStateChanged(ci, true, false);
     expect(shouldFreezeBeatCursor(ci)).toBe(false);
+  });
+
+  it('resolves paused Set B on a collapsed multi-measure rest to its closing bar', () => {
+    // Mid-song 4-bar rest: Bars 2-5 (0-based 1..4), total 6 bars
+    const mid = buildRenderedMultiBarScore(FOUR_BAR_REST_TEX, [[1, [2, 3, 4]]]);
+    patchMultiBarRestBoundsLookup(mid.boundsLookup, alphaTab);
+    expect(resolveMultiBarRestClosingBar(mid.boundsLookup, 6, 1)).toBe(1);
+    expect(resolveMultiBarRestClosingBar(mid.boundsLookup, 6, 2)).toBe(5);
+    expect(resolveMultiBarRestClosingBar(mid.boundsLookup, 6, 6)).toBe(6);
+
+    // Start-of-song 4-bar rest: Bars 1-4 (0-based 0..3), total 5 bars
+    const startRest = buildRenderedMultiBarScore(
+      `\\title "StartRest"
+\\track "Lead" { multiBarRest }
+\\staff { score tabs }
+r.1 | r.1 | r.1 | r.1 | 7.6.4 5.6.4 3.6.4 0.6.4`,
+      [[0, [1, 2, 3]]],
+    );
+    patchMultiBarRestBoundsLookup(startRest.boundsLookup, alphaTab);
+    expect(resolveMultiBarRestClosingBar(startRest.boundsLookup, 5, 1)).toBe(4);
+    expect(resolveMultiBarRestClosingBar(startRest.boundsLookup, 5, 5)).toBe(5);
+
+    // End-of-song 4-bar rest: Bars 2-5 (0-based 1..4), total 5 bars
+    const endRest = buildRenderedMultiBarScore(
+      `\\title "EndRest"
+\\track "Lead" { multiBarRest }
+\\staff { score tabs }
+0.6.4 2.6.4 3.6.4 5.6.4 | r.1 | r.1 | r.1 | r.1`,
+      [[1, [2, 3, 4]]],
+    );
+    patchMultiBarRestBoundsLookup(endRest.boundsLookup, alphaTab);
+    expect(resolveMultiBarRestClosingBar(endRest.boundsLookup, 5, 2)).toBe(5);
   });
 });

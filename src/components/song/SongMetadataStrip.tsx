@@ -289,7 +289,7 @@ export function SongMetadataEditorBody({
               type="button"
               data-testid="metadata-autofill-details-btn"
               onClick={() => onOpenAutoFill('details')}
-              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[30px]"
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[30px]"
             >
               Auto-fill details
             </button>
@@ -297,7 +297,7 @@ export function SongMetadataEditorBody({
               type="button"
               data-testid="metadata-find-lyrics-btn"
               onClick={() => onOpenAutoFill('lyrics')}
-              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[30px]"
+              className="inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[30px]"
             >
               Find lyrics
             </button>
@@ -346,7 +346,7 @@ export function SongMetadataEditorBody({
             data-testid="song-cover-upload-btn"
             disabled={coverBusy}
             onClick={() => coverInputRef.current?.click()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover disabled:opacity-50 fine-md:min-h-[36px]"
           >
             {coverBusy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
@@ -362,7 +362,7 @@ export function SongMetadataEditorBody({
               data-testid="song-cover-remove-btn"
               disabled={coverBusy}
               onClick={() => void handleRemoveCover()}
-              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-danger-soft hover:text-danger disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-danger-soft hover:text-danger disabled:opacity-50 fine-md:min-h-[36px]"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Remove</span>
@@ -468,7 +468,7 @@ export function SongMetadataEditorBody({
                         true,
                       )
                     }
-                    className={`rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                    className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md px-2.5 py-1 text-xs font-medium transition-colors fine-md:min-h-0 fine-md:min-w-0 fine-md:px-2 ${
                       active
                         ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                         : 'bg-surface-2 text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
@@ -538,7 +538,7 @@ export function SongMetadataEditorBody({
                 setTapFlash(true);
                 window.setTimeout(() => setTapFlash(false), 110);
               }}
-              className={`inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:px-2.5 ${
+              className={`inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] fine-md:px-2.5 ${
                 tapFlash
                   ? 'bg-accent-bg text-accent-fg'
                   : 'bg-accent-soft text-accent ring-1 ring-accent-border hover:opacity-90'
@@ -553,7 +553,7 @@ export function SongMetadataEditorBody({
                 onClick={onOpenMetronomeOptions}
                 title="Metronome options"
                 aria-label="Metronome options"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:min-w-0 md:px-2"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] fine-md:min-w-0 fine-md:px-2"
               >
                 <Gauge className="h-4 w-4 shrink-0 text-accent md:h-3.5 md:w-3.5" />
                 <span>Options</span>
@@ -748,7 +748,7 @@ export function SongMetadataEditorBody({
 
 /**
  * Compact 1-tap Tempo button used both beside the BPM pill in the collapsed Desktop
- * SongMetadataStrip and in Mobile's slim utility bar beside Transpose (H6).
+ * SongMetadataStrip and in Mobile's slim utility bar beside Transpose.
  */
 export function CompactTapTempoButton({
   songId,
@@ -779,8 +779,8 @@ export function CompactTapTempoButton({
       }}
       className={`inline-flex shrink-0 select-none items-center justify-center rounded-md font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
         compact
-          ? 'min-h-[44px] min-w-[44px] px-3 py-1 text-xs md:min-h-[28px]'
-          : 'px-2 py-0.5 text-[11px]'
+          ? 'min-h-[44px] min-w-[44px] px-3 py-1 text-xs fine-md:min-h-[28px]'
+          : 'min-h-[44px] min-w-[44px] px-2.5 py-1 text-[11px] fine-md:min-h-0 fine-md:min-w-0 fine-md:px-2 fine-md:py-0.5'
       } ${
         tapFlash
           ? 'bg-accent-bg text-accent-fg'
@@ -1057,7 +1057,7 @@ export function SongMetadataStrip({
               type="button"
               data-testid="strip-sparse-autofill-btn"
               onClick={() => onOpenAutoFill('details')}
-              className="inline-flex shrink-0 items-center rounded-md border border-border-subtle bg-canvas px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-md border border-border-subtle bg-canvas px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[28px]"
             >
               Auto-fill
             </button>

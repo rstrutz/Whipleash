@@ -192,7 +192,7 @@ export function SortableBlockCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readOnly]);
 
-  // Ensure resize drag cursor/selection resets cleanly on unmount or Stage Mode entry
+  // Reset resize drag cursor/selection on unmount or Stage Mode entry
   useEffect(() => {
     if (readOnly && resizeDragRef.current) {
       resizeDragRef.current = null;
@@ -411,7 +411,7 @@ export function SortableBlockCard({
                     onClick={() => setInstrumentPopoverOpen((v) => !v)}
                     title={`Instruments: ${instrumentLabelText}`}
                     {...ariaProps}
-                    className="no-print inline-flex min-h-[24px] max-w-[220px] shrink-0 select-none items-center rounded-md bg-surface-2/70 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="no-print inline-flex min-h-[44px] min-w-[44px] max-w-[140px] shrink-0 select-none items-center justify-center rounded-md bg-surface-2/70 px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[24px] fine-md:min-w-0 fine-md:px-1.5 lg:max-w-[220px]"
                   >
                     <span className="truncate">{instrumentLabelText}</span>
                   </button>
@@ -423,7 +423,7 @@ export function SortableBlockCard({
                 data-testid={`block-instruments-label-${block.id}`}
                 onClick={() => setInstrumentSheetOpen(true)}
                 title={`Instruments: ${instrumentLabelText}`}
-                className="no-print inline-flex min-h-[44px] max-w-full shrink-0 select-none items-center rounded-md px-2 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="no-print inline-flex min-h-[44px] min-w-[44px] max-w-full shrink-0 select-none items-center justify-center rounded-md px-2 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <span className="max-w-[180px] truncate">{instrumentLabelText}</span>
               </button>
@@ -466,10 +466,9 @@ export function SortableBlockCard({
             <div className="flex shrink-0 items-center gap-1">
               <span
                 data-testid={`live-preview-status-${block.id}`}
-                className="inline-flex items-center gap-1.5 px-1.5 text-[11px] font-medium text-ink-muted"
+                className="inline-flex items-center px-1.5 text-[11px] font-medium text-ink-muted"
               >
-                <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-bg" />
-                <span>Popped out</span>
+                Popped out
               </span>
               <button
                 type="button"
@@ -580,9 +579,8 @@ export function SortableBlockCard({
           data-stub-block-id={block.id}
           className="flex flex-wrap items-center justify-between gap-2 bg-canvas/50 px-3 py-2.5 text-xs"
         >
-          <div className="flex min-w-0 items-center gap-2 text-ink-secondary">
-            <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-accent-bg" />
-            <span className="truncate font-medium text-ink-primary">
+          <div className="flex min-w-0 items-center text-ink-muted">
+            <span className="truncate font-medium">
               Popped out{popOutPaneLabel ? ` · ${popOutPaneLabel}` : ''}
             </span>
           </div>

@@ -336,6 +336,21 @@ function verifyPublicAssetsAndEdgeConfig(errors) {
     if (/Content-Security-Policy[^\n]*script-src/i.test(headers)) {
       errors.push('public/_headers must NOT include an unhashed script-src CSP header.');
     }
+
+    // Microphone must remain allowed for same-origin features (Record riff, Voice Memos, Tuner)
+    if (/Permissions-Policy:[^\n]*microphone=\(\)/i.test(headers)) {
+      errors.push(
+        'public/_headers must NOT block same-origin microphone access (microphone=()); use microphone=(self).',
+      );
+    }
+    if (!/Permissions-Policy:[^\n]*microphone=\(self\)/i.test(headers)) {
+      errors.push(
+        'public/_headers must explicitly allow same-origin microphone access via Permissions-Policy: microphone=(self).',
+      );
+    }
+    if (!/Permissions-Policy:[^\n]*camera=\(\)/i.test(headers)) {
+      errors.push('public/_headers must keep camera=() blocked in Permissions-Policy.');
+    }
   }
 
   // 6. Audio-to-Tab ORT JS glue & R2 weight hygiene (ZERO .onnx/.wasm in public/ or dist/, < 25 MiB Cloudflare Pages limit)

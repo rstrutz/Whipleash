@@ -162,7 +162,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
       <>
         <AudioWaveform className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
         <span className="truncate">Audio to Tab</span>
-        <span className="shrink-0 rounded bg-surface-2 px-1 py-0.5 text-[11px] font-medium uppercase tracking-wider text-ink-muted ring-1 ring-border-subtle">
+        <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
           BETA
         </span>
       </>
@@ -303,7 +303,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
         <a
           href={snapshot.url}
           download={fileName}
-          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[36px]"
+          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[36px]"
         >
           <Download className="h-3.5 w-3.5 text-success" />
           <span>Download Raw File</span>
@@ -462,7 +462,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
             onClick={() => controls.skipBy(-5)}
             aria-label="Skip back 5 seconds"
             title="Skip back 5s (←)"
-            className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 md:h-9 md:min-w-[42px]"
+            className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 fine-md:h-9 fine-md:min-w-[42px]"
           >
             <RotateCcw className="h-3.5 w-3.5 shrink-0" />
             <span>5s</span>
@@ -473,7 +473,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
             data-testid={`audio-play-toggle-${block.id}`}
             onClick={() => void controls.togglePlay()}
             aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
-            className="inline-flex h-11 w-12 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas md:h-10 md:w-10"
+            className="inline-flex h-11 w-12 shrink-0 select-none items-center justify-center rounded-full bg-ink-primary text-canvas transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas fine-md:h-10 fine-md:w-10"
           >
             {isPlaying ? (
               <Pause className="h-4 w-4 fill-current" />
@@ -489,7 +489,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
             onClick={() => controls.skipBy(5)}
             aria-label="Skip forward 5 seconds"
             title="Skip forward 5s (→)"
-            className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 md:h-9 md:min-w-[42px]"
+            className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-lg border border-border-subtle bg-surface-2 px-2 text-xs font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40 fine-md:h-9 fine-md:min-w-[42px]"
           >
             <span>5s</span>
             <RotateCw className="h-3.5 w-3.5 shrink-0" />
@@ -506,7 +506,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
               aria-expanded={speedMenuOpen}
               aria-controls={speedMenuOpen ? speedPopoverId : undefined}
               onClick={() => setSpeedMenuOpen((v) => !v)}
-              className={`inline-flex h-11 min-w-[48px] select-none items-center justify-center gap-0.5 rounded-lg border px-2 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:px-2.5 ${
+              className={`inline-flex h-11 min-w-[48px] select-none items-center justify-center gap-0.5 rounded-lg border px-2 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-9 fine-md:px-2.5 ${
                 playbackRate !== 1.0 || speedMenuOpen
                   ? 'border-border-strong bg-surface-1 text-accent hover:bg-surface-2'
                   : 'border-border-subtle bg-surface-2 text-ink-primary hover:bg-surface-hover'
@@ -541,7 +541,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
                           controls.setSpeed(rate);
                           setSpeedMenuOpen(false);
                         }}
-                        className={`min-h-[44px] rounded-md px-1.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[30px] ${
+                        className={`min-h-[44px] rounded-md px-1.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[30px] ${
                           active
                             ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                             : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -564,7 +564,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
               aria-expanded={abTrayOpen}
               aria-pressed={loopEnabled}
               onClick={() => setAbTrayOpen((v) => !v)}
-              className={`inline-flex h-11 min-w-[48px] select-none items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-9 md:px-2.5 ${
+              className={`inline-flex h-11 min-w-[48px] select-none items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-9 fine-md:px-2.5 ${
                 loopEnabled
                   ? 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
                   : abTrayOpen || hasLoopState
@@ -652,7 +652,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
                       )
                     }
                     aria-label="Halve detected tempo"
-                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[28px] md:min-w-[28px] md:px-1.5 md:text-[11px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 fine-md:min-h-[28px] fine-md:min-w-[28px] fine-md:px-1.5 fine-md:text-[11px]"
                   >
                     ÷2
                   </button>
@@ -668,7 +668,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
                       )
                     }
                     aria-label="Double detected tempo"
-                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[28px] md:min-w-[28px] md:px-1.5 md:text-[11px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md bg-canvas px-2 text-xs font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 fine-md:min-h-[28px] fine-md:min-w-[28px] fine-md:px-1.5 fine-md:text-[11px]"
                   >
                     ×2
                   </button>
@@ -676,7 +676,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
                     type="button"
                     data-testid={`audio-bpm-apply-btn-${block.id}`}
                     onClick={() => void handleApplyDetectedBpm(bpmState.bpm)}
-                    className="inline-flex min-h-[44px] select-none items-center rounded-md bg-accent-soft px-2.5 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 md:min-h-[28px] md:px-2 md:text-[11px]"
+                    className="inline-flex min-h-[44px] select-none items-center rounded-md bg-accent-soft px-2.5 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:opacity-90 fine-md:min-h-[28px] fine-md:px-2 fine-md:text-[11px]"
                   >
                     Apply
                   </button>
@@ -684,7 +684,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
                     type="button"
                     onClick={() => setBpmState({ status: 'dismissed' })}
                     aria-label="Dismiss tempo suggestion"
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px] md:min-w-[28px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[28px] fine-md:min-w-[28px]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -698,7 +698,7 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
                     type="button"
                     onClick={() => setBpmState({ status: 'dismissed' })}
                     aria-label="Dismiss tempo notice"
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink-primary md:min-h-[28px] md:min-w-[28px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[28px] fine-md:min-w-[28px]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>

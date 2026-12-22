@@ -8,13 +8,19 @@ import {
 describe('changelogParser (zero-dependency CHANGELOG.md parser)', () => {
   it('parses the real repository CHANGELOG.md accurately', () => {
     const releases = getAppChangelogReleases();
-    expect(releases.length).toBeGreaterThanOrEqual(5);
+    expect(releases.length).toBeGreaterThanOrEqual(6);
 
     const latest = releases[0];
-    expect(latest.version).toBe('2.2.0');
-    expect(latest.date).toBe('2026-12-19');
+    expect(latest.version).toBe('2.3.0');
+    expect(latest.date).toBe('2026-12-22');
     expect(latest.bullets.length).toBeGreaterThanOrEqual(5);
-    expect(latest.bullets[0]).toContain('Audio to Tab');
+    expect(latest.bullets[0]).toContain('8-Instrument Audio to Tab');
+
+    const v220 = releases.find((r) => r.version === '2.2.0');
+    expect(v220).toBeDefined();
+    expect(v220?.date).toBe('2026-12-19');
+    expect(v220?.bullets.length).toBeGreaterThanOrEqual(5);
+    expect(v220?.bullets[0]).toContain('Audio to Tab');
 
     const v210 = releases.find((r) => r.version === '2.1.0');
     expect(v210).toBeDefined();
@@ -74,7 +80,7 @@ describe('changelogParser (zero-dependency CHANGELOG.md parser)', () => {
       /studio-grade|distraction-free|seamless|effortless|out of the box/i,
       /\bwhiplash\b/i,
       /\b(?:ID3|oEmbed|bookmarklet|SigV4|CORS|MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker|injectManifest|share_target|PROPFIND|Zip64)\b/i,
-      /\b(?:ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer|COOP|COEP|A440|Guitab|Okarina|Harmonica|SCNet|HTDemucs|Demucs|BS-RoFormer|RoFormer|MuScriptor|unblend|STFT|Cloudflare R2)\b/i,
+      /\b(?:ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer|COOP|COEP|A440|Guitab|Okarina|Harmonica|SCNet|HTDemucs|Demucs|BS-RoFormer|RoFormer|MuScriptor|unblend|STFT|iSTFT|Cloudflare R2|chords_lvc|Prisjam|Krumhansl|ISMIR|ADTOF|GAME|OpenVPI|SwiftF0|RMVPE|madmom|thebluescreen|D3PM|Transkun|Semi-CRF|pm2s|bulpara|MAESTRO|Kong|CRNN)\b/i,
       /—/,
     ]) {
       expect(allVisibleText).not.toMatch(banned);

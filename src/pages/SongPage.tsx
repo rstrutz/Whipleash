@@ -453,7 +453,7 @@ export function SongPage() {
     audioCoordinator.pauseChannel('media');
   }, [id, activeItemId]);
 
-  // Stop metronome & exit Stage Mode cleanly if the navigated song does not exist
+  // Stop metronome & exit Stage Mode if the navigated song does not exist
   useEffect(() => {
     if (song === null && !localOnlyBusy && !detachingToSongId) {
       metronomeEngine.stop();
@@ -656,7 +656,7 @@ export function SongPage() {
     );
   }, []);
 
-  // Collapse Wide-Desktop-only (`>= 1024px`) same-block Dual Split & live left preview cleanly on resize < 1024px
+  // Collapse Wide-Desktop-only (`>= 1024px`) same-block Dual Split & live left preview on resize < 1024px
   useEffect(() => {
     if (!isWideDesktop) {
       clearEphemeralPaneBReaderStates();
@@ -2132,7 +2132,7 @@ export function SongPage() {
                 data-testid="desktop-song-header"
                 className="no-print shrink-0 border-b border-border-subtle bg-surface-1"
               >
-                <div className="flex h-12 items-center justify-between gap-2 px-3 md:px-4">
+                <div className="flex min-h-[48px] items-center justify-between gap-2 px-3 md:px-4">
                   {/* Left: Sidebar Toggle (B) + Back + Optional Cover Thumb + Editable Title */}
                   <div className="flex min-w-0 flex-1 items-center gap-1.5">
                     <button
@@ -2149,7 +2149,7 @@ export function SongPage() {
                           ? 'Hide song list sidebar'
                           : 'Show song list sidebar'
                       }
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-8 fine-md:w-8"
                     >
                       {showDesktopSidebar ? (
                         <PanelLeftClose className="h-4 w-4" />
@@ -2162,7 +2162,7 @@ export function SongPage() {
                       type="button"
                       onClick={navigateBack}
                       title={`Back to ${traversal?.backLabel ?? 'Library'}`}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-0"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
                       <span>Back</span>
@@ -2219,7 +2219,7 @@ export function SongPage() {
                           data-testid="desktop-add-element-btn"
                           onClick={toggle}
                           {...ariaProps}
-                          className="inline-flex h-8 items-center gap-1 rounded-md bg-accent-bg px-2.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover"
+                          className="inline-flex h-11 items-center gap-1 rounded-md bg-accent-bg px-2.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover fine-md:h-8"
                         >
                           <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
                           <span>Add Element</span>
@@ -2243,7 +2243,7 @@ export function SongPage() {
                       onClick={() => setShareOpen(true)}
                       title="Share song (.whipleash)"
                       aria-label="Share song"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-accent-border hover:text-accent"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-accent-border hover:text-accent fine-md:h-8 fine-md:w-8"
                     >
                       <Share2 className="h-3.5 w-3.5" />
                     </button>
@@ -2255,7 +2255,7 @@ export function SongPage() {
                       onClick={enterStageMode}
                       title="Enter Stage Mode (G)"
                       aria-label="Enter Stage Mode"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-accent-border hover:text-accent"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-accent-border hover:text-accent fine-md:h-8 fine-md:w-8"
                     >
                       <Tv className="h-4 w-4" />
                     </button>
@@ -2276,7 +2276,7 @@ export function SongPage() {
                               : 'No previous song'
                           }
                           aria-label="Previous song"
-                          className="inline-flex h-7 select-none items-center gap-0.5 rounded-md px-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
+                          className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-md px-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35 fine-md:h-7 fine-md:min-w-0"
                         >
                           <ChevronLeft className="h-3.5 w-3.5" />
                           <span className="hidden lg:inline">Prev</span>
@@ -2301,7 +2301,7 @@ export function SongPage() {
                               : 'No next song'
                           }
                           aria-label="Next song"
-                          className="inline-flex h-7 select-none items-center gap-0.5 rounded-md px-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
+                          className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-0.5 rounded-md px-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35 fine-md:h-7 fine-md:min-w-0"
                         >
                           <span className="hidden lg:inline">Next</span>
                           <ChevronRight className="h-3.5 w-3.5" />

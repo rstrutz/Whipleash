@@ -198,7 +198,7 @@ export function AudioToTabWorkbench({
   const onDraftSnapshotChangeRef = useRef(onDraftSnapshotChange);
   onDraftSnapshotChangeRef.current = onDraftSnapshotChange;
 
-  // Sync per-track state & reset cleanup edits cleanly whenever a fresh transcription or different Recent draft loads
+  // Sync per-track state & reset cleanup edits whenever a fresh transcription or different Recent draft loads
   useEffect(() => {
     if (sessionKey !== undefined && sessionKey === lastSessionKeyRef.current) {
       return;
@@ -643,7 +643,7 @@ export function AudioToTabWorkbench({
         }
         lastSyncSnapTsRef.current = performance.now();
         void audio.play().catch(() => {
-          // Tab still plays cleanly if original audio play is blocked
+          // Tab still plays if original audio play is blocked
         });
       }
 
@@ -673,7 +673,7 @@ export function AudioToTabWorkbench({
   const handleTogglePlayRef = useRef(handleTogglePlay);
   handleTogglePlayRef.current = handleTogglePlay;
 
-  // Register on AudioCoordinator 'media' channel and release cleanly on unmount
+  // Register on AudioCoordinator 'media' channel and release on unmount
   useEffect(() => {
     const unregister = audioCoordinator.register(
       AUDITION_PLAYER_ID,
@@ -703,7 +703,7 @@ export function AudioToTabWorkbench({
     },
   });
 
-  // Pause audition cleanly if Trimmer expands and user begins re-trimming
+  // Pause audition if Trimmer expands and user begins re-trimming
   useEffect(() => {
     if (trimmerExpanded && isPlayingRef.current) {
       stopAudition(false);
@@ -713,7 +713,7 @@ export function AudioToTabWorkbench({
   const handleSelectTrack = useCallback(
     (nextInstrument: TranscribeInstrument) => {
       if (nextInstrument === activeTrack) return;
-      // Stop active playback cleanly via AudioCoordinator without fetching soundfonts
+      // Stop active playback via AudioCoordinator without fetching soundfonts
       stopAudition(true);
       setStatusNotice(null);
       setPendingSettingsConfirm(null);
@@ -1192,10 +1192,13 @@ export function AudioToTabWorkbench({
           />
         </div>
 
-        {/* Mobile & Tablet (< 1024px) Collapsible 1-Row `Adjust tab` Tray */}
-        {!isWideDesktop && (
+        {/* Mobile & Tablet (< 1024px) Collapsible 1-Row Adjust Tray */}
+        {!isWideDesktop && (() => {
+          const isScoreInstrument =
+            activeTrack === 'piano' || activeTrack === 'vocals' || activeTrack === 'drums';
+          return (
           <section
-            aria-label="Adjust tab controls"
+            aria-label={isScoreInstrument ? 'Adjust score controls' : 'Adjust tab controls'}
             data-testid="mobile-adjust-tab-tray"
             className="no-print order-3 overflow-hidden rounded-xl border border-border-subtle bg-surface-1"
           >
@@ -1208,7 +1211,9 @@ export function AudioToTabWorkbench({
               className="flex min-h-[44px] w-full select-none items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
             >
               <span className="flex min-w-0 items-center gap-1.5 text-xs">
-                <span className="shrink-0 font-medium text-ink-primary">Adjust tab</span>
+                <span className="shrink-0 font-medium text-ink-primary">
+                  {isScoreInstrument ? 'Adjust score' : 'Adjust tab'}
+                </span>
                 <span aria-hidden="true" className="shrink-0 text-ink-muted">
                   ·
                 </span>
@@ -1244,7 +1249,8 @@ export function AudioToTabWorkbench({
               </div>
             )}
           </section>
-        )}
+          );
+        })()}
 
         {/* Single-Instance Live Preview Card (Tab | Tab + Staff | Staff | Text) */}
         <div className="print-flow-root order-4 lg:order-none">

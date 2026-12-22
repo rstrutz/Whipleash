@@ -1372,7 +1372,7 @@ function AudioToTabWorkspace() {
                   }`}
                 >
                   <p className="text-balance text-sm font-semibold text-ink-primary">
-                    Drop an audio file here or choose a file
+                    Start with audio
                   </p>
                   <p
                     data-testid="audio-to-tab-dropzone-subline"
@@ -1412,24 +1412,26 @@ function AudioToTabWorkspace() {
                 </div>
               )}
 
-              <div className="mt-3 flex justify-center">
-                <button
-                  type="button"
-                  data-testid="audio-to-tab-sample-riff-btn"
-                  disabled={Boolean(busyLabel) || isRecordingRiff}
-                  onClick={() => void handleLoadSampleRiff()}
-                  className="inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-md px-3 text-xs font-medium text-accent underline-offset-2 transition-opacity hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
-                >
-                  {busyLabel && busyLabel.includes('sample') ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Loading sample riff...</span>
-                    </>
-                  ) : (
-                    <span>Or try a sample riff</span>
-                  )}
-                </button>
-              </div>
+              {!isRecordingRiff && (
+                <div className="mt-3 flex justify-center">
+                  <button
+                    type="button"
+                    data-testid="audio-to-tab-sample-riff-btn"
+                    disabled={Boolean(busyLabel)}
+                    onClick={() => void handleLoadSampleRiff()}
+                    className="inline-flex min-h-[44px] select-none items-center gap-1.5 rounded-md px-3 text-xs font-medium text-accent underline-offset-2 transition-opacity hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
+                  >
+                    {busyLabel && busyLabel.includes('sample') ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Loading sample riff...</span>
+                      </>
+                    ) : (
+                      <span>Or try a sample riff</span>
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

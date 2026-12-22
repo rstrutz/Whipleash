@@ -81,7 +81,7 @@ export function DesktopInstrumentPopover({
                 type="button"
                 data-testid={`block-instrument-clear-${blockId}`}
                 onClick={onClear}
-                className="select-none rounded-md px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[24px] fine-md:min-w-0 fine-md:px-1.5"
               >
                 Clear
               </button>
@@ -99,7 +99,7 @@ export function DesktopInstrumentPopover({
                   aria-checked={checked}
                   data-testid={`block-instrument-opt-${blockId}-${role}`}
                   onClick={() => onToggleRole(role)}
-                  className={`flex min-h-[32px] w-full select-none items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  className={`flex min-h-[44px] w-full select-none items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] ${
                     checked
                       ? 'bg-surface-2 font-medium text-ink-primary'
                       : 'text-ink-secondary hover:bg-surface-2/70 hover:text-ink-primary'

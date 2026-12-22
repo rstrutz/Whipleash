@@ -270,7 +270,7 @@ export function AddToWhipleashModal({
             data-testid="save-modal-cancel-btn"
             disabled={saving}
             onClick={onClose}
-            className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-4 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45 fine-md:min-h-[36px]"
+            className="inline-flex min-h-[44px] select-none items-center justify-center rounded-lg bg-surface-2 px-4 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45 fine-md:min-h-[36px]"
           >
             Cancel
           </button>
@@ -349,12 +349,12 @@ export function AddToWhipleashModal({
           /* Tab 1: Add to existing song */
           <div data-testid="save-panel-existing" className="space-y-2.5">
             {songs.length === 0 ? (
-              <div className="rounded-lg border border-border-subtle bg-canvas px-4 py-6 text-center">
+              <div className="rounded-lg bg-canvas px-4 py-6 text-center">
                 <p className="text-xs text-ink-secondary">No songs in your songbook yet.</p>
                 <button
                   type="button"
                   onClick={() => setActiveTab('new')}
-                  className="mt-2 inline-flex min-h-[44px] select-none items-center justify-center rounded-lg border border-border-strong bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
+                  className="mt-2 inline-flex min-h-[44px] select-none items-center justify-center rounded-lg bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
                 >
                   Create new song
                 </button>
@@ -465,7 +465,7 @@ export function AddToWhipleashModal({
               {metadataSummary}
             </p>
 
-            {/* Cloud-connected Keep on this device only checkbox (5B1; strictly hidden when no cloud sync is connected) */}
+            {/* Cloud-connected Keep on this device only checkbox (hidden when no cloud sync is connected) */}
             {hasCloudSyncConnected && (
               <div className="overflow-hidden rounded-lg border border-border-subtle bg-canvas">
                 <label className="flex min-h-[44px] cursor-pointer select-none items-center gap-3 px-3 py-2 fine-md:min-h-[38px]">
@@ -485,7 +485,7 @@ export function AddToWhipleashModal({
           </div>
         )}
 
-        {/* Quiet Inline Lead Guitar | Rhythm Guitar Role Choice (3D1) */}
+        {/* Quiet Inline Lead Guitar | Rhythm Guitar Role Choice */}
         {includesGuitarTrack && !loadingTargets && !loadError && (
           <div
             data-testid="save-guitar-role-section"

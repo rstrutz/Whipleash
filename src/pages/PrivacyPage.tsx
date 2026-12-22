@@ -57,19 +57,29 @@ export function PrivacyPage() {
             </p>
             <p data-testid="privacy-audio-to-tab-disclosure">
               On-device tools like <strong className="font-medium text-ink-primary">Audio to Tab</strong>{' '}
-              download only the model files needed for your chosen mode on demand from{' '}
-              <code className="text-ink-primary">models.whipleash.app</code> (about 33 to 44 MB on
-              mobile for solo recordings, about 63 to 87 MB on desktop for solo recordings, or about
-              150 to 450 MB on desktop when full-mix separation is used depending on your browser
-              hardware and selected instruments). Your audio is processed entirely on your device
-              with zero uploads, downloaded models stay cached offline in{' '}
-              <code className="text-ink-primary">whipleash-transcribe-v2</code>, and you can remove
-              them anytime via the <code className="text-ink-primary">?</code> help dialog&apos;s{' '}
-              <strong className="font-medium text-ink-primary">Clear downloaded models</strong>{' '}
-              control. Certain externally hosted transcription weights (
-              <code className="text-ink-primary">danmor/guitab</code> and{' '}
-              <code className="text-ink-primary">mazun/rekord</code>) are provided for free,
-              non-commercial use under CC BY-NC-SA 4.0; full attributions for all 15 externally
+              download only the model files needed for your chosen instruments and mode on demand from{' '}
+              <code className="text-ink-primary">models.whipleash.app</code> (about 25 to 165 MB on
+              mobile, 44 to 179 MB on desktop solo, or 104 to 532 MB on desktop full mix across 33
+              lazy-loaded runtime assets in{' '}
+              <code className="text-ink-primary">manifest-v3.json</code>). Your audio (including
+              live microphone recordings made with{' '}
+              <strong className="font-medium text-ink-primary">Record riff</strong>, Voice Memos,
+              and the Chromatic Tuner) is processed strictly on your device with zero uploads;
+              downloaded models stay cached offline in{' '}
+              <code className="text-ink-primary">whipleash-transcribe-v2</code> and recent
+              transcription drafts (compact note drafts only, zero audio blobs) are stored locally
+              in <code className="text-ink-primary">whipleash-transcribe-drafts-v1</code> Cache
+              Storage. Both caches can be cleared anytime from the{' '}
+              <code className="text-ink-primary">?</code> help dialog. Externally hosted
+              transcription weights from{' '}
+              <code className="text-ink-primary">danmor/guitab</code>,{' '}
+              <code className="text-ink-primary">mazun/rekord</code>,{' '}
+              <code className="text-ink-primary">openvpi/GAME</code>,{' '}
+              <code className="text-ink-primary">MZehren/ADTOF</code>, and{' '}
+              <code className="text-ink-primary">Yujia-Yan/Skipping-The-Frame-Level</code> are
+              provided for free, non-commercial use under CC BY-NC-SA 4.0, and symbolic piano
+              engraving weights from <code className="text-ink-primary">cheriell/PM2S</code> are
+              provided under CC BY 4.0; full attributions and exact sizes for all 33 externally
               hosted runtime assets are listed in{' '}
               <code className="text-ink-primary">THIRD_PARTY_NOTICES.md</code>.
             </p>
@@ -83,7 +93,9 @@ export function PrivacyPage() {
               Cloud sync is strictly optional. If you choose to connect a personal cloud storage
               provider or self-hosted server, your browser communicates directly with that
               provider&apos;s official API or endpoint over HTTPS using tokens or credentials stored
-              solely on your device.
+              solely on your device. You can also mark any individual song as{' '}
+              <strong className="font-medium text-ink-primary">Local only</strong> to exclude it
+              from cloud sync on this device.
             </p>
 
             <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-1 p-4 text-xs leading-relaxed text-ink-secondary">
@@ -132,8 +144,9 @@ export function PrivacyPage() {
                   Microsoft OneDrive (Personal PKCE App Folder)
                 </h3>
                 <p className="mt-1">
-                  When connecting OneDrive, Whipleash uses OAuth 2.0 with PKCE scoped strictly to
-                  its dedicated App Folder (
+                  When connecting OneDrive, Whipleash uses OAuth 2.0 with PKCE requesting only{' '}
+                  <code className="text-ink-primary">Files.ReadWrite.AppFolder</code>, scoped
+                  strictly to its dedicated App Folder (
                   <code className="text-ink-primary">/Apps/Whipleash/</code>) on your personal
                   Microsoft account. Whipleash can only read and write files inside that folder and
                   cannot access unrelated files in your OneDrive.
