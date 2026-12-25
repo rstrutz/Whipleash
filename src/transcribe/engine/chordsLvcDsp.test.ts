@@ -106,9 +106,9 @@ describe('chords_lvc label normalization & window planning', () => {
     expect(cursor).toBe(2200);
   });
 
-  it('uses manifest-v3.json (version 3) so live v2.2.0 manifest.json (version 2) stays untouched', () => {
-    expect(TRANSCRIBE_MODEL_MANIFEST_VERSION).toBe(3);
-    expect(TRANSCRIBE_MODEL_MANIFEST_FILENAME).toBe('manifest-v3.json');
+  it('uses manifest-v4.json (version 4) so live v2 manifest.json and v3 manifest-v3.json stay untouched', () => {
+    expect(TRANSCRIBE_MODEL_MANIFEST_VERSION).toBe(4);
+    expect(TRANSCRIBE_MODEL_MANIFEST_FILENAME).toBe('manifest-v4.json');
   });
 });
 

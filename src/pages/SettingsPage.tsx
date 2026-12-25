@@ -61,6 +61,11 @@ import {
 } from '../utils/intake/localFolderWatch';
 import { usePwaInstallPrompt } from '../utils/pwaInstall';
 import {
+  clearTranscriptionToolsStorage,
+  formatRoundedDownloadMb,
+  getTranscriptionToolsStorageStats,
+} from '../transcribe/transcriptionStorage';
+import {
   checkSoundfontCached,
   clearSoundfontCache,
   downloadSoundfontToCache,
@@ -185,6 +190,10 @@ export function SettingsPage() {
   });
   const [soundfontBusy, setSoundfontBusy] = useState<'download' | 'clear' | null>(null);
   const [soundfontNotice, setSoundfontNotice] = useState<ActionNotice | null>(null);
+
+  // Unified Audio-to-Tab downloaded transcription tools storage (auto-hidden at 0 MB)
+  const [transcribeToolsBytes, setTranscribeToolsBytes] = useState(0);
+  const [clearingTranscribeTools, setClearingTranscribeTools] = useState(false);
 
   const [demoBusy, setDemoBusy] = useState<'clear' | 'restore' | null>(null);
   const [confirmSyncedDemoClear, setConfirmSyncedDemoClear] = useState(false);
@@ -337,9 +346,30 @@ export function SettingsPage() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     void refreshQuota();
-    void checkSoundfontCached().then(setSoundfontStatus);
+    void checkSoundfontCached().then((status) => {
+      if (active) setSoundfontStatus(status);
+    });
+    void getTranscriptionToolsStorageStats().then((stats) => {
+      if (active) setTranscribeToolsBytes(stats.totalBytes);
+    });
+    return () => {
+      active = false;
+    };
   }, [refreshQuota]);
+
+  const handleClearTranscribeTools = async () => {
+    if (clearingTranscribeTools) return;
+    setClearingTranscribeTools(true);
+    try {
+      await clearTranscriptionToolsStorage();
+      setTranscribeToolsBytes(0);
+      await refreshQuota();
+    } finally {
+      setClearingTranscribeTools(false);
+    }
+  };
 
   const handleDownloadSoundfont = async () => {
     if (soundfontBusy) return;
@@ -1511,6 +1541,34 @@ export function SettingsPage() {
                   </p>
                 )}
               </div>
+
+              {/* Transcription Tools Storage Row (auto-hidden when 0 MB) */}
+              {transcribeToolsBytes > 0 && (
+                <div
+                  data-testid="settings-transcription-tools-row"
+                  className="px-4 py-3 sm:px-5"
+                >
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 text-xs text-ink-secondary tabular-nums">
+                      <span className="font-medium text-ink-primary">Transcription tools</span>
+                      {' · '}
+                      <span data-testid="settings-transcription-tools-size">
+                        {formatRoundedDownloadMb(transcribeToolsBytes)} MB
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid="settings-transcription-tools-clear-btn"
+                      disabled={clearingTranscribeTools}
+                      onClick={() => void handleClearTranscribeTools()}
+                      className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 md:min-h-[32px]"
+                    >
+                      <span>{clearingTranscribeTools ? 'Clearing...' : 'Clear'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Install App Row */}
               {(canInstall || isStandalone) && (

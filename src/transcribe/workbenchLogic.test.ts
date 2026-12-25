@@ -177,6 +177,7 @@ describe('workbenchLogic instant non-re-inference re-tuning', () => {
       showChords: true,
       twoVoiceGuitar: false,
       vocalClef: 'treble',
+      detailLevel: 'standard',
     });
 
     // Vocals & Drums Adjust tab summary formatting (no guitar tuning string)

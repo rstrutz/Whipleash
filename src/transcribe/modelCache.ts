@@ -3,7 +3,27 @@ import {
   getTranscribeStorageSpaceMessage,
 } from './messages';
 import type { DesktopSeparatorTier } from './deviceTier';
+import { requestBestEffortPersistentStorage } from './hwCapability';
+import {
+  OpfsIntegrityError,
+  ensureExternalDataShardsCached,
+  isOpfsWeightEntryCached,
+  loadOpfsExternalDataForSession,
+  readStoredOpfsBlob,
+  streamVerifiedWeightToOpfsOrFallback,
+  type OpfsExternalDataSpec,
+  type OrtExternalDataBinding,
+} from './opfsWeightStore';
 import type { GuitarToneMode, RecordingMode } from './prefs';
+import {
+  TRANSCRIBE_CACHE_NAME,
+  TRANSCRIBE_CACHE_PREFIX,
+  TRANSCRIBE_OPFS_DIR_NAME,
+  TRANSCRIBE_OPFS_FALLBACK_CACHE_NAME,
+  clearTranscriptionToolsStorage,
+  getTranscriptionToolsStorageStats,
+  type TranscriptionStorageEnv,
+} from './transcriptionStorage';
 import {
   getStemForInstrument,
   isBassInstrument,
@@ -13,10 +33,16 @@ import {
   type TuningSelectionId,
 } from './tunings';
 
-export const TRANSCRIBE_CACHE_NAME = 'whipleash-transcribe-v2';
-export const TRANSCRIBE_CACHE_PREFIX = 'whipleash-transcribe-v';
-export const TRANSCRIBE_MODEL_MANIFEST_VERSION = 3;
-export const TRANSCRIBE_MODEL_MANIFEST_FILENAME = 'manifest-v3.json';
+export {
+  TRANSCRIBE_CACHE_NAME,
+  TRANSCRIBE_CACHE_PREFIX,
+  TRANSCRIBE_OPFS_DIR_NAME,
+  TRANSCRIBE_OPFS_FALLBACK_CACHE_NAME,
+};
+export const TRANSCRIBE_MODEL_MANIFEST_VERSION = 4;
+export const TRANSCRIBE_MODEL_MANIFEST_FILENAME = 'manifest-v4.json';
+export const TRANSCRIBE_MODEL_MANIFEST_V3_FILENAME = 'manifest-v3.json';
+const HEAVY_MODEL_PERSIST_THRESHOLD_BYTES = 40 * 1024 * 1024; // 40 MiB
 
 export const DEFAULT_TRANSCRIBE_MODELS_URL = 'https://models.whipleash.app';
 
@@ -145,6 +171,10 @@ export interface TranscribeManifestFileEntry {
   sha256: string;
   license: string;
   source?: string;
+  /** Optional sharded external-data specification (`<= 100 MB` per shard) stored in OPFS. */
+  externalData?: OpfsExternalDataSpec;
+  /** Optional explicit storage target (`'opfs'` stores in `whipleash-transcribe-opfs-v4` with Cache Storage fallback). */
+  storage?: 'cache' | 'opfs';
 }
 
 export interface OkarinaThresholdSet {
@@ -272,6 +302,10 @@ export function getTranscribeModelsBaseUrl(override?: string): string {
 
 export function getTranscribeManifestUrl(baseUrl = getTranscribeModelsBaseUrl()): string {
   return `${baseUrl.replace(/\/+$/, '')}/${TRANSCRIBE_MODEL_MANIFEST_FILENAME}`;
+}
+
+export function getTranscribeManifestV3Url(baseUrl = getTranscribeModelsBaseUrl()): string {
+  return `${baseUrl.replace(/\/+$/, '')}/${TRANSCRIBE_MODEL_MANIFEST_V3_FILENAME}`;
 }
 
 export function resolveRemoteAssetUrl(
@@ -618,11 +652,18 @@ function isValidManifest(parsed: unknown): parsed is TranscribeModelManifest {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
   const m = parsed as Partial<TranscribeModelManifest>;
   return (
-    m.version === TRANSCRIBE_MODEL_MANIFEST_VERSION &&
+    (m.version === TRANSCRIBE_MODEL_MANIFEST_VERSION || m.version === 3) &&
     typeof m.ortVersion === 'string' &&
     Boolean(m.files) &&
     typeof m.files === 'object'
   );
+}
+
+function getEntryTotalBytes(id: ModelAssetId, entry?: TranscribeManifestFileEntry): number {
+  if (!entry) return FALLBACK_ASSET_SIZES_BYTES[id] ?? 0;
+  const baseBytes = entry.sizeBytes > 0 ? entry.sizeBytes : (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0);
+  const externalBytes = entry.externalData?.totalSizeBytes ?? 0;
+  return baseBytes + externalBytes;
 }
 
 export async function computeBufferSha256Hex(buffer: ArrayBuffer | Uint8Array): Promise<string> {
@@ -663,7 +704,8 @@ export async function evictRetiredManifestAssets(
 ): Promise<number> {
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const manifestUrl = getTranscribeManifestUrl(cleanBase);
-  const activeUrls = new Set<string>([manifestUrl]);
+  const manifestV3Url = getTranscribeManifestV3Url(cleanBase);
+  const activeUrls = new Set<string>([manifestUrl, manifestV3Url]);
 
   if (manifest) {
     for (const entry of Object.values(manifest.files)) {
@@ -671,6 +713,11 @@ export async function evictRetiredManifestAssets(
       const cleanPath = entry.path.replace(/^\/+/, '');
       if (RETIRED_REMOTE_ASSET_PATHS.has(cleanPath)) continue;
       activeUrls.add(`${cleanBase}/${cleanPath}`);
+      if (entry.externalData?.shards) {
+        for (const shard of entry.externalData.shards) {
+          activeUrls.add(`${cleanBase}/${shard.path.replace(/^\/+/, '')}`);
+        }
+      }
     }
   }
 
@@ -707,31 +754,46 @@ export async function evictStaleTranscribeCaches(
   try {
     const names = await cacheStorage.keys();
     for (const name of names) {
-      if (name.startsWith(TRANSCRIBE_CACHE_PREFIX) && name !== TRANSCRIBE_CACHE_NAME) {
+      if (
+        name.startsWith(TRANSCRIBE_CACHE_PREFIX) &&
+        name !== TRANSCRIBE_CACHE_NAME &&
+        name !== TRANSCRIBE_OPFS_FALLBACK_CACHE_NAME
+      ) {
         await cacheStorage.delete(name);
       }
     }
 
     const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
-    const manifestUrl = getTranscribeManifestUrl(baseUrl);
-    const cachedManifestRes = await cache.match(manifestUrl, { ignoreVary: true });
-    if (cachedManifestRes && cachedManifestRes.ok) {
+    const manifestUrls = [getTranscribeManifestUrl(baseUrl), getTranscribeManifestV3Url(baseUrl)];
+    let sawValidManifest = false;
+
+    for (const manifestUrl of manifestUrls) {
+      const cachedManifestRes = await cache.match(manifestUrl, { ignoreVary: true });
+      if (!cachedManifestRes || !cachedManifestRes.ok) continue;
       try {
         const parsed: unknown = await cachedManifestRes.clone().json();
         if (!isValidManifest(parsed)) {
           await cacheStorage.delete(TRANSCRIBE_CACHE_NAME);
           return;
         }
+        sawValidManifest = true;
         if (manifestContainsRetiredAsset(parsed)) {
           await cache.delete(manifestUrl, { ignoreVary: true });
         }
-        await evictRetiredManifestAssets(cache, null, baseUrl);
       } catch {
         await cache.delete(manifestUrl, { ignoreVary: true });
       }
-    } else {
-      await evictRetiredManifestAssets(cache, null, baseUrl);
     }
+
+    if (!sawValidManifest) {
+      // Preserve healthy cached v2/v3 weights unless only an invalid manifest existed
+      const keys = await cache.keys();
+      if (keys.length === 0) {
+        await cacheStorage.delete(TRANSCRIBE_CACHE_NAME);
+        return;
+      }
+    }
+    await evictRetiredManifestAssets(cache, null, baseUrl);
   } catch {
     // Non-fatal in restricted storage environments
   }
@@ -744,10 +806,13 @@ export async function readCachedManifest(
   if (!cacheStorage) return null;
   try {
     const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
-    const hit = await cache.match(getTranscribeManifestUrl(baseUrl), { ignoreVary: true });
-    if (!hit || !hit.ok) return null;
-    const parsed: unknown = await hit.clone().json();
-    return isValidManifest(parsed) ? parsed : null;
+    for (const url of [getTranscribeManifestUrl(baseUrl), getTranscribeManifestV3Url(baseUrl)]) {
+      const hit = await cache.match(url, { ignoreVary: true });
+      if (!hit || !hit.ok) continue;
+      const parsed: unknown = await hit.clone().json();
+      if (isValidManifest(parsed)) return parsed;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -758,12 +823,63 @@ export async function readCachedManifest(
  * Returns whether every required R2 asset + local ORT glue is cached and the exact
  * uncached byte total (for dynamic honest rounded-MB copy before downloads begin).
  */
+async function isManifestEntryFullyCached(options: {
+  manifest: TranscribeModelManifest;
+  id: ModelAssetId;
+  baseUrl: string;
+  cache: Cache | null;
+  storageEnv?: TranscriptionStorageEnv;
+}): Promise<{ cached: boolean; missingBytes: number }> {
+  const { manifest, id, baseUrl, cache, storageEnv } = options;
+  const entry = manifest.files[id];
+  if (!entry) {
+    return { cached: false, missingBytes: FALLBACK_ASSET_SIZES_BYTES[id] ?? 0 };
+  }
+
+  let missingBytes = 0;
+
+  if (entry.storage === 'opfs') {
+    const ok = await isOpfsWeightEntryCached({
+      remotePath: entry.path,
+      expectedSha256: entry.sha256,
+      baseUrl,
+      env: storageEnv,
+    });
+    if (!ok) {
+      missingBytes += entry.sizeBytes > 0 ? entry.sizeBytes : (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0);
+    }
+  } else {
+    const remoteUrl = resolveRemoteAssetUrl(manifest, id, baseUrl);
+    const hit = cache ? await cache.match(remoteUrl, { ignoreVary: true }) : undefined;
+    if (!hit || !hit.ok) {
+      missingBytes += entry.sizeBytes > 0 ? entry.sizeBytes : (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0);
+    }
+  }
+
+  if (entry.externalData?.shards && entry.externalData.shards.length > 0) {
+    for (const shard of entry.externalData.shards) {
+      const shardOk = await isOpfsWeightEntryCached({
+        remotePath: shard.path,
+        expectedSha256: shard.sha256,
+        baseUrl,
+        env: storageEnv,
+      });
+      if (!shardOk) {
+        missingBytes += shard.sizeBytes;
+      }
+    }
+  }
+
+  return { cached: missingBytes === 0, missingBytes };
+}
+
 export async function inspectRouteCacheState(options: {
   route: TranscriptionRoute;
   tier: InferenceBackendTier;
   extraRuntimeUrls?: readonly string[];
   baseUrl?: string;
   cacheStorage?: CacheStorage | null;
+  storageEnv?: TranscriptionStorageEnv;
 }): Promise<{
   allCached: boolean;
   missingAssetIds: ModelAssetId[];
@@ -775,6 +891,7 @@ export async function inspectRouteCacheState(options: {
   const { route, tier, extraRuntimeUrls = [] } = options;
   const baseUrl = options.baseUrl ?? getTranscribeModelsBaseUrl();
   const cacheStorage = options.cacheStorage !== undefined ? options.cacheStorage : getCacheStorage();
+  const storageEnv: TranscriptionStorageEnv = options.storageEnv ?? { cacheStorage };
 
   const requiredIds = getRequiredModelAssetIds(route, tier);
   const requiredLocalUrls = [
@@ -825,17 +942,16 @@ export async function inspectRouteCacheState(options: {
     const missingAssetIds: ModelAssetId[] = [];
     let missingBytes = 0;
     for (const id of requiredIds) {
-      const entry = manifest.files[id];
-      if (!entry) {
+      const check = await isManifestEntryFullyCached({
+        manifest,
+        id,
+        baseUrl,
+        cache,
+        storageEnv,
+      });
+      if (!check.cached) {
         missingAssetIds.push(id);
-        missingBytes += FALLBACK_ASSET_SIZES_BYTES[id] ?? 0;
-        continue;
-      }
-      const remoteUrl = resolveRemoteAssetUrl(manifest, id, baseUrl);
-      const hit = await cache.match(remoteUrl, { ignoreVary: true });
-      if (!hit || !hit.ok) {
-        missingAssetIds.push(id);
-        missingBytes += entry.sizeBytes > 0 ? entry.sizeBytes : (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0);
+        missingBytes += check.missingBytes > 0 ? check.missingBytes : getEntryTotalBytes(id, manifest.files[id]);
       }
     }
 
@@ -1083,6 +1199,7 @@ export async function ensureTranscribeAssetsCached(options: {
   signal?: AbortSignal;
   onProgress?: (progress: CacheDownloadProgress) => void;
   cacheStorage?: CacheStorage | null;
+  storageEnv?: TranscriptionStorageEnv;
   fetchImpl?: typeof fetch;
   estimateStorage?: () => Promise<StorageEstimate>;
 }): Promise<{
@@ -1096,6 +1213,7 @@ export async function ensureTranscribeAssetsCached(options: {
   let downgradedForQuota = false;
   const baseUrl = options.baseUrl ?? getTranscribeModelsBaseUrl();
   const cacheStorage = options.cacheStorage !== undefined ? options.cacheStorage : getCacheStorage();
+  const storageEnv: TranscriptionStorageEnv = options.storageEnv ?? { cacheStorage };
   const fetcher = fetchImpl ?? fetch;
 
   if (signal?.aborted) {
@@ -1110,6 +1228,7 @@ export async function ensureTranscribeAssetsCached(options: {
     extraRuntimeUrls,
     baseUrl,
     cacheStorage,
+    storageEnv,
   });
 
   if (initial.allCached && initial.manifest) {
@@ -1129,7 +1248,8 @@ export async function ensureTranscribeAssetsCached(options: {
   }
 
   const cache = cacheStorage ? await cacheStorage.open(TRANSCRIBE_CACHE_NAME) : null;
-  const manifestUrl = getTranscribeManifestUrl(baseUrl);
+  let activeManifestUrl = getTranscribeManifestUrl(baseUrl);
+  const fallbackManifestV3Url = getTranscribeManifestV3Url(baseUrl);
   const initialRequiredIds = getRequiredModelAssetIds(effectiveRoute, tier);
   const cachedManifestCoversAll = Boolean(
     initial.manifest && initialRequiredIds.every((id) => Boolean(initial.manifest?.files[id])),
@@ -1141,28 +1261,32 @@ export async function ensureTranscribeAssetsCached(options: {
   if (initial.manifest && cachedManifestCoversAll) {
     manifest = initial.manifest;
   } else {
-    let manifestRes: Response;
-    try {
-      manifestRes = await fetcher(manifestUrl, {
-        mode: 'cors',
-        credentials: 'omit',
-        signal,
-        cache: initial.manifest ? 'no-cache' : 'default',
-      });
-    } catch (err) {
-      if (isAbortError(err)) throw err;
-      throw new TranscribeOfflineError(
-        getTranscribeOfflineMessage({
-          instrument: effectiveRoute.instrument,
-          targets: effectiveRoute.targets,
-          missingBytes: initial.missingBytes,
-          hasUncachedStem: initial.hasUncachedStem,
-        }),
-        initial.missingBytes,
-      );
+    const fetchManifestCandidate = async (url: string): Promise<Response | null> => {
+      try {
+        const res = await fetcher(url, {
+          mode: 'cors',
+          credentials: 'omit',
+          signal,
+          cache: initial.manifest ? 'no-cache' : 'default',
+        });
+        return res.ok ? res : null;
+      } catch (err) {
+        if (isAbortError(err)) throw err;
+        return null;
+      }
+    };
+
+    let manifestRes = await fetchManifestCandidate(activeManifestUrl);
+    if (!manifestRes) {
+      // Clean fallback to manifest-v3.json if manifest-v4.json is unreachable in dev/offline mirrors
+      const v3Res = await fetchManifestCandidate(fallbackManifestV3Url);
+      if (v3Res) {
+        manifestRes = v3Res;
+        activeManifestUrl = fallbackManifestV3Url;
+      }
     }
 
-    if (!manifestRes.ok) {
+    if (!manifestRes) {
       throw new TranscribeOfflineError(
         getTranscribeOfflineMessage({
           instrument: effectiveRoute.instrument,
@@ -1191,11 +1315,16 @@ export async function ensureTranscribeAssetsCached(options: {
       if (!entry) {
         throw new TranscribeIntegrityError(`Model manifest is missing "${id}".`);
       }
-      const remoteUrl = resolveRemoteAssetUrl(manifest, id, baseUrl);
-      const hit = cache ? await cache.match(remoteUrl, { ignoreVary: true }) : undefined;
-      if (!hit || !hit.ok) {
+      const check = await isManifestEntryFullyCached({
+        manifest,
+        id,
+        baseUrl,
+        cache,
+        storageEnv,
+      });
+      if (!check.cached) {
         missingIds.push(id);
-        bytes += entry.sizeBytes > 0 ? entry.sizeBytes : (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0);
+        bytes += check.missingBytes > 0 ? check.missingBytes : getEntryTotalBytes(id, entry);
       }
     }
     return {
@@ -1321,7 +1450,7 @@ export async function ensureTranscribeAssetsCached(options: {
       const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
       try {
         await cache.put(
-          manifestUrl,
+          activeManifestUrl,
           new Response(manifestBytes, {
             status: 200,
             headers: {
@@ -1349,6 +1478,10 @@ export async function ensureTranscribeAssetsCached(options: {
   let totalExpectedBytes = Math.max(missingBytes, initial.missingLocalUrls.length * 60_000, 1);
   let loadedBytes = 0;
 
+  if (missingBytes >= HEAVY_MODEL_PERSIST_THRESHOLD_BYTES) {
+    void requestBestEffortPersistentStorage();
+  }
+
   onProgress?.({
     loadedBytes: 0,
     totalBytes: totalExpectedBytes,
@@ -1356,6 +1489,13 @@ export async function ensureTranscribeAssetsCached(options: {
     missingBytes,
     hasUncachedStem,
   });
+
+  const emitChunkProgress = (delta: number) => {
+    loadedBytes += delta;
+    const denom = Math.max(loadedBytes, totalExpectedBytes, 1);
+    const percent = Math.min(99, Math.round((loadedBytes / denom) * 100));
+    onProgress?.({ loadedBytes, totalBytes: denom, percent, missingBytes, hasUncachedStem });
+  };
 
   try {
     // 1. Download, SHA-256 verify, and cache every missing R2 weight / WASM / DSP asset
@@ -1367,71 +1507,115 @@ export async function ensureTranscribeAssetsCached(options: {
       const entry = manifest.files[id]!;
       const remoteUrl = resolveRemoteAssetUrl(manifest, id, baseUrl);
 
-      const { buffer, contentType } = await fetchBufferWithProgress(remoteUrl, {
-        cors: true,
-        signal,
-        fetchImpl: fetcher,
-        onChunk: (delta) => {
-          loadedBytes += delta;
-          const denom = Math.max(loadedBytes, totalExpectedBytes, 1);
-          const percent = Math.min(99, Math.round((loadedBytes / denom) * 100));
-          onProgress?.({ loadedBytes, totalBytes: denom, percent, missingBytes, hasUncachedStem });
-        },
-      });
-
-      if (signal?.aborted) {
-        throw createAbortError();
-      }
-
-      const actualSha256 = await computeBufferSha256Hex(buffer);
-      if (actualSha256 !== entry.sha256.toLowerCase()) {
-        throw new TranscribeIntegrityError(
-          `SHA-256 verification failed for ${entry.path}: expected ${entry.sha256}, got ${actualSha256}.`,
-        );
-      }
-
-      if (cache) {
-        const cleanRes = new Response(buffer, {
-          status: 200,
-          headers: {
-            'Content-Type': contentType,
-            'Content-Length': String(buffer.byteLength),
-            'X-Whipleash-Sha256': actualSha256,
-          },
+      if (entry.storage === 'opfs') {
+        const alreadyOpfs = await isOpfsWeightEntryCached({
+          remotePath: entry.path,
+          expectedSha256: entry.sha256,
+          baseUrl,
+          env: storageEnv,
         });
-        try {
-          await cache.put(remoteUrl, cleanRes);
-        } catch {
-          // If caching a heavy desktop checkpoint hit browser storage quota, seamlessly downgrade
-          // (352.8 MB bs_roformer_6s -> 55.8 MB htdemucs_6s, 51.1 MB GAME -> SwiftF0, or PM2S -> pure-TS fallback).
-          const downgraded =
-            id === 'stem_bs_roformer_6s'
-              ? downgradeRouteToFallbackStem(effectiveRoute)
-              : (GAME_VOCAL_ASSET_IDS as readonly string[]).includes(id)
-                ? downgradeRouteToSwiftF0(effectiveRoute)
-                : (PM2S_ALL_ASSET_IDS as readonly string[]).includes(id)
-                  ? downgradeRouteSkipPm2s(effectiveRoute)
-                  : null;
-          if (downgraded) {
-            effectiveRoute = downgraded;
-            downgradedForQuota = true;
-            const fallbackPlan = await computeMissingForRoute(effectiveRoute);
-            missingR2Ids = fallbackPlan.missingIds;
-            missingBytes = fallbackPlan.bytes;
-            hasUncachedStem = fallbackPlan.hasUncachedStem;
-            totalExpectedBytes = Math.max(missingBytes, initial.missingLocalUrls.length * 60_000, 1);
-            loadedBytes = 0;
-            idx = -1;
-            onProgress?.({
-              loadedBytes: 0,
-              totalBytes: totalExpectedBytes,
-              percent: 0,
-              missingBytes,
-              hasUncachedStem,
+        if (!alreadyOpfs) {
+          try {
+            await streamVerifiedWeightToOpfsOrFallback({
+              remotePath: entry.path,
+              expectedSha256: entry.sha256,
+              expectedSizeBytes: entry.sizeBytes,
+              baseUrl,
+              signal,
+              fetchImpl: fetcher,
+              env: storageEnv,
+              onChunk: emitChunkProgress,
             });
-            continue;
+          } catch (opfsErr) {
+            if (opfsErr instanceof OpfsIntegrityError) {
+              throw new TranscribeIntegrityError(opfsErr.message);
+            }
+            throw opfsErr;
           }
-          throw new TranscribeStorageSpaceError(missingBytes);
+        }
+      } else {
+        const hit = cache ? await cache.match(remoteUrl, { ignoreVary: true }) : undefined;
+        if (!hit || !hit.ok) {
+          const { buffer, contentType } = await fetchBufferWithProgress(remoteUrl, {
+            cors: true,
+            signal,
+            fetchImpl: fetcher,
+            onChunk: emitChunkProgress,
+          });
+
+          if (signal?.aborted) {
+            throw createAbortError();
+          }
+
+          const actualSha256 = await computeBufferSha256Hex(buffer);
+          if (actualSha256 !== entry.sha256.toLowerCase()) {
+            throw new TranscribeIntegrityError(
+              `SHA-256 verification failed for ${entry.path}: expected ${entry.sha256}, got ${actualSha256}.`,
+            );
+          }
+
+          if (cache) {
+            const cleanRes = new Response(buffer, {
+              status: 200,
+              headers: {
+                'Content-Type': contentType,
+                'Content-Length': String(buffer.byteLength),
+                'X-Whipleash-Sha256': actualSha256,
+              },
+            });
+            try {
+              await cache.put(remoteUrl, cleanRes);
+            } catch {
+              // If caching a heavy desktop checkpoint hit browser storage quota, seamlessly downgrade
+              // (352.8 MB bs_roformer_6s -> 55.8 MB htdemucs_6s, 51.1 MB GAME -> SwiftF0, or PM2S -> pure-TS fallback).
+              const downgraded =
+                id === 'stem_bs_roformer_6s'
+                  ? downgradeRouteToFallbackStem(effectiveRoute)
+                  : (GAME_VOCAL_ASSET_IDS as readonly string[]).includes(id)
+                    ? downgradeRouteToSwiftF0(effectiveRoute)
+                    : (PM2S_ALL_ASSET_IDS as readonly string[]).includes(id)
+                      ? downgradeRouteSkipPm2s(effectiveRoute)
+                      : null;
+              if (downgraded) {
+                effectiveRoute = downgraded;
+                downgradedForQuota = true;
+                const fallbackPlan = await computeMissingForRoute(effectiveRoute);
+                missingR2Ids = fallbackPlan.missingIds;
+                missingBytes = fallbackPlan.bytes;
+                hasUncachedStem = fallbackPlan.hasUncachedStem;
+                totalExpectedBytes = Math.max(missingBytes, initial.missingLocalUrls.length * 60_000, 1);
+                loadedBytes = 0;
+                idx = -1;
+                onProgress?.({
+                  loadedBytes: 0,
+                  totalBytes: totalExpectedBytes,
+                  percent: 0,
+                  missingBytes,
+                  hasUncachedStem,
+                });
+                continue;
+              }
+              throw new TranscribeStorageSpaceError(missingBytes);
+            }
+          }
+        }
+      }
+
+      if (entry.externalData?.shards && entry.externalData.shards.length > 0) {
+        try {
+          await ensureExternalDataShardsCached({
+            externalData: entry.externalData,
+            baseUrl,
+            signal,
+            fetchImpl: fetcher,
+            env: storageEnv,
+            onChunk: emitChunkProgress,
+          });
+        } catch (opfsErr) {
+          if (opfsErr instanceof OpfsIntegrityError) {
+            throw new TranscribeIntegrityError(opfsErr.message);
+          }
+          throw opfsErr;
         }
       }
     }
@@ -1477,7 +1661,7 @@ export async function ensureTranscribeAssetsCached(options: {
       const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
       try {
         await cache.put(
-          manifestUrl,
+          activeManifestUrl,
           new Response(manifestBytes, {
             status: 200,
             headers: {
@@ -1598,10 +1782,50 @@ export async function loadOrFetchVerifiedTranscribeAsset(
  * Reads a cached binary asset from `whipleash-transcribe-v2` (falling back to CORS fetch if uncached).
  * Works identically inside both Main Thread and Dedicated Web Workers under `COEP: require-corp`.
  */
+export async function loadCachedExternalDataBindings(
+  manifest: TranscribeModelManifest,
+  assetId: ModelAssetId,
+  options?: {
+    baseUrl?: string;
+    storageEnv?: TranscriptionStorageEnv;
+  },
+): Promise<OrtExternalDataBinding[] | undefined> {
+  const entry = manifest.files[assetId];
+  if (!entry?.externalData?.shards || entry.externalData.shards.length === 0) {
+    return undefined;
+  }
+  const baseUrl = options?.baseUrl ?? getTranscribeModelsBaseUrl();
+  return loadOpfsExternalDataForSession({
+    externalData: entry.externalData,
+    baseUrl,
+    env: options?.storageEnv,
+  });
+}
+
+/**
+ * Reads a cached binary asset from `whipleash-transcribe-v2` or OPFS `whipleash-transcribe-opfs-v4`
+ * (falling back to CORS fetch if uncached). Works identically inside Main Thread and Dedicated Web Workers.
+ */
 export async function loadCachedTranscribeBinary(
   url: string,
   cacheStorage: CacheStorage | null = getCacheStorage(),
+  options?: {
+    remotePath?: string;
+    baseUrl?: string;
+    storageEnv?: TranscriptionStorageEnv;
+  },
 ): Promise<ArrayBuffer> {
+  if (options?.remotePath) {
+    const opfsBlob = await readStoredOpfsBlob({
+      remotePath: options.remotePath,
+      baseUrl: options.baseUrl ?? getTranscribeModelsBaseUrl(),
+      env: options.storageEnv ?? { cacheStorage },
+    });
+    if (opfsBlob && opfsBlob.size > 0) {
+      return opfsBlob.arrayBuffer();
+    }
+  }
+
   if (cacheStorage) {
     try {
       const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
@@ -1637,64 +1861,30 @@ export async function loadCachedTranscribeJson<T>(
 }
 
 /**
- * Summarizes cached audio model storage usage inside `whipleash-transcribe-v2`
- * (zero Dexie access, zero network calls) for the `?` modal's storage row.
+ * Summarizes combined cached transcription weight storage across Cache Storage
+ * (`whipleash-transcribe-v2`, `whipleash-transcribe-opfs-fallback-v4`) and OPFS
+ * (`whipleash-transcribe-opfs-v4`), strictly excluding `whipleash-transcribe-drafts-v1`.
  */
 export async function getCachedModelsStorageStats(
   cacheStorage: CacheStorage | null = getCacheStorage(),
+  storageEnv?: TranscriptionStorageEnv,
 ): Promise<CachedModelsStorageStats> {
-  if (!cacheStorage) return { totalBytes: 0, fileCount: 0 };
-
-  try {
-    const hasBucket = await cacheStorage.has(TRANSCRIBE_CACHE_NAME);
-    if (!hasBucket) return { totalBytes: 0, fileCount: 0 };
-
-    const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
-    const keys = await cache.keys();
-    let totalBytes = 0;
-    let fileCount = 0;
-
-    for (const req of keys) {
-      const res = await cache.match(req, { ignoreVary: true });
-      if (!res || !res.ok) continue;
-      fileCount += 1;
-      const cl = Number(res.headers.get('content-length') || 0);
-      if (Number.isFinite(cl) && cl > 0) {
-        totalBytes += cl;
-      } else {
-        try {
-          const blob = await res.clone().blob();
-          totalBytes += blob.size;
-        } catch {
-          // Ignore unreadable entry
-        }
-      }
-    }
-
-    return { totalBytes, fileCount };
-  } catch {
-    return { totalBytes: 0, fileCount: 0 };
-  }
+  const stats = await getTranscriptionToolsStorageStats(
+    storageEnv ?? { cacheStorage },
+  );
+  return {
+    totalBytes: stats.totalBytes,
+    fileCount: stats.fileCount,
+  };
 }
 
 /**
- * Deletes all downloaded Audio-to-Tab model caches (`whipleash-transcribe-v2` and any legacy `v*`).
+ * Deletes all downloaded Audio-to-Tab model caches across Cache Storage and OPFS
+ * (strictly leaving `whipleash-transcribe-drafts-v1` untouched).
  */
 export async function clearDownloadedModelsCache(
   cacheStorage: CacheStorage | null = getCacheStorage(),
+  storageEnv?: TranscriptionStorageEnv,
 ): Promise<boolean> {
-  if (!cacheStorage) return false;
-  let cleared = false;
-  try {
-    const names = await cacheStorage.keys();
-    for (const name of names) {
-      if (name.startsWith(TRANSCRIBE_CACHE_PREFIX)) {
-        const ok = await cacheStorage.delete(name);
-        if (ok) cleared = true;
-      }
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return cleared;
+  return clearTranscriptionToolsStorage(storageEnv ?? { cacheStorage });
 }

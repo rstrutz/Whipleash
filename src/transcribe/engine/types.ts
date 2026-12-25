@@ -2,6 +2,7 @@ import { TRANSCRIBE_WORKER_FAILED_MESSAGE } from '../messages';
 import type { MeterId, NoteArticulation } from '../draftDocument';
 import type { DetectedKeySignature } from '../keySignature';
 import { detectDeviceTier, type DeviceTierEnvironment } from '../deviceTier';
+import type { HwDemotionEntry } from '../hwCapability';
 import type {
   InferenceBackendTier,
   ModelSizeTier,
@@ -92,6 +93,8 @@ export interface RawTranscriptionResult {
   isolatedStemWavBuffer?: ArrayBuffer;
   /** Transient per-stem 16-bit stereo WAV buffers transferred from worker for multi-stem runs. */
   isolatedStemWavBuffers?: Partial<Record<'guitar' | 'bass' | 'piano' | 'drums' | 'vocals', ArrayBuffer>>;
+  /** Per-model WebGPU auto-demotion latches tripped during this run (persisted by main thread). */
+  demotedModels?: HwDemotionEntry[];
 }
 
 export type TranscribeProgressPhase = 'downloading' | 'separating' | 'transcribing';
@@ -127,6 +130,8 @@ export interface TranscriptionEngineOptions {
   signal?: AbortSignal;
   onProgress?: (progress: TranscribeProgress) => void;
   backendTier?: InferenceBackendTier;
+  /** Pre-existing per-model WebGPU demotion keys from `whipleash:hwCapabilityCache`. */
+  demotedModels?: readonly string[];
 }
 
 export interface TranscriptionEngine {

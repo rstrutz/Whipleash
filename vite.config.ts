@@ -87,7 +87,8 @@ export default defineConfig(({ mode }) => {
             const norm = id.replace(/\\/g, '/');
             if (
               norm.endsWith('/src/utils/alphaTabLoader.ts') ||
-              norm.endsWith('/src/utils/soundfontCache.ts')
+              norm.endsWith('/src/utils/soundfontCache.ts') ||
+              norm.endsWith('/src/transcribe/transcriptionStorage.ts')
             ) {
               return 'soundfontCache';
             }

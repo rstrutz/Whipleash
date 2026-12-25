@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { formatRoundedDownloadMb } from '../../transcribe/messages';
 import {
-  clearDownloadedModelsCache,
-  getCachedModelsStorageStats,
-} from '../../transcribe/modelCache';
+  clearTranscriptionToolsStorage,
+  getTranscriptionToolsStorageStats,
+} from '../../transcribe/transcriptionStorage';
 import {
   clearRecentDraftsCache,
   listRecentDrafts,
@@ -67,7 +67,7 @@ export function AudioToTabIntroModal({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    void getCachedModelsStorageStats().then((stats) => {
+    void getTranscriptionToolsStorageStats().then((stats) => {
       if (!cancelled) {
         setCachedBytes(stats.totalBytes);
       }
@@ -88,7 +88,7 @@ export function AudioToTabIntroModal({
     if (clearing) return;
     setClearing(true);
     try {
-      await clearDownloadedModelsCache();
+      await clearTranscriptionToolsStorage();
       setCachedBytes(0);
       onClearedModels?.();
     } finally {
@@ -165,9 +165,12 @@ export function AudioToTabIntroModal({
                   className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="text-xs text-ink-secondary tabular-nums">
-                    <span className="font-medium text-ink-primary">Downloaded audio models</span>{' '}
+                    <span className="font-medium text-ink-primary">
+                      Downloaded transcription tools
+                    </span>
+                    {' · '}
                     <span data-testid="audio-to-tab-cached-models-size">
-                      (about {formatRoundedDownloadMb(cachedBytes)} MB)
+                      {formatRoundedDownloadMb(cachedBytes)} MB
                     </span>
                   </div>
 
@@ -178,7 +181,7 @@ export function AudioToTabIntroModal({
                     onClick={() => void handleClearModels()}
                     className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
                   >
-                    {clearing ? 'Clearing...' : 'Clear downloaded models'}
+                    {clearing ? 'Clearing...' : 'Clear'}
                   </button>
                 </div>
               )}

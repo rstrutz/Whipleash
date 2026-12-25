@@ -31,10 +31,8 @@ import {
   decodeAudioForTrimmer,
   fetchSampleRiffFile,
 } from '../transcribe/audioDecode';
-import {
-  detectDesktopSeparatorTier,
-  detectFullMixCapability,
-} from '../transcribe/deviceTier';
+import { detectFullMixCapability } from '../transcribe/deviceTier';
+import { resolveEffectiveSeparatorTier } from '../transcribe/hwCapability';
 import { cleanSongTitleFromFileName } from '../transcribe/exportDraft';
 import { loadSongAudioHandoff } from '../transcribe/songHandoff';
 import {
@@ -80,11 +78,7 @@ import {
   parseAudioToTabQuery,
   type SelectionWindow,
 } from '../transcribe/trimmerLogic';
-import {
-  selectInferenceBackend,
-  selectModelSizeTier,
-  type TranscribeProgress,
-} from '../transcribe/engine/types';
+import type { TranscribeProgress } from '../transcribe/engine/types';
 import type {
   RunSelectionTranscriptionResult,
   TranscribedTrackData,
@@ -484,44 +478,54 @@ function AudioToTabWorkspace() {
       setTranscribeTargetsInFlight(effectiveTargets);
       setTranscribeNotice(null);
 
-      const separatorTier =
-        effectiveRecordingMode === 'full-mix' ? await detectDesktopSeparatorTier() : 'standard';
-      if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
-
-      const initialRoute = resolveTranscriptionRoute({
-        instrument: effectiveInstrument,
-        tuningId: effectiveTuningId,
-        ...(effectiveCustomTuning ? { customTuning: effectiveCustomTuning } : {}),
-        guitarTone: effectiveGuitarTone,
-        modelTier: selectModelSizeTier(),
-        recordingMode: effectiveRecordingMode,
-        separatorTier,
-        ...(effectiveRecordingMode === 'full-mix' ? { targets: effectiveTargets } : {}),
-      });
-      const backendTier = selectInferenceBackend();
-      const { route, cacheState: cachePeek } = await resolveQuotaAwareRoute({
-        route: initialRoute,
-        tier: backendTier,
-      });
-      if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
-
-      setTranscribeProgress({
-        phase: cachePeek.allCached
-          ? route.recordingMode === 'full-mix'
-            ? 'separating'
-            : 'transcribing'
-          : 'downloading',
-        percent: 0,
-        missingBytes: cachePeek.allCached ? 0 : cachePeek.missingBytes,
-        hasUncachedStem: cachePeek.allCached ? false : cachePeek.hasUncachedStem,
-      });
+      let lastMissingBytes = 0;
+      let lastHasUncachedStem = effectiveRecordingMode === 'full-mix';
 
       try {
-        const { runSelectionTranscription } = await import('../transcribe/runTranscription');
+        const { resolveHardwareCapabilityProfile, runSelectionTranscription } = await import(
+          '../transcribe/runTranscription'
+        );
         if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
+
+        const hwProfile = await resolveHardwareCapabilityProfile({ signal: controller.signal });
+        if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
+
+        const separatorTier = resolveEffectiveSeparatorTier(hwProfile, effectiveRecordingMode);
+
+        const initialRoute = resolveTranscriptionRoute({
+          instrument: effectiveInstrument,
+          tuningId: effectiveTuningId,
+          ...(effectiveCustomTuning ? { customTuning: effectiveCustomTuning } : {}),
+          guitarTone: effectiveGuitarTone,
+          modelTier: hwProfile.modelSizeTier,
+          recordingMode: effectiveRecordingMode,
+          separatorTier,
+          ...(effectiveRecordingMode === 'full-mix' ? { targets: effectiveTargets } : {}),
+        });
+        const backendTier = hwProfile.backendTier;
+        const { route, cacheState: cachePeek } = await resolveQuotaAwareRoute({
+          route: initialRoute,
+          tier: backendTier,
+        });
+        if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
+
+        lastMissingBytes = cachePeek.missingBytes;
+        lastHasUncachedStem = cachePeek.hasUncachedStem;
+
+        setTranscribeProgress({
+          phase: cachePeek.allCached
+            ? route.recordingMode === 'full-mix'
+              ? 'separating'
+              : 'transcribing'
+            : 'downloading',
+          percent: 0,
+          missingBytes: cachePeek.allCached ? 0 : cachePeek.missingBytes,
+          hasUncachedStem: cachePeek.allCached ? false : cachePeek.hasUncachedStem,
+        });
 
         const output = await runSelectionTranscription(enrichedPayload, {
           signal: controller.signal,
+          hwProfile,
           onProgress: (p) => {
             if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
             setTranscribeProgress(p);
@@ -615,8 +619,8 @@ function AudioToTabWorkspace() {
               : getTranscribeOfflineMessage({
                   instrument: effectiveInstrument,
                   targets: effectiveTargets,
-                  missingBytes: cachePeek.missingBytes,
-                  hasUncachedStem: cachePeek.hasUncachedStem,
+                  missingBytes: lastMissingBytes,
+                  hasUncachedStem: lastHasUncachedStem,
                 });
           setTranscribeNotice({
             kind: 'offline',

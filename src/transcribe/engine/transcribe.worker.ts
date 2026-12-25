@@ -3,6 +3,7 @@ import {
   ORT_WASM_MJS_URL,
   ORT_WEBGPU_GLUE_URL,
   ORT_WEBGPU_MJS_URL,
+  loadCachedExternalDataBindings,
   loadCachedTranscribeBinary,
   loadCachedTranscribeJson,
   loadOrFetchVerifiedTranscribeAsset,
@@ -15,6 +16,20 @@ import {
   type TranscribeModelManifest,
   type TranscriptionRoute,
 } from '../modelCache';
+import {
+  probeHardwareCapability,
+  type HardwareCapabilityProfile,
+  type HwDemotionEntry,
+} from '../hwCapability';
+import type { OrtExternalDataBinding } from '../opfsWeightStore';
+import {
+  assertValidWebGpuFloatOutput,
+  buildWasmSessionOptions,
+  buildWebGpuSessionOptions,
+  classifyWebGpuFaultReason,
+  runWithWebGpuErrorScopes,
+  type WebGpuSessionCreateOptions,
+} from './webgpuRuntime';
 import {
   clampTuningOffsetCents,
   getPitchCalibrationRate,
@@ -197,12 +212,19 @@ interface OrtModuleLike {
   InferenceSession: {
     create(
       buffer: Uint8Array | ArrayBuffer,
-      options?: { executionProviders?: string[]; graphOptimizationLevel?: string },
+      options?: WebGpuSessionCreateOptions,
     ): Promise<OrtSessionLike>;
   };
 }
 
 export type WorkerRequestMessage =
+  | {
+      type: 'probe-hw';
+      runId: number;
+      viewportWidth?: number;
+      coarsePointer?: boolean;
+      maxTouchPoints?: number;
+    }
   | {
       type: 'init';
       runId: number;
@@ -215,6 +237,7 @@ export type WorkerRequestMessage =
       manifest: TranscribeModelManifest;
       hasStereoInput?: boolean;
       pcmSampleRate?: 22050 | 44100;
+      demotedModels?: string[];
     }
   | {
       type: 'pcm-chunk';
@@ -233,6 +256,11 @@ export type WorkerRequestMessage =
     };
 
 export type WorkerResponseMessage =
+  | {
+      type: 'hw-profile';
+      runId: number;
+      profile: HardwareCapabilityProfile;
+    }
   | {
       type: 'ready';
       runId: number;
@@ -296,11 +324,33 @@ let activePcmSampleRate: 22050 | 44100 = 22050;
 let activeRoute: TranscriptionRoute | null = null;
 let activeManifest: TranscribeModelManifest | null = null;
 let activeModelsBaseUrl = '';
+let activeDemotedSet: Set<string> = new Set();
+let activeRunDemotions: HwDemotionEntry[] = [];
 let pcmChunks: Float32Array[] = [];
 let pcmTotalReceived = 0;
 let stereoLeftChunks: Float32Array[] = [];
 let stereoRightChunks: Float32Array[] = [];
 let stereoTotalReceived = 0;
+
+function recordActiveDemotion(modelKey: string, err: unknown): void {
+  activeDemotedSet.add(modelKey);
+  if (!activeRunDemotions.some((d) => d.modelKey === modelKey)) {
+    activeRunDemotions.push({
+      modelKey,
+      reason: classifyWebGpuFaultReason(err),
+      demotedAt: Date.now(),
+    });
+  }
+}
+
+function resolveModelPreferredTier(
+  modelKey: string,
+  requestedTier: InferenceBackendTier,
+): InferenceBackendTier {
+  if (requestedTier !== 'webgpu') return 'wasm';
+  if (activeDemotedSet.has('*') || activeDemotedSet.has(modelKey)) return 'wasm';
+  return 'webgpu';
+}
 
 function resetRunBuffers(): void {
   pcmChunks = [];
@@ -380,23 +430,43 @@ async function createSessionWithFallback(
   ort: OrtModuleLike,
   modelBytes: ArrayBuffer,
   preferredTier: InferenceBackendTier,
+  options?: {
+    modelKey?: string;
+    graphOptimizationLevel?: 'disabled' | 'basic' | 'extended' | 'layout' | 'all';
+    preferredOutputLocation?: 'cpu' | 'gpu-buffer';
+    externalData?: readonly OrtExternalDataBinding[];
+  },
 ): Promise<{ session: OrtSessionLike; provider: InferenceBackendTier }> {
-  if (preferredTier === 'webgpu') {
+  const effectivePreferred = options?.modelKey
+    ? resolveModelPreferredTier(options.modelKey, preferredTier)
+    : preferredTier;
+
+  if (effectivePreferred === 'webgpu') {
     try {
-      const session = await ort.InferenceSession.create(new Uint8Array(modelBytes), {
-        executionProviders: ['webgpu'],
-        graphOptimizationLevel: 'all',
-      });
+      const session = await ort.InferenceSession.create(
+        new Uint8Array(modelBytes),
+        buildWebGpuSessionOptions({
+          graphOptimizationLevel: options?.graphOptimizationLevel ?? 'all',
+          preferredOutputLocation: options?.preferredOutputLocation ?? 'gpu-buffer',
+          externalData: options?.externalData,
+        }),
+      );
       return { session, provider: 'webgpu' };
-    } catch {
-      // Silent automatic fallback to WASM SIMD
+    } catch (err) {
+      // Auto-demotion circuit breaker: latch this model and fall back cleanly to WASM SIMD
+      if (options?.modelKey) {
+        recordActiveDemotion(options.modelKey, err);
+      }
     }
   }
 
-  const session = await ort.InferenceSession.create(new Uint8Array(modelBytes), {
-    executionProviders: ['wasm'],
-    graphOptimizationLevel: 'all',
-  });
+  const session = await ort.InferenceSession.create(
+    new Uint8Array(modelBytes),
+    buildWasmSessionOptions({
+      graphOptimizationLevel: options?.graphOptimizationLevel ?? 'all',
+      externalData: options?.externalData,
+    }),
+  );
   return { session, provider: 'wasm' };
 }
 
@@ -491,10 +561,22 @@ async function ensureSessionsReady(
     if (noteSessionKey !== desiredKey || !noteSession) {
       await releaseNoteSessions();
       const noteUrl = resolveRemoteAssetUrl(manifest, route.noteModelId, baseUrl);
-      noteSessionBytes = await loadCachedTranscribeBinary(noteUrl);
+      const noteEntry = manifest.files[route.noteModelId];
+      noteSessionBytes = await loadCachedTranscribeBinary(noteUrl, undefined, {
+        remotePath: noteEntry?.storage === 'opfs' ? noteEntry.path : undefined,
+        baseUrl,
+      });
+      const noteExternalData = await loadCachedExternalDataBindings(
+        manifest,
+        route.noteModelId,
+        { baseUrl },
+      );
       const notePreferredTier: InferenceBackendTier =
         route.noteEngine === 'okarina' ? 'wasm' : effectiveTier;
-      const created = await createSessionWithFallback(ort, noteSessionBytes, notePreferredTier);
+      const created = await createSessionWithFallback(ort, noteSessionBytes, notePreferredTier, {
+        modelKey: route.noteModelId,
+        externalData: noteExternalData,
+      });
       noteSession = created.session;
       noteSessionProvider = created.provider;
 
@@ -583,9 +665,15 @@ async function runNoteSessionWithFallback(
   }
 
   try {
+    if (noteSessionProvider === 'webgpu') {
+      return await runWithWebGpuErrorScopes(cachedOrt, () => noteSession!.run(feeds));
+    }
     return await noteSession.run(feeds);
   } catch (err) {
     if (noteSessionProvider === 'webgpu' && noteSessionBytes) {
+      if (activeRoute?.noteModelId) {
+        recordActiveDemotion(activeRoute.noteModelId, err);
+      }
       try {
         await noteSession.release();
       } catch {
@@ -1356,10 +1444,26 @@ async function runTranskunPianoTranscription(
   let mainBytes: ArrayBuffer | null = null;
 
   // Stage A: Main Transformer + Semi-CRF Scorer (`transkun.onnx`) -> dispose in `finally`
+  // Enforces strict sequential VRAM lifecycle: release all prior sessions first, run WebGPU
+  // with `preferredOutputLocation: 'gpu-buffer'` (IO Binding) + error scopes + NaN/collapse
+  // guard on verified T2/T3, and auto-demote to WASM SIMD on any GPU fault.
+  let mainExternalData: OrtExternalDataBinding[] | undefined;
   try {
     const modelUrl = resolveRemoteAssetUrl(manifest, 'transkun_model', baseUrl);
-    mainBytes = await loadCachedTranscribeBinary(modelUrl);
-    const created = await createSessionWithFallback(cachedOrt, mainBytes, preferredTier);
+    const modelEntry = manifest.files.transkun_model;
+    mainBytes = await loadCachedTranscribeBinary(modelUrl, undefined, {
+      remotePath: modelEntry?.storage === 'opfs' ? modelEntry.path : undefined,
+      baseUrl,
+    });
+    mainExternalData = await loadCachedExternalDataBindings(manifest, 'transkun_model', {
+      baseUrl,
+    });
+    const created = await createSessionWithFallback(cachedOrt, mainBytes, preferredTier, {
+      modelKey: 'transkun_model',
+      graphOptimizationLevel: 'all',
+      preferredOutputLocation: 'gpu-buffer',
+      externalData: mainExternalData,
+    });
     mainSession = created.session;
     modelProvider = created.provider;
     if (modelProvider === 'wasm') {
@@ -1376,106 +1480,128 @@ async function runTranskunPianoTranscription(
       fillTranskunSegmentBuffer(pcm44100, plan, segmentBuf);
       const mel = computeTranskunMelFeatures(segmentBuf, cachedTranskunBuffers);
 
-      const makeFeeds = () => ({
-        [inputName]: new cachedOrt!.Tensor('float32', mel.data, [
-          1,
-          mel.nFrames,
-          TRANSKUN_N_MELS,
-          TRANSKUN_N_WINDOWS,
-        ]),
-      });
-
-      let feeds = makeFeeds();
-      let outputs: Record<string, OrtTensorLike>;
-      try {
+      const executeSegmentPass = async (): Promise<{
+        tFrames: number;
+        sData: Float32Array;
+        ctxData: Float32Array;
+      }> => {
+        const feeds = {
+          [inputName]: new cachedOrt!.Tensor('float32', mel.data, [
+            1,
+            mel.nFrames,
+            TRANSKUN_N_MELS,
+            TRANSKUN_N_WINDOWS,
+          ]),
+        };
+        let outputs: Record<string, OrtTensorLike>;
         try {
-          outputs = await mainSession.run(feeds);
-        } catch (err) {
-          if (modelProvider === 'webgpu' && mainBytes) {
-            await mainSession.release().catch(() => {});
-            const fb = await createSessionWithFallback(cachedOrt, mainBytes, 'wasm');
-            mainSession = fb.session;
-            modelProvider = 'wasm';
-            mainBytes = null;
-            for (const t of Object.values(feeds)) t.dispose?.();
-            feeds = makeFeeds();
-            outputs = await mainSession.run(feeds);
-          } else {
-            throw err;
-          }
+          outputs =
+            modelProvider === 'webgpu'
+              ? await runWithWebGpuErrorScopes(cachedOrt!, () => mainSession!.run(feeds))
+              : await mainSession!.run(feeds);
+        } finally {
+          for (const t of Object.values(feeds)) t.dispose?.();
         }
-      } finally {
-        for (const t of Object.values(feeds)) t.dispose?.();
-      }
 
+        try {
+          const sTensor = outputs.S ?? outputs[mainSession!.outputNames[0]];
+          const ctxTensor = outputs.ctx ?? outputs[mainSession!.outputNames[1]];
+          const tFrames = Number(sTensor.dims[0] ?? mel.nFrames);
+          const sData = (await readTensorFloat32(sTensor)).slice();
+          const ctxData = (await readTensorFloat32(ctxTensor)).slice();
+
+          if (modelProvider === 'webgpu') {
+            assertValidWebGpuFloatOutput(sData, 'transkun.S', { requireNonZero: true });
+            assertValidWebGpuFloatOutput(ctxData, 'transkun.ctx', { requireNonZero: true });
+          }
+
+          return { tFrames, sData, ctxData };
+        } finally {
+          for (const t of Object.values(outputs)) t.dispose?.();
+        }
+      };
+
+      let segOut: { tFrames: number; sData: Float32Array; ctxData: Float32Array };
       try {
-        const sTensor = outputs.S ?? outputs[mainSession.outputNames[0]];
-        const ctxTensor = outputs.ctx ?? outputs[mainSession.outputNames[1]];
-        const tFrames = Number(sTensor.dims[0] ?? mel.nFrames);
-        const sData = await readTensorFloat32(sTensor);
-        const ctxData = await readTensorFloat32(ctxTensor);
-
-        const primaryIntervals = decodeSemiCrfViterbi(
-          sData,
-          tFrames,
-          TRANSKUN_N_SYMBOLS,
-          primaryStartPos,
-          0,
-        );
-        const { attr: primaryAttr, count: primaryCount } = gatherTranskunIntervalAttrs(
-          primaryIntervals,
-          ctxData,
-          tFrames,
-        );
-
-        // Permissive pass for soft borderline notes (strictly MIDI tracks 2..89, never altering primary carry)
-        const softRaw = decodeSemiCrfViterbi(
-          sData,
-          tFrames,
-          TRANSKUN_N_SYMBOLS,
-          softStartPos,
-          TRANSKUN_SOFT_SKIP_BIAS,
-        );
-        const softIntervals: SemiCrfInterval[][] = softRaw.map((list, trk) =>
-          trk < 2 ? [] : list.filter((iv) => iv.score < 0),
-        );
-        const { attr: softAttr, count: softCount } = gatherTranskunIntervalAttrs(
-          softIntervals,
-          ctxData,
-          tFrames,
-        );
-
-        // Advance `primaryStartPos` / `softStartPos` using frame-level carry before heads refinement
-        // (exact `lastClosedEnd` refinement happens in Stage B; frame-level carry matches segment step)
-        for (let track = 0; track < TRANSKUN_N_SYMBOLS; track += 1) {
-          const pList = primaryIntervals[track];
-          let lastEnd = 0;
-          for (let i = 0; i < pList.length; i += 1) {
-            if (pList[i].end < tFrames - 1) {
-              lastEnd = pList[i].end;
-            }
-          }
-          primaryStartPos[track] = Math.max(lastEnd - 345, 0);
-          softStartPos[track] = primaryStartPos[track];
+        segOut = await executeSegmentPass();
+      } catch (err) {
+        if (modelProvider === 'webgpu' && mainBytes) {
+          recordActiveDemotion('transkun_model', err);
+          await mainSession.release().catch(() => {});
+          const fb = await createSessionWithFallback(cachedOrt, mainBytes, 'wasm', {
+            graphOptimizationLevel: 'all',
+            externalData: mainExternalData,
+          });
+          mainSession = fb.session;
+          modelProvider = 'wasm';
+          mainBytes = null;
+          segOut = await executeSegmentPass();
+        } else {
+          throw err;
         }
-
-        gathered.push({
-          beginTimeSec: plan.beginTimeSec,
-          primaryIntervals,
-          primaryAttr,
-          primaryCount,
-          softIntervals,
-          softAttr,
-          softCount,
-        });
-      } finally {
-        for (const t of Object.values(outputs)) t.dispose?.();
       }
+
+      const { tFrames, sData, ctxData } = segOut;
+
+      const primaryIntervals = decodeSemiCrfViterbi(
+        sData,
+        tFrames,
+        TRANSKUN_N_SYMBOLS,
+        primaryStartPos,
+        0,
+      );
+      const { attr: primaryAttr, count: primaryCount } = gatherTranskunIntervalAttrs(
+        primaryIntervals,
+        ctxData,
+        tFrames,
+      );
+
+      // Permissive pass for soft borderline notes (strictly MIDI tracks 2..89, never altering primary carry)
+      const softRaw = decodeSemiCrfViterbi(
+        sData,
+        tFrames,
+        TRANSKUN_N_SYMBOLS,
+        softStartPos,
+        TRANSKUN_SOFT_SKIP_BIAS,
+      );
+      const softIntervals: SemiCrfInterval[][] = softRaw.map((list, trk) =>
+        trk < 2 ? [] : list.filter((iv) => iv.score < 0),
+      );
+      const { attr: softAttr, count: softCount } = gatherTranskunIntervalAttrs(
+        softIntervals,
+        ctxData,
+        tFrames,
+      );
+
+      // Advance `primaryStartPos` / `softStartPos` using frame-level carry before heads refinement
+      // (exact `lastClosedEnd` refinement happens in Stage B; frame-level carry matches segment step)
+      for (let track = 0; track < TRANSKUN_N_SYMBOLS; track += 1) {
+        const pList = primaryIntervals[track];
+        let lastEnd = 0;
+        for (let i = 0; i < pList.length; i += 1) {
+          if (pList[i].end < tFrames - 1) {
+            lastEnd = pList[i].end;
+          }
+        }
+        primaryStartPos[track] = Math.max(lastEnd - 345, 0);
+        softStartPos[track] = primaryStartPos[track];
+      }
+
+      gathered.push({
+        beginTimeSec: plan.beginTimeSec,
+        primaryIntervals,
+        primaryAttr,
+        primaryCount,
+        softIntervals,
+        softAttr,
+        softCount,
+      });
 
       postProgress(pStart + ((sIdx + 1) / plans.length) * pSpan * 0.85);
     }
   } finally {
     mainBytes = null;
+    mainExternalData = undefined;
     if (mainSession) {
       await mainSession.release().catch(() => {});
       mainSession = null;
@@ -2421,6 +2547,7 @@ async function finalizeStereoFullMixRun(): Promise<{
         };
       } catch (err) {
         if (err instanceof WebGpuSeparatorFailedError && stemModelId === 'stem_bs_roformer_6s') {
+          recordActiveDemotion('stem_bs_roformer_6s', err);
           await activeSeparator.dispose();
           stemBytes = null;
           const fallbackId: StemModelAssetId = route.fallbackStemModelId ?? 'stem_htdemucs_6s';
@@ -2627,6 +2754,22 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
   const msg = event.data;
   messageChain = messageChain
     .then(async () => {
+      if (msg.type === 'probe-hw') {
+        const profile = await probeHardwareCapability({
+          crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
+          hasSharedArrayBuffer: typeof SharedArrayBuffer !== 'undefined',
+          ...(typeof msg.viewportWidth === 'number' ? { viewportWidth: msg.viewportWidth } : {}),
+          ...(typeof msg.coarsePointer === 'boolean' ? { coarsePointer: msg.coarsePointer } : {}),
+          ...(typeof msg.maxTouchPoints === 'number' ? { maxTouchPoints: msg.maxTouchPoints } : {}),
+        });
+        ctx.postMessage({
+          type: 'hw-profile',
+          runId: msg.runId,
+          profile,
+        } satisfies WorkerResponseMessage);
+        return;
+      }
+
       if (msg.type === 'init') {
         activeRunId = msg.runId;
         activeStartedAt = performance.now();
@@ -2639,6 +2782,8 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         activeRoute = msg.route;
         activeManifest = msg.manifest;
         activeModelsBaseUrl = msg.modelsBaseUrl;
+        activeDemotedSet = new Set(msg.demotedModels ?? []);
+        activeRunDemotions = [];
         resetRunBuffers();
 
         if (msg.hasStereoInput && msg.route.stemModelId) {
@@ -2699,7 +2844,11 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         } satisfies WorkerResponseMessage);
 
         if (msg.isFinal) {
-          const result = await finalizeRun();
+          const baseResult = await finalizeRun();
+          const result: RawTranscriptionResult =
+            activeRunDemotions.length > 0
+              ? { ...baseResult, demotedModels: [...activeRunDemotions] }
+              : baseResult;
           ctx.postMessage({
             type: 'result',
             runId: msg.runId,
@@ -2724,8 +2873,12 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         } satisfies WorkerResponseMessage);
 
         if (msg.isFinal) {
-          const { result, isolatedStemWav, isolatedStemWavBuffers } =
+          const { result: baseResult, isolatedStemWav, isolatedStemWavBuffers } =
             await finalizeStereoFullMixRun();
+          const result: RawTranscriptionResult =
+            activeRunDemotions.length > 0
+              ? { ...baseResult, demotedModels: [...activeRunDemotions] }
+              : baseResult;
           const transferSet = new Set<ArrayBuffer>([isolatedStemWav]);
           if (isolatedStemWavBuffers) {
             for (const buf of Object.values(isolatedStemWavBuffers)) {
