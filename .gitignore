@@ -16,6 +16,7 @@ node_modules
 dist
 dist-ssr
 *.local
+tests/fixtures/.local/
 public/alphatab/
 public/transcribe-models/ort/
 

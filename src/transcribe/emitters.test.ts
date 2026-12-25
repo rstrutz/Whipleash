@@ -1,5 +1,6 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
+import { applyCommittedCleanupToDraft, type CommittedCleanupState } from './cleanupEngine';
 import { DEFAULT_MUSICAL_SETTINGS } from './draftDocument';
 import {
   DEFAULT_ALPHATAB_MAX_TITLE_CHARS,
@@ -286,6 +287,7 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
     });
 
     expect(twoVoiceOut.scoreNotation).toContain('\\voice');
+    expect(twoVoiceOut.scoreNotation).toContain('\\staffDisplay tabs { restsVisibility false }');
     const score = assertAlphaTabRoundTrip(twoVoiceOut.scoreNotation, 2, 0);
     // Verify Gp7Exporter -> ScoreLoader binary round-trip preserves both voices and chords on Voice 1
     const gp7Bytes = new alphaTab.exporter.Gp7Exporter().export(score, new alphaTab.Settings());
@@ -304,6 +306,24 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
     expect(v1Chords).toEqual(['Em']);
     expect(v2Chords).toEqual([]);
 
+    // Verify TAB-only rendering emits 0 colliding rest glyphs while Tab + Staff keeps Standard-staff rests
+    const renderRestGlyphCount = (profile: alphaTab.StaveProfile) => {
+      const st = new alphaTab.Settings();
+      st.core.engine = 'svg';
+      st.display.staveProfile = profile;
+      const r = new alphaTab.rendering.ScoreRenderer(st);
+      const svgs: string[] = [];
+      r.partialLayoutFinished.on((e) => r.renderResult(e.id));
+      r.partialRenderFinished.on((e) => {
+        if (typeof e.renderResult === 'string') svgs.push(e.renderResult);
+      });
+      r.width = 900;
+      r.renderScore(score, [0]);
+      return (svgs.join('\n').match(/&#(?:5859[2-9]|5860[0-7]);/g) ?? []).length;
+    };
+    expect(renderRestGlyphCount(alphaTab.StaveProfile.Tab)).toBe(0);
+    expect(renderRestGlyphCount(alphaTab.StaveProfile.ScoreTab)).toBeGreaterThan(0);
+
     // Toggling Split bass voice OFF reverts cleanly to 1-voice output
     const singleVoiceOut = buildDraftTabFromRaw(raw, {
       ...DEFAULT_MUSICAL_SETTINGS,
@@ -315,6 +335,81 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
     });
     expect(singleVoiceOut.scoreNotation).not.toContain('\\voice');
     assertAlphaTabRoundTrip(singleVoiceOut.scoreNotation, 2, 0);
+  });
+
+  it('keeps solo bars, block chords, non-overlapping beats, and tied-only slots in Voice 1 with empty Voice 2 bars and CleanUpNotes/ASCII parity', () => {
+    const raw: RawTranscriptionResult = {
+      engineId: 'guitab_e25+beat_this_final0',
+      backendUsed: 'wasm',
+      durationSec: 6.0,
+      elapsedMs: 10,
+      beats: {
+        beatsSec: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5],
+        downbeatsSec: [0, 2.0, 4.0],
+        estimatedBpm: 120,
+        confidence: 0.94,
+      },
+      notes: [
+        // Bar 1 (solo bass + block chord, zero distinct overlap) -> must stay single-voice (Voice 2 empty)
+        { startSec: 0.0, endSec: 0.5, midiPitch: 40, confidence: 0.95, detectedString: 6, detectedFret: 0 },
+        { startSec: 0.5, endSec: 1.0, midiPitch: 45, confidence: 0.95, detectedString: 5, detectedFret: 0 },
+        { startSec: 0.5, endSec: 1.0, midiPitch: 64, confidence: 0.95, detectedString: 1, detectedFret: 0 },
+        // Bass note at end of Bar 1 tied into Bar 2
+        { startSec: 1.5, endSec: 2.8, midiPitch: 40, confidence: 0.94, detectedString: 6, detectedFret: 0 },
+        // Bar 2: beat 1-2 has genuine overlap (sustained bass under treble arpeggio); beat 3-4 is solo bass -> solo bass stays in Voice 1
+        { startSec: 2.25, endSec: 2.5, midiPitch: 59, confidence: 0.92, detectedString: 2, detectedFret: 0 },
+        { startSec: 2.5, endSec: 2.75, midiPitch: 64, confidence: 0.92, detectedString: 1, detectedFret: 0 },
+        { startSec: 3.0, endSec: 3.5, midiPitch: 43, confidence: 0.94, detectedString: 6, detectedFret: 3 },
+        // Bar 3: bass-only bar (zero treble notes) -> must stay single-voice (Voice 2 empty)
+        { startSec: 4.0, endSec: 4.5, midiPitch: 45, confidence: 0.94, detectedString: 5, detectedFret: 0 },
+        { startSec: 4.5, endSec: 5.0, midiPitch: 47, confidence: 0.94, detectedString: 5, detectedFret: 2 },
+      ],
+    };
+
+    const out = buildDraftTabFromRaw(raw, {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      bpm: 120,
+      timingGrid: '1/8',
+      meter: '4/4',
+      twoVoiceGuitar: true,
+      letNotesRing: true,
+      useDetectedFingerings: true,
+    });
+
+    const score = assertAlphaTabRoundTrip(out.scoreNotation, 3, 0);
+    const gp7Bytes = new alphaTab.exporter.Gp7Exporter().export(score, new alphaTab.Settings());
+    const reloaded = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+      gp7Bytes,
+      new alphaTab.Settings(),
+    );
+
+    // Bar 1 & Bar 3 have zero distinct 2-voice overlap -> Voice 2 is strictly empty (never r.1)
+    expect(reloaded.tracks[0].staves[0].bars[0].isMultiVoice).toBe(false);
+    expect(reloaded.tracks[0].staves[0].bars[0].voices[1].isEmpty).toBe(true);
+    expect(reloaded.tracks[0].staves[0].bars[2].isMultiVoice).toBe(false);
+    expect(reloaded.tracks[0].staves[0].bars[2].voices[1].isEmpty).toBe(true);
+
+    // Bar 2 has genuine overlap on beat 1-2 (Voice 2), while solo bass G2 (fret 3 low E = alphaTab string 1) stays in Voice 1
+    const bar2 = reloaded.tracks[0].staves[0].bars[1];
+    expect(bar2.isMultiVoice).toBe(true);
+    const bar2V1Frets = bar2.voices[0].beats.flatMap((b) =>
+      b.notes.map((n) => `${n.fret}.${n.string}`),
+    );
+    expect(bar2V1Frets).toContain('3.1');
+
+    // CleanUpNotesSheet + emitAsciiTab compatibility preserved after cleanup edits
+    const cleanup: CommittedCleanupState = {
+      bars: out.draft.bars,
+      editCount: 1,
+      revision: 1,
+      barEditCounts: {},
+      perBarGridOverrides: {},
+    };
+    const cleanedDraft = applyCommittedCleanupToDraft(out.draft, cleanup);
+    const cleanedTex = emitAlphaTex(cleanedDraft);
+    const cleanedAscii = emitAsciiTab(cleanedDraft);
+    expect(cleanedTex).toBe(out.scoreNotation);
+    expect(cleanedAscii).toBe(out.asciiTab);
   });
 
   it('emits guitar bends and legato slides in alphaTex (lossless Gp7 round-trip) and aligned ASCII Tab while suppressing cross-string slides', () => {

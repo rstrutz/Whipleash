@@ -78,6 +78,7 @@ import {
   clampMultiBarRestBeatX,
   installMultiBarRestBoundsHook,
   isSyntheticMultiBarRestBeatBounds,
+  normalizeEmptyRestBarsForMultiBarRest,
   resolveMultiBarRestClosingBar,
   resolveMultiBarRestCursorRange,
 } from '../../utils/scoreMultiBarRest';
@@ -802,8 +803,18 @@ export function ScoreViewerCore({
                 startBeatX,
                 nextBeatX,
               );
-              if (Math.abs(startX - startBeatX) > 0.5) {
+              const cursorWithDom = beatCursor as {
+                element?: HTMLElement;
+                lastBounds?: { x?: number };
+              };
+              const lastX = cursorWithDom.lastBounds?.x;
+              const needsSnap =
+                Math.abs(startX - startBeatX) > 0.5 ||
+                (typeof lastX === 'number' && Math.abs(lastX - startX) > 1.5);
+              if (needsSnap) {
                 defaultCursorHandler.placeBeatCursor(beatCursor, beatBounds, startX);
+                // Flush layout before starting the linear sweep so CSS commits startX first
+                void cursorWithDom.element?.offsetWidth;
               }
               defaultCursorHandler.transitionBeatCursor(
                 beatCursor,
@@ -839,6 +850,22 @@ export function ScoreViewerCore({
 
         api.scoreLoaded.on((loadedScore) => {
           if (cancelled) return;
+          normalizeEmptyRestBarsForMultiBarRest(loadedScore, alphaTab);
+          // Prevent colliding secondary-voice rest glyphs on TAB-only staves for multi-voice scores
+          for (const track of loadedScore.tracks) {
+            for (const staff of track.staves) {
+              if (
+                staff.showTablature &&
+                staff.bars.some((bar) => bar.isMultiVoice) &&
+                staff.tabConfig?.rests === undefined
+              ) {
+                staff.tabConfig = {
+                  ...staff.tabConfig,
+                  rests: { isVisible: false },
+                };
+              }
+            }
+          }
           scoreRef.current = loadedScore;
           setTotalBars(loadedScore.masterBars.length);
 

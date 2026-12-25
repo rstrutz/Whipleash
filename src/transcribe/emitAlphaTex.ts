@@ -632,80 +632,184 @@ function serializeVoiceSpansToBar(
   };
 }
 
+function isSimultaneousDistinctOverlap(a: VoiceSpan, b: VoiceSpan): boolean {
+  const aEnd = Math.max(a.endStep, a.ringEndStep);
+  const bEnd = Math.max(b.endStep, b.ringEndStep);
+  const overlapStart = Math.max(a.startStep, b.startStep);
+  const overlapEnd = Math.min(aEnd, bEnd);
+  if (overlapEnd <= overlapStart) return false;
+  return a.startStep !== b.startStep || aEnd !== bEnd;
+}
+
+function clearBarStartTieForStrings(
+  bar: DraftTabBar,
+  stringsToClear: ReadonlySet<number>,
+): DraftTabBar {
+  if (stringsToClear.size === 0 || bar.events.length === 0) return bar;
+  let changed = false;
+  const events = bar.events.map((ev) => {
+    if (ev.step !== 0) return ev;
+    let evChanged = false;
+    const notes = ev.notes.map((n) => {
+      if (n.tieFromPrev && stringsToClear.has(n.string)) {
+        evChanged = true;
+        return { ...n, tieFromPrev: undefined };
+      }
+      return n;
+    });
+    if (!evChanged) return ev;
+    changed = true;
+    return { ...ev, notes };
+  });
+  return changed ? { ...bar, events } : bar;
+}
+
+function clearBarEndTieForStrings(
+  bar: DraftTabBar,
+  stringsToClear: ReadonlySet<number>,
+): DraftTabBar {
+  if (stringsToClear.size === 0 || bar.events.length === 0) return bar;
+  let changed = false;
+  const events = bar.events.map((ev) => {
+    if (ev.step + ev.durationSteps < bar.stepsPerBar) return ev;
+    let evChanged = false;
+    const notes = ev.notes.map((n) => {
+      if (n.tieToNext && stringsToClear.has(n.string)) {
+        evChanged = true;
+        return { ...n, tieToNext: undefined };
+      }
+      return n;
+    });
+    if (!evChanged) return ev;
+    changed = true;
+    return { ...ev, notes };
+  });
+  return changed ? { ...bar, events } : bar;
+}
+
 /**
- * Emit-time 2-voice splitter for 6-string fingerstyle guitar:
- * Splits a bar into Voice 1 (treble strings 1..3 + chords) and Voice 2 (sustained bass strings 4..6)
- * strictly when bass sustain overlaps subsequent treble onsets (preserving cross-bar bass tie continuity).
+ * Emit-time 2-voice splitter for guitar:
+ * Splits a bar into Voice 1 (upper/solo notes + chords) and Voice 2 (overlapping bass)
+ * strictly when simultaneous distinct overlapping note durations actually exist in that bar.
+ * Solo notes, non-overlapping beats, block chords, and tied-only slots with no simultaneous
+ * upper-voice note remain in Voice 1; unsplit bars emit `null` (empty Voice 2 bar `|`)
+ * so secondary-voice rests never collide with Voice 1 notes.
  */
 function buildTwoVoiceGuitarBars(
   bars: readonly DraftTabBar[],
-): { voice1Bars: DraftTabBar[]; voice2Bars: DraftTabBar[] } | null {
+): { voice1Bars: DraftTabBar[]; voice2Bars: Array<DraftTabBar | null> } | null {
   const analyzed = bars.map((bar) => ({
     bar,
     ...extractLogicalVoiceSpans(bar),
   }));
 
-  const shouldSplit = analyzed.map(({ spans }) => {
-    const bassSpans = spans.filter((sp) => sp.note.string >= 4);
+  // Per-bar voice routing: only bass spans that overlap a treble span with distinct
+  // onset/duration move to Voice 2. Everything else stays in Voice 1.
+  const perBarPlan = analyzed.map(({ bar, spans, hasIntraBarTies }) => {
     const trebleSpans = spans.filter((sp) => sp.note.string <= 3);
-    if (bassSpans.length === 0 || trebleSpans.length === 0) return false;
-    for (const b of bassSpans) {
-      const bassEnd = Math.max(b.endStep, b.ringEndStep);
-      for (const tr of trebleSpans) {
-        if (tr.startStep > b.startStep && tr.startStep < bassEnd) {
-          return true;
-        }
-      }
+    const bassSpans = spans.filter((sp) => sp.note.string >= 4);
+    if (trebleSpans.length === 0 || bassSpans.length === 0) {
+      return {
+        bar,
+        hasIntraBarTies,
+        split: false,
+        v1Spans: spans,
+        v2Spans: [] as VoiceSpan[],
+      };
     }
-    return false;
+
+    const v2Spans = bassSpans.filter((b) =>
+      trebleSpans.some((tr) => isSimultaneousDistinctOverlap(b, tr)),
+    );
+    if (v2Spans.length === 0) {
+      return {
+        bar,
+        hasIntraBarTies,
+        split: false,
+        v1Spans: spans,
+        v2Spans: [] as VoiceSpan[],
+      };
+    }
+
+    const v2Set = new Set(v2Spans);
+    const v1Spans = spans.filter((sp) => !v2Set.has(sp));
+    return {
+      bar,
+      hasIntraBarTies,
+      split: true,
+      v1Spans,
+      v2Spans,
+    };
   });
 
-  if (!shouldSplit.some(Boolean)) {
+  if (!perBarPlan.some((p) => p.split)) {
     return null;
   }
 
-  // Propagate split flag across adjacent bars linked by cross-bar bass ties so ties never orphan across voices
-  for (let pass = 0; pass < 2; pass += 1) {
-    for (let i = 0; i < analyzed.length; i += 1) {
-      if (!shouldSplit[i]) continue;
-      if (
-        i > 0 &&
-        !shouldSplit[i - 1] &&
-        analyzed[i].spans.some((sp) => sp.note.string >= 4 && sp.tieFromPrevBar)
-      ) {
-        shouldSplit[i - 1] = true;
+  // Prevent orphan cross-bar ties whenever a tied string transitions between Voice 1 and Voice 2
+  const clearEndStrings = perBarPlan.map(() => new Set<number>());
+  const clearStartStrings = perBarPlan.map(() => new Set<number>());
+
+  for (let i = 0; i < perBarPlan.length - 1; i += 1) {
+    const curr = perBarPlan[i];
+    const next = perBarPlan[i + 1];
+
+    const currEndVoiceByString = new Map<number, 1 | 2>();
+    for (const sp of curr.v1Spans) {
+      if (sp.tieToNextBar) currEndVoiceByString.set(sp.note.string, 1);
+    }
+    for (const sp of curr.v2Spans) {
+      if (sp.tieToNextBar) currEndVoiceByString.set(sp.note.string, 2);
+    }
+
+    for (const sp of next.v1Spans) {
+      if (!sp.tieFromPrevBar) continue;
+      const prevVoice = currEndVoiceByString.get(sp.note.string);
+      if (prevVoice === 2) {
+        sp.tieFromPrevBar = false;
+        clearStartStrings[i + 1].add(sp.note.string);
+        for (const prevSp of curr.v2Spans) {
+          if (prevSp.note.string === sp.note.string && prevSp.tieToNextBar) {
+            prevSp.tieToNextBar = false;
+          }
+        }
+        clearEndStrings[i].add(sp.note.string);
       }
-      if (
-        i + 1 < analyzed.length &&
-        !shouldSplit[i + 1] &&
-        analyzed[i].spans.some((sp) => sp.note.string >= 4 && sp.tieToNextBar)
-      ) {
-        shouldSplit[i + 1] = true;
+    }
+
+    for (const sp of next.v2Spans) {
+      if (!sp.tieFromPrevBar) continue;
+      const prevVoice = currEndVoiceByString.get(sp.note.string);
+      if (prevVoice !== 2) {
+        sp.tieFromPrevBar = false;
+        clearStartStrings[i + 1].add(sp.note.string);
+        if (prevVoice === 1) {
+          for (const prevSp of curr.v1Spans) {
+            if (prevSp.note.string === sp.note.string && prevSp.tieToNextBar) {
+              prevSp.tieToNextBar = false;
+            }
+          }
+          clearEndStrings[i].add(sp.note.string);
+        }
       }
     }
   }
 
   const voice1Bars: DraftTabBar[] = [];
-  const voice2Bars: DraftTabBar[] = [];
+  const voice2Bars: Array<DraftTabBar | null> = [];
 
-  for (let i = 0; i < analyzed.length; i += 1) {
-    const { bar, spans, hasIntraBarTies } = analyzed[i];
-    if (!shouldSplit[i]) {
-      voice1Bars.push(bar);
-      voice2Bars.push({
-        barIndex: bar.barIndex,
-        grid: bar.grid,
-        stepsPerBar: bar.stepsPerBar,
-        events: [],
-      });
+  for (let i = 0; i < perBarPlan.length; i += 1) {
+    const plan = perBarPlan[i];
+    if (!plan.split) {
+      let cleanBar = clearBarStartTieForStrings(plan.bar, clearStartStrings[i]);
+      cleanBar = clearBarEndTieForStrings(cleanBar, clearEndStrings[i]);
+      voice1Bars.push(cleanBar);
+      voice2Bars.push(null);
       continue;
     }
 
-    const trebleSpans = spans.filter((sp) => sp.note.string <= 3);
-    const bassSpans = spans.filter((sp) => sp.note.string >= 4);
-
-    voice1Bars.push(serializeVoiceSpansToBar(bar, trebleSpans, hasIntraBarTies, true));
-    voice2Bars.push(serializeVoiceSpansToBar(bar, bassSpans, hasIntraBarTies, false));
+    voice1Bars.push(serializeVoiceSpansToBar(plan.bar, plan.v1Spans, plan.hasIntraBarTies, true));
+    voice2Bars.push(serializeVoiceSpansToBar(plan.bar, plan.v2Spans, plan.hasIntraBarTies, false));
   }
 
   return { voice1Bars, voice2Bars };
@@ -915,6 +1019,8 @@ export function emitAlphaTex(
       : null;
 
   if (twoVoiceSplit) {
+    // Suppress colliding rest glyphs on TAB-only staves while keeping Standard-staff rests intact
+    lines.push('\\staffDisplay tabs { restsVisibility false }');
     lines.push('\\voice');
     for (let i = 0; i < twoVoiceSplit.voice1Bars.length; i += 1) {
       const bar = twoVoiceSplit.voice1Bars[i];
@@ -925,8 +1031,12 @@ export function emitAlphaTex(
     lines.push('\\voice');
     for (let i = 0; i < twoVoiceSplit.voice2Bars.length; i += 1) {
       const bar = twoVoiceSplit.voice2Bars[i];
-      const body = emitBarBody(bar, doc.meter, false, 'fretted');
-      lines.push(`${body} |`);
+      if (!bar) {
+        lines.push('|');
+      } else {
+        const body = emitBarBody(bar, doc.meter, false, 'fretted');
+        lines.push(`${body} |`);
+      }
     }
     return lines.join('\n');
   }

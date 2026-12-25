@@ -987,10 +987,10 @@ function AudioToTabWorkspace() {
   const isStage3Active = Boolean(loadedSource && stage3Session);
   const workspaceMaxWidthClass = isStage3Active ? 'max-w-6xl' : 'max-w-5xl';
 
-  const trimmerSource: LoadedAudioSource | null =
-    loadedSource && loadedSource.file
-      ? { ...loadedSource, file: loadedSource.file }
-      : null;
+  const trimmerSource = useMemo<LoadedAudioSource | null>(
+    () => (loadedSource && loadedSource.file ? { ...loadedSource, file: loadedSource.file } : null),
+    [loadedSource],
+  );
 
   return (
     <div

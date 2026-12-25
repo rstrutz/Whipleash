@@ -53,6 +53,8 @@ const G20_V21_WEBAPI_PLUMBING_REGEX =
   /\b(?:MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker)\b/i;
 const G20_V22_PLUMBING_REGEX =
   /\b(?:ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer|COOP|COEP|A440|Guitab|Okarina|Harmonica|SCNet|HTDemucs|Demucs|BS-RoFormer|RoFormer|MuScriptor|unblend|STFT|iSTFT|Cloudflare R2|chords_lvc|Prisjam|Krumhansl|ISMIR|ADTOF|GAME|OpenVPI|SwiftF0|RMVPE|madmom|thebluescreen|D3PM|Transkun|Semi-CRF|pm2s|bulpara|MAESTRO|Kong|CRNN)\b/i;
+const G20_V24_PLUMBING_REGEX =
+  /\b(?:SCNet-XL|DrumSep|LarsNet|De-Reverb|Fretting-Transformer|OPFS|shader-f16|MatMulNBits|Graph Capture|IO Binding|Tier [0-3]|VRAM|KV-cache|iTunes|LRCLIB)\b/i;
 const G20_TRANSCRIBE_UI_CENTS_REGEX = /\bcents\b/i;
 const G20_R2_BYOC_ALLOWLIST = new Set([
   'src/components/sync/SelfHostedStoragePanel.tsx',
@@ -318,6 +320,12 @@ function main() {
           `CHANGELOG.md:${lineNo}: [G20] V2.2 transcription plumbing term "${g20V22[0]}" is forbidden in musician-facing release notes.`,
         );
       }
+      const g20V24 = line.match(G20_V24_PLUMBING_REGEX);
+      if (g20V24) {
+        violations.push(
+          `CHANGELOG.md:${lineNo}: [G20] V2.4 internal plumbing/provider term "${g20V24[0]}" is forbidden in musician-facing release notes.`,
+        );
+      }
       const g21 = line.match(G21_COPY_SLOP_REGEX);
       if (g21) {
         violations.push(
@@ -464,6 +472,12 @@ function main() {
           ) {
             violations.push(
               `${relPath}:${lineNo}: [G20] V2.2 transcription plumbing term "${g20V22Match[0]}" is forbidden in user-visible UI copy.`,
+            );
+          }
+          const g20V24Match = visibleLine.match(G20_V24_PLUMBING_REGEX);
+          if (g20V24Match) {
+            violations.push(
+              `${relPath}:${lineNo}: [G20] V2.4 internal plumbing/provider term "${g20V24Match[0]}" is forbidden in user-visible UI copy.`,
             );
           }
           if (

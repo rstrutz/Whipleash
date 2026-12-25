@@ -135,6 +135,15 @@ export function AudioTrimmerRack({
   );
   const maxCapSec = deviceTier.maxSelectionSec;
 
+  const presetKey =
+    typeof initialStartSec === 'number' &&
+    Number.isFinite(initialStartSec) &&
+    typeof initialEndSec === 'number' &&
+    Number.isFinite(initialEndSec) &&
+    initialEndSec > initialStartSec
+      ? `${roundToTenth(initialStartSec)}:${roundToTenth(initialEndSec)}`
+      : '';
+
   const initialFrame = useMemo(
     () =>
       computeInitialSelection({
@@ -146,13 +155,10 @@ export function AudioTrimmerRack({
     [source.durationSec, maxCapSec, initialStartSec, initialEndSec],
   );
 
-  const [selection, setSelection] = useState<SelectionWindow>({
+  const [selection, setSelection] = useState<SelectionWindow>(() => ({
     startSec: initialFrame.startSec,
     endSec: initialFrame.endSec,
-  });
-  const [showAutoFrameNote, setShowAutoFrameNote] = useState<boolean>(
-    initialFrame.wasAutoFramed,
-  );
+  }));
   const [startDraft, setStartDraft] = useState<string>(() =>
     formatTrimmerTime(initialFrame.startSec),
   );
@@ -162,7 +168,7 @@ export function AudioTrimmerRack({
 
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState<number>(initialFrame.startSec);
+  const [currentTime, setCurrentTime] = useState<number>(() => initialFrame.startSec);
   const [loopEnabled, setLoopEnabled] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -170,18 +176,45 @@ export function AudioTrimmerRack({
   const rafRef = useRef<number | null>(null);
   const selectionRef = useRef<SelectionWindow>(selection);
   const loopEnabledRef = useRef<boolean>(loopEnabled);
+  const lastSourceFileRef = useRef<File>(source.file);
+  const lastPresetKeyRef = useRef<string>(presetKey);
   selectionRef.current = selection;
   loopEnabledRef.current = loopEnabled;
 
-  // Reset framing cleanly whenever the loaded source changes
+  // Reset trim bounds strictly when a genuinely new audio source or explicit preset loads.
+  // Changing Stage 2 controls (Recording, Instrument, stems, Guitar tone) never mutates selection.
   useEffect(() => {
-    setSelection({ startSec: initialFrame.startSec, endSec: initialFrame.endSec });
-    setShowAutoFrameNote(initialFrame.wasAutoFramed);
-    setStartDraft(formatTrimmerTime(initialFrame.startSec));
-    setEndDraft(formatTrimmerTime(initialFrame.endSec));
-    setCurrentTime(initialFrame.startSec);
+    const fileChanged = source.file !== lastSourceFileRef.current;
+    const presetChanged = presetKey !== lastPresetKeyRef.current;
+    if (!fileChanged && !presetChanged) {
+      return;
+    }
+    lastSourceFileRef.current = source.file;
+    lastPresetKeyRef.current = presetKey;
+    const nextFrame = computeInitialSelection({
+      durationSec: source.durationSec,
+      maxCapSec,
+      initialStartSec,
+      initialEndSec,
+    });
+    setSelection({ startSec: nextFrame.startSec, endSec: nextFrame.endSec });
+    setStartDraft(formatTrimmerTime(nextFrame.startSec));
+    setEndDraft(formatTrimmerTime(nextFrame.endSec));
+    setCurrentTime(nextFrame.startSec);
     setIsPlaying(false);
-  }, [source, initialFrame]);
+  }, [source.file, source.durationSec, presetKey, maxCapSec, initialStartSec, initialEndSec]);
+
+  // If viewport transitions to a capped tier, only clamp an oversized span without resetting valid bounds
+  useEffect(() => {
+    if (maxCapSec === null) return;
+    setSelection((prev) => {
+      if (prev.endSec - prev.startSec <= maxCapSec) return prev;
+      return {
+        startSec: prev.startSec,
+        endSec: roundToTenth(Math.min(source.durationSec, prev.startSec + maxCapSec)),
+      };
+    });
+  }, [maxCapSec, source.durationSec]);
 
   // Keep numeric drafts synchronized with selection state
   useEffect(() => {
@@ -445,7 +478,6 @@ export function AudioTrimmerRack({
   const handleReset = () => {
     const next = resetSelectionWindow(source.durationSec, maxCapSec);
     setSelection(next);
-    setShowAutoFrameNote(false);
     handleSeek(next.startSec);
   };
 
@@ -683,20 +715,12 @@ export function AudioTrimmerRack({
           </button>
         </div>
 
-        {/* Calm Neutral Footnotes (zero amber callout boxes) */}
-        {(showAutoFrameNote || showLongSelectionTip) && (
+        {/* Calm Neutral Footnote (zero amber callout boxes) */}
+        {showLongSelectionTip && (
           <div className="space-y-1 text-xs leading-relaxed text-ink-secondary">
-            {showAutoFrameNote && (
-              <p data-testid="trimmer-auto-frame-note">
-                Framed the first 30 seconds for faster results. Drag the handles or edit Start and
-                End to pick any section.
-              </p>
-            )}
-            {showLongSelectionTip && (
-              <p data-testid="trimmer-long-selection-tip">
-                Longer selections take more time and work best on steady solo recordings.
-              </p>
-            )}
+            <p data-testid="trimmer-long-selection-tip">
+              Longer selections take more time and work best on steady solo recordings.
+            </p>
           </div>
         )}
       </div>

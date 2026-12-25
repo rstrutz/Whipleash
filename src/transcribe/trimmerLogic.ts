@@ -15,8 +15,6 @@ export {
 
 export const AUDIO_TO_TAB_INTRO_SEEN_KEY = 'whipleash:audioToTabIntroSeen';
 export const MAX_AUDIO_FILE_BYTES = WAVEFORM_DECODE_MAX_BYTES; // 25 MB hard decode ceiling
-export const AUTO_FRAME_TRIGGER_SEC = 45;
-export const AUTO_FRAME_WINDOW_SEC = 30;
 export const LONG_SELECTION_TIP_SEC = 120; // 2:00 calm tip threshold
 export const MIN_SELECTION_SPAN_SEC = 1.0;
 
@@ -161,9 +159,8 @@ export function getEffectiveMinSpan(durationSec: number): number {
 
 /**
  * Computes initial `[startSec, endSec]` window on audio load:
- * 1. Active A-B loop (`initialStartSec` & `initialEndSec`) takes precedence (clamped to bounds + cap).
- * 2. Files > 45s auto-frame `0:00.0` to `0:30.0` (`wasAutoFramed: true`).
- * 3. Shorter files frame `0:00.0` to full duration (clamped to cap if any).
+ * 1. Explicit A-B loop (`initialStartSec` & `initialEndSec`) takes precedence (clamped to bounds + cap).
+ * 2. Otherwise defaults to the whole song: `0:00 -> duration` on Desktop, or `0:00 -> min(duration, 3:00)` on Mobile/Safari.
  */
 export function computeInitialSelection(options: {
   durationSec: number;
@@ -208,16 +205,6 @@ export function computeInitialSelection(options: {
       endSec: end,
       wasAutoFramed: false,
       usedPresetLoop: true,
-    };
-  }
-
-  if (dur > AUTO_FRAME_TRIGGER_SEC) {
-    const windowLen = cap !== null ? Math.min(AUTO_FRAME_WINDOW_SEC, cap) : AUTO_FRAME_WINDOW_SEC;
-    return {
-      startSec: 0,
-      endSec: roundToTenth(Math.min(dur, windowLen)),
-      wasAutoFramed: true,
-      usedPresetLoop: false,
     };
   }
 
