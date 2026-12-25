@@ -3,6 +3,7 @@ import { enforceBinCap, toPurgedSongRecord } from '../db/mutations/bin';
 import { nextWalTimestamp } from '../db/mutations/wal';
 import { isMediaBlock, type EpochMs, type Setlist, type Song } from '../db/schema';
 import { pruneCollapsedBlockIds } from '../hooks/useCollapsedBlocks';
+import { pruneTemplateLookupPending } from '../utils/templateLookupPending';
 import {
   getSyncKV,
   parseSyncKVValue,
@@ -712,11 +713,14 @@ export async function runSync(options: RunSyncOptions = {}): Promise<SyncRunResu
           });
 
           if (decision.localToPut.length > 0) {
-            // If a local song was replaced by a remote purgedAt stub, prune its collapsedBlocks entries
-            if (currentLocal && currentLocal.blocks.length > 0) {
+            // If a local song was replaced by a remote purgedAt stub, prune its local state entries
+            if (currentLocal) {
               const nextOriginal = decision.localToPut.find((s) => s.id === currentLocal.id);
               if (nextOriginal?.purgedAt != null) {
-                pruneCollapsedBlockIds(currentLocal.blocks.map((b) => b.id));
+                if (currentLocal.blocks.length > 0) {
+                  pruneCollapsedBlockIds(currentLocal.blocks.map((b) => b.id));
+                }
+                pruneTemplateLookupPending([currentLocal.id]);
               }
             }
             await database.songs.bulkPut(decision.localToPut);

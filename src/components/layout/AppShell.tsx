@@ -177,8 +177,15 @@ export function AppShell({ children }: AppShellProps) {
       id: 'new-song',
       label: 'New Song',
       icon: <Music2 className="h-3.5 w-3.5 text-accent" />,
-      onSelect: openNewSongModal,
+      onSelect: () => openNewSongModal('blank'),
       testId: 'global-plus-new-song',
+    },
+    {
+      id: 'search-song-template',
+      label: 'Search song info template',
+      icon: <Search className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => openNewSongModal('template'),
+      testId: 'global-plus-search-template',
     },
     {
       id: 'new-folder',
@@ -349,6 +356,7 @@ export function AppShell({ children }: AppShellProps) {
               <DropdownMenu
                 align="right"
                 menuLabel="Create or import"
+                menuWidthClass="w-60"
                 menuTestId="global-plus-menu"
                 items={plusDropdownItems}
                 trigger={({ toggle, ariaProps }) => (
@@ -448,6 +456,7 @@ export function AppShell({ children }: AppShellProps) {
               <DropdownMenu
                 align="right"
                 menuLabel="Create or import"
+                menuWidthClass="w-60"
                 menuTestId="mobile-plus-menu"
                 items={plusDropdownItems}
                 trigger={({ toggle, ariaProps }) => (

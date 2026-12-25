@@ -6,6 +6,7 @@ import { pruneCollapsedBlockIds } from '../../hooks/useCollapsedBlocks';
 import { pruneLocalOnlySongIds } from '../../sync/localOnlySongs';
 import { pruneAutoScrollSpeeds } from '../../utils/autoScroll';
 import { pruneCardHeights } from '../../utils/cardHeights';
+import { pruneTemplateLookupPending } from '../../utils/templateLookupPending';
 import { pruneWaveformPeaks } from '../../utils/waveformPeaks';
 import { removeSongPendingFlushes } from './wal';
 
@@ -131,6 +132,7 @@ export async function enforceBinCap(
   }
   if (purgedSongIds.length > 0) {
     pruneAutoScrollSpeeds(purgedSongIds);
+    pruneTemplateLookupPending(purgedSongIds);
     await pruneLocalOnlySongIds(purgedSongIds, database);
   }
   if (audioMediaIdsToPrune.length > 0) {
@@ -266,6 +268,7 @@ export async function purgeSongForever(
     pruneWaveformPeaks(audioMediaIds);
   }
   pruneAutoScrollSpeeds([songId]);
+  pruneTemplateLookupPending([songId]);
   await pruneLocalOnlySongIds([songId], database);
 
   return cleanupUnusedLocalMedia(database);
@@ -342,6 +345,7 @@ export async function emptyBin(
   }
   if (purgedSongIds.length > 0) {
     pruneAutoScrollSpeeds(purgedSongIds);
+    pruneTemplateLookupPending(purgedSongIds);
     await pruneLocalOnlySongIds(purgedSongIds, database);
   }
   if (audioMediaIds.length > 0) {

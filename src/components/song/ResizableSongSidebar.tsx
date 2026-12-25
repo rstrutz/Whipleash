@@ -275,7 +275,7 @@ export function ResizableSongSidebar({
 
               <button
                 type="button"
-                onClick={openNewSongModal}
+                onClick={() => openNewSongModal('blank')}
                 title="New Song"
                 aria-label="New Song"
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-accent transition-colors hover:border-accent-border hover:bg-accent-soft"

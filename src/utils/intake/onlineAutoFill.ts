@@ -4,9 +4,15 @@ import {
   type ProcessedCoverImage,
 } from '../coverImage';
 import { parseYouTubeUrl } from '../youtube';
-import { detectBpmFromArrayBuffer, type BpmDetectionResult } from './bpmDetector';
+import {
+  BPM_DETECT_MAX_BYTES,
+  detectBpmFromArrayBuffer,
+  detectBpmFromPcm,
+  type BpmDetectionResult,
+} from './bpmDetector';
 import { normalizeSongMatchKey } from './filenameGrouping';
 import { formatDurationSeconds } from './listParser';
+import { detectKeyFromPcm } from './previewKeyDetector';
 
 export const ONLINE_LOOKUP_TIMEOUT_MS = 8000;
 export const BULK_AUTOFILL_MAX_SONGS = 25;
@@ -225,6 +231,100 @@ export async function detectBpmFromPreviewUrl(
   }
 }
 
+export interface PreviewAudioAnalysisResult {
+  bpm?: number;
+  key?: string;
+}
+
+/**
+ * Decodes an ArrayBuffer (`<= 25 MB` iOS OOM guard) once via Web Audio and runs both
+ * local onset BPM detection and Krumhansl-Kessler chroma key estimation over the same
+ * mono PCM samples. Always closes the AudioContext in `finally`.
+ */
+export async function analyzePreviewArrayBuffer(
+  buffer: ArrayBuffer,
+): Promise<PreviewAudioAnalysisResult | null> {
+  if (buffer.byteLength === 0 || buffer.byteLength > BPM_DETECT_MAX_BYTES) {
+    return null;
+  }
+
+  const AudioCtxCtor =
+    typeof window !== 'undefined'
+      ? window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      : undefined;
+
+  if (!AudioCtxCtor) return null;
+
+  const ctx = new AudioCtxCtor();
+  try {
+    const decoded = await ctx.decodeAudioData(buffer.slice(0));
+    const len = decoded.length;
+    if (len === 0) return null;
+
+    let mono: Float32Array;
+    if (decoded.numberOfChannels === 1) {
+      mono = decoded.getChannelData(0);
+    } else {
+      const ch0 = decoded.getChannelData(0);
+      const ch1 = decoded.getChannelData(1);
+      mono = new Float32Array(len);
+      for (let i = 0; i < len; i += 1) {
+        mono[i] = (ch0[i] + ch1[i]) * 0.5;
+      }
+    }
+
+    const bpmRes = detectBpmFromPcm(mono, decoded.sampleRate);
+    const keyRes = detectKeyFromPcm(mono, decoded.sampleRate);
+    if (!bpmRes && !keyRes) return null;
+
+    return {
+      ...(bpmRes ? { bpm: bpmRes.bpm } : {}),
+      ...(keyRes ? { key: keyRes.key } : {}),
+    };
+  } catch {
+    return null;
+  } finally {
+    try {
+      await ctx.close();
+    } catch {
+      // Ignore close errors
+    }
+  }
+}
+
+/**
+ * Silently downloads a 30s preview into transient RAM (NEVER persisted to IndexedDB) and
+ * estimates BPM and musical key locally in a single decode pass. Returns `null` cleanly if
+ * CORS, network, abort, or audio decoding fails.
+ */
+export async function analyzePreviewAudioUrl(
+  previewUrl: string | undefined,
+  options: OnlineFetchOptions & {
+    analyzeBufferImpl?: (buffer: ArrayBuffer) => Promise<PreviewAudioAnalysisResult | null>;
+  } = {},
+): Promise<PreviewAudioAnalysisResult | null> {
+  const safeUrl = sanitizeHttpsUrl(previewUrl);
+  if (!safeUrl) return null;
+
+  try {
+    const res = await fetchWithTimeout(safeUrl, options);
+    if (!res.ok) return null;
+    const buffer = await res.arrayBuffer();
+    if (
+      options.signal?.aborted ||
+      buffer.byteLength === 0 ||
+      buffer.byteLength > MAX_REMOTE_PREVIEW_BYTES
+    ) {
+      return null;
+    }
+    const analyzer = options.analyzeBufferImpl ?? analyzePreviewArrayBuffer;
+    return await analyzer(buffer);
+  } catch {
+    return null;
+  }
+}
+
 export interface BulkItunesLookupItem {
   id: string;
   title: string;
@@ -437,6 +537,60 @@ export async function searchLrclibLyrics(
   }
 
   return out;
+}
+
+/**
+ * Selects the strongest plain-lyrics match from LRCLIB candidates for a template selection.
+ */
+export function pickBestLrclibMatch(
+  candidates: readonly LrclibLyricsCandidate[],
+  target: { title: string; artist?: string; duration?: string },
+): LrclibLyricsCandidate | null {
+  if (candidates.length === 0) return null;
+
+  const targetTitle = normalizeSongMatchKey(target.title);
+  const targetArtist = target.artist ? normalizeSongMatchKey(target.artist) : '';
+
+  let best: LrclibLyricsCandidate = candidates[0];
+  let bestScore = -Infinity;
+
+  for (const cand of candidates) {
+    if (!cand.plainLyrics.trim()) continue;
+    let score = 0;
+    const candTitle = normalizeSongMatchKey(cand.trackName);
+    const candArtist = normalizeSongMatchKey(cand.artistName);
+
+    if (targetTitle && candTitle === targetTitle) {
+      score += 4;
+    } else if (
+      targetTitle &&
+      candTitle &&
+      (candTitle.includes(targetTitle) || targetTitle.includes(candTitle))
+    ) {
+      score += 2;
+    }
+
+    if (targetArtist && candArtist === targetArtist) {
+      score += 4;
+    } else if (
+      targetArtist &&
+      candArtist &&
+      (candArtist.includes(targetArtist) || targetArtist.includes(candArtist))
+    ) {
+      score += 2;
+    }
+
+    if (target.duration && cand.duration && target.duration === cand.duration) {
+      score += 1;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+
+  return best.plainLyrics.trim() ? best : null;
 }
 
 /**

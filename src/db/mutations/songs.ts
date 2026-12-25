@@ -18,7 +18,12 @@ import {
 } from '../../music/pitch';
 import { transposeStartingNote } from '../../music/startingNote';
 import { transposeChordPro } from '../../music/chordPro';
-import { processSongCoverImage, type CoverImagePipelineDeps } from '../../utils/coverImage';
+import {
+  processSongCoverImage,
+  type CoverImagePipelineDeps,
+  type ProcessedCoverImage,
+} from '../../utils/coverImage';
+import { pruneTemplateLookupPending } from '../../utils/templateLookupPending';
 import { enforceBinCap } from './bin';
 import {
   clearPendingFlush,
@@ -339,6 +344,7 @@ export async function deleteSongWithSetlistChoice(
   );
 
   await enforceBinCap(database, now);
+  pruneTemplateLookupPending([songId]);
 }
 
 export async function deleteSong(
@@ -361,20 +367,18 @@ export async function deleteSong(
   });
 
   await enforceBinCap(database, now);
+  pruneTemplateLookupPending([id]);
 }
 
 /**
- * Downscales & encodes a cover image via the mandatory <= 30 KB Safari-safe
- * pipeline, stores an immutable local-only media blob + metadata, links
- * `song.coverMediaId`, and reaps any unreferenced previous cover blob.
+ * Persists an already-processed (`<= 30 KB` via `coverImage.ts`) cover image blob
+ * without re-encoding, links `song.coverMediaId`, and reaps any unreferenced previous cover.
  */
-export async function setSongCover(
+export async function setSongProcessedCover(
   songId: string,
-  file: File,
+  processed: ProcessedCoverImage,
   database: WhipleashDB = defaultDb,
-  pipelineDeps?: CoverImagePipelineDeps,
 ): Promise<MediaMeta> {
-  const processed = await processSongCoverImage(file, pipelineDeps);
   const mediaId = crypto.randomUUID();
   const now = nextWalTimestamp();
 
@@ -417,6 +421,21 @@ export async function setSongCover(
   }
 
   return meta;
+}
+
+/**
+ * Downscales & encodes a cover image via the mandatory <= 30 KB Safari-safe
+ * pipeline, stores an immutable local-only media blob + metadata, links
+ * `song.coverMediaId`, and reaps any unreferenced previous cover blob.
+ */
+export async function setSongCover(
+  songId: string,
+  file: File,
+  database: WhipleashDB = defaultDb,
+  pipelineDeps?: CoverImagePipelineDeps,
+): Promise<MediaMeta> {
+  const processed = await processSongCoverImage(file, pipelineDeps);
+  return setSongProcessedCover(songId, processed, database);
 }
 
 export async function removeSongCover(

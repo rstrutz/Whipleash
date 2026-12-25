@@ -18,6 +18,7 @@ import {
 } from './schema';
 import { getSyncKV, serializeSyncKVValue } from './syncKV';
 import { pruneCollapsedBlockIds } from '../hooks/useCollapsedBlocks';
+import { pruneTemplateLookupPending } from '../utils/templateLookupPending';
 import { audioCoordinator } from '../utils/audioCoordinator';
 
 let seedPromise: Promise<void> | null = null;
@@ -538,6 +539,9 @@ export async function clearDemoContent(
 
   for (const songId of clearedSongIds) {
     removeSongPendingFlushes(songId);
+  }
+  if (clearedSongIds.length > 0) {
+    pruneTemplateLookupPending(clearedSongIds);
   }
   if (blockIdsToPrune.length > 0) {
     pruneCollapsedBlockIds(blockIdsToPrune);

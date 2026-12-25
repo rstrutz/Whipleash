@@ -117,3 +117,61 @@ export function buildFindOnlineLinks(options: {
 
   return links;
 }
+
+export type TemplateTabLookupSiteId =
+  | 'ultimate-guitar'
+  | 'songsterr'
+  | 'musescore'
+  | 'pisnicky-akordy'
+  | 'youtube';
+
+export interface TemplateTabLookupLink {
+  id: TemplateTabLookupSiteId;
+  label: string;
+  href: string;
+}
+
+/**
+ * Builds the 5 pre-filled external tab lookup links (`Artist + Title`, with clean
+ * blank-artist fallback) rendered on the template-only dismissable bottom bar on SongPage.
+ */
+export function buildTemplateTabLookupLinks(options: {
+  title: string;
+  artist?: string;
+}): TemplateTabLookupLink[] {
+  const query = [options.artist?.trim() ?? '', options.title.trim()]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  if (!query) return [];
+
+  const encoded = encodeURIComponent(query);
+
+  return [
+    {
+      id: 'ultimate-guitar',
+      label: 'Ultimate Guitar',
+      href: `https://www.ultimate-guitar.com/search.php?search_type=title&value=${encoded}`,
+    },
+    {
+      id: 'songsterr',
+      label: 'Songsterr',
+      href: `https://www.songsterr.com/?pattern=${encoded}`,
+    },
+    {
+      id: 'musescore',
+      label: 'MuseScore',
+      href: `https://musescore.com/sheetmusic?text=${encoded}`,
+    },
+    {
+      id: 'pisnicky-akordy',
+      label: 'Písničky-Akordy',
+      href: `https://www.google.com/search?q=${encodeURIComponent(`site:pisnicky-akordy.cz ${query}`)}`,
+    },
+    {
+      id: 'youtube',
+      label: 'YouTube',
+      href: `https://www.youtube.com/results?search_query=${encoded}`,
+    },
+  ];
+}
