@@ -10,10 +10,12 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { db } from '../../db';
 import type { AudioBlock as AudioBlockType, SavedAudioLoop, Song } from '../../db/schema';
+import type { BlockReaderState } from '../../types/readerState';
 import { mutateSongBlockLoops, patchSongMetadata } from '../../db/mutations';
 import { extractLowerExtension, formatFileSize } from '../../db/media';
 import { useOverlay, useRegisterDismissibleDropdown } from '../../context/OverlayContext';
@@ -22,24 +24,34 @@ import {
   useSongAudioChannel,
   useSongAudioPool,
 } from '../../context/SongAudioPoolContext';
+import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { formatUserError } from '../../utils/errors';
 import {
   AUDIO_TO_TAB_MAX_BYTES,
   buildAudioToTabHandoffUrl,
   getAudioToTabButtonState,
 } from '../../utils/audioToTabHandoff';
+import {
+  inspectPracticeStemDesktopTier,
+  isMobileOrTouchStemExcluded,
+  type PracticeStemDesktopTier,
+} from '../../utils/stemCapability';
+import { isPracticeStemWeightsCached } from '../../utils/stemStorage';
 import { isDemoMediaId } from '../../db/demoPack';
 import { AudioLoopTray } from './AudioLoopTray';
 import { AudioSavedLoopsBar, RemoteAudioLoopsPreview } from './AudioSavedLoopsBar';
 import { AudioWaveformScrubber } from './AudioWaveformScrubber';
 import { DemoMediaOfflineCard } from './DemoMediaOfflineCard';
 import { LargeMediaDownloadCard } from './LargeMediaDownloadCard';
+import { StemMixPopover } from './StemMixPopover';
 
 interface AudioBlockProps {
   song: Song;
   block: AudioBlockType;
-  /** Stage Mode seam: hides loop Edit toggle and A-B editing tray while keeping playback & 1-tap loop chips active. */
+  /** Stage Mode seam: hides loop Edit toggle, A-B tray, and Mix stems UI while keeping playback & active stem mix running read-only. */
   readOnly?: boolean;
+  initialReaderState?: BlockReaderState;
+  onReaderStateChange?: (patch: Partial<BlockReaderState>) => void;
 }
 
 function safeTime(val: number): number {
@@ -77,14 +89,26 @@ function isTextEditableTarget(target: EventTarget | null): boolean {
  * - Focus-scoped unmodified ← / → (±5s skip) inside this deck (never global)
  * - Real <audio onError> codec fallback card (never UA-banning .ogg)
  */
-export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
+export function AudioBlock({
+  song,
+  block,
+  readOnly = false,
+  onReaderStateChange,
+}: AudioBlockProps) {
   const { snapshot, controls } = useSongAudioChannel(block.id);
   const { recordDeletedLoopUndo } = useSongAudioPool();
   const { stageModeActive } = useOverlay();
+  const isDesktop = useIsDesktop();
 
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const [stemPopoverOpen, setStemPopoverOpen] = useState(false);
   const [abTrayOpen, setAbTrayOpen] = useState(false);
   const [loopError, setLoopError] = useState<string | null>(null);
+  const [desktopStemTier, setDesktopStemTier] = useState<PracticeStemDesktopTier | null>(null);
+  const [preferredStemModel, setPreferredStemModel] = useState<
+    'stem_bs_roformer_6s' | 'stem_htdemucs_6s'
+  >('stem_bs_roformer_6s');
+  const [stemWeightsCached, setStemWeightsCached] = useState(false);
 
   // Quiet 1-tap Detect BPM state (<= 25 MB iOS OOM guard, only when song BPM is empty)
   const [bpmState, setBpmState] = useState<
@@ -96,10 +120,34 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
   >({ status: 'idle' });
 
   const speedContainerRef = useRef<HTMLDivElement>(null);
+  const stemContainerRef = useRef<HTMLDivElement>(null);
   const reactId = useId();
   const speedPopoverId = `audio-speed-popover-${reactId}`;
+  const stemPopoverId = `audio-stem-popover-${reactId}`;
+
+  const mobileExcluded = !isDesktop || isMobileOrTouchStemExcluded();
+  const showMixStemsTrigger =
+    !readOnly && !mobileExcluded && desktopStemTier !== 'T0';
 
   useRegisterDismissibleDropdown(speedPopoverId, speedMenuOpen, () => setSpeedMenuOpen(false));
+  useRegisterDismissibleDropdown(
+    stemPopoverId,
+    stemPopoverOpen && showMixStemsTrigger,
+    () => setStemPopoverOpen(false),
+  );
+
+  // Sync live stem mix into SongPage BlockReaderState for inline <-> Pop-Out continuity
+  useEffect(() => {
+    if (!onReaderStateChange) return;
+    onReaderStateChange({ stemMix: snapshot.stemState.mix });
+  }, [onReaderStateChange, snapshot.stemState.mix]);
+
+  // Close Mix stems popover if entering Stage Mode or resizing below Desktop
+  useEffect(() => {
+    if (readOnly || mobileExcluded) {
+      setStemPopoverOpen(false);
+    }
+  }, [readOnly, mobileExcluded]);
 
   useEffect(() => {
     if (!speedMenuOpen) return;
@@ -111,6 +159,40 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, [speedMenuOpen]);
+
+  useEffect(() => {
+    if (!stemPopoverOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (stemContainerRef.current && !stemContainerRef.current.contains(e.target as Node)) {
+        setStemPopoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [stemPopoverOpen]);
+
+  // Inspect Desktop capability & cached separator weights lazily only when popover opens
+  useEffect(() => {
+    if (!stemPopoverOpen || !showMixStemsTrigger) return;
+    let active = true;
+    void inspectPracticeStemDesktopTier().then(async ({ tier, preferredModel }) => {
+      if (!active) return;
+      setDesktopStemTier(tier);
+      setPreferredStemModel(preferredModel);
+      if (tier === 'T0') {
+        setStemPopoverOpen(false);
+        return;
+      }
+      const cached = await isPracticeStemWeightsCached(preferredModel);
+      if (active) setStemWeightsCached(cached);
+    });
+    if (snapshot.stemState.status === 'ready') {
+      void controls.ensureStemPlaybackLoaded();
+    }
+    return () => {
+      active = false;
+    };
+  }, [stemPopoverOpen, showMixStemsTrigger, snapshot.stemState.status, controls]);
 
   // Reset Detect BPM chip if block changes or song BPM gets populated externally
   useEffect(() => {
@@ -256,6 +338,19 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
         {!readOnly && (
           <div className="no-print mt-2.5 flex flex-wrap items-center gap-1.5">
             {renderAudioToTabAction()}
+            {showMixStemsTrigger && (
+              <button
+                type="button"
+                disabled
+                data-testid={`audio-mix-stems-trigger-${block.id}`}
+                title="Download audio first to mix stems"
+                aria-label="Mix stems: Download audio first"
+                className="inline-flex min-h-[28px] shrink-0 cursor-not-allowed select-none items-center gap-1.5 rounded-md border border-border-subtle bg-surface-1 px-2.5 text-[11px] font-medium text-ink-secondary opacity-50"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                <span>Mix stems</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -497,6 +592,85 @@ export function AudioBlock({ song, block, readOnly = false }: AudioBlockProps) {
         </div>
 
         <div className="flex items-center gap-1.5">
+          {/* Desktop-only Mix stems Trigger & 3-State Inline Popover (hidden < 768px / touch / Stage Mode) */}
+          {showMixStemsTrigger && (
+            <div ref={stemContainerRef} className="relative">
+              {(() => {
+                const { stemState } = snapshot;
+                const isRemoteOnly = mediaMeta?.syncStatus === 'remote-only';
+                const isSplitting = stemState.status === 'splitting';
+                const customActive = stemState.status === 'ready' && stemState.hasCustomMix;
+                const triggerLabel = isSplitting
+                  ? stemState.splitPhase === 'separating' && stemState.splitPercent > 0
+                    ? `Splitting… ${Math.round(stemState.splitPercent)}%`
+                    : 'Preparing…'
+                  : 'Mix stems';
+
+                return (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isRemoteOnly}
+                      data-testid={`audio-mix-stems-trigger-${block.id}`}
+                      aria-haspopup="dialog"
+                      aria-expanded={stemPopoverOpen}
+                      aria-controls={stemPopoverOpen ? stemPopoverId : undefined}
+                      title={
+                        isRemoteOnly
+                          ? 'Download audio first to mix stems'
+                          : 'Mix individual practice stems'
+                      }
+                      onClick={() => {
+                        setSpeedMenuOpen(false);
+                        setStemPopoverOpen((v) => !v);
+                      }}
+                      className={`inline-flex h-11 shrink-0 select-none items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50 fine-md:h-9 ${
+                        customActive || stemPopoverOpen || isSplitting
+                          ? 'border-border-strong bg-surface-1 text-accent hover:bg-surface-2'
+                          : 'border-border-subtle bg-surface-2 text-ink-primary hover:bg-surface-hover'
+                      }`}
+                    >
+                      {isSplitting ? (
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+                      ) : (
+                        <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>{triggerLabel}</span>
+                      {customActive && !isSplitting && (
+                        <span
+                          data-testid={`audio-mix-stems-active-dot-${block.id}`}
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 rounded-full bg-accent-bg"
+                        />
+                      )}
+                    </button>
+
+                    <StemMixPopover
+                      open={stemPopoverOpen}
+                      popoverId={stemPopoverId}
+                      blockId={block.id}
+                      durationSec={safeDuration}
+                      stemState={stemState}
+                      weightsCached={stemWeightsCached}
+                      preferredModel={preferredStemModel}
+                      isSlowCpuFallback={desktopStemTier === 'T1'}
+                      onClose={() => setStemPopoverOpen(false)}
+                      onStartSplit={() => void controls.startStemSeparation()}
+                      onCancelSplit={() => controls.cancelStemSeparation()}
+                      onStemLevelChange={(stemId, nextLevel) =>
+                        controls.setStemLevel(stemId, nextLevel)
+                      }
+                      onToggleStemMute={(stemId) => controls.toggleStemMute(stemId)}
+                      onToggleStemSolo={(stemId) => controls.toggleStemSolo(stemId)}
+                      onResetMix={() => controls.resetStemMix()}
+                      onClearStems={() => void controls.clearTrackStems()}
+                    />
+                  </>
+                );
+              })()}
+            </div>
+          )}
+
           {/* Speed Popover Trigger [1×▾] */}
           <div ref={speedContainerRef} className="relative">
             <button

@@ -18,6 +18,9 @@ import {
 } from './schema';
 import { getSyncKV, serializeSyncKVValue } from './syncKV';
 import { pruneCollapsedBlockIds } from '../hooks/useCollapsedBlocks';
+import { pruneStemMixPrefs } from '../utils/stemMixPrefs';
+import { pruneCachedStems } from '../utils/stemStorage';
+import { pruneTemplateLookupPending } from '../utils/templateLookupPending';
 import { audioCoordinator } from '../utils/audioCoordinator';
 
 let seedPromise: Promise<void> | null = null;
@@ -331,6 +334,7 @@ export async function clearDemoContent(
 
   const blockIdsToPrune: string[] = [];
   const clearedSongIds: string[] = [];
+  const removedMediaIds: string[] = [];
 
   const result: ClearDemoContentResult = {
     hardDeletedSongs: 0,
@@ -509,6 +513,7 @@ export async function clearDemoContent(
 
       const removeList = Array.from(mediaIdsToRemove);
       if (removeList.length > 0) {
+        removedMediaIds.push(...removeList);
         await database.mediaBlobs.bulkDelete(removeList);
         await database.mediaMeta.bulkDelete(removeList);
       }
@@ -539,8 +544,15 @@ export async function clearDemoContent(
   for (const songId of clearedSongIds) {
     removeSongPendingFlushes(songId);
   }
+  if (clearedSongIds.length > 0) {
+    pruneTemplateLookupPending(clearedSongIds);
+  }
   if (blockIdsToPrune.length > 0) {
     pruneCollapsedBlockIds(blockIdsToPrune);
+  }
+  if (removedMediaIds.length > 0) {
+    pruneStemMixPrefs(removedMediaIds);
+    await pruneCachedStems(removedMediaIds);
   }
 
   return result;

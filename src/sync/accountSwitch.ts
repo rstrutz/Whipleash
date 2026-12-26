@@ -2,6 +2,8 @@ import { db as defaultDb, type WhipleashDB } from '../db';
 import { clearAllPendingFlushes } from '../db/mutations/wal';
 import { getSyncKV } from '../db/syncKV';
 import { audioCoordinator } from '../utils/audioCoordinator';
+import { clearStemMixPrefs } from '../utils/stemMixPrefs';
+import { clearAllCachedStems } from '../utils/stemStorage';
 import { clearWaveformPeaks } from '../utils/waveformPeaks';
 import { getSyncProvider, type SyncProvider } from './providers';
 import { broadcastSyncMessage } from './syncRunner';
@@ -121,6 +123,8 @@ export async function switchClearLocalData(
 
   clearAllPendingFlushes();
   clearWaveformPeaks();
+  clearStemMixPrefs();
+  await clearAllCachedStems();
   pauseAllDomAudioElements();
 
   await database.transaction(

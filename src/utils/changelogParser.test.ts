@@ -8,13 +8,19 @@ import {
 describe('changelogParser (zero-dependency CHANGELOG.md parser)', () => {
   it('parses the real repository CHANGELOG.md accurately', () => {
     const releases = getAppChangelogReleases();
-    expect(releases.length).toBeGreaterThanOrEqual(6);
+    expect(releases.length).toBeGreaterThanOrEqual(7);
 
     const latest = releases[0];
-    expect(latest.version).toBe('2.3.0');
-    expect(latest.date).toBe('2026-12-22');
+    expect(latest.version).toBe('2.4.0');
+    expect(latest.date).toBe('2026-12-26');
     expect(latest.bullets.length).toBeGreaterThanOrEqual(5);
-    expect(latest.bullets[0]).toContain('8-Instrument Audio to Tab');
+    expect(latest.bullets[0]).toContain('Song Info Template Search');
+
+    const v230 = releases.find((r) => r.version === '2.3.0');
+    expect(v230).toBeDefined();
+    expect(v230?.date).toBe('2026-12-22');
+    expect(v230?.bullets.length).toBeGreaterThanOrEqual(5);
+    expect(v230?.bullets[0]).toContain('8-Instrument Audio to Tab');
 
     const v220 = releases.find((r) => r.version === '2.2.0');
     expect(v220).toBeDefined();
@@ -81,7 +87,9 @@ describe('changelogParser (zero-dependency CHANGELOG.md parser)', () => {
       /\bwhiplash\b/i,
       /\b(?:ID3|oEmbed|bookmarklet|SigV4|CORS|MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker|injectManifest|share_target|PROPFIND|Zip64)\b/i,
       /\b(?:ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer|COOP|COEP|A440|Guitab|Okarina|Harmonica|SCNet|HTDemucs|Demucs|BS-RoFormer|RoFormer|MuScriptor|unblend|STFT|iSTFT|Cloudflare R2|chords_lvc|Prisjam|Krumhansl|ISMIR|ADTOF|GAME|OpenVPI|SwiftF0|RMVPE|madmom|thebluescreen|D3PM|Transkun|Semi-CRF|pm2s|bulpara|MAESTRO|Kong|CRNN)\b/i,
+      /\b(?:SCNet-XL|DrumSep|LarsNet|De-Reverb|Fretting-Transformer|OPFS|shader-f16|MatMulNBits|Graph Capture|IO Binding|Tier [0-3]|VRAM|KV-cache|iTunes|LRCLIB)\b/i,
       /—/,
+      /!/,
     ]) {
       expect(allVisibleText).not.toMatch(banned);
     }

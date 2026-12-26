@@ -4,6 +4,18 @@ All notable changes to Whipleash are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-26
+
+### Added
+- **Song Info Template Search & Quick Tab Lookup Bar:** Open **+ -> Search song info template** to look up a song online and pre-fill its title, artist, duration, cover art, optional starter lyrics, and quiet tempo and key estimates before saving, then jump straight to tabs or backing videos from a dismissable bottom lookup bar on the new song page.
+- **Desktop Practice Stem Mixer (`Mix stems`):** Split any desktop backing track up to 10 minutes into 6 practice stems (**Vocals**, **Guitar**, **Bass**, **Piano**, **Drums**, **Other**) right inside the Audio card with per-stem level (`0%` to `150%`), mute, solo, instant reset, reload recall, Pop-Out continuity, and uninterrupted read-only playback in Stage Mode.
+- **Upgraded Audio to Tab Accuracy, Odd Meters & Optional High Detail:** Added automatic odd-meter detection (`3/4`, `6/8`, `5/4`, `7/8`, `12/8`), cleaner drum and live-room recordings, tighter full-mix instrument transcription across guitar, bass, piano, and vocals, and an optional **High detail** mode on capable desktops with automatic fallback to standard detail when needed.
+- **Device Storage Cleanup in Settings:** Added auto-hidden **Transcription tools** and **Practice stems** rows under **Settings -> Device Storage** so you can see how much space local audio tools or split stems use and clear either one in a single click without affecting your songbook or recent drafts.
+
+### Fixed
+- **Multi-Measure Rest Playback Cursor:** Fixed the live playback bar and beat cursors so they visibly enter and travel across collapsed multi-measure rests instead of stalling on the bar before the rest.
+- **Audio to Tab Trimmer & Two-Voice Tablature Polish:** Defaulted the Audio to Tab trimmer to the full track (capped at 3 minutes on mobile), preserved manual start and end bounds when switching instruments, tone, or recording modes, eliminated rest glyphs overlapping fret numbers in two-voice guitar tablature, and improved Outdoor Light Ready badge contrast and tablet touch targets.
+
 ## [2.3.0] - 2026-12-22
 
 ### Added

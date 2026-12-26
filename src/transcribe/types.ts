@@ -1,4 +1,4 @@
-import type { GuitarToneMode, RecordingMode } from './prefs';
+import type { GuitarToneMode, RecordingMode, TranscribeDetailLevel } from './prefs';
 import type { TranscribeInstrument, TuningSelectionId } from './tunings';
 
 export interface SongHandoffContext {
@@ -49,4 +49,5 @@ export interface TranscribeSelectionPayload {
   customTuning?: string[];
   guitarTone?: GuitarToneMode;
   recordingMode?: RecordingMode;
+  detailLevel?: TranscribeDetailLevel;
 }

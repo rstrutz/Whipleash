@@ -19,6 +19,7 @@ export type TimingGrid = '1/8' | '1/16' | 'triplets';
 export type GuitarToneMode = 'clean' | 'distorted';
 export type RecordingMode = 'solo' | 'full-mix';
 export type VocalClef = 'treble' | 'treble-8vb';
+export type TranscribeDetailLevel = 'standard' | 'high-detail';
 
 export interface AudioToTabPrefs {
   instrument: TranscribeInstrument;
@@ -45,6 +46,8 @@ export interface AudioToTabPrefs {
   twoVoiceGuitar: boolean;
   /** Default `'treble'` = standard vocal Treble clef (`'treble-8vb'` = octave-down Treble 8vb). */
   vocalClef: VocalClef;
+  /** Optional Engine V4 detail tier (`'standard'` default; `'high-detail'` gated to T3 in Phases 2.4-5 / 2.4-6). */
+  detailLevel?: TranscribeDetailLevel;
 }
 
 export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.freeze({
@@ -61,6 +64,7 @@ export const DEFAULT_AUDIO_TO_TAB_PREFS: Readonly<AudioToTabPrefs> = Object.free
   showChords: true,
   twoVoiceGuitar: true,
   vocalClef: 'treble',
+  detailLevel: 'standard',
 });
 
 function cloneDefaultPrefs(): AudioToTabPrefs {
@@ -79,6 +83,7 @@ const VALID_TIMING_GRIDS = new Set<TimingGrid>(['1/8', '1/16', 'triplets']);
 const VALID_GUITAR_TONES = new Set<GuitarToneMode>(['clean', 'distorted']);
 const VALID_RECORDING_MODES = new Set<RecordingMode>(['solo', 'full-mix']);
 const VALID_VOCAL_CLEFS = new Set<VocalClef>(['treble', 'treble-8vb']);
+const VALID_DETAIL_LEVELS = new Set<TranscribeDetailLevel>(['standard', 'high-detail']);
 
 export function resolveFullMixTargets(
   stems: readonly FullMixStemId[],
@@ -295,6 +300,11 @@ export function sanitizeAudioToTabPrefs(
     typeof record.vocalClef === 'string' && VALID_VOCAL_CLEFS.has(record.vocalClef as VocalClef)
       ? (record.vocalClef as VocalClef)
       : DEFAULT_AUDIO_TO_TAB_PREFS.vocalClef;
+  const detailLevel: TranscribeDetailLevel =
+    typeof record.detailLevel === 'string' &&
+    VALID_DETAIL_LEVELS.has(record.detailLevel as TranscribeDetailLevel)
+      ? (record.detailLevel as TranscribeDetailLevel)
+      : 'standard';
 
   const rawTuningId = typeof record.tuningId === 'string' ? record.tuningId.trim() : '';
 
@@ -311,6 +321,7 @@ export function sanitizeAudioToTabPrefs(
     showChords,
     twoVoiceGuitar,
     vocalClef,
+    detailLevel,
   };
 
   if (rawTuningId === 'custom' && isFrettedInstrument(instrument)) {

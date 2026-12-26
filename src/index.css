@@ -104,7 +104,7 @@
   --danger-fg: #FFFFFF;
   --danger-soft-bg: rgba(225, 29, 72, 0.10);
   --danger-border: rgba(225, 29, 72, 0.36);
-  --success-text: #047857;
+  --success-text: #065F46;
   --success-bg: #047857;
   --success-bg-hover: #065F46;
   --success-fg: #FFFFFF;
@@ -521,7 +521,8 @@ html.theme-switching *::after {
   [data-testid="stage3-export-bar"],
   [data-testid="recent-drafts-drawer"],
   [data-testid="saved-to-whipleash-toast"],
-  [data-testid="transcribe-progress-rack"] {
+  [data-testid="transcribe-progress-rack"],
+  [data-testid="template-tab-lookup-bar"] {
     display: none !important;
   }
 

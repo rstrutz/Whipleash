@@ -130,7 +130,7 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     await expect(page.getByText('5 files')).toBeVisible();
 
     const footer = page.getByTestId('settings-legal-footer');
-    await expect(footer).toContainText('Whipleash v2.3.0');
+    await expect(footer).toContainText('Whipleash v2.4.0');
     await expect(footer).toContainText('AGPL-3.0');
     await expect(footer).toContainText('Source');
     await expect(footer).toContainText('Third-Party Notices');
@@ -254,23 +254,22 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     expect(reopenedFlag).toBeNull();
 
     // Expand update log -> parsed CHANGELOG.md releases render without dev jargon
-    await expect(updateToggle).toContainText('v2.3.0');
+    await expect(updateToggle).toContainText('v2.4.0');
     await updateToggle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await updateToggle.click();
     await expect(updateToggle).toHaveAttribute('aria-expanded', 'true');
     const updateBody = page.getByTestId('home-update-log-body');
     await expect(updateBody).toBeVisible();
+    await expect(updateBody).toContainText('v2.4.0');
+    await expect(updateBody).toContainText('Song Info Template Search');
     await expect(updateBody).toContainText('v2.3.0');
     await expect(updateBody).toContainText('8-Instrument Audio to Tab');
     await expect(updateBody).toContainText('v2.2.0');
     await expect(updateBody).toContainText('Audio to Tab');
-    await expect(updateBody).toContainText('v2.1.0');
-    await expect(updateBody).toContainText('Library Cover Grid');
-    await expect(updateBody).toContainText('Chromatic Tuner');
     await expect(updateBody.getByRole('link', { name: 'View full changelog on GitHub' })).toBeVisible();
     const updateBodyText = await updateBody.innerText();
     expect(updateBodyText).not.toMatch(
-      /schemaVersion|Dexie|IndexedDB|sonivox\.sf2|CHANGELOG\.md|AudioCoordinator|PKCE|ID3|oEmbed|bookmarklet|SigV4|CORS|MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker|injectManifest|share_target|PROPFIND|Zip64|ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer/i,
+      /schemaVersion|Dexie|IndexedDB|sonivox\.sf2|CHANGELOG\.md|AudioCoordinator|PKCE|ID3|oEmbed|bookmarklet|SigV4|CORS|MediaRecorder|OfflineAudioContext|showDirectoryPicker|showSaveFilePicker|injectManifest|share_target|PROPFIND|Zip64|ONNX|WASM|WebGPU|Viterbi|spectrogram|Basic Pitch|Beat This|alphaTex|Gp7Exporter|inference|logits|CQT|PCM|SharedArrayBuffer|MuScriptor|SCNet-XL|LarsNet|OPFS|iTunes|LRCLIB/i,
     );
     await assertNoHorizontalOverflow(page);
 

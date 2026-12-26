@@ -183,4 +183,76 @@ describe('recentDraftsCache (whipleash-transcribe-drafts-v1, 2D1)', () => {
     // Clearing recent drafts must never touch downloaded model weights
     expect(cs.buckets.has('whipleash-transcribe-v2')).toBe(true);
   });
+
+  it('round-trips odd meters (5/4, 7/8, 12/8), dynamic bar tempoBpm, expanded drum pieces/velocities, and T3 demotion flag', async () => {
+    const cs = new MemoryCacheStorage();
+    const cacheStorage = cs as unknown as CacheStorage;
+
+    const rawDrums: RawTranscriptionResult = {
+      engineId: 'adtof_drums+larsnet_5s+beat_this_final0',
+      backendUsed: 'webgpu',
+      durationSec: 5,
+      elapsedMs: 18,
+      detailDemotedToStandard: true,
+      deReverbApplied: true,
+      beats: {
+        beatsSec: Array.from({ length: 11 }, (_, i) => i * 0.5),
+        downbeatsSec: [0, 2.5, 5.0],
+        estimatedBpm: 120,
+        confidence: 0.92,
+      },
+      notes: [
+        { startSec: 0, endSec: 0.1, midiPitch: 36, confidence: 0.95, drumPiece: 'kick', velocity: 0.92, drumDynamics: 'accent' },
+        { startSec: 0.5, endSec: 0.6, midiPitch: 38, confidence: 0.8, drumPiece: 'snare', velocity: 0.25, drumDynamics: 'ghost' },
+        { startSec: 1.0, endSec: 1.1, midiPitch: 47, confidence: 0.85, drumPiece: 'tom-mid', velocity: 0.72 },
+        { startSec: 1.5, endSec: 1.6, midiPitch: 51, confidence: 0.88, drumPiece: 'ride', velocity: 0.7 },
+        { startSec: 2.5, endSec: 2.6, midiPitch: 49, confidence: 0.9, drumPiece: 'crash', velocity: 0.9 },
+      ],
+    };
+    const settings = {
+      ...DEFAULT_MUSICAL_SETTINGS,
+      title: 'Odd Groove 5/4',
+      instrument: 'drums' as const,
+      meter: '5/4' as const,
+      bpm: 120,
+    };
+    const built = buildDraftTabFromRaw(rawDrums, settings);
+
+    await upsertRecentDraft(
+      {
+        version: 1,
+        id: 'odd-drums',
+        title: 'Odd Groove 5/4',
+        sourceFileName: 'odd-groove.wav',
+        sourceDurationSec: 5,
+        selection: { startSec: 0, endSec: 5 },
+        guitarTone: 'clean',
+        recordingMode: 'solo',
+        activeTrack: 'drums',
+        tracks: [
+          {
+            instrument: 'drums',
+            raw: rawDrums,
+            settings,
+            committedCleanup: null,
+            scoreNotation: built.scoreNotation,
+            asciiTab: built.asciiTab,
+            totalNoteCount: built.draft.totalNoteCount,
+            barCount: built.draft.bars.length,
+          },
+        ],
+        createdAt: 5000,
+        updatedAt: 5000,
+      },
+      cacheStorage,
+    );
+
+    const [restored] = await listRecentDrafts(cacheStorage);
+    expect(restored.tracks[0].settings.meter).toBe('5/4');
+    expect(restored.tracks[0].raw.detailDemotedToStandard).toBe(true);
+    expect(restored.tracks[0].raw.notes.find((n) => n.drumPiece === 'snare')?.drumDynamics).toBe('ghost');
+    expect(restored.tracks[0].raw.notes.find((n) => n.drumPiece === 'tom-mid')?.velocity).toBe(0.72);
+    expect(restored.tracks[0].raw.notes.some((n) => n.drumPiece === 'ride')).toBe(true);
+    expect(restored.tracks[0].scoreNotation).toContain('\\ts (5 4)');
+  });
 });

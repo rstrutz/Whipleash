@@ -186,17 +186,23 @@ function formatPianoBeatSlotLabel(
   rulerLabels: readonly string[],
 ): string {
   const perBeat =
-    meter === '6/8'
+    meter === '6/8' || meter === '12/8'
       ? grid === '1/8'
         ? 3
         : grid === '1/16'
           ? 6
           : 3
-      : grid === '1/8'
-        ? 2
-        : grid === '1/16'
-          ? 4
-          : 3;
+      : meter === '7/8'
+        ? grid === '1/8'
+          ? 1
+          : grid === '1/16'
+            ? 2
+            : 3
+        : grid === '1/8'
+          ? 2
+          : grid === '1/16'
+            ? 4
+            : 3;
   const beatNum = Math.floor(step / perBeat) + 1;
   const sub = step % perBeat;
   if (sub === 0) return `Beat ${beatNum}`;
@@ -219,7 +225,7 @@ function getBeatRulerLabels(meter: MeterId, grid: TimingGrid, stepsPerBar: numbe
   const labels: string[] = [];
   const beatBoundaries = new Set<number>();
 
-  if (meter === '6/8') {
+  if (meter === '6/8' || meter === '12/8') {
     if (grid === '1/8') {
       for (let i = 0; i < stepsPerBar; i += 1) {
         if (i % 3 === 0) beatBoundaries.add(i);
@@ -241,7 +247,36 @@ function getBeatRulerLabels(meter: MeterId, grid: TimingGrid, stepsPerBar: numbe
     return { labels, beatBoundaries };
   }
 
-  // 4/4 and 3/4
+  if (meter === '7/8') {
+    // 2 + 2 + 3 visual beat grouping for 7/8
+    if (grid === '1/8') {
+      beatBoundaries.add(0);
+      beatBoundaries.add(2);
+      beatBoundaries.add(4);
+      for (let i = 0; i < stepsPerBar; i += 1) {
+        labels.push(String(i + 1));
+      }
+      return { labels, beatBoundaries };
+    }
+    if (grid === '1/16') {
+      beatBoundaries.add(0);
+      beatBoundaries.add(4);
+      beatBoundaries.add(8);
+      for (let i = 0; i < stepsPerBar; i += 1) {
+        labels.push(i % 2 === 0 ? String(i / 2 + 1) : '&');
+      }
+      return { labels, beatBoundaries };
+    }
+    beatBoundaries.add(0);
+    beatBoundaries.add(6);
+    beatBoundaries.add(12);
+    for (let i = 0; i < stepsPerBar; i += 1) {
+      labels.push(i % 3 === 0 ? String(i / 3 + 1) : '·');
+    }
+    return { labels, beatBoundaries };
+  }
+
+  // 3/4, 4/4, and 5/4
   if (grid === '1/8') {
     for (let i = 0; i < stepsPerBar; i += 1) {
       if (i % 2 === 0) beatBoundaries.add(i);

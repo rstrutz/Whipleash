@@ -1,6 +1,8 @@
 import { db as defaultDb, type WhipleashDB } from './index';
 import { isMediaBlock, type MediaBlobRecord, type MediaMeta } from './schema';
 import { isQuotaExceededError } from '../utils/errors';
+import { pruneStemMixPrefs } from '../utils/stemMixPrefs';
+import { pruneCachedStems } from '../utils/stemStorage';
 import { pruneWaveformPeaks } from '../utils/waveformPeaks';
 
 const EXT_TO_MIME: Record<string, string> = {
@@ -257,7 +259,10 @@ export async function cleanupUnusedLocalMedia(
     }
   });
 
-  pruneWaveformPeaks([...orphanBlobIds, ...orphanMetaIds]);
+  const orphanIds = [...orphanBlobIds, ...orphanMetaIds];
+  pruneWaveformPeaks(orphanIds);
+  pruneStemMixPrefs(orphanIds);
+  await pruneCachedStems(orphanIds);
 
   return {
     removedCount: orphanBlobIds.length,

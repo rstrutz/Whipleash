@@ -1,4 +1,5 @@
 import type { ScoreViewMode } from '../utils/musicPreferences';
+import type { StemMixState } from '../utils/stemMixPrefs';
 
 /**
  * SongPage-scoped continuity state per blockId (survives inline <-> Pop-Out <->
@@ -21,5 +22,6 @@ export interface BlockReaderState {
   trackVolumes?: Record<number, number>;
   trackMutes?: Record<number, boolean>;
   trackSolos?: Record<number, boolean>;
+  stemMix?: StemMixState;
   autoScrollMultiplier?: number;
 }

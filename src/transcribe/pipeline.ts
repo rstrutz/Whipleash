@@ -30,13 +30,18 @@ function resolveDrumPieceFromNote(midiPitch: number, explicit?: DrumPieceId): Dr
   if (midiPitch === 38 || midiPitch === 40) return 'snare';
   if (midiPitch === 46) return 'hihat-open';
   if (midiPitch === 42 || midiPitch === 44) return 'hihat-closed';
-  if (midiPitch === 49 || midiPitch === 51 || midiPitch === 55 || midiPitch === 57) return 'cymbal';
+  if (midiPitch === 51 || midiPitch === 53) return 'ride';
+  if (midiPitch === 49 || midiPitch === 55 || midiPitch === 57) return 'crash';
+  if (midiPitch === 41 || midiPitch === 43) return 'tom-floor';
+  if (midiPitch === 45 || midiPitch === 47) return 'tom-mid';
   return 'tom';
 }
 
 function getDrumLaneIndex(piece: DrumPieceId): number {
   switch (piece) {
     case 'cymbal':
+    case 'crash':
+    case 'ride':
       return 1; // CC
     case 'hihat-closed':
     case 'hihat-open':
@@ -44,6 +49,9 @@ function getDrumLaneIndex(piece: DrumPieceId): number {
     case 'snare':
       return 3; // SN
     case 'tom':
+    case 'tom-high':
+    case 'tom-mid':
+    case 'tom-floor':
       return 4; // T1
     case 'kick':
     default:
@@ -85,6 +93,7 @@ function buildVocalDraftDocument(
       stepsPerBar: qb.stepsPerBar,
       events,
       ...(qb.chords && qb.chords.length > 0 ? { chords: qb.chords.map((c) => ({ ...c })) } : {}),
+      ...(typeof qb.tempoBpm === 'number' ? { tempoBpm: qb.tempoBpm } : {}),
     };
   });
 
@@ -141,6 +150,8 @@ function buildDrumDraftDocument(
           fret: 0,
           confidence: n.confidence,
           drumPiece: piece,
+          ...(typeof n.velocity === 'number' ? { velocity: n.velocity } : {}),
+          ...(n.drumDynamics ? { drumDynamics: n.drumDynamics } : {}),
         });
         totalNoteCount += 1;
       }
@@ -158,6 +169,7 @@ function buildDrumDraftDocument(
       grid: qb.grid,
       stepsPerBar: qb.stepsPerBar,
       events,
+      ...(typeof qb.tempoBpm === 'number' ? { tempoBpm: qb.tempoBpm } : {}),
     };
   });
 
@@ -233,6 +245,7 @@ function convertQuantizedPianoStaffBars(
       ...(staffTag === 'rh' && qb.chords && qb.chords.length > 0
         ? { chords: qb.chords.map((c) => ({ ...c })) }
         : {}),
+      ...(staffTag === 'rh' && typeof qb.tempoBpm === 'number' ? { tempoBpm: qb.tempoBpm } : {}),
     };
   });
 

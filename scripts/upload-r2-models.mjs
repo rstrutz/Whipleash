@@ -11,8 +11,9 @@ const ENV_LOCAL_PATH = path.join(ROOT_DIR, '.env.local');
 const ORT_DIST_DIR = path.join(ROOT_DIR, 'node_modules', 'onnxruntime-web', 'dist');
 const ORT_PKG_PATH = path.join(ROOT_DIR, 'node_modules', 'onnxruntime-web', 'package.json');
 
-const MANIFEST_VERSION = 3;
-const MANIFEST_R2_KEY = 'manifest-v3.json';
+const MANIFEST_VERSION = 4;
+const MANIFEST_R2_KEY = 'manifest-v4.json';
+const MAX_V4_SHARD_BYTES = 100 * 1024 * 1024;
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const MANIFEST_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=3600';
 
@@ -1664,10 +1665,405 @@ async function deleteObjectFromR2(cfg, r2Key) {
   console.log(`[r2:retire] DELETED retired object: ${r2Key}`);
 }
 
+function splitBufferIntoShards(buf, fileName, r2Prefix, maxShardBytes = MAX_V4_SHARD_BYTES) {
+  const shards = [];
+  const totalShards = Math.max(1, Math.ceil(buf.length / maxShardBytes));
+  for (let i = 0; i < totalShards; i += 1) {
+    const start = i * maxShardBytes;
+    const end = Math.min(buf.length, start + maxShardBytes);
+    const slice = buf.subarray(start, end);
+    const name = `${fileName}.part${String(i).padStart(2, '0')}`;
+    const r2Key = `${r2Prefix.replace(/\/+$/, '')}/${name}`;
+    shards.push({
+      name,
+      path: r2Key,
+      sizeBytes: slice.length,
+      sha256: sha256Hex(slice),
+      buf: slice,
+    });
+  }
+  return {
+    fileName,
+    totalSizeBytes: buf.length,
+    shardMode: 'concat',
+    shards,
+  };
+}
+
+async function verifyLegacyManifestsUntouched(publicBaseUrl) {
+  for (const check of [
+    { file: 'manifest.json', expectedVersion: 2 },
+    { file: 'manifest-v3.json', expectedVersion: 3 },
+  ]) {
+    const url = `${publicBaseUrl}/${check.file}`;
+    const res = await fetch(url, {
+      headers: { Origin: 'https://whipleash.app' },
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      throw new Error(`Legacy safety check failed for ${url}: HTTP ${res.status}`);
+    }
+    const json = await res.json();
+    if (json.version !== check.expectedVersion) {
+      throw new Error(
+        `Legacy safety check failed: ${url} version is ${json.version}, must remain ${check.expectedVersion}`,
+      );
+    }
+    console.log(
+      `[r2:live] OK legacy safety: ${url} remains version ${check.expectedVersion} (${Object.keys(json.files || {}).length} files)`,
+    );
+  }
+}
+
+async function publishManifestV4Only({ r2Cfg, publicBaseUrl, dryRun }) {
+  const v3CachePath = path.join(CACHE_DIR, 'manifest-v3.json');
+  let baseManifest;
+  if (fs.existsSync(v3CachePath)) {
+    baseManifest = JSON.parse(fs.readFileSync(v3CachePath, 'utf8'));
+  } else {
+    const res = await fetch(`${publicBaseUrl}/manifest-v3.json`, { cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(`Unable to fetch baseline manifest-v3.json: HTTP ${res.status}`);
+    }
+    baseManifest = await res.json();
+  }
+
+  if (baseManifest.version !== 3 || !baseManifest.files || typeof baseManifest.files !== 'object') {
+    throw new Error('Baseline manifest-v3.json is invalid.');
+  }
+
+  // Verify every referenced immutable object exists on live R2 with exact Content-Length
+  const fileIds = Object.keys(baseManifest.files);
+  for (const id of fileIds) {
+    const entry = baseManifest.files[id];
+    const assetUrl = `${publicBaseUrl}/${entry.path}`;
+    const head = await fetch(assetUrl, {
+      method: 'HEAD',
+      headers: { Origin: 'https://whipleash.app' },
+      cache: 'no-store',
+    });
+    if (!head.ok) {
+      throw new Error(`Live R2 asset missing for ${id} (${assetUrl}): HTTP ${head.status}`);
+    }
+    let remoteLen = Number(head.headers.get('content-length') || 0);
+    if (remoteLen === 0 && r2Cfg.endpoint && r2Cfg.accessKeyId && r2Cfg.secretAccessKey) {
+      const originHead = await r2SignedFetch({ ...r2Cfg, key: entry.path, method: 'HEAD' });
+      if (!originHead.ok) {
+        throw new Error(`Origin R2 HEAD failed for ${id} (${entry.path}): HTTP ${originHead.status}`);
+      }
+      remoteLen = Number(originHead.headers.get('content-length') || 0);
+    }
+    if (remoteLen > 0 && remoteLen !== entry.sizeBytes) {
+      throw new Error(
+        `Live R2 size mismatch for ${id} (${assetUrl}): remote=${remoteLen} vs manifest=${entry.sizeBytes}`,
+      );
+    }
+  }
+  console.log(
+    `[r2:verify] Verified all ${fileIds.length} immutable R2 assets (0 duplication, 0 re-uploads).`,
+  );
+
+  // Guard helper reference for future sharded v4 assets
+  void splitBufferIntoShards;
+
+  const manifestV4 = {
+    version: MANIFEST_VERSION,
+    ortVersion: baseManifest.ortVersion || ortVersion,
+    generatedAt: new Date().toISOString(),
+    files: baseManifest.files,
+    ...(baseManifest.okarinaThresholds ? { okarinaThresholds: baseManifest.okarinaThresholds } : {}),
+  };
+
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  const manifestBuf = Buffer.from(`${JSON.stringify(manifestV4, null, 2)}\n`, 'utf8');
+  fs.writeFileSync(path.join(CACHE_DIR, MANIFEST_R2_KEY), manifestBuf);
+
+  if (dryRun) {
+    console.log(`[r2:upload] --dry-run set; wrote local .cache/r2-models/${MANIFEST_R2_KEY} only.`);
+    return;
+  }
+
+  await uploadObjectToR2(r2Cfg, {
+    r2Key: MANIFEST_R2_KEY,
+    buf: manifestBuf,
+    sizeBytes: manifestBuf.length,
+    contentType: 'application/json; charset=utf-8',
+    cacheControl: MANIFEST_CACHE_CONTROL,
+    skipExisting: false,
+  });
+
+  await verifyLegacyManifestsUntouched(publicBaseUrl);
+
+  const liveUrl = `${publicBaseUrl}/${MANIFEST_R2_KEY}`;
+  for (const origin of ['https://whipleash.app', 'http://127.0.0.1:4173']) {
+    let liveRes = await fetch(`${liveUrl}?v=${Date.now()}`, {
+      headers: { Origin: origin },
+      cache: 'no-store',
+    });
+    if (!liveRes.ok) {
+      throw new Error(`Live CDN check failed for ${liveUrl}: HTTP ${liveRes.status}`);
+    }
+    const liveJson = await liveRes.json();
+    const acao = liveRes.headers.get('access-control-allow-origin');
+    const corp = liveRes.headers.get('cross-origin-resource-policy');
+    const cc = liveRes.headers.get('cache-control');
+    if (!acao || corp !== 'cross-origin') {
+      throw new Error(`Missing CORS/CORP on ${liveUrl}: ACAO=${acao}, CORP=${corp}`);
+    }
+    if (
+      liveJson.version !== MANIFEST_VERSION ||
+      Object.keys(liveJson.files || {}).length !== fileIds.length
+    ) {
+      throw new Error(
+        `Unexpected live manifest-v4 payload: version=${liveJson.version}, files=${Object.keys(liveJson.files || {}).length}`,
+      );
+    }
+    console.log(
+      `[r2:live] OK ${liveUrl} (Origin=${origin} -> ACAO=${acao}, CORP=${corp}, CC=${cc}, files=${fileIds.length})`,
+    );
+  }
+}
+
+const ALLOWED_V4_LICENSES = new Set([
+  'MIT',
+  'Apache-2.0',
+  'GPL-3.0',
+  'CC-BY-4.0',
+  'CC-BY-NC-4.0',
+  'CC-BY-NC-SA-4.0',
+]);
+
+async function publishV4AssetsAndManifest({ r2Cfg, publicBaseUrl, dryRun, skipExisting }) {
+  const v4ExportsDir = path.join(CACHE_DIR, 'v4-exports');
+  const metaPath = path.join(v4ExportsDir, 'v4-export-meta.json');
+  if (!fs.existsSync(metaPath)) {
+    throw new Error(
+      `Missing ${metaPath}. Run scripts/export-v4-models.py first to export clean-license v4 assets.`,
+    );
+  }
+  const exportMeta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+
+  // Load baseline v3 manifest (all 33 existing v2/v3 immutable assets stay untouched)
+  const v3CachePath = path.join(CACHE_DIR, 'manifest-v3.json');
+  let baseManifest;
+  if (fs.existsSync(v3CachePath)) {
+    baseManifest = JSON.parse(fs.readFileSync(v3CachePath, 'utf8'));
+  } else {
+    const res = await fetch(`${publicBaseUrl}/manifest-v3.json`, { cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(`Unable to fetch baseline manifest-v3.json: HTTP ${res.status}`);
+    }
+    baseManifest = await res.json();
+  }
+  if (baseManifest.version !== 3 || !baseManifest.files || typeof baseManifest.files !== 'object') {
+    throw new Error('Baseline manifest-v3.json is invalid.');
+  }
+
+  const mergedFiles = { ...baseManifest.files };
+  const uploadQueue = [];
+  const v4LiveCheckPaths = [];
+
+  for (const [assetId, meta] of Object.entries(exportMeta)) {
+    if (!ALLOWED_V4_LICENSES.has(meta.license)) {
+      throw new Error(
+        `License gate violation for ${assetId}: "${meta.license}" is not in ALLOWED_V4_LICENSES`,
+      );
+    }
+    const graphLocalPath = path.join(v4ExportsDir, meta.localFile);
+    if (!fs.existsSync(graphLocalPath)) {
+      throw new Error(`Missing exported ONNX graph file: ${graphLocalPath}`);
+    }
+    const graphBuf = fs.readFileSync(graphLocalPath);
+    if (graphBuf.length > MAX_V4_SHARD_BYTES) {
+      throw new Error(
+        `${assetId} graph file ${meta.localFile} exceeds 100 MB ceiling (${graphBuf.length} bytes)`,
+      );
+    }
+
+    const entry = {
+      path: meta.r2Key,
+      sizeBytes: graphBuf.length,
+      sha256: sha256Hex(graphBuf),
+      license: meta.license,
+      source: meta.source,
+      storage: meta.storage || 'opfs',
+    };
+
+    uploadQueue.push({
+      r2Key: meta.r2Key,
+      localPath: graphLocalPath,
+      sizeBytes: graphBuf.length,
+      contentType: 'application/octet-stream',
+      cacheControl: IMMUTABLE_CACHE_CONTROL,
+    });
+    v4LiveCheckPaths.push({ path: meta.r2Key, expectedBytes: graphBuf.length });
+
+    if (meta.externalDataFile) {
+      const extLocalPath = path.join(v4ExportsDir, meta.externalDataFile);
+      if (!fs.existsSync(extLocalPath)) {
+        throw new Error(`Missing exported ONNX external data file: ${extLocalPath}`);
+      }
+      const extBuf = fs.readFileSync(extLocalPath);
+      const shardSpec = splitBufferIntoShards(
+        extBuf,
+        meta.externalDataFile,
+        'models/v4',
+        MAX_V4_SHARD_BYTES,
+      );
+      entry.externalData = {
+        fileName: shardSpec.fileName,
+        totalSizeBytes: shardSpec.totalSizeBytes,
+        shardMode: shardSpec.shardMode,
+        shards: shardSpec.shards.map(({ name, path: shardPath, sizeBytes, sha256 }) => ({
+          name,
+          path: shardPath,
+          sizeBytes,
+          sha256,
+        })),
+      };
+      for (const shard of shardSpec.shards) {
+        if (shard.sizeBytes > MAX_V4_SHARD_BYTES) {
+          throw new Error(
+            `${assetId} shard ${shard.name} exceeds 100 MB ceiling (${shard.sizeBytes} bytes)`,
+          );
+        }
+        uploadQueue.push({
+          r2Key: shard.path,
+          buf: shard.buf,
+          sizeBytes: shard.sizeBytes,
+          contentType: 'application/octet-stream',
+          cacheControl: IMMUTABLE_CACHE_CONTROL,
+        });
+        v4LiveCheckPaths.push({ path: shard.path, expectedBytes: shard.sizeBytes });
+      }
+      console.log(
+        `[r2:v4] Prepared ${assetId} (${meta.license}): graph=${(graphBuf.length / 1048576).toFixed(2)} MiB + ${shardSpec.shards.length} shards (${(extBuf.length / 1048576).toFixed(2)} MiB)`,
+      );
+    } else {
+      console.log(
+        `[r2:v4] Prepared ${assetId} (${meta.license}): ${(graphBuf.length / 1048576).toFixed(2)} MiB`,
+      );
+    }
+
+    mergedFiles[assetId] = entry;
+  }
+
+  const manifestV4 = {
+    version: MANIFEST_VERSION,
+    ortVersion: baseManifest.ortVersion || ortVersion,
+    generatedAt: new Date().toISOString(),
+    files: mergedFiles,
+    ...(baseManifest.okarinaThresholds ? { okarinaThresholds: baseManifest.okarinaThresholds } : {}),
+  };
+
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  const manifestBuf = Buffer.from(`${JSON.stringify(manifestV4, null, 2)}\n`, 'utf8');
+  fs.writeFileSync(path.join(CACHE_DIR, MANIFEST_R2_KEY), manifestBuf);
+  const totalCount = Object.keys(mergedFiles).length;
+  let totalBucketBytes = 0;
+  for (const entry of Object.values(mergedFiles)) {
+    totalBucketBytes += Number(entry.sizeBytes || 0);
+    if (entry.externalData?.totalSizeBytes) {
+      totalBucketBytes += Number(entry.externalData.totalSizeBytes);
+    }
+  }
+  const totalBucketGiB = totalBucketBytes / (1024 * 1024 * 1024);
+  if (totalBucketGiB >= 9.0) {
+    throw new Error(
+      `Total manifest-v4.json footprint (${totalBucketGiB.toFixed(2)} GiB) is too close to Cloudflare R2 10 GB free-tier ceiling.`,
+    );
+  }
+  console.log(
+    `[r2:v4] Built ${MANIFEST_R2_KEY} (${totalCount} total files, ${uploadQueue.length} v4 immutable objects queued, total manifest footprint=${totalBucketGiB.toFixed(2)} GiB / 10 GB cap).`,
+  );
+
+  if (dryRun) {
+    console.log(`[r2:upload] --dry-run set; wrote local .cache/r2-models/${MANIFEST_R2_KEY} only.`);
+    return;
+  }
+
+  // Upload all new models/v4/* immutable objects first, then manifest-v4.json
+  for (const item of uploadQueue) {
+    await uploadObjectToR2(r2Cfg, { ...item, skipExisting });
+  }
+  await uploadObjectToR2(r2Cfg, {
+    r2Key: MANIFEST_R2_KEY,
+    buf: manifestBuf,
+    sizeBytes: manifestBuf.length,
+    contentType: 'application/json; charset=utf-8',
+    cacheControl: MANIFEST_CACHE_CONTROL,
+    skipExisting: false,
+  });
+
+  // Verify v2 manifest.json & v3 manifest-v3.json remain 100% untouched
+  await verifyLegacyManifestsUntouched(publicBaseUrl);
+
+  // Verify live CDN manifest-v4.json CORS/CORP & file count
+  const liveUrl = `${publicBaseUrl}/${MANIFEST_R2_KEY}`;
+  for (const origin of ['https://whipleash.app', 'http://127.0.0.1:4173']) {
+    const liveRes = await fetch(`${liveUrl}?v=${Date.now()}`, {
+      headers: { Origin: origin },
+      cache: 'no-store',
+    });
+    if (!liveRes.ok) {
+      throw new Error(`Live CDN check failed for ${liveUrl}: HTTP ${liveRes.status}`);
+    }
+    const liveJson = await liveRes.json();
+    const acao = liveRes.headers.get('access-control-allow-origin');
+    const corp = liveRes.headers.get('cross-origin-resource-policy');
+    const cc = liveRes.headers.get('cache-control');
+    if (!acao || corp !== 'cross-origin') {
+      throw new Error(`Missing CORS/CORP on ${liveUrl}: ACAO=${acao}, CORP=${corp}`);
+    }
+    if (
+      liveJson.version !== MANIFEST_VERSION ||
+      Object.keys(liveJson.files || {}).length !== totalCount
+    ) {
+      throw new Error(
+        `Unexpected live manifest-v4 payload: version=${liveJson.version}, files=${Object.keys(liveJson.files || {}).length} (expected ${totalCount})`,
+      );
+    }
+    console.log(
+      `[r2:live] OK ${liveUrl} (Origin=${origin} -> ACAO=${acao}, CORP=${corp}, CC=${cc}, files=${totalCount})`,
+    );
+  }
+
+  // Verify live CDN CORS/CORP & Content-Length on every new models/v4/* object & shard
+  for (const obj of v4LiveCheckPaths) {
+    const assetUrl = `${publicBaseUrl}/${obj.path}`;
+    const headRes = await fetch(assetUrl, {
+      method: 'HEAD',
+      headers: { Origin: 'https://whipleash.app' },
+      cache: 'no-store',
+    });
+    if (!headRes.ok) {
+      throw new Error(`Live CDN HEAD check failed for ${assetUrl}: HTTP ${headRes.status}`);
+    }
+    const acao = headRes.headers.get('access-control-allow-origin');
+    const corp = headRes.headers.get('cross-origin-resource-policy');
+    const len = Number(headRes.headers.get('content-length') || 0);
+    if (!acao || corp !== 'cross-origin') {
+      throw new Error(`Missing CORS/CORP on ${assetUrl}: ACAO=${acao}, CORP=${corp}`);
+    }
+    if (len > 0 && len !== obj.expectedBytes) {
+      throw new Error(`Size mismatch on ${assetUrl}: remote=${len} vs expected=${obj.expectedBytes}`);
+    }
+    console.log(
+      `[r2:live] OK HEAD ${assetUrl} (ACAO=${acao}, CORP=${corp}, Len=${len || obj.expectedBytes})`,
+    );
+  }
+
+  console.log(
+    `\n[r2:v4] COMPLETE: ${uploadQueue.length} v4 objects + ${MANIFEST_R2_KEY} (${totalCount} files) live on R2.`,
+  );
+}
+
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
   const skipExisting = process.argv.includes('--skip-existing');
   const forceDownload = process.argv.includes('--force-download');
+  const manifestV4Only = process.argv.includes('--manifest-v4-only');
+  const publishV4Assets = process.argv.includes('--publish-v4-assets');
 
   const env = loadEnvLocal();
   const r2Cfg = {
@@ -1683,6 +2079,16 @@ async function main() {
 
   if (!dryRun && (!r2Cfg.endpoint || !r2Cfg.accessKeyId || !r2Cfg.secretAccessKey)) {
     throw new Error('Missing R2_ENDPOINT, R2_ACCESS_KEY_ID, or R2_SECRET_ACCESS_KEY in .env.local');
+  }
+
+  if (publishV4Assets) {
+    await publishV4AssetsAndManifest({ r2Cfg, publicBaseUrl, dryRun, skipExisting });
+    return;
+  }
+
+  if (manifestV4Only) {
+    await publishManifestV4Only({ r2Cfg, publicBaseUrl, dryRun });
+    return;
   }
 
   // Configure ORT Node WASM backend explicitly via file:// URL (Windows ESM-safe)
@@ -1864,22 +2270,8 @@ async function main() {
     await deleteObjectFromR2(r2Cfg, retiredKey);
   }
 
-  // 5. Verify live CDN manifest-v3.json, v2 manifest.json non-regression, and new v3 asset headers
-  const liveV2Url = `${publicBaseUrl}/manifest.json`;
-  const liveV2Res = await fetch(liveV2Url, {
-    headers: { Origin: 'https://whipleash.app' },
-    cache: 'no-store',
-  });
-  if (!liveV2Res.ok) {
-    throw new Error(`Live v2.2.0 safety check failed for ${liveV2Url}: HTTP ${liveV2Res.status}`);
-  }
-  const liveV2Json = await liveV2Res.json();
-  if (liveV2Json.version !== 2) {
-    throw new Error(
-      `Live v2.2.0 safety check failed: ${liveV2Url} version is ${liveV2Json.version}, must remain 2`,
-    );
-  }
-  console.log(`[r2:live] OK v2.2.0 safety: ${liveV2Url} remains version 2 (${Object.keys(liveV2Json.files || {}).length} files)`);
+  // 5. Verify live CDN manifest-v4.json, v2 manifest.json & v3 manifest-v3.json non-regression, and asset headers
+  await verifyLegacyManifestsUntouched(publicBaseUrl);
 
   const liveUrl = `${publicBaseUrl}/${MANIFEST_R2_KEY}`;
   for (const origin of ['https://whipleash.app', 'http://127.0.0.1:4173']) {

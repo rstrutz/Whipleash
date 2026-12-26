@@ -10,6 +10,7 @@ import {
   Music2,
   Pencil,
   Plus,
+  Search,
   Share2,
   SlidersHorizontal,
   Trash2,
@@ -261,8 +262,15 @@ export function LibraryPage() {
       id: 'new-song',
       label: 'New Song',
       icon: <Music2 className="h-3.5 w-3.5 text-accent" />,
-      onSelect: openNewSongModal,
+      onSelect: () => openNewSongModal('blank'),
       testId: 'library-plus-new-song',
+    },
+    {
+      id: 'search-song-template',
+      label: 'Search song info template',
+      icon: <Search className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => openNewSongModal('template'),
+      testId: 'library-plus-search-template',
     },
     {
       id: 'import-bundle',
@@ -530,6 +538,7 @@ export function LibraryPage() {
               <DropdownMenu
                 align="right"
                 menuLabel="Add song or import"
+                menuWidthClass="w-60"
                 menuTestId="library-plus-menu"
                 items={songListPlusItems}
                 trigger={({ toggle, ariaProps }) => (
@@ -699,7 +708,7 @@ export function LibraryPage() {
                   </p>
                   <button
                     type="button"
-                    onClick={openNewSongModal}
+                    onClick={() => openNewSongModal('blank')}
                     className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-hover md:min-h-[36px]"
                   >
                     <span>New Song</span>

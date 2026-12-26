@@ -65,7 +65,7 @@ describe('Standalone /audio-to-tab zero-Dexie SW update prompt', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders SW update toast on cold /audio-to-tab with 0 indexedDB.open calls, triggers updateServiceWorker(true) on Reload, and unwinds Esc after Layer 1 modals', () => {
+  it('renders SW update toast on cold /audio-to-tab with 0 indexedDB.open calls, triggers updateServiceWorker(true) on Reload, and unwinds Esc after Layer 1 modals', async () => {
     const idbOpenSpy = vi.fn();
     const originalIndexedDb = globalThis.indexedDB;
     Object.defineProperty(globalThis, 'indexedDB', {
@@ -79,7 +79,7 @@ describe('Standalone /audio-to-tab zero-Dexie SW update prompt', () => {
       document.body.appendChild(container);
       root = createRoot(container);
 
-      act(() => {
+      await act(async () => {
         root?.render(
           <ThemeProvider>
             <MemoryRouter initialEntries={['/audio-to-tab']}>
@@ -87,6 +87,8 @@ describe('Standalone /audio-to-tab zero-Dexie SW update prompt', () => {
             </MemoryRouter>
           </ThemeProvider>,
         );
+        await Promise.resolve();
+        await Promise.resolve();
       });
 
       // Cold visit opens Intro Modal + renders standalone SW update toast with ZERO indexedDB.open calls
@@ -96,8 +98,9 @@ describe('Standalone /audio-to-tab zero-Dexie SW update prompt', () => {
       expect(toast).not.toBeNull();
 
       // First Esc dismisses Layer 1 Intro Modal while preserving the update toast
-      act(() => {
+      await act(async () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await Promise.resolve();
       });
       expect(container.querySelector('[data-testid="audio-to-tab-intro-modal"]')).toBeNull();
       expect(container.querySelector('[data-testid="pwa-update-toast"]')).not.toBeNull();
@@ -108,16 +111,18 @@ describe('Standalone /audio-to-tab zero-Dexie SW update prompt', () => {
       )!;
       expect(reloadBtn).not.toBeNull();
       expect(reloadBtn.disabled).toBe(false);
-      act(() => {
+      await act(async () => {
         reloadBtn.click();
+        await Promise.resolve();
       });
       expect(updateServiceWorkerMock).toHaveBeenCalledTimes(1);
       expect(updateServiceWorkerMock).toHaveBeenCalledWith(true);
       expect(idbOpenSpy).not.toHaveBeenCalled();
 
       // Second Esc dismisses the standalone SW update toast cleanly
-      act(() => {
+      await act(async () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await Promise.resolve();
       });
       expect(container.querySelector('[data-testid="pwa-update-toast"]')).toBeNull();
       expect(idbOpenSpy).not.toHaveBeenCalled();

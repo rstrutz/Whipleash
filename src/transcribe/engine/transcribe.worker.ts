@@ -3,6 +3,7 @@ import {
   ORT_WASM_MJS_URL,
   ORT_WEBGPU_GLUE_URL,
   ORT_WEBGPU_MJS_URL,
+  loadCachedExternalDataBindings,
   loadCachedTranscribeBinary,
   loadCachedTranscribeJson,
   loadOrFetchVerifiedTranscribeAsset,
@@ -15,6 +16,20 @@ import {
   type TranscribeModelManifest,
   type TranscriptionRoute,
 } from '../modelCache';
+import {
+  probeHardwareCapability,
+  type HardwareCapabilityProfile,
+  type HwDemotionEntry,
+} from '../hwCapability';
+import type { OrtExternalDataBinding } from '../opfsWeightStore';
+import {
+  assertValidWebGpuFloatOutput,
+  buildWasmSessionOptions,
+  buildWebGpuSessionOptions,
+  classifyWebGpuFaultReason,
+  runWithWebGpuErrorScopes,
+  type WebGpuSessionCreateOptions,
+} from './webgpuRuntime';
 import {
   clampTuningOffsetCents,
   getPitchCalibrationRate,
@@ -32,9 +47,29 @@ import {
 import {
   ADTOF_HOP_SAMPLES,
   decodeAdtofDrumHits,
+  decodeLarsNetEnhancedDrumHits,
   planAdtofChunks,
   stitchAdtofActivations,
 } from './adtofDsp';
+import {
+  runWebGpuDeReverbStereo,
+  type DeReverbOrtModuleLike,
+} from './deReverbDsp';
+import {
+  LARSNET_STEM_ORDER,
+  runLarsNetSequentialStems,
+  type LarsNetOrtModuleLike,
+  type LarsNetStemName,
+} from './larsNetDsp';
+import {
+  mapTranscribeInstrumentToMuscriptorFamily,
+  runMuscriptorWebGpuTranscription,
+  type MuscriptorOrtModuleLike,
+  type MuscriptorRunResult,
+  type MuscriptorVariant,
+} from './muscriptorDsp';
+import { fuseHybridSpecialistNotes } from './hybridFusion';
+import { estimateRoomReverb } from './reverbEstimator';
 import type { MeterId } from '../draftDocument';
 import type { DetectedKeySignature } from '../keySignature';
 import {
@@ -83,9 +118,14 @@ import {
   runFullMixTwoStagePipeline,
   runSafeChordDetection,
 } from './fullMixPipeline';
-import { decimateMono44100To22050 } from './stemDsp';
+import {
+  downmixStereoToMono44100,
+  decimateMono44100To22050,
+} from './stemDsp';
 import {
   Htdemucs6sSeparator,
+  ScnetBaseSeparator,
+  ScnetXlSeparator,
   WebGpuSeparatorFailedError,
   createStemSeparator,
   type GpuDeviceLike,
@@ -197,12 +237,19 @@ interface OrtModuleLike {
   InferenceSession: {
     create(
       buffer: Uint8Array | ArrayBuffer,
-      options?: { executionProviders?: string[]; graphOptimizationLevel?: string },
+      options?: WebGpuSessionCreateOptions,
     ): Promise<OrtSessionLike>;
   };
 }
 
 export type WorkerRequestMessage =
+  | {
+      type: 'probe-hw';
+      runId: number;
+      viewportWidth?: number;
+      coarsePointer?: boolean;
+      maxTouchPoints?: number;
+    }
   | {
       type: 'init';
       runId: number;
@@ -215,6 +262,7 @@ export type WorkerRequestMessage =
       manifest: TranscribeModelManifest;
       hasStereoInput?: boolean;
       pcmSampleRate?: 22050 | 44100;
+      demotedModels?: string[];
     }
   | {
       type: 'pcm-chunk';
@@ -222,6 +270,18 @@ export type WorkerRequestMessage =
       chunkIndex: number;
       samples: Float32Array;
       isFinal: boolean;
+    }
+  | {
+      type: 'init-stems';
+      runId: number;
+      backendTier: InferenceBackendTier;
+      stemModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s';
+      fallbackStemModelId?: 'stem_htdemucs_6s';
+      totalSamples: number;
+      durationSec: number;
+      modelsBaseUrl: string;
+      manifest: TranscribeModelManifest;
+      demotedModels?: string[];
     }
   | {
       type: 'stereo-chunk';
@@ -233,6 +293,11 @@ export type WorkerRequestMessage =
     };
 
 export type WorkerResponseMessage =
+  | {
+      type: 'hw-profile';
+      runId: number;
+      profile: HardwareCapabilityProfile;
+    }
   | {
       type: 'ready';
       runId: number;
@@ -252,6 +317,18 @@ export type WorkerResponseMessage =
       result: RawTranscriptionResult;
       isolatedStemWav?: ArrayBuffer;
       isolatedStemWavBuffers?: Partial<Record<StemTargetName, ArrayBuffer>>;
+    }
+  | {
+      type: 'stems-result';
+      runId: number;
+      stems: Record<
+        'vocals' | 'guitar' | 'bass' | 'piano' | 'drums' | 'other',
+        { left: Float32Array; right: Float32Array }
+      >;
+      backendUsed: InferenceBackendTier;
+      stemModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s';
+      fallbackUsed?: boolean;
+      demotedModels?: HwDemotionEntry[];
     }
   | { type: 'error'; runId: number; message: string };
 
@@ -296,11 +373,39 @@ let activePcmSampleRate: 22050 | 44100 = 22050;
 let activeRoute: TranscriptionRoute | null = null;
 let activeManifest: TranscribeModelManifest | null = null;
 let activeModelsBaseUrl = '';
+let activeDemotedSet: Set<string> = new Set();
+let activeRunDemotions: HwDemotionEntry[] = [];
+let activeDetailDemotedToStandard = false;
+let activeDeReverbApplied = false;
+let activeStemsOnlyConfig: {
+  stemModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s';
+  fallbackStemModelId?: 'stem_htdemucs_6s';
+} | null = null;
 let pcmChunks: Float32Array[] = [];
 let pcmTotalReceived = 0;
 let stereoLeftChunks: Float32Array[] = [];
 let stereoRightChunks: Float32Array[] = [];
 let stereoTotalReceived = 0;
+
+function recordActiveDemotion(modelKey: string, err: unknown): void {
+  activeDemotedSet.add(modelKey);
+  if (!activeRunDemotions.some((d) => d.modelKey === modelKey)) {
+    activeRunDemotions.push({
+      modelKey,
+      reason: classifyWebGpuFaultReason(err),
+      demotedAt: Date.now(),
+    });
+  }
+}
+
+function resolveModelPreferredTier(
+  modelKey: string,
+  requestedTier: InferenceBackendTier,
+): InferenceBackendTier {
+  if (requestedTier !== 'webgpu') return 'wasm';
+  if (activeDemotedSet.has('*') || activeDemotedSet.has(modelKey)) return 'wasm';
+  return 'webgpu';
+}
 
 function resetRunBuffers(): void {
   pcmChunks = [];
@@ -380,23 +485,43 @@ async function createSessionWithFallback(
   ort: OrtModuleLike,
   modelBytes: ArrayBuffer,
   preferredTier: InferenceBackendTier,
+  options?: {
+    modelKey?: string;
+    graphOptimizationLevel?: 'disabled' | 'basic' | 'extended' | 'layout' | 'all';
+    preferredOutputLocation?: 'cpu' | 'gpu-buffer';
+    externalData?: readonly OrtExternalDataBinding[];
+  },
 ): Promise<{ session: OrtSessionLike; provider: InferenceBackendTier }> {
-  if (preferredTier === 'webgpu') {
+  const effectivePreferred = options?.modelKey
+    ? resolveModelPreferredTier(options.modelKey, preferredTier)
+    : preferredTier;
+
+  if (effectivePreferred === 'webgpu') {
     try {
-      const session = await ort.InferenceSession.create(new Uint8Array(modelBytes), {
-        executionProviders: ['webgpu'],
-        graphOptimizationLevel: 'all',
-      });
+      const session = await ort.InferenceSession.create(
+        new Uint8Array(modelBytes),
+        buildWebGpuSessionOptions({
+          graphOptimizationLevel: options?.graphOptimizationLevel ?? 'all',
+          preferredOutputLocation: options?.preferredOutputLocation ?? 'gpu-buffer',
+          externalData: options?.externalData,
+        }),
+      );
       return { session, provider: 'webgpu' };
-    } catch {
-      // Silent automatic fallback to WASM SIMD
+    } catch (err) {
+      // Auto-demotion circuit breaker: latch this model and fall back cleanly to WASM SIMD
+      if (options?.modelKey) {
+        recordActiveDemotion(options.modelKey, err);
+      }
     }
   }
 
-  const session = await ort.InferenceSession.create(new Uint8Array(modelBytes), {
-    executionProviders: ['wasm'],
-    graphOptimizationLevel: 'all',
-  });
+  const session = await ort.InferenceSession.create(
+    new Uint8Array(modelBytes),
+    buildWasmSessionOptions({
+      graphOptimizationLevel: options?.graphOptimizationLevel ?? 'all',
+      externalData: options?.externalData,
+    }),
+  );
   return { session, provider: 'wasm' };
 }
 
@@ -491,10 +616,22 @@ async function ensureSessionsReady(
     if (noteSessionKey !== desiredKey || !noteSession) {
       await releaseNoteSessions();
       const noteUrl = resolveRemoteAssetUrl(manifest, route.noteModelId, baseUrl);
-      noteSessionBytes = await loadCachedTranscribeBinary(noteUrl);
+      const noteEntry = manifest.files[route.noteModelId];
+      noteSessionBytes = await loadCachedTranscribeBinary(noteUrl, undefined, {
+        remotePath: noteEntry?.storage === 'opfs' ? noteEntry.path : undefined,
+        baseUrl,
+      });
+      const noteExternalData = await loadCachedExternalDataBindings(
+        manifest,
+        route.noteModelId,
+        { baseUrl },
+      );
       const notePreferredTier: InferenceBackendTier =
         route.noteEngine === 'okarina' ? 'wasm' : effectiveTier;
-      const created = await createSessionWithFallback(ort, noteSessionBytes, notePreferredTier);
+      const created = await createSessionWithFallback(ort, noteSessionBytes, notePreferredTier, {
+        modelKey: route.noteModelId,
+        externalData: noteExternalData,
+      });
       noteSession = created.session;
       noteSessionProvider = created.provider;
 
@@ -583,9 +720,15 @@ async function runNoteSessionWithFallback(
   }
 
   try {
+    if (noteSessionProvider === 'webgpu') {
+      return await runWithWebGpuErrorScopes(cachedOrt, () => noteSession!.run(feeds));
+    }
     return await noteSession.run(feeds);
   } catch (err) {
     if (noteSessionProvider === 'webgpu' && noteSessionBytes) {
+      if (activeRoute?.noteModelId) {
+        recordActiveDemotion(activeRoute.noteModelId, err);
+      }
       try {
         await noteSession.release();
       } catch {
@@ -1230,9 +1373,126 @@ async function runGameVocalTranscription(
 }
 
 /**
+ * Invisible Auto-Gated Room Cleanup (`T2` / `T3` Desktop WebGPU ONLY):
+ * Runs pure-TS `< 10 ms` room-reverb estimation first; on wet/reverberant audio,
+ * silently runs Mel-Band RoFormer De-Reverb on WebGPU with strict `session.release()`
+ * in `finally`. On any dry clip, T0/T1 device, quota/offline miss, or WebGPU fault,
+ * silently returns the untouched input audio (zero crash, zero banner).
+ */
+async function maybeApplyAutoDeReverbStereo(options: {
+  left: Float32Array;
+  right: Float32Array;
+  route: TranscriptionRoute;
+  manifest: TranscribeModelManifest;
+  baseUrl: string;
+}): Promise<{ left: Float32Array; right: Float32Array; applied: boolean }> {
+  const { left, right, route, manifest, baseUrl } = options;
+  if (
+    !route.allowAutoDeReverb ||
+    activeRequestedTier !== 'webgpu' ||
+    !cachedOrt ||
+    activeDemotedSet.has('*') ||
+    activeDemotedSet.has('dereverb_mbr') ||
+    !manifest.files.dereverb_mbr
+  ) {
+    return { left, right, applied: false };
+  }
+
+  const probeMono = downmixStereoToMono44100(left, right);
+  const est = estimateRoomReverb(probeMono, 44100);
+  if (!est.isWet) {
+    return { left, right, applied: false };
+  }
+
+  try {
+    const modelBytes = await loadOrFetchVerifiedTranscribeAsset(manifest, 'dereverb_mbr', {
+      baseUrl,
+    });
+    const externalData = await loadCachedExternalDataBindings(manifest, 'dereverb_mbr', {
+      baseUrl,
+    });
+    const out = await runWebGpuDeReverbStereo({
+      ort: cachedOrt as unknown as DeReverbOrtModuleLike,
+      modelBytes,
+      externalData,
+      left,
+      right,
+    });
+    activeDeReverbApplied = true;
+    return { left: out.left, right: out.right, applied: true };
+  } catch (err) {
+    const reason = classifyWebGpuFaultReason(err);
+    if (reason === 'oom' || reason === 'validation' || reason === 'corrupt-output') {
+      recordActiveDemotion('dereverb_mbr', err);
+    }
+    return { left, right, applied: false };
+  }
+}
+
+async function maybeApplyAutoDeReverbMono(options: {
+  pcm: Float32Array;
+  sampleRate: 22050 | 44100;
+  route: TranscriptionRoute;
+  manifest: TranscribeModelManifest;
+  baseUrl: string;
+}): Promise<{ pcm: Float32Array; applied: boolean }> {
+  const { pcm, sampleRate, route, manifest, baseUrl } = options;
+  if (
+    pcm.length === 0 ||
+    !route.allowAutoDeReverb ||
+    activeRequestedTier !== 'webgpu' ||
+    !cachedOrt ||
+    activeDemotedSet.has('*') ||
+    activeDemotedSet.has('dereverb_mbr') ||
+    !manifest.files.dereverb_mbr
+  ) {
+    return { pcm, applied: false };
+  }
+
+  const est = estimateRoomReverb(pcm, sampleRate);
+  if (!est.isWet) {
+    return { pcm, applied: false };
+  }
+
+  // Upsample 22.05 kHz mono linearly to 44.1 kHz only when wet solo clip triggers De-Reverb
+  let mono44 = pcm;
+  if (sampleRate === 22050) {
+    const up = new Float32Array(pcm.length * 2);
+    for (let i = 0; i < pcm.length; i += 1) {
+      const a = pcm[i];
+      const b = i + 1 < pcm.length ? pcm[i + 1] : a;
+      up[i * 2] = a;
+      up[i * 2 + 1] = 0.5 * (a + b);
+    }
+    mono44 = up;
+  }
+
+  const res = await maybeApplyAutoDeReverbStereo({
+    left: mono44,
+    right: mono44,
+    route,
+    manifest,
+    baseUrl,
+  });
+  if (!res.applied) {
+    return { pcm, applied: false };
+  }
+  const cleanMono44 = downmixStereoToMono44100(res.left, res.right);
+  return {
+    pcm: sampleRate === 22050 ? decimateMono44100To22050(cleanMono44) : cleanMono44,
+    applied: true,
+  };
+}
+
+/**
  * Runs `ADTOF` (`adtof_drums.onnx`, 2.17 MB, 44.1 kHz mono with baked-in madmom 84-band spectrogram)
  * strictly on WASM SIMD, applies calibrated per-class peak picking + ~35 ms flam-safe double-trigger
  * guard + pure-TS closed/open hi-hat decay classification, and disposes its session in `finally`.
+ *
+ * On verified T3 Desktop `High detail` (`route.useLarsNetSubStems === true`), sequentially runs
+ * `polimi-ispl/larsnet` 5-stem U-Nets on WebGPU (releasing each U-Net before loading the next)
+ * to unlock velocity/ghost-notes, High/Mid/Floor Tom pitch discrimination, and Ride vs. Crash.
+ * Any WebGPU fault immediately latches `t3_high_detail` demotion and completes seamlessly on Standard.
  */
 async function runAdtofDrumTranscription(
   pcm44100: Float32Array,
@@ -1240,6 +1500,9 @@ async function runAdtofDrumTranscription(
   manifest: TranscribeModelManifest,
   baseUrl: string,
   progressRange: readonly [number, number] = [5, 72],
+  options?: {
+    useLarsNetSubStems?: boolean;
+  },
 ): Promise<RawNoteCandidate[]> {
   if (!cachedOrt || pcm44100.length === 0) return [];
 
@@ -1252,7 +1515,18 @@ async function runAdtofDrumTranscription(
   const plans = planAdtofChunks(pcm44100.length);
   if (plans.length === 0) return [];
 
+  const wantLarsNet = Boolean(
+    options?.useLarsNetSubStems &&
+      activeRequestedTier === 'webgpu' &&
+      !activeDemotedSet.has('*') &&
+      !activeDemotedSet.has('t3_high_detail') &&
+      LARSNET_STEM_ORDER.every((stem) => Boolean(manifest.files[`larsnet_${stem}` as ModelAssetId])),
+  );
+
   let adtofSession: OrtSessionLike | null = null;
+  let stitched: Float32Array;
+  const totalFrames = Math.ceil(pcm44100.length / ADTOF_HOP_SAMPLES);
+
   try {
     const adtofUrl = resolveRemoteAssetUrl(manifest, 'adtof_drums', baseUrl);
     const bytes = await loadCachedTranscribeBinary(adtofUrl);
@@ -1266,6 +1540,7 @@ async function runAdtofDrumTranscription(
       frames: number;
     }> = [];
 
+    const adtofWeight = wantLarsNet ? 0.35 : 0.92;
     for (let cIdx = 0; cIdx < plans.length; cIdx += 1) {
       const plan = plans[cIdx];
       const slice = pcm44100.slice(plan.startSample, plan.endSample);
@@ -1286,20 +1561,53 @@ async function runAdtofDrumTranscription(
         for (const t of Object.values(outputs)) t.dispose?.();
       }
 
-      postProgress(pStart + ((cIdx + 1) / plans.length) * pSpan * 0.92);
+      postProgress(pStart + ((cIdx + 1) / plans.length) * pSpan * adtofWeight);
     }
 
-    const totalFrames = Math.ceil(pcm44100.length / ADTOF_HOP_SAMPLES);
-    const stitched = stitchAdtofActivations(chunkOutputs, totalFrames);
-    const hits = decodeAdtofDrumHits(stitched, totalFrames, pcm44100, durationSec);
-    postProgress(pEnd);
-    return hits;
+    stitched = stitchAdtofActivations(chunkOutputs, totalFrames);
   } finally {
     if (adtofSession) {
       await adtofSession.release().catch(() => {});
       adtofSession = null;
     }
   }
+
+  if (wantLarsNet) {
+    try {
+      const subStems = await runLarsNetSequentialStems({
+        ort: cachedOrt as unknown as LarsNetOrtModuleLike,
+        left44100: pcm44100,
+        loadStemModelBytes: async (stem: LarsNetStemName) => {
+          const assetId = `larsnet_${stem}` as ModelAssetId;
+          const entry = manifest.files[assetId];
+          const url = resolveRemoteAssetUrl(manifest, assetId, baseUrl);
+          return loadCachedTranscribeBinary(url, undefined, {
+            remotePath: entry?.storage === 'opfs' ? entry.path : undefined,
+            baseUrl,
+          });
+        },
+        onProgress: (frac) => {
+          postProgress(pStart + pSpan * (0.35 + frac * 0.62));
+        },
+      });
+      const richHits = decodeLarsNetEnhancedDrumHits(
+        stitched,
+        totalFrames,
+        subStems,
+        durationSec,
+      );
+      postProgress(pEnd);
+      return richHits;
+    } catch (err) {
+      // T3 Auto-Demotion Circuit Breaker: latch demotion & seamlessly finish on Standard
+      recordActiveDemotion('t3_high_detail', err);
+      activeDetailDemotedToStandard = true;
+    }
+  }
+
+  const hits = decodeAdtofDrumHits(stitched, totalFrames, pcm44100, durationSec);
+  postProgress(pEnd);
+  return hits;
 }
 
 /**
@@ -1356,10 +1664,26 @@ async function runTranskunPianoTranscription(
   let mainBytes: ArrayBuffer | null = null;
 
   // Stage A: Main Transformer + Semi-CRF Scorer (`transkun.onnx`) -> dispose in `finally`
+  // Enforces strict sequential VRAM lifecycle: release all prior sessions first, run WebGPU
+  // with `preferredOutputLocation: 'gpu-buffer'` (IO Binding) + error scopes + NaN/collapse
+  // guard on verified T2/T3, and auto-demote to WASM SIMD on any GPU fault.
+  let mainExternalData: OrtExternalDataBinding[] | undefined;
   try {
     const modelUrl = resolveRemoteAssetUrl(manifest, 'transkun_model', baseUrl);
-    mainBytes = await loadCachedTranscribeBinary(modelUrl);
-    const created = await createSessionWithFallback(cachedOrt, mainBytes, preferredTier);
+    const modelEntry = manifest.files.transkun_model;
+    mainBytes = await loadCachedTranscribeBinary(modelUrl, undefined, {
+      remotePath: modelEntry?.storage === 'opfs' ? modelEntry.path : undefined,
+      baseUrl,
+    });
+    mainExternalData = await loadCachedExternalDataBindings(manifest, 'transkun_model', {
+      baseUrl,
+    });
+    const created = await createSessionWithFallback(cachedOrt, mainBytes, preferredTier, {
+      modelKey: 'transkun_model',
+      graphOptimizationLevel: 'all',
+      preferredOutputLocation: 'gpu-buffer',
+      externalData: mainExternalData,
+    });
     mainSession = created.session;
     modelProvider = created.provider;
     if (modelProvider === 'wasm') {
@@ -1376,106 +1700,128 @@ async function runTranskunPianoTranscription(
       fillTranskunSegmentBuffer(pcm44100, plan, segmentBuf);
       const mel = computeTranskunMelFeatures(segmentBuf, cachedTranskunBuffers);
 
-      const makeFeeds = () => ({
-        [inputName]: new cachedOrt!.Tensor('float32', mel.data, [
-          1,
-          mel.nFrames,
-          TRANSKUN_N_MELS,
-          TRANSKUN_N_WINDOWS,
-        ]),
-      });
-
-      let feeds = makeFeeds();
-      let outputs: Record<string, OrtTensorLike>;
-      try {
+      const executeSegmentPass = async (): Promise<{
+        tFrames: number;
+        sData: Float32Array;
+        ctxData: Float32Array;
+      }> => {
+        const feeds = {
+          [inputName]: new cachedOrt!.Tensor('float32', mel.data, [
+            1,
+            mel.nFrames,
+            TRANSKUN_N_MELS,
+            TRANSKUN_N_WINDOWS,
+          ]),
+        };
+        let outputs: Record<string, OrtTensorLike>;
         try {
-          outputs = await mainSession.run(feeds);
-        } catch (err) {
-          if (modelProvider === 'webgpu' && mainBytes) {
-            await mainSession.release().catch(() => {});
-            const fb = await createSessionWithFallback(cachedOrt, mainBytes, 'wasm');
-            mainSession = fb.session;
-            modelProvider = 'wasm';
-            mainBytes = null;
-            for (const t of Object.values(feeds)) t.dispose?.();
-            feeds = makeFeeds();
-            outputs = await mainSession.run(feeds);
-          } else {
-            throw err;
-          }
+          outputs =
+            modelProvider === 'webgpu'
+              ? await runWithWebGpuErrorScopes(cachedOrt!, () => mainSession!.run(feeds))
+              : await mainSession!.run(feeds);
+        } finally {
+          for (const t of Object.values(feeds)) t.dispose?.();
         }
-      } finally {
-        for (const t of Object.values(feeds)) t.dispose?.();
-      }
 
+        try {
+          const sTensor = outputs.S ?? outputs[mainSession!.outputNames[0]];
+          const ctxTensor = outputs.ctx ?? outputs[mainSession!.outputNames[1]];
+          const tFrames = Number(sTensor.dims[0] ?? mel.nFrames);
+          const sData = (await readTensorFloat32(sTensor)).slice();
+          const ctxData = (await readTensorFloat32(ctxTensor)).slice();
+
+          if (modelProvider === 'webgpu') {
+            assertValidWebGpuFloatOutput(sData, 'transkun.S', { requireNonZero: true });
+            assertValidWebGpuFloatOutput(ctxData, 'transkun.ctx', { requireNonZero: true });
+          }
+
+          return { tFrames, sData, ctxData };
+        } finally {
+          for (const t of Object.values(outputs)) t.dispose?.();
+        }
+      };
+
+      let segOut: { tFrames: number; sData: Float32Array; ctxData: Float32Array };
       try {
-        const sTensor = outputs.S ?? outputs[mainSession.outputNames[0]];
-        const ctxTensor = outputs.ctx ?? outputs[mainSession.outputNames[1]];
-        const tFrames = Number(sTensor.dims[0] ?? mel.nFrames);
-        const sData = await readTensorFloat32(sTensor);
-        const ctxData = await readTensorFloat32(ctxTensor);
-
-        const primaryIntervals = decodeSemiCrfViterbi(
-          sData,
-          tFrames,
-          TRANSKUN_N_SYMBOLS,
-          primaryStartPos,
-          0,
-        );
-        const { attr: primaryAttr, count: primaryCount } = gatherTranskunIntervalAttrs(
-          primaryIntervals,
-          ctxData,
-          tFrames,
-        );
-
-        // Permissive pass for soft borderline notes (strictly MIDI tracks 2..89, never altering primary carry)
-        const softRaw = decodeSemiCrfViterbi(
-          sData,
-          tFrames,
-          TRANSKUN_N_SYMBOLS,
-          softStartPos,
-          TRANSKUN_SOFT_SKIP_BIAS,
-        );
-        const softIntervals: SemiCrfInterval[][] = softRaw.map((list, trk) =>
-          trk < 2 ? [] : list.filter((iv) => iv.score < 0),
-        );
-        const { attr: softAttr, count: softCount } = gatherTranskunIntervalAttrs(
-          softIntervals,
-          ctxData,
-          tFrames,
-        );
-
-        // Advance `primaryStartPos` / `softStartPos` using frame-level carry before heads refinement
-        // (exact `lastClosedEnd` refinement happens in Stage B; frame-level carry matches segment step)
-        for (let track = 0; track < TRANSKUN_N_SYMBOLS; track += 1) {
-          const pList = primaryIntervals[track];
-          let lastEnd = 0;
-          for (let i = 0; i < pList.length; i += 1) {
-            if (pList[i].end < tFrames - 1) {
-              lastEnd = pList[i].end;
-            }
-          }
-          primaryStartPos[track] = Math.max(lastEnd - 345, 0);
-          softStartPos[track] = primaryStartPos[track];
+        segOut = await executeSegmentPass();
+      } catch (err) {
+        if (modelProvider === 'webgpu' && mainBytes) {
+          recordActiveDemotion('transkun_model', err);
+          await mainSession.release().catch(() => {});
+          const fb = await createSessionWithFallback(cachedOrt, mainBytes, 'wasm', {
+            graphOptimizationLevel: 'all',
+            externalData: mainExternalData,
+          });
+          mainSession = fb.session;
+          modelProvider = 'wasm';
+          mainBytes = null;
+          segOut = await executeSegmentPass();
+        } else {
+          throw err;
         }
-
-        gathered.push({
-          beginTimeSec: plan.beginTimeSec,
-          primaryIntervals,
-          primaryAttr,
-          primaryCount,
-          softIntervals,
-          softAttr,
-          softCount,
-        });
-      } finally {
-        for (const t of Object.values(outputs)) t.dispose?.();
       }
+
+      const { tFrames, sData, ctxData } = segOut;
+
+      const primaryIntervals = decodeSemiCrfViterbi(
+        sData,
+        tFrames,
+        TRANSKUN_N_SYMBOLS,
+        primaryStartPos,
+        0,
+      );
+      const { attr: primaryAttr, count: primaryCount } = gatherTranskunIntervalAttrs(
+        primaryIntervals,
+        ctxData,
+        tFrames,
+      );
+
+      // Permissive pass for soft borderline notes (strictly MIDI tracks 2..89, never altering primary carry)
+      const softRaw = decodeSemiCrfViterbi(
+        sData,
+        tFrames,
+        TRANSKUN_N_SYMBOLS,
+        softStartPos,
+        TRANSKUN_SOFT_SKIP_BIAS,
+      );
+      const softIntervals: SemiCrfInterval[][] = softRaw.map((list, trk) =>
+        trk < 2 ? [] : list.filter((iv) => iv.score < 0),
+      );
+      const { attr: softAttr, count: softCount } = gatherTranskunIntervalAttrs(
+        softIntervals,
+        ctxData,
+        tFrames,
+      );
+
+      // Advance `primaryStartPos` / `softStartPos` using frame-level carry before heads refinement
+      // (exact `lastClosedEnd` refinement happens in Stage B; frame-level carry matches segment step)
+      for (let track = 0; track < TRANSKUN_N_SYMBOLS; track += 1) {
+        const pList = primaryIntervals[track];
+        let lastEnd = 0;
+        for (let i = 0; i < pList.length; i += 1) {
+          if (pList[i].end < tFrames - 1) {
+            lastEnd = pList[i].end;
+          }
+        }
+        primaryStartPos[track] = Math.max(lastEnd - 345, 0);
+        softStartPos[track] = primaryStartPos[track];
+      }
+
+      gathered.push({
+        beginTimeSec: plan.beginTimeSec,
+        primaryIntervals,
+        primaryAttr,
+        primaryCount,
+        softIntervals,
+        softAttr,
+        softCount,
+      });
 
       postProgress(pStart + ((sIdx + 1) / plans.length) * pSpan * 0.85);
     }
   } finally {
     mainBytes = null;
+    mainExternalData = undefined;
     if (mainSession) {
       await mainSession.release().catch(() => {});
       mainSession = null;
@@ -2111,6 +2457,7 @@ async function runNotesAndArticulationsForRoute(
       manifest,
       activeModelsBaseUrl,
       progressRange,
+      { useLarsNetSubStems: route.useLarsNetSubStems },
     );
     return { notes, engineUsed: 'adtof' };
   }
@@ -2175,11 +2522,157 @@ async function runNotesAndArticulationsForRoute(
   return { notes: finalNotes, engineUsed: route.noteEngine };
 }
 
+/**
+ * Runs `MuScriptor` FP16 (`muscriptor_small` on T2 / `muscriptor_medium` on T3 High detail)
+ * ONCE on the untouched 16 kHz mono full mix with strict sequential VRAM lifecycle:
+ * - Releases all prior specialist/beat/chord sessions before loading MuScriptor.
+ * - Releases `cond` session strictly before loading the single WebGPU Transformer session.
+ * - Wraps every step in WebGPU error scopes + NaN/all-zero + degenerate-loop guards.
+ * - Circuit Breaker:
+ *   - T3 (`muscriptor_medium`) fault -> latches `muscriptor_medium` + `t3_high_detail`,
+ *     sets `activeDetailDemotedToStandard = true`, returns `null` (completes on Standard).
+ *   - T2 (`muscriptor_small`) fault -> latches `muscriptor_small`, returns `null` silently.
+ */
+async function runMuscriptorFullMixFusionPass(options: {
+  pcm16000: Float32Array | undefined;
+  targets: readonly TranscribeInstrument[];
+  route: TranscriptionRoute;
+  manifest: TranscribeModelManifest;
+  baseUrl: string;
+  progressRange?: readonly [number, number];
+}): Promise<MuscriptorRunResult | null> {
+  const { pcm16000, targets, route, manifest, baseUrl, progressRange } = options;
+  const modelId = route.muscriptorModelId;
+  if (
+    !modelId ||
+    !pcm16000 ||
+    pcm16000.length === 0 ||
+    !cachedOrt ||
+    activeRequestedTier !== 'webgpu' ||
+    activeDemotedSet.has('*') ||
+    activeDemotedSet.has(modelId) ||
+    (modelId === 'muscriptor_medium' && activeDemotedSet.has('t3_high_detail'))
+  ) {
+    return null;
+  }
+
+  const variant: MuscriptorVariant = modelId === 'muscriptor_medium' ? 'medium' : 'small';
+  const condAssetId: ModelAssetId =
+    variant === 'medium' ? 'muscriptor_medium_cond' : 'muscriptor_small_cond';
+  if (!manifest.files[modelId] || !manifest.files[condAssetId]) {
+    return null;
+  }
+
+  // Strictly release all active specialist/beat/chord sessions BEFORE allocating MuScriptor VRAM
+  await releaseAllTranscriptionSessions();
+
+  try {
+    const condEntry = manifest.files[condAssetId];
+    const condUrl = resolveRemoteAssetUrl(manifest, condAssetId, baseUrl);
+    const condModelBytes = await loadCachedTranscribeBinary(condUrl, undefined, {
+      remotePath: condEntry?.storage === 'opfs' ? condEntry.path : undefined,
+      baseUrl,
+    });
+
+    const decEntry = manifest.files[modelId];
+    const decUrl = resolveRemoteAssetUrl(manifest, modelId, baseUrl);
+    const decoderModelBytes = await loadCachedTranscribeBinary(decUrl, undefined, {
+      remotePath: decEntry?.storage === 'opfs' ? decEntry.path : undefined,
+      baseUrl,
+    });
+    const decoderExternalData = await loadCachedExternalDataBindings(manifest, modelId, {
+      baseUrl,
+    });
+
+    const [pStart, pEnd] = progressRange ?? [72, 86];
+    return await runMuscriptorWebGpuTranscription({
+      ort: cachedOrt as unknown as MuscriptorOrtModuleLike,
+      variant,
+      condModelBytes,
+      decoderModelBytes,
+      decoderExternalData,
+      pcm16000,
+      durationSec: activeDurationSec,
+      targets,
+      onProgress: (frac) => {
+        postProgress(pStart + frac * Math.max(1, pEnd - pStart), 'transcribing');
+      },
+    });
+  } catch (err) {
+    if (err instanceof TypeError || err instanceof ReferenceError) {
+      throw err;
+    }
+    recordActiveDemotion(modelId, err);
+    if (modelId === 'muscriptor_medium') {
+      recordActiveDemotion('t3_high_detail', err);
+      activeDetailDemotedToStandard = true;
+    }
+    return null;
+  }
+}
+
+function fuseTrackNotesWithMuscriptor(
+  instrument: TranscribeInstrument,
+  specialistNotes: RawNoteCandidate[],
+  muscriptorResult: MuscriptorRunResult | null,
+  route: TranscriptionRoute,
+): RawNoteCandidate[] {
+  if (!muscriptorResult) return specialistNotes;
+  const family = mapTranscribeInstrumentToMuscriptorFamily(instrument);
+  if (!family) return specialistNotes;
+  // T2 Standard does not run MuScriptor vocal verification (T3 High detail only)
+  if (family === 'vocals' && muscriptorResult.variant !== 'medium') {
+    return specialistNotes;
+  }
+  const muscNotes = muscriptorResult.notesByFamily[family];
+  if (!muscNotes || muscNotes.length === 0) return specialistNotes;
+
+  const lowestOpenMidi = getLowestOpenMidiForTuning({
+    instrument,
+    tuningId:
+      instrument === route.instrument
+        ? route.tuningId
+        : getDefaultTuningIdForInstrument(instrument),
+    customTuning: instrument === route.instrument ? route.customTuning : undefined,
+  });
+
+  const minMidi =
+    instrument === 'bass-5'
+      ? Math.min(OKARINA_BASS5_MIN_MIDI, lowestOpenMidi)
+      : instrument === 'bass-4'
+        ? Math.min(OKARINA_SOLO_BASS_MIN_MIDI, lowestOpenMidi)
+        : instrument === 'ukulele'
+          ? Math.min(OKARINA_UKULELE_MIN_MIDI, lowestOpenMidi)
+          : instrument === 'piano'
+            ? 21
+            : instrument === 'vocals'
+              ? 36
+              : lowestOpenMidi;
+
+  const maxMidi =
+    instrument === 'bass-4' || instrument === 'bass-5'
+      ? OKARINA_SOLO_BASS_MAX_MIDI
+      : instrument === 'ukulele'
+        ? OKARINA_UKULELE_MAX_MIDI
+        : instrument === 'piano'
+          ? 108
+          : 88;
+
+  return fuseHybridSpecialistNotes(specialistNotes, muscNotes, {
+    instrument,
+    variant: muscriptorResult.variant,
+    durationSec: activeDurationSec,
+    minMidi,
+    maxMidi,
+  });
+}
+
 async function finalizeFromMonoPcm(
   notePcm22050: Float32Array,
   options?: {
     notePcm44100?: Float32Array;
     beatPcm22050?: Float32Array;
+    originalMixMono16000?: Float32Array;
     stemMeta?: {
       stemModelId: StemModelAssetId;
       stemBackendUsed: InferenceBackendTier;
@@ -2198,14 +2691,46 @@ async function finalizeFromMonoPcm(
   const beatPcm22050 = options?.beatPcm22050 ?? notePcm22050;
   const stemMeta = options?.stemMeta;
 
-  const { notes, engineUsed } = await runNotesAndArticulationsForRoute(
+  const { notes: specialistNotes, engineUsed } = await runNotesAndArticulationsForRoute(
     notePcm22050,
     activeTuningOffsetCents,
     route,
     manifest,
-    route.noteEngine === 'transkun' ? [5, 60] : [5, 72],
+    route.noteEngine === 'transkun' ? [5, 52] : [5, 62],
     options?.notePcm44100,
   );
+
+  // Full-mix Hybrid Specialist Fusion (strictly skipped on Solo Piano and all Solo / T0 / T1 runs)
+  let notes = specialistNotes;
+  let muscriptorTag = '';
+  if (stemMeta && route.muscriptorModelId && options?.originalMixMono16000) {
+    const muscResult = await runMuscriptorFullMixFusionPass({
+      pcm16000: options.originalMixMono16000,
+      targets: [route.instrument],
+      route,
+      manifest,
+      baseUrl: activeModelsBaseUrl,
+      progressRange: route.noteEngine === 'transkun' ? [52, 62] : [62, 74],
+    });
+    if (muscResult) {
+      notes = fuseTrackNotesWithMuscriptor(route.instrument, specialistNotes, muscResult, route);
+      muscriptorTag = `+${route.muscriptorModelId}`;
+    }
+    // Re-instantiate ONLY lightweight WASM Beat This! sessions if MuScriptor released them
+    if (cachedOrt && (!logMelSession || !beatSession)) {
+      if (!logMelSession && manifest.files.logmel) {
+        const logMelUrl = resolveRemoteAssetUrl(manifest, 'logmel', activeModelsBaseUrl);
+        const bytes = await loadCachedTranscribeBinary(logMelUrl);
+        logMelSession = (await createSessionWithFallback(cachedOrt, bytes, 'wasm')).session;
+      }
+      if ((!beatSession || beatSessionModelId !== route.beatModelId) && manifest.files[route.beatModelId]) {
+        const beatUrl = resolveRemoteAssetUrl(manifest, route.beatModelId, activeModelsBaseUrl);
+        const bytes = await loadCachedTranscribeBinary(beatUrl);
+        beatSession = (await createSessionWithFallback(cachedOrt, bytes, 'wasm')).session;
+        beatSessionModelId = route.beatModelId;
+      }
+    }
+  }
 
   // Dedicated Piano path: `Transkun v2` + `chords_lvc` + full `PM2S` suite
   // - Solo Piano uses `pm2s-beat` (falling back to `Beat This!` under tight quota or if <4 beats).
@@ -2279,7 +2804,7 @@ async function finalizeFromMonoPcm(
     const pm2sTag = pm2s.usedPm2s ? '+pm2s' : '';
     return {
       engineId: stemMeta
-        ? `${stemMeta.stemModelId}+transkun${pm2sTag}+${beatTag}+${chordTag}`
+        ? `${stemMeta.stemModelId}+transkun${muscriptorTag}${pm2sTag}+${beatTag}+${chordTag}`
         : `transkun${pm2sTag}+${beatTag}+${chordTag}`,
       backendUsed: activeBackendUsed,
       durationSec: activeDurationSec,
@@ -2329,7 +2854,7 @@ async function finalizeFromMonoPcm(
 
   return {
     engineId: stemMeta
-      ? `${stemMeta.stemModelId}+${noteTag}+${route.beatModelId}+${chordTag}`
+      ? `${stemMeta.stemModelId}+${noteTag}${muscriptorTag}+${route.beatModelId}+${chordTag}`
       : `${noteTag}+${route.beatModelId}+${chordTag}`,
     backendUsed: activeBackendUsed,
     durationSec: activeDurationSec,
@@ -2353,8 +2878,18 @@ async function finalizeFromMonoPcm(
 }
 
 async function finalizeRun(): Promise<RawTranscriptionResult> {
-  const untouchedPcm = concatPcmChunks();
+  let untouchedPcm = concatPcmChunks();
   resetRunBuffers();
+  if (activeRoute && activeManifest) {
+    const cleaned = await maybeApplyAutoDeReverbMono({
+      pcm: untouchedPcm,
+      sampleRate: activePcmSampleRate,
+      route: activeRoute,
+      manifest: activeManifest,
+      baseUrl: activeModelsBaseUrl,
+    });
+    untouchedPcm = cleaned.pcm;
+  }
   if (activePcmSampleRate === 44100) {
     const downsampled22 = decimateMono44100To22050(untouchedPcm);
     return finalizeFromMonoPcm(downsampled22, {
@@ -2395,13 +2930,37 @@ async function finalizeStereoFullMixRun(): Promise<{
     manifest,
     activeModelsBaseUrl,
   );
+
+  // Invisible auto-gated De-Reverb on wet T2/T3 Full-mix recordings (strictly released in finally before stem separation)
+  if (stereoInput.left && stereoInput.right) {
+    const cleaned = await maybeApplyAutoDeReverbStereo({
+      left: stereoInput.left,
+      right: stereoInput.right,
+      route,
+      manifest,
+      baseUrl: activeModelsBaseUrl,
+    });
+    if (cleaned.applied) {
+      stereoInput.left = cleaned.left;
+      stereoInput.right = cleaned.right;
+    }
+  }
+
+  const stemEntry = manifest.files[stemModelId];
   const stemUrl = resolveRemoteAssetUrl(manifest, stemModelId, activeModelsBaseUrl);
-  let stemBytes: ArrayBuffer | null = await loadCachedTranscribeBinary(stemUrl);
+  let stemBytes: ArrayBuffer | null = await loadCachedTranscribeBinary(stemUrl, undefined, {
+    remotePath: stemEntry?.storage === 'opfs' ? stemEntry.path : undefined,
+    baseUrl: activeModelsBaseUrl,
+  });
+  const stemExternalData = await loadCachedExternalDataBindings(manifest, stemModelId, {
+    baseUrl: activeModelsBaseUrl,
+  });
   let activeSeparator = createStemSeparator(
     stemModelId,
     ort as unknown as StemOrtModuleLike,
     stemBytes,
     activeRequestedTier,
+    stemExternalData,
   );
 
   return runFullMixTwoStagePipeline({
@@ -2409,18 +2968,30 @@ async function finalizeStereoFullMixRun(): Promise<{
     stemModelId,
     instrument: route.instrument,
     targets: route.targets,
+    includeOriginalMix16k: Boolean(route.muscriptorModelId),
     separateStem: async (mixLeft, mixRight, onProgress) => {
+      const wantsSequentialScnetXlDrums = Boolean(
+        route.drumStemModelId === 'stem_scnet_xl' &&
+          stemModelId !== 'stem_scnet_xl' &&
+          stemTargets.includes('drums') &&
+          activeRequestedTier === 'webgpu' &&
+          !activeDemotedSet.has('*') &&
+          !activeDemotedSet.has('stem_scnet_xl') &&
+          manifest.files.stem_scnet_xl,
+      );
+
+      let primaryOut;
+      let effectivePrimaryId: StemModelAssetId = stemModelId;
+      let primaryFallbackUsed = false;
+
       try {
-        const primaryOut = await activeSeparator.separate(mixLeft, mixRight, {
+        primaryOut = await activeSeparator.separate(mixLeft, mixRight, {
           targets: stemTargets,
-          onProgress,
+          onProgress: (f) => onProgress(wantsSequentialScnetXlDrums ? f * 0.65 : f),
         });
-        return {
-          ...primaryOut,
-          stemModelId,
-        };
       } catch (err) {
         if (err instanceof WebGpuSeparatorFailedError && stemModelId === 'stem_bs_roformer_6s') {
+          recordActiveDemotion('stem_bs_roformer_6s', err);
           await activeSeparator.dispose();
           stemBytes = null;
           const fallbackId: StemModelAssetId = route.fallbackStemModelId ?? 'stem_htdemucs_6s';
@@ -2432,18 +3003,89 @@ async function finalizeStereoFullMixRun(): Promise<{
             fallbackBytes,
             'wasm',
           );
-          const fbOut = await activeSeparator.separate(mixLeft, mixRight, {
+          effectivePrimaryId = fallbackId;
+          primaryFallbackUsed = true;
+          primaryOut = await activeSeparator.separate(mixLeft, mixRight, {
+            targets: stemTargets,
+            onProgress: (f) => onProgress(wantsSequentialScnetXlDrums ? f * 0.65 : f),
+          });
+        } else if (err instanceof WebGpuSeparatorFailedError && stemModelId === 'stem_scnet_xl') {
+          recordActiveDemotion('stem_scnet_xl', err);
+          await activeSeparator.dispose();
+          stemBytes = null;
+          const fallbackId: StemModelAssetId = route.fallbackStemModelId ?? 'stem_scnet_base';
+          const fallbackBytes = await loadOrFetchVerifiedTranscribeAsset(manifest, fallbackId, {
+            baseUrl: activeModelsBaseUrl,
+          });
+          activeSeparator = new ScnetBaseSeparator(
+            ort as unknown as StemOrtModuleLike,
+            fallbackBytes,
+          );
+          effectivePrimaryId = fallbackId;
+          primaryFallbackUsed = true;
+          primaryOut = await activeSeparator.separate(mixLeft, mixRight, {
             targets: stemTargets,
             onProgress,
           });
-          return {
-            ...fbOut,
-            stemModelId: fallbackId,
-            fallbackUsed: true,
-          };
+        } else {
+          throw err;
         }
-        throw err;
       }
+
+      // Strict sequential VRAM lifecycle: release 6-stem separator completely BEFORE loading SCNet-XL for drums
+      if (wantsSequentialScnetXlDrums) {
+        await activeSeparator.dispose();
+        stemBytes = null;
+        let scnetXlSep: ScnetXlSeparator | null = null;
+        try {
+          const xlEntry = manifest.files.stem_scnet_xl;
+          const xlUrl = resolveRemoteAssetUrl(manifest, 'stem_scnet_xl', activeModelsBaseUrl);
+          const xlBytes = await loadCachedTranscribeBinary(xlUrl, undefined, {
+            remotePath: xlEntry?.storage === 'opfs' ? xlEntry.path : undefined,
+            baseUrl: activeModelsBaseUrl,
+          });
+          const xlExternalData = await loadCachedExternalDataBindings(manifest, 'stem_scnet_xl', {
+            baseUrl: activeModelsBaseUrl,
+          });
+          scnetXlSep = new ScnetXlSeparator(
+            ort as unknown as StemOrtModuleLike,
+            xlBytes,
+            xlExternalData,
+          );
+          const drumsOut = await scnetXlSep.separate(mixLeft, mixRight, {
+            targets: ['drums'],
+            onProgress: (f) => onProgress(0.65 + f * 0.35),
+          });
+          if (drumsOut.stems.drums) {
+            primaryOut = {
+              ...primaryOut,
+              stems: {
+                ...primaryOut.stems,
+                drums: drumsOut.stems.drums,
+              },
+              ...(stemTargets[0] === 'drums'
+                ? { left: drumsOut.stems.drums.left, right: drumsOut.stems.drums.right }
+                : {}),
+            };
+          }
+        } catch (xlErr) {
+          if (xlErr instanceof WebGpuSeparatorFailedError) {
+            recordActiveDemotion('stem_scnet_xl', xlErr);
+          }
+          // Silently retain the already-extracted 6-stem drums track
+        } finally {
+          if (scnetXlSep) {
+            await scnetXlSep.dispose();
+            scnetXlSep = null;
+          }
+        }
+      }
+
+      return {
+        ...primaryOut,
+        stemModelId: effectivePrimaryId,
+        ...(primaryFallbackUsed ? { fallbackUsed: true } : {}),
+      };
     },
     disposeStem: async () => {
       await activeSeparator.dispose();
@@ -2470,6 +3112,7 @@ async function finalizeStereoFullMixRun(): Promise<{
       isolatedStemsMono22050,
       isolatedStemsMono44100,
       originalMixMono22050,
+      originalMixMono16000,
       tuningOffsetCentsByStem,
       stemMeta,
     }) => {
@@ -2510,6 +3153,9 @@ async function finalizeStereoFullMixRun(): Promise<{
                   recordingMode: 'full-mix',
                   forceSwiftF0: route.forceSwiftF0,
                   skipPm2s: route.skipPm2s,
+                  hardwareTier: route.hardwareTier,
+                  detailLevel: route.detailLevel,
+                  demotedModels: Array.from(activeDemotedSet),
                 });
           activeBackendUsed = await ensureSessionsReady(
             activeRequestedTier,
@@ -2533,6 +3179,28 @@ async function finalizeStereoFullMixRun(): Promise<{
             ...(stemCents !== 0 ? { tuningOffsetCents: stemCents } : {}),
           };
           postProgress(Math.min(92, pEnd + 2), 'transcribing');
+        }
+
+        // Run MuScriptor FP16 ONCE across all harmonic/vocal targets after specialist sessions
+        // are released, then fuse each eligible track before chords_lvc and PM2S engraving.
+        let muscriptorTag = '';
+        if (route.muscriptorModelId && originalMixMono16000) {
+          const muscResult = await runMuscriptorFullMixFusionPass({
+            pcm16000: originalMixMono16000,
+            targets: route.targets,
+            route,
+            manifest,
+            baseUrl: activeModelsBaseUrl,
+            progressRange: [82, 91],
+          });
+          if (muscResult) {
+            muscriptorTag = `+${route.muscriptorModelId}`;
+            for (const instKey of Object.keys(tracks) as TranscribeInstrument[]) {
+              const tr = tracks[instKey];
+              if (!tr) continue;
+              tr.notes = fuseTrackNotesWithMuscriptor(instKey, tr.notes, muscResult, route);
+            }
+          }
         }
 
         // Run chords_lvc ONCE on the original full mix and attach strictly to harmonic tracks (never Drums)
@@ -2587,7 +3255,7 @@ async function finalizeStereoFullMixRun(): Promise<{
         postProgress(100, 'transcribing');
         const primaryTrack = tracks[route.instrument] ?? Object.values(tracks)[0];
         return {
-          engineId: `${stemMeta.stemModelId}+${route.noteModelId}+${route.beatModelId}+${chordTag}`,
+          engineId: `${stemMeta.stemModelId}+${route.noteModelId}${muscriptorTag}+${route.beatModelId}+${chordTag}`,
           backendUsed: activeBackendUsed,
           durationSec: activeDurationSec,
           notes: primaryTrack?.notes ?? [],
@@ -2615,6 +3283,7 @@ async function finalizeStereoFullMixRun(): Promise<{
       return finalizeFromMonoPcm(isolatedMono22050, {
         ...(isolatedMono44100 ? { notePcm44100: isolatedMono44100 } : {}),
         beatPcm22050: originalMixMono22050,
+        ...(originalMixMono16000 ? { originalMixMono16000 } : {}),
         stemMeta,
       });
     },
@@ -2623,11 +3292,140 @@ async function finalizeStereoFullMixRun(): Promise<{
 
 let messageChain: Promise<void> = Promise.resolve();
 
+async function finalizePracticeSixStemsRun(): Promise<{
+  stems: Record<
+    'vocals' | 'guitar' | 'bass' | 'piano' | 'drums' | 'other',
+    { left: Float32Array; right: Float32Array }
+  >;
+  backendUsed: InferenceBackendTier;
+  stemModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s';
+  fallbackUsed: boolean;
+}> {
+  if (!activeStemsOnlyConfig || !activeManifest) {
+    throw new Error('Practice stem separation run not initialized');
+  }
+
+  const manifest = activeManifest;
+  const stemModelId = activeStemsOnlyConfig.stemModelId;
+  const fallbackStemModelId = activeStemsOnlyConfig.fallbackStemModelId;
+  const stereoInput = concatStereoChunks();
+  resetRunBuffers();
+
+  await releaseAllTranscriptionSessions();
+  postProgress(2, 'separating');
+
+  const ort = await loadOrtModule(
+    activeRequestedTier,
+    'desktop',
+    manifest,
+    activeModelsBaseUrl,
+  );
+
+  const ALL_SIX_STEMS: readonly StemTargetName[] = [
+    'vocals',
+    'guitar',
+    'bass',
+    'piano',
+    'drums',
+    'other',
+  ];
+
+  const stemEntry = manifest.files[stemModelId];
+  const stemUrl = resolveRemoteAssetUrl(manifest, stemModelId, activeModelsBaseUrl);
+  let stemBytes: ArrayBuffer | null = await loadCachedTranscribeBinary(stemUrl, undefined, {
+    remotePath: stemEntry?.path,
+    baseUrl: activeModelsBaseUrl,
+  });
+  let activeSeparator = createStemSeparator(
+    stemModelId,
+    ort as unknown as StemOrtModuleLike,
+    stemBytes,
+    activeRequestedTier,
+  );
+
+  let effectiveModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s' = stemModelId;
+  let fallbackUsed = false;
+
+  try {
+    let out;
+    try {
+      out = await activeSeparator.separate(stereoInput.left, stereoInput.right, {
+        targets: ALL_SIX_STEMS,
+        onProgress: (frac) => postProgress(2 + frac * 93, 'separating'),
+      });
+    } catch (err) {
+      if (
+        err instanceof WebGpuSeparatorFailedError &&
+        stemModelId === 'stem_bs_roformer_6s'
+      ) {
+        recordActiveDemotion('stem_bs_roformer_6s', err);
+        await activeSeparator.dispose();
+        stemBytes = null;
+        const fbId: 'stem_htdemucs_6s' = fallbackStemModelId ?? 'stem_htdemucs_6s';
+        const fbBytes = await loadOrFetchVerifiedTranscribeAsset(manifest, fbId, {
+          baseUrl: activeModelsBaseUrl,
+        });
+        activeSeparator = new Htdemucs6sSeparator(
+          ort as unknown as StemOrtModuleLike,
+          fbBytes,
+          'wasm',
+        );
+        effectiveModelId = fbId;
+        fallbackUsed = true;
+        out = await activeSeparator.separate(stereoInput.left, stereoInput.right, {
+          targets: ALL_SIX_STEMS,
+          onProgress: (frac) => postProgress(2 + frac * 93, 'separating'),
+        });
+      } else {
+        throw err;
+      }
+    }
+
+    const empty = { left: new Float32Array(0), right: new Float32Array(0) };
+    const stems = {
+      vocals: out.stems.vocals ?? empty,
+      guitar: out.stems.guitar ?? empty,
+      bass: out.stems.bass ?? empty,
+      piano: out.stems.piano ?? empty,
+      drums: out.stems.drums ?? empty,
+      other: out.stems.other ?? empty,
+    };
+
+    return {
+      stems,
+      backendUsed: out.backendUsed,
+      stemModelId: effectiveModelId,
+      fallbackUsed,
+    };
+  } finally {
+    await activeSeparator.dispose();
+    stemBytes = null;
+    activeStemsOnlyConfig = null;
+  }
+}
+
 ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
   const msg = event.data;
   messageChain = messageChain
     .then(async () => {
+      if (msg.type === 'probe-hw') {
+        const profile = await probeHardwareCapability({
+          crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
+          hasSharedArrayBuffer: typeof SharedArrayBuffer !== 'undefined',
+          ...(typeof msg.viewportWidth === 'number' ? { viewportWidth: msg.viewportWidth } : {}),
+          ...(typeof msg.coarsePointer === 'boolean' ? { coarsePointer: msg.coarsePointer } : {}),
+          ...(typeof msg.maxTouchPoints === 'number' ? { maxTouchPoints: msg.maxTouchPoints } : {}),
+        });
+        ctx.postMessage({
+          type: 'hw-profile',
+          runId: msg.runId,
+          profile,
+        } satisfies WorkerResponseMessage);
+        return;
+      }
+
       if (msg.type === 'init') {
+        activeStemsOnlyConfig = null;
         activeRunId = msg.runId;
         activeStartedAt = performance.now();
         activeTotalSamples = Math.max(0, msg.totalSamples);
@@ -2639,6 +3437,10 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         activeRoute = msg.route;
         activeManifest = msg.manifest;
         activeModelsBaseUrl = msg.modelsBaseUrl;
+        activeDemotedSet = new Set(msg.demotedModels ?? []);
+        activeRunDemotions = [];
+        activeDetailDemotedToStandard = false;
+        activeDeReverbApplied = false;
         resetRunBuffers();
 
         if (msg.hasStereoInput && msg.route.stemModelId) {
@@ -2686,6 +3488,49 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         return;
       }
 
+      if (msg.type === 'init-stems') {
+        activeRunId = msg.runId;
+        activeStartedAt = performance.now();
+        activeTotalSamples = Math.max(0, msg.totalSamples);
+        activePcmSampleRate = 44100;
+        activeDurationSec =
+          msg.durationSec > 0 ? msg.durationSec : activeTotalSamples / 44100;
+        activeRequestedTier = msg.backendTier;
+        activeRoute = null;
+        activeManifest = msg.manifest;
+        activeModelsBaseUrl = msg.modelsBaseUrl;
+        activeDemotedSet = new Set(msg.demotedModels ?? []);
+        activeRunDemotions = [];
+        activeStemsOnlyConfig = {
+          stemModelId: msg.stemModelId,
+          fallbackStemModelId: msg.fallbackStemModelId,
+        };
+        resetRunBuffers();
+
+        postProgress(0, 'separating');
+        await releaseAllTranscriptionSessions();
+        try {
+          await loadOrtModule(msg.backendTier, 'desktop', msg.manifest, msg.modelsBaseUrl);
+          activeBackendUsed = msg.backendTier;
+        } catch {
+          if (msg.backendTier === 'webgpu') {
+            await loadOrtModule('wasm', 'desktop', msg.manifest, msg.modelsBaseUrl);
+            activeRequestedTier = 'wasm';
+            activeBackendUsed = 'wasm';
+          } else {
+            throw new Error('Failed to initialize stem separation runtime');
+          }
+        }
+
+        ctx.postMessage({
+          type: 'ready',
+          runId: msg.runId,
+          backendUsed: activeBackendUsed,
+          crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
+        } satisfies WorkerResponseMessage);
+        return;
+      }
+
       if (msg.type === 'pcm-chunk') {
         if (msg.runId !== activeRunId) return;
         if (msg.samples.length > 0) {
@@ -2699,7 +3544,13 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         } satisfies WorkerResponseMessage);
 
         if (msg.isFinal) {
-          const result = await finalizeRun();
+          const baseResult = await finalizeRun();
+          const result: RawTranscriptionResult = {
+            ...baseResult,
+            ...(activeRunDemotions.length > 0 ? { demotedModels: [...activeRunDemotions] } : {}),
+            ...(activeDetailDemotedToStandard ? { detailDemotedToStandard: true } : {}),
+            ...(activeDeReverbApplied ? { deReverbApplied: true } : {}),
+          };
           ctx.postMessage({
             type: 'result',
             runId: msg.runId,
@@ -2724,8 +3575,38 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         } satisfies WorkerResponseMessage);
 
         if (msg.isFinal) {
-          const { result, isolatedStemWav, isolatedStemWavBuffers } =
+          if (activeStemsOnlyConfig) {
+            const out = await finalizePracticeSixStemsRun();
+            const transferSet = new Set<ArrayBuffer>();
+            for (const track of Object.values(out.stems)) {
+              transferSet.add(track.left.buffer as ArrayBuffer);
+              transferSet.add(track.right.buffer as ArrayBuffer);
+            }
+            ctx.postMessage(
+              {
+                type: 'stems-result',
+                runId: msg.runId,
+                stems: out.stems,
+                backendUsed: out.backendUsed,
+                stemModelId: out.stemModelId,
+                ...(out.fallbackUsed ? { fallbackUsed: true } : {}),
+                ...(activeRunDemotions.length > 0
+                  ? { demotedModels: [...activeRunDemotions] }
+                  : {}),
+              } satisfies WorkerResponseMessage,
+              Array.from(transferSet),
+            );
+            return;
+          }
+
+          const { result: baseResult, isolatedStemWav, isolatedStemWavBuffers } =
             await finalizeStereoFullMixRun();
+          const result: RawTranscriptionResult = {
+            ...baseResult,
+            ...(activeRunDemotions.length > 0 ? { demotedModels: [...activeRunDemotions] } : {}),
+            ...(activeDetailDemotedToStandard ? { detailDemotedToStandard: true } : {}),
+            ...(activeDeReverbApplied ? { deReverbApplied: true } : {}),
+          };
           const transferSet = new Set<ArrayBuffer>([isolatedStemWav]);
           if (isolatedStemWavBuffers) {
             for (const buf of Object.values(isolatedStemWavBuffers)) {

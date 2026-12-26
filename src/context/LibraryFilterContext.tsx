@@ -23,6 +23,8 @@ import {
   type RecentSongsMap,
 } from '../utils/libraryState';
 
+export type NewSongModalMode = 'blank' | 'template';
+
 interface LibraryFilterContextValue {
   activeFolderId: LibraryFolderFilter;
   setActiveFolderId: (folderId: LibraryFolderFilter) => void;
@@ -47,7 +49,8 @@ interface LibraryFilterContextValue {
   defaultRoute: DefaultRouteMode;
   setDefaultRoute: (mode: DefaultRouteMode) => void;
   isNewSongOpen: boolean;
-  openNewSongModal: () => void;
+  newSongInitialMode: NewSongModalMode;
+  openNewSongModal: (mode?: NewSongModalMode) => void;
   closeNewSongModal: () => void;
 }
 
@@ -69,6 +72,7 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
   const [recentSongs, setRecentSongs] = useState<RecentSongsMap>(readRecentSongs);
   const [defaultRoute, setDefaultRouteState] = useState<DefaultRouteMode>(readDefaultRoute);
   const [isNewSongOpen, setIsNewSongOpen] = useState(false);
+  const [newSongInitialMode, setNewSongInitialMode] = useState<NewSongModalMode>('blank');
 
   // Single unified localStorage['whipleash:libraryContext'] source of truth
   useEffect(() => {
@@ -140,8 +144,14 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
     writeDefaultRoute(mode);
   }, []);
 
-  const openNewSongModal = useCallback(() => setIsNewSongOpen(true), []);
-  const closeNewSongModal = useCallback(() => setIsNewSongOpen(false), []);
+  const openNewSongModal = useCallback((mode?: NewSongModalMode) => {
+    setNewSongInitialMode(mode === 'template' ? 'template' : 'blank');
+    setIsNewSongOpen(true);
+  }, []);
+  const closeNewSongModal = useCallback(() => {
+    setIsNewSongOpen(false);
+    setNewSongInitialMode('blank');
+  }, []);
 
   const activeFilterCount = selectedTags.length + (statusFilter !== 'all' ? 1 : 0);
   const hasActiveFilters = activeFilterCount > 0 || searchQuery.trim().length > 0;
@@ -171,6 +181,7 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       defaultRoute,
       setDefaultRoute,
       isNewSongOpen,
+      newSongInitialMode,
       openNewSongModal,
       closeNewSongModal,
     }),
@@ -193,6 +204,7 @@ export function LibraryFilterProvider({ children }: { children: ReactNode }) {
       defaultRoute,
       setDefaultRoute,
       isNewSongOpen,
+      newSongInitialMode,
       openNewSongModal,
       closeNewSongModal,
     ],

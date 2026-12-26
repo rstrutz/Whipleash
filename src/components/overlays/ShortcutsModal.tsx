@@ -187,7 +187,10 @@ export function ShortcutsModal() {
                   <code className="text-ink-primary">.ptb</code>,{' '}
                   <code className="text-ink-primary">.mxl</code>), PDFs, Backing Tracks with
                   waveform scrubbing and Saved A-B Loops, Voice Memos, YouTube links, and Notes.
-                  Drop files onto any folder or song to group them automatically, or open{' '}
+                  Drop files onto any folder or song to group them automatically, start from{' '}
+                  <strong className="text-ink-primary">+ → Search song info template</strong> to
+                  fill song details, cover art, optional starter lyrics, and a dismissable bottom
+                  tab lookup bar, or open{' '}
                   <strong className="text-ink-primary">+ → Add multiple / Import files</strong> to
                   paste song lists, import <code className="text-ink-primary">.csv</code> /{' '}
                   <code className="text-ink-primary">.m3u</code> playlists, or scan a desktop
@@ -216,14 +219,17 @@ export function ShortcutsModal() {
                   Open the <strong className="text-ink-primary">Tools</strong> menu (or press{' '}
                   <kbd className="font-mono text-accent">T</kbd>) for the Chromatic Tuner,
                   standalone Metronome, and <strong className="text-ink-primary">Audio to Tab</strong>.
-                  Transcribe 6- or 7-string guitar, 4- or 5-string bass, ukulele, piano, drums, or
-                  vocals from audio files or a quick{' '}
-                  <strong className="text-ink-primary">Record riff</strong> capture (or isolate
-                  multiple instruments from full-band mixes on desktop), revisit work in the{' '}
-                  <strong className="text-ink-primary">Recent</strong> drawer, print sheets, and
-                  save interactive scores, text tabs, or chord charts directly into any song from
-                  the <strong className="text-ink-primary">Tools</strong> menu, any Audio card&apos;s{' '}
-                  <strong className="text-ink-primary">Audio to Tab</strong> button, or{' '}
+                  On desktop Audio cards, open <strong className="text-ink-primary">Mix stems</strong>{' '}
+                  to split a backing track into 6 practice stems (Vocals, Guitar, Bass, Piano,
+                  Drums, Other) with mute, solo, and level controls that keep playing through Stage
+                  Mode. In <strong className="text-ink-primary">Audio to Tab</strong>, transcribe 6-
+                  or 7-string guitar, 4- or 5-string bass, ukulele, piano, drums, or vocals across
+                  standard and odd meters from audio files or{' '}
+                  <strong className="text-ink-primary">Record riff</strong> (with multi-instrument
+                  full-mix isolation and optional <strong className="text-ink-primary">High detail</strong>{' '}
+                  on capable desktops), revisit work in <strong className="text-ink-primary">Recent</strong>,
+                  print sheets, and save interactive scores, text tabs, or chord charts into any
+                  song from <strong className="text-ink-primary">Tools</strong>, any Audio card, or{' '}
                   <code className="text-ink-primary">/audio-to-tab</code>.
                 </p>
               </div>
@@ -468,9 +474,13 @@ export function ShortcutsModal() {
                   <strong className="text-ink-primary">S3</strong> storage. Individual songs can
                   also be set to <strong className="text-ink-primary">Local only</strong> to stay
                   off the cloud on this device. Dropbox, OneDrive, and WebDAV can also auto-import
-                  files dropped into <code className="text-ink-primary">/Inbox/</code>. Optional
-                  online Auto-Fill runs only when you tap it and sends only the song title and
-                  artist.
+                  files dropped into <code className="text-ink-primary">/Inbox/</code>. Downloaded{' '}
+                  <strong className="text-ink-primary">Transcription tools</strong> and desktop{' '}
+                  <strong className="text-ink-primary">Practice stems</strong> stay strictly on this
+                  device (never synced or exported) and can be cleared anytime under{' '}
+                  <strong className="text-ink-primary">Settings → Device Storage</strong>. Optional
+                  online Song Info Template Search and Auto-Fill run only when you search or tap
+                  them and send only the song title and artist you enter.
                 </p>
               </div>
 

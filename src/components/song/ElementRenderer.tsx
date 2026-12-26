@@ -158,7 +158,15 @@ export function ElementRenderer({
         />
       );
     case 'audio':
-      return <AudioBlock song={song} block={block} readOnly={readOnly} />;
+      return (
+        <AudioBlock
+          song={song}
+          block={block}
+          readOnly={readOnly}
+          initialReaderState={initialReaderState}
+          onReaderStateChange={onReaderStateChange}
+        />
+      );
     case 'youtube':
       return (
         <YouTubeBlock

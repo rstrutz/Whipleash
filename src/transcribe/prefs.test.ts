@@ -90,6 +90,7 @@ describe('whipleash:audioToTabPrefs defensive parsing & v2.2 -> v2.3 migration',
       showChords: false,
       twoVoiceGuitar: false,
       vocalClef: 'treble',
+      detailLevel: 'standard',
     });
   });
 
@@ -122,9 +123,18 @@ describe('whipleash:audioToTabPrefs defensive parsing & v2.2 -> v2.3 migration',
       showChords: true,
       twoVoiceGuitar: true,
       vocalClef: 'treble',
+      detailLevel: 'standard',
     });
     expect(readAudioToTabPrefs(storage)).toEqual(saved);
     expect(storage.getItem(AUDIO_TO_TAB_PREFS_KEY)).not.toContain('perFileMap');
+
+    // Persists optional Engine V4 detailLevel ('high-detail') and sanitizes invalid values to 'standard'
+    const hiDetailSaved = writeAudioToTabPrefs({ ...saved, detailLevel: 'high-detail' }, storage);
+    expect(hiDetailSaved.detailLevel).toBe('high-detail');
+    expect(readAudioToTabPrefs(storage).detailLevel).toBe('high-detail');
+    expect(
+      sanitizeAudioToTabPrefs({ detailLevel: 'ultra' as unknown as 'standard' }).detailLevel,
+    ).toBe('standard');
 
     // Persists vocalClef ('treble-8vb') and sanitizes invalid clef strings back to 'treble'
     const vocalPrefSaved = writeAudioToTabPrefs(

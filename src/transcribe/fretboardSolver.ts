@@ -509,6 +509,7 @@ export function solveFretboard(
     stepsPerBar: qb.stepsPerBar,
     events: eventsByBar.get(qb.barIndex) ?? [],
     ...(qb.chords && qb.chords.length > 0 ? { chords: qb.chords.map((c) => ({ ...c })) } : {}),
+    ...(typeof qb.tempoBpm === 'number' ? { tempoBpm: qb.tempoBpm } : {}),
   }));
 
   // Drop all bars if every single note was filtered out as out-of-range, and trim trailing empty bars

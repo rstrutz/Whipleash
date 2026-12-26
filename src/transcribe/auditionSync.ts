@@ -57,25 +57,51 @@ export function buildAuditionTimeline(params: {
 
   const totalBars = Math.max(1, draft.bars.length);
   const barDurationSec = (timing.quartersPerBar * 60) / timing.effectiveBpm;
-  const totalTabDurationSec = totalBars * barDurationSec;
+
+  // Piecewise bar start times respecting any bar-level dynamic tempo changes (`bar.tempoBpm`)
+  const barStartSec = new Float64Array(totalBars + 1);
+  const barBpm = new Float64Array(totalBars);
+  let curBpm = timing.effectiveBpm;
+  for (let i = 0; i < totalBars; i += 1) {
+    const b = draft.bars[i];
+    if (i > 0 && b && typeof b.tempoBpm === 'number' && Number.isFinite(b.tempoBpm) && b.tempoBpm > 0) {
+      curBpm = b.tempoBpm;
+    }
+    barBpm[i] = curBpm;
+    barStartSec[i + 1] = barStartSec[i] + (timing.quartersPerBar * 60) / curBpm;
+  }
+
+  const totalTabDurationSec = barStartSec[totalBars];
   const selectionStartSec = Math.max(0, selection.startSec);
   const selectionEndSec = Math.max(selectionStartSec, selection.endSec);
   const selectionDurationSec = Math.max(0, selectionEndSec - selectionStartSec);
 
   const barIndexToTabSec = (barIndex: number): number => {
     const safeIdx = Math.max(0, Math.min(totalBars - 1, Math.trunc(barIndex)));
-    return safeIdx * barDurationSec;
+    return barStartSec[safeIdx];
   };
 
   const tabSecToBarNumber = (tabSec: number): number => {
     if (!Number.isFinite(tabSec) || tabSec <= 0) return 1;
-    const idx = Math.floor(tabSec / barDurationSec);
-    return Math.max(1, Math.min(totalBars, idx + 1));
+    for (let i = 0; i < totalBars; i += 1) {
+      if (tabSec < barStartSec[i + 1] - 1e-6) {
+        return i + 1;
+      }
+    }
+    return totalBars;
   };
 
   const tabSecToSliceSec = (tabSec: number): number => {
     const safeTab = Math.max(0, Number.isFinite(tabSec) ? tabSec : 0);
-    const quarters = (safeTab * timing.effectiveBpm) / 60;
+    let idx = totalBars - 1;
+    for (let i = 0; i < totalBars; i += 1) {
+      if (safeTab < barStartSec[i + 1]) {
+        idx = i;
+        break;
+      }
+    }
+    const localSec = safeTab - barStartSec[idx];
+    const quarters = idx * timing.quartersPerBar + (localSec * barBpm[idx]) / 60;
     return quarterToTime(quarters);
   };
 
@@ -87,7 +113,9 @@ export function buildAuditionTimeline(params: {
   const sliceSecToTabSec = (sliceSec: number): number => {
     const safeSlice = Math.max(0, Number.isFinite(sliceSec) ? sliceSec : 0);
     const quarters = Math.max(0, timeToQuarter(safeSlice));
-    const sec = (quarters * 60) / timing.effectiveBpm;
+    const idx = Math.max(0, Math.min(totalBars - 1, Math.floor(quarters / timing.quartersPerBar)));
+    const localQ = quarters - idx * timing.quartersPerBar;
+    const sec = barStartSec[idx] + (localQ * 60) / barBpm[idx];
     return Math.max(0, Math.min(totalTabDurationSec, sec));
   };
 

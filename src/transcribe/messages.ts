@@ -1,8 +1,11 @@
+import { formatRoundedDownloadMb } from './transcriptionStorage';
 import {
   getStemForInstrument,
   isBassInstrument,
   type TranscribeInstrument,
 } from './tunings';
+
+export { formatRoundedDownloadMb };
 
 // Plain-musician copy for Audio to Tab.
 // Zero plumbing jargon, zero em-dashes, zero exclamation confirmations.
@@ -17,10 +20,11 @@ export interface TranscribeCopyParams {
 export const FULL_MIX_DESKTOP_ONLY_NOTE =
   'Full-mix separation works on desktop browsers. Use a solo recording here or open on desktop.';
 
-export function formatRoundedDownloadMb(bytes: number): number {
-  if (!Number.isFinite(bytes) || bytes <= 0) return 1;
-  return Math.max(1, Math.round(bytes / 1_000_000));
-}
+export const T3_HIGH_DETAIL_DOWNLOAD_NOTE =
+  'Downloads higher-detail tools once on this computer (~600 MB) for denser mixes and fuller drum detail.';
+
+export const T3_DEMOTED_TO_STANDARD_NOTE =
+  'Switched to standard detail for this recording.';
 
 function joinListNatural(words: readonly string[]): string {
   if (words.length <= 1) return words[0] ?? 'guitar';

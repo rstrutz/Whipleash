@@ -1,8 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as alphaTab from '@coderline/alphatab';
 import {
   clampMultiBarRestBeatX,
   isSyntheticMultiBarRestBeatBounds,
+  normalizeEmptyRestBarsForMultiBarRest,
+  patchMidiTickLookupMultiBarRest,
   patchMultiBarRestBoundsLookup,
   resolveMultiBarRestClosingBar,
   resolveMultiBarRestCursorRange,
@@ -229,5 +233,117 @@ r.1 | r.1 | r.1 | r.1 | 7.6.4 5.6.4 3.6.4 0.6.4`,
     );
     patchMultiBarRestBoundsLookup(endRest.boundsLookup, alphaTab);
     expect(resolveMultiBarRestClosingBar(endRest.boundsLookup, 5, 2)).toBe(5);
+  });
+
+  it('tracks multi-voice empty-Voice-0 and late-song collapsed rests on stripped anonymized GP fixture across views and resize', () => {
+    const fixturePath = path.resolve(process.cwd(), 'tests/fixtures/multi-bar-rest-repro.gp');
+    const bytes = new Uint8Array(fs.readFileSync(fixturePath));
+
+    for (const [profile, width] of [
+      [alphaTab.StaveProfile.ScoreTab, 900],
+      [alphaTab.StaveProfile.Tab, 900],
+      [alphaTab.StaveProfile.Score, 375],
+    ] as const) {
+      const settings = new alphaTab.Settings();
+      settings.core.engine = 'svg';
+      settings.core.includeNoteBounds = true;
+      settings.display.staveProfile = profile;
+
+      const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+      normalizeEmptyRestBarsForMultiBarRest(score, alphaTab);
+      expect(score.tracks.length).toBe(2);
+      expect(score.masterBars.length).toBe(14);
+
+      const renderer = new alphaTab.rendering.ScoreRenderer(settings);
+      renderer.width = width;
+      renderer.renderScore(score, [0]);
+      // Simulate worker BoundsLookup serialization round-trip
+      const wireLookup = alphaTab.rendering.BoundsLookup.fromJson(
+        renderer.boundsLookup!.toJson(),
+        score,
+      )!;
+      wireLookup.finish();
+
+      const patched = patchMultiBarRestBoundsLookup(wireLookup, alphaTab);
+      expect(patched).toBeGreaterThan(0);
+
+      const midiFile = new alphaTab.midi.MidiFile();
+      const handler = new alphaTab.midi.AlphaSynthMidiFileHandler(midiFile);
+      const generator = new alphaTab.midi.MidiFileGenerator(score, settings, handler);
+      generator.tickLookup.multiBarRestInfo = new Map([
+        [2, [3, 4, 5]],
+        [8, [9, 10, 11]],
+      ]);
+      generator.generate();
+      expect(patchMidiTickLookupMultiBarRest(generator.tickLookup)).toBe(true);
+
+      const visChecker = {
+        isVisible(beat: alphaTab.model.Beat) {
+          return wireLookup.findBeat(beat) !== null;
+        },
+      };
+
+      // Bar 2 last beat (idx 1, tick 6720) must NOT stretch across Bars 3-6 (empty Voice 0 + explicit Voice 1 rest)
+      const bar2Last = generator.tickLookup.findBeatWithChecker(visChecker, 6720, null);
+      expect(bar2Last?.masterBar.masterBar.index).toBe(1);
+      expect(bar2Last?.tickDuration).toBe(960);
+      expect(bar2Last?.nextBeat?.masterBar.masterBar.index).toBe(2);
+      // Fixed isNextSearch tickDuration equals exact 4-bar span (15360), not inflated by masterBar.start
+      expect(bar2Last?.nextBeat?.tickDuration).toBe(15360);
+
+      // Entering and traversing Bars 3-6 (ticks 7680..23039) stays strictly inside collapsed Bar 3 (idx 2)
+      const earlyRest = generator.tickLookup.findBeatWithChecker(visChecker, 7680, bar2Last);
+      expect(earlyRest?.masterBar.masterBar.index).toBe(2);
+      expect(earlyRest?.start).toBe(7680);
+      expect(earlyRest?.end).toBe(23040);
+      expect(earlyRest?.nextBeat?.masterBar.masterBar.index).toBe(6);
+
+      // Mid-rest seek lands on Bar 3 (idx 2)
+      const earlyMidSeek = generator.tickLookup.findBeatWithChecker(visChecker, 15360, null);
+      expect(earlyMidSeek?.masterBar.masterBar.index).toBe(2);
+
+      // Late-song Bar 8 last beat (idx 7, tick 29760) -> nextBeat Bar 9 (idx 8, ticks 30720..46080)
+      const bar8Last = generator.tickLookup.findBeatWithChecker(visChecker, 29760, null);
+      expect(bar8Last?.masterBar.masterBar.index).toBe(7);
+      expect(bar8Last?.tickDuration).toBe(960);
+      expect(bar8Last?.nextBeat?.masterBar.masterBar.index).toBe(8);
+      expect(bar8Last?.nextBeat?.tickDuration).toBe(15360);
+      expect(bar8Last?.nextBeat?.end).toBe(46080);
+
+      // Jumping from Bar 8 past late rest directly to Bar 13 (tick 46080) must land on Bar 13 (idx 12),
+      // never falsely matching Bar 9 due to upstream isNextSearch overshoot
+      const jumpPastLateRest = generator.tickLookup.findBeatWithChecker(
+        visChecker,
+        46080,
+        bar8Last,
+      );
+      expect(jumpPastLateRest?.masterBar.masterBar.index).toBe(12);
+
+      // Paused Set B closing bar resolution on both collapsed spans
+      expect(resolveMultiBarRestClosingBar(wireLookup, 14, 3)).toBe(6);
+      expect(resolveMultiBarRestClosingBar(wireLookup, 14, 9)).toBe(12);
+    }
+
+    // Track switch to Track 1 (Bass, no multiBarRest) renders all 14 bars cleanly without patching
+    const bassSettings = new alphaTab.Settings();
+    bassSettings.core.engine = 'svg';
+    const bassScore = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, bassSettings);
+    const bassRenderer = new alphaTab.rendering.ScoreRenderer(bassSettings);
+    bassRenderer.width = 900;
+    bassRenderer.renderScore(bassScore, [1]);
+    expect(patchMultiBarRestBoundsLookup(bassRenderer.boundsLookup, alphaTab)).toBe(0);
+    expect(bassRenderer.boundsLookup?.findMasterBarByIndex(3)).not.toBeNull();
+  });
+
+  it('normalizes completely empty GP rest bars (0 beats in voice 0) so MidiFileGenerator indexes them', () => {
+    const settings = new alphaTab.Settings();
+    const score = alphaTab.importer.ScoreLoader.loadAlphaTex(FOUR_BAR_REST_TEX, settings);
+    score.tracks[0].staves[0].bars[1].voices[0].beats = [];
+    score.finish(settings);
+
+    const normalized = normalizeEmptyRestBarsForMultiBarRest(score, alphaTab);
+    expect(normalized).toBe(1);
+    expect(score.tracks[0].staves[0].bars[1].voices[0].beats.length).toBe(1);
+    expect(score.tracks[0].staves[0].bars[1].voices[0].beats[0].isRest).toBe(true);
   });
 });

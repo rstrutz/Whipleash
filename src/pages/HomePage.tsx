@@ -383,7 +383,7 @@ export function HomePage() {
                   </p>
                   <button
                     type="button"
-                    onClick={openNewSongModal}
+                    onClick={() => openNewSongModal('blank')}
                     className="mt-4 inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-hover md:min-h-[36px]"
                   >
                     <span>New Song</span>

@@ -508,6 +508,7 @@ function main() {
     }
     if (
       !base.startsWith('AudioToTabPage-') &&
+      !base.startsWith('SongPage-') &&
       /import\s*\(\s*["'][^"']*transcribe-models\//i.test(content)
     ) {
       errors.push(

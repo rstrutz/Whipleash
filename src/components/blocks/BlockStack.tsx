@@ -56,6 +56,7 @@ interface BlockStackProps {
   actionError: string | null;
   onClearActionError: () => void;
   onRequestAddElement: () => void;
+  hideFindOnlineLinks?: boolean;
 }
 
 export function BlockStack({
@@ -84,6 +85,7 @@ export function BlockStack({
   actionError,
   onClearActionError,
   onRequestAddElement,
+  hideFindOnlineLinks = false,
 }: BlockStackProps) {
   const { disposeChannel } = useSongAudioPool();
   const { defaultInstrument } = useMusicPrefs();
@@ -204,7 +206,7 @@ export function BlockStack({
 
   const visibleError = localError || actionError;
   const findOnlineLinks = useMemo(() => {
-    if (readOnly || !isOnline || song.blocks.length > 0 || !song.title.trim()) {
+    if (hideFindOnlineLinks || readOnly || !isOnline || song.blocks.length > 0 || !song.title.trim()) {
       return [];
     }
     return buildFindOnlineLinks({
@@ -212,7 +214,15 @@ export function BlockStack({
       artist: song.metadata.artist,
       defaultInstrument,
     });
-  }, [readOnly, isOnline, song.blocks.length, song.title, song.metadata.artist, defaultInstrument]);
+  }, [
+    hideFindOnlineLinks,
+    readOnly,
+    isOnline,
+    song.blocks.length,
+    song.title,
+    song.metadata.artist,
+    defaultInstrument,
+  ]);
 
   return (
     <section

@@ -95,7 +95,7 @@ export function getEffectiveBpm(
 }
 
 export function getStepsPerBeat(meter: MeterId, grid: TimingGrid): number {
-  if (meter === '6/8') {
+  if (meter === '6/8' || meter === '12/8') {
     switch (grid) {
       case '1/8':
         return 3;
@@ -103,6 +103,16 @@ export function getStepsPerBeat(meter: MeterId, grid: TimingGrid): number {
         return 6;
       case 'triplets':
         return 9;
+    }
+  }
+  if (meter === '7/8') {
+    switch (grid) {
+      case '1/8':
+        return 1;
+      case '1/16':
+        return 2;
+      case 'triplets':
+        return 3;
     }
   }
   switch (grid) {

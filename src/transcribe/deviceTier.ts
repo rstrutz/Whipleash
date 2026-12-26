@@ -144,6 +144,10 @@ export function detectFullMixCapability(
 }
 
 interface GpuAdapterLike {
+  info?: {
+    isFallbackAdapter?: boolean;
+  };
+  isFallbackAdapter?: boolean;
   limits?: {
     maxBufferSize?: number;
     maxStorageBuffersPerShaderStage?: number;
@@ -151,7 +155,9 @@ interface GpuAdapterLike {
 }
 
 interface NavigatorGpuLike {
-  requestAdapter?: () => Promise<GpuAdapterLike | null>;
+  requestAdapter?: (options?: {
+    powerPreference?: 'low-power' | 'high-performance';
+  }) => Promise<GpuAdapterLike | null>;
 }
 
 let cachedDesktopSeparatorTier: Promise<DesktopSeparatorTier> | null = null;
@@ -232,8 +238,11 @@ export async function detectDesktopSeparatorTier(
     }
 
     try {
-      const adapter = await gpu.requestAdapter();
+      const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
       if (!adapter) return 'standard';
+      if (adapter.info?.isFallbackAdapter === true || adapter.isFallbackAdapter === true) {
+        return 'standard';
+      }
       const maxBuf = adapter.limits?.maxBufferSize ?? 0;
       const maxStorage = adapter.limits?.maxStorageBuffersPerShaderStage ?? 0;
       if (maxBuf >= MIN_HIGH_GPU_MAX_BUFFER_BYTES && maxStorage >= MIN_HIGH_GPU_STORAGE_BUFFERS) {

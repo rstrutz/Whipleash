@@ -31,10 +31,14 @@ import {
   decodeAudioForTrimmer,
   fetchSampleRiffFile,
 } from '../transcribe/audioDecode';
+import { detectFullMixCapability } from '../transcribe/deviceTier';
 import {
-  detectDesktopSeparatorTier,
-  detectFullMixCapability,
-} from '../transcribe/deviceTier';
+  buildEnvFingerprint,
+  getDemotedModelKeys,
+  readHardwareCapabilityCache,
+  resolveEffectiveSeparatorTier,
+  type HardwareCapabilityProfile,
+} from '../transcribe/hwCapability';
 import { cleanSongTitleFromFileName } from '../transcribe/exportDraft';
 import { loadSongAudioHandoff } from '../transcribe/songHandoff';
 import {
@@ -45,6 +49,7 @@ import {
   getTranscribeOfflineMessage,
 } from '../transcribe/messages';
 import {
+  areT3HighDetailAssetsCached,
   resolveQuotaAwareRoute,
   resolveTranscriptionRoute,
 } from '../transcribe/modelCache';
@@ -56,6 +61,7 @@ import {
   writeAudioToTabPrefs,
   type GuitarToneMode,
   type RecordingMode,
+  type TranscribeDetailLevel,
 } from '../transcribe/prefs';
 import {
   deleteRecentDraft,
@@ -80,11 +86,7 @@ import {
   parseAudioToTabQuery,
   type SelectionWindow,
 } from '../transcribe/trimmerLogic';
-import {
-  selectInferenceBackend,
-  selectModelSizeTier,
-  type TranscribeProgress,
-} from '../transcribe/engine/types';
+import type { TranscribeProgress } from '../transcribe/engine/types';
 import type {
   RunSelectionTranscriptionResult,
   TranscribedTrackData,
@@ -157,16 +159,39 @@ function AudioToTabWorkspace() {
   const [fullMixBassVariant, setFullMixBassVariant] = useState<BassFamilyVariant>(
     initialPrefs.fullMixBassVariant,
   );
+  const [detailLevel, setDetailLevel] = useState<TranscribeDetailLevel>(
+    initialPrefs.detailLevel ?? 'standard',
+  );
+  const [hwProfile, setHwProfile] = useState<HardwareCapabilityProfile | null>(() =>
+    readHardwareCapabilityCache({ expectedEnvFingerprint: buildEnvFingerprint() }),
+  );
+  const [highDetailCached, setHighDetailCached] = useState<boolean>(false);
   const fullMixInstruments = useMemo(
     () => resolveFullMixTargets(fullMixStems, fullMixGuitarVariant, fullMixBassVariant),
     [fullMixStems, fullMixGuitarVariant, fullMixBassVariant],
   );
+  const canUseHighDetail = Boolean(isDesktop && hwProfile?.tier === 'T3');
 
   useEffect(() => {
     if (!fullMixSupported && recordingMode !== 'solo') {
       setRecordingMode('solo');
     }
   }, [fullMixSupported, recordingMode]);
+
+  // Silently resolve Desktop hardware capability once audio enters Stage 2 if not yet cached
+  useEffect(() => {
+    if (!isDesktop || !loadedSource || hwProfile) return;
+    let active = true;
+    void import('../transcribe/runTranscription')
+      .then((mod) => mod.resolveHardwareCapabilityProfile())
+      .then((profile) => {
+        if (active) setHwProfile(profile);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isDesktop, loadedSource, hwProfile]);
 
   // Stage 2 / Stage 3 transcription state (retained for instant re-tuning and note cleanup)
   const [transcribeProgress, setTranscribeProgress] = useState<TranscribeProgress | null>(null);
@@ -180,6 +205,21 @@ function AudioToTabWorkspace() {
     message: string;
   } | null>(null);
   const [stage3Session, setStage3Session] = useState<Stage3Session | null>(null);
+
+  // Zero-network check whether high-detail tools are already stored locally
+  useEffect(() => {
+    if (!canUseHighDetail) {
+      setHighDetailCached(false);
+      return;
+    }
+    let active = true;
+    void areT3HighDetailAssetsCached().then((cached) => {
+      if (active) setHighDetailCached(cached);
+    });
+    return () => {
+      active = false;
+    };
+  }, [canUseHighDetail, detailLevel, stage3Session?.draftId]);
   const [trimmerExpanded, setTrimmerExpanded] = useState<boolean>(true);
   const [cleanupStatus, setCleanupStatus] = useState<{
     editCount: number;
@@ -372,7 +412,17 @@ function AudioToTabWorkspace() {
     [fullMixStems, fullMixGuitarVariant],
   );
 
+  const handleChangeDetailLevel = useCallback((nextLevel: TranscribeDetailLevel) => {
+    setDetailLevel(nextLevel);
+    const currentPrefs = readAudioToTabPrefs();
+    writeAudioToTabPrefs({
+      ...currentPrefs,
+      detailLevel: nextLevel,
+    });
+  }, []);
+
   const handleClearedModels = useCallback(() => {
+    setHighDetailCached(false);
     void import('../transcribe/runTranscription')
       .then((mod) => mod.disposeTranscriptionEngine())
       .catch(() => {});
@@ -469,6 +519,9 @@ function AudioToTabWorkspace() {
       const effectiveCustomTuning =
         effectiveTuningId === 'custom' ? (payload.customTuning ?? sourceCustomTuning) : undefined;
       const effectiveGuitarTone = payload.guitarTone ?? guitarTone;
+      const effectiveDetailLevel: TranscribeDetailLevel = canUseHighDetail
+        ? (payload.detailLevel ?? detailLevel)
+        : 'standard';
 
       const enrichedPayload: TranscribeSelectionPayload = {
         ...payload,
@@ -478,50 +531,71 @@ function AudioToTabWorkspace() {
         customTuning: effectiveCustomTuning,
         guitarTone: effectiveGuitarTone,
         recordingMode: effectiveRecordingMode,
+        detailLevel: effectiveDetailLevel,
       };
 
       setTranscribeInstrumentInFlight(effectiveInstrument);
       setTranscribeTargetsInFlight(effectiveTargets);
       setTranscribeNotice(null);
 
-      const separatorTier =
-        effectiveRecordingMode === 'full-mix' ? await detectDesktopSeparatorTier() : 'standard';
-      if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
-
-      const initialRoute = resolveTranscriptionRoute({
-        instrument: effectiveInstrument,
-        tuningId: effectiveTuningId,
-        ...(effectiveCustomTuning ? { customTuning: effectiveCustomTuning } : {}),
-        guitarTone: effectiveGuitarTone,
-        modelTier: selectModelSizeTier(),
-        recordingMode: effectiveRecordingMode,
-        separatorTier,
-        ...(effectiveRecordingMode === 'full-mix' ? { targets: effectiveTargets } : {}),
-      });
-      const backendTier = selectInferenceBackend();
-      const { route, cacheState: cachePeek } = await resolveQuotaAwareRoute({
-        route: initialRoute,
-        tier: backendTier,
-      });
-      if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
-
-      setTranscribeProgress({
-        phase: cachePeek.allCached
-          ? route.recordingMode === 'full-mix'
-            ? 'separating'
-            : 'transcribing'
-          : 'downloading',
-        percent: 0,
-        missingBytes: cachePeek.allCached ? 0 : cachePeek.missingBytes,
-        hasUncachedStem: cachePeek.allCached ? false : cachePeek.hasUncachedStem,
-      });
+      let lastMissingBytes = 0;
+      let lastHasUncachedStem = effectiveRecordingMode === 'full-mix';
 
       try {
-        const { runSelectionTranscription } = await import('../transcribe/runTranscription');
+        const { resolveHardwareCapabilityProfile, runSelectionTranscription } = await import(
+          '../transcribe/runTranscription'
+        );
         if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
+
+        const resolvedHwProfile = await resolveHardwareCapabilityProfile({
+          signal: controller.signal,
+        });
+        if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
+        setHwProfile(resolvedHwProfile);
+
+        const separatorTier = resolveEffectiveSeparatorTier(
+          resolvedHwProfile,
+          effectiveRecordingMode,
+        );
+
+        const initialRoute = resolveTranscriptionRoute({
+          instrument: effectiveInstrument,
+          tuningId: effectiveTuningId,
+          ...(effectiveCustomTuning ? { customTuning: effectiveCustomTuning } : {}),
+          guitarTone: effectiveGuitarTone,
+          modelTier: resolvedHwProfile.modelSizeTier,
+          recordingMode: effectiveRecordingMode,
+          separatorTier,
+          hardwareTier: resolvedHwProfile.tier,
+          detailLevel:
+            resolvedHwProfile.tier === 'T3' && isDesktop ? effectiveDetailLevel : 'standard',
+          demotedModels: getDemotedModelKeys(resolvedHwProfile),
+          ...(effectiveRecordingMode === 'full-mix' ? { targets: effectiveTargets } : {}),
+        });
+        const backendTier = resolvedHwProfile.backendTier;
+        const { route, cacheState: cachePeek } = await resolveQuotaAwareRoute({
+          route: initialRoute,
+          tier: backendTier,
+        });
+        if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
+
+        lastMissingBytes = cachePeek.missingBytes;
+        lastHasUncachedStem = cachePeek.hasUncachedStem;
+
+        setTranscribeProgress({
+          phase: cachePeek.allCached
+            ? route.recordingMode === 'full-mix'
+              ? 'separating'
+              : 'transcribing'
+            : 'downloading',
+          percent: 0,
+          missingBytes: cachePeek.allCached ? 0 : cachePeek.missingBytes,
+          hasUncachedStem: cachePeek.allCached ? false : cachePeek.hasUncachedStem,
+        });
 
         const output = await runSelectionTranscription(enrichedPayload, {
           signal: controller.signal,
+          hwProfile: resolvedHwProfile,
           onProgress: (p) => {
             if (runGen !== transcribeGenRef.current || controller.signal.aborted) return;
             setTranscribeProgress(p);
@@ -615,8 +689,8 @@ function AudioToTabWorkspace() {
               : getTranscribeOfflineMessage({
                   instrument: effectiveInstrument,
                   targets: effectiveTargets,
-                  missingBytes: cachePeek.missingBytes,
-                  hasUncachedStem: cachePeek.hasUncachedStem,
+                  missingBytes: lastMissingBytes,
+                  hasUncachedStem: lastHasUncachedStem,
                 });
           setTranscribeNotice({
             kind: 'offline',
@@ -639,6 +713,9 @@ function AudioToTabWorkspace() {
       sourceCustomTuning,
       guitarTone,
       recordingMode,
+      canUseHighDetail,
+      detailLevel,
+      isDesktop,
     ],
   );
 
@@ -987,10 +1064,10 @@ function AudioToTabWorkspace() {
   const isStage3Active = Boolean(loadedSource && stage3Session);
   const workspaceMaxWidthClass = isStage3Active ? 'max-w-6xl' : 'max-w-5xl';
 
-  const trimmerSource: LoadedAudioSource | null =
-    loadedSource && loadedSource.file
-      ? { ...loadedSource, file: loadedSource.file }
-      : null;
+  const trimmerSource = useMemo<LoadedAudioSource | null>(
+    () => (loadedSource && loadedSource.file ? { ...loadedSource, file: loadedSource.file } : null),
+    [loadedSource],
+  );
 
   return (
     <div
@@ -1216,6 +1293,9 @@ function AudioToTabWorkspace() {
                     guitarTone={guitarTone}
                     recordingMode={recordingMode}
                     fullMixSupported={fullMixSupported}
+                    canUseHighDetail={canUseHighDetail}
+                    detailLevel={detailLevel}
+                    highDetailCached={highDetailCached}
                     isTranscribing={Boolean(transcribeProgress)}
                     hideSourceStrip={Boolean(stage3Session)}
                     enableSpaceShortcut={!stage3Session || trimmerExpanded}
@@ -1225,6 +1305,7 @@ function AudioToTabWorkspace() {
                     onChangeFullMixBassVariant={handleChangeFullMixBassVariant}
                     onChangeGuitarTone={handleChangeGuitarTone}
                     onChangeRecordingMode={handleChangeRecordingMode}
+                    onChangeDetailLevel={handleChangeDetailLevel}
                     onClose={stage3Session ? () => setTrimmerExpanded(false) : undefined}
                     onRequestChangeAudio={handleRequestChangeAudioGuarded}
                     onDropNewFile={handleDropNewFileGuarded}

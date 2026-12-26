@@ -27,8 +27,9 @@ interface RhythmUnit {
 function getRhythmPalette(meter: MeterId, grid: TimingGrid): {
   units: readonly RhythmUnit[];
   beatGroupSteps: number;
+  customBoundaries?: readonly number[];
 } {
-  if (meter === '6/8') {
+  if (meter === '6/8' || meter === '12/8') {
     if (grid === '1/8') {
       return {
         beatGroupSteps: 3,
@@ -55,7 +56,7 @@ function getRhythmPalette(meter: MeterId, grid: TimingGrid): {
         ],
       };
     }
-    // 6/8 triplets: 18 sixteenth-note triplets per bar (3 per eighth)
+    // 6/8 & 12/8 triplets: 3 sixteenth-note triplets per eighth
     return {
       beatGroupSteps: 3,
       units: [
@@ -68,7 +69,47 @@ function getRhythmPalette(meter: MeterId, grid: TimingGrid): {
     };
   }
 
-  // 4/4 and 3/4
+  if (meter === '7/8') {
+    if (grid === '1/8') {
+      return {
+        beatGroupSteps: 2,
+        customBoundaries: [0, 2, 4, 7],
+        units: [
+          { steps: 4, duration: 2 },
+          { steps: 3, duration: 4, dotted: true },
+          { steps: 2, duration: 4 },
+          { steps: 1, duration: 8 },
+        ],
+      };
+    }
+    if (grid === '1/16') {
+      return {
+        beatGroupSteps: 4,
+        customBoundaries: [0, 4, 8, 14],
+        units: [
+          { steps: 8, duration: 2 },
+          { steps: 6, duration: 4, dotted: true },
+          { steps: 4, duration: 4 },
+          { steps: 3, duration: 8, dotted: true },
+          { steps: 2, duration: 8 },
+          { steps: 1, duration: 16 },
+        ],
+      };
+    }
+    return {
+      beatGroupSteps: 3,
+      customBoundaries: [0, 6, 12, 21],
+      units: [
+        { steps: 12, duration: 2 },
+        { steps: 9, duration: 4, dotted: true },
+        { steps: 6, duration: 4 },
+        { steps: 3, duration: 8 },
+        { steps: 1, duration: 16, tuplet: 3 },
+      ],
+    };
+  }
+
+  // 3/4, 4/4, and 5/4
   if (grid === '1/8') {
     return {
       beatGroupSteps: 2,
@@ -99,7 +140,7 @@ function getRhythmPalette(meter: MeterId, grid: TimingGrid): {
     };
   }
 
-  // 4/4 or 3/4 triplets: 3 eighth-note triplets per quarter beat
+  // 3/4, 4/4, and 5/4 triplets: 3 eighth-note triplets per quarter beat
   return {
     beatGroupSteps: 3,
     units: [
@@ -122,15 +163,24 @@ function decomposeSpan(
   meter: MeterId,
   grid: TimingGrid,
 ): RhythmUnit[] {
-  const { units, beatGroupSteps } = getRhythmPalette(meter, grid);
+  const { units, beatGroupSteps, customBoundaries } = getRhythmPalette(meter, grid);
   const out: RhythmUnit[] = [];
   let cursor = startStep;
   let remaining = spanSteps;
 
   while (remaining > 0) {
-    const posInBeat = cursor % beatGroupSteps;
-    const isOnBeat = posInBeat === 0;
-    const stepsToNextBeat = isOnBeat ? beatGroupSteps : beatGroupSteps - posInBeat;
+    let isOnBeat: boolean;
+    let stepsToNextBeat: number;
+    if (customBoundaries && customBoundaries.length >= 2) {
+      isOnBeat = customBoundaries.includes(cursor);
+      const nextBoundary = customBoundaries.find((b) => b > cursor);
+      stepsToNextBeat =
+        nextBoundary !== undefined ? Math.max(1, nextBoundary - cursor) : beatGroupSteps;
+    } else {
+      const posInBeat = cursor % beatGroupSteps;
+      isOnBeat = posInBeat === 0;
+      stepsToNextBeat = isOnBeat ? beatGroupSteps : beatGroupSteps - posInBeat;
+    }
 
     let picked: RhythmUnit | null = null;
     for (const u of units) {
@@ -282,19 +332,39 @@ function getDrumArticulationToken(note: DraftTabNote): string {
       return '"Hi-Hat (Open)"';
     case 'hihat-closed':
       return '"Hi-Hat (Closed)"';
+    case 'ride':
+      return '"Ride (Middle)"';
     case 'cymbal':
+    case 'crash':
       return '"Crash High (Hit)"';
+    case 'tom-floor':
+      return '"Low Floor Tom (Hit)"';
+    case 'tom-mid':
+      return '"Mid Tom (Hit)"';
     case 'tom':
+    case 'tom-high':
       return '"High Tom (Hit)"';
     default: {
       if (note.midiPitch === 35 || note.midiPitch === 36) return '"Kick (Hit)"';
       if (note.midiPitch === 38 || note.midiPitch === 40) return '"Snare (Hit)"';
       if (note.midiPitch === 46) return '"Hi-Hat (Open)"';
       if (note.midiPitch === 42 || note.midiPitch === 44) return '"Hi-Hat (Closed)"';
-      if (note.midiPitch === 49 || note.midiPitch === 51) return '"Crash High (Hit)"';
+      if (note.midiPitch === 51 || note.midiPitch === 53) return '"Ride (Middle)"';
+      if (note.midiPitch === 49 || note.midiPitch === 55 || note.midiPitch === 57) {
+        return '"Crash High (Hit)"';
+      }
+      if (note.midiPitch === 41 || note.midiPitch === 43) return '"Low Floor Tom (Hit)"';
+      if (note.midiPitch === 45 || note.midiPitch === 47) return '"Mid Tom (Hit)"';
       return '"High Tom (Hit)"';
     }
   }
+}
+
+function formatDrumSingleNoteToken(note: DraftTabNote): string {
+  const base = getDrumArticulationToken(note);
+  if (note.drumDynamics === 'ghost') return `${base}{g}`;
+  if (note.drumDynamics === 'accent') return `${base}{ac}`;
+  return base;
 }
 
 function formatVocalNotesToken(
@@ -345,9 +415,9 @@ function formatDrumNotesToken(
 ): string {
   const propSuffix = formatBeatProperties(unit);
   if (notes.length === 1) {
-    return `${getDrumArticulationToken(notes[0])}.${unit.duration}${propSuffix}`;
+    return `${formatDrumSingleNoteToken(notes[0])}.${unit.duration}${propSuffix}`;
   }
-  const inner = notes.map((n) => getDrumArticulationToken(n)).join(' ');
+  const inner = notes.map((n) => formatDrumSingleNoteToken(n)).join(' ');
   return `(${inner}).${unit.duration}${propSuffix}`;
 }
 
@@ -632,80 +702,184 @@ function serializeVoiceSpansToBar(
   };
 }
 
+function isSimultaneousDistinctOverlap(a: VoiceSpan, b: VoiceSpan): boolean {
+  const aEnd = Math.max(a.endStep, a.ringEndStep);
+  const bEnd = Math.max(b.endStep, b.ringEndStep);
+  const overlapStart = Math.max(a.startStep, b.startStep);
+  const overlapEnd = Math.min(aEnd, bEnd);
+  if (overlapEnd <= overlapStart) return false;
+  return a.startStep !== b.startStep || aEnd !== bEnd;
+}
+
+function clearBarStartTieForStrings(
+  bar: DraftTabBar,
+  stringsToClear: ReadonlySet<number>,
+): DraftTabBar {
+  if (stringsToClear.size === 0 || bar.events.length === 0) return bar;
+  let changed = false;
+  const events = bar.events.map((ev) => {
+    if (ev.step !== 0) return ev;
+    let evChanged = false;
+    const notes = ev.notes.map((n) => {
+      if (n.tieFromPrev && stringsToClear.has(n.string)) {
+        evChanged = true;
+        return { ...n, tieFromPrev: undefined };
+      }
+      return n;
+    });
+    if (!evChanged) return ev;
+    changed = true;
+    return { ...ev, notes };
+  });
+  return changed ? { ...bar, events } : bar;
+}
+
+function clearBarEndTieForStrings(
+  bar: DraftTabBar,
+  stringsToClear: ReadonlySet<number>,
+): DraftTabBar {
+  if (stringsToClear.size === 0 || bar.events.length === 0) return bar;
+  let changed = false;
+  const events = bar.events.map((ev) => {
+    if (ev.step + ev.durationSteps < bar.stepsPerBar) return ev;
+    let evChanged = false;
+    const notes = ev.notes.map((n) => {
+      if (n.tieToNext && stringsToClear.has(n.string)) {
+        evChanged = true;
+        return { ...n, tieToNext: undefined };
+      }
+      return n;
+    });
+    if (!evChanged) return ev;
+    changed = true;
+    return { ...ev, notes };
+  });
+  return changed ? { ...bar, events } : bar;
+}
+
 /**
- * Emit-time 2-voice splitter for 6-string fingerstyle guitar:
- * Splits a bar into Voice 1 (treble strings 1..3 + chords) and Voice 2 (sustained bass strings 4..6)
- * strictly when bass sustain overlaps subsequent treble onsets (preserving cross-bar bass tie continuity).
+ * Emit-time 2-voice splitter for guitar:
+ * Splits a bar into Voice 1 (upper/solo notes + chords) and Voice 2 (overlapping bass)
+ * strictly when simultaneous distinct overlapping note durations actually exist in that bar.
+ * Solo notes, non-overlapping beats, block chords, and tied-only slots with no simultaneous
+ * upper-voice note remain in Voice 1; unsplit bars emit `null` (empty Voice 2 bar `|`)
+ * so secondary-voice rests never collide with Voice 1 notes.
  */
 function buildTwoVoiceGuitarBars(
   bars: readonly DraftTabBar[],
-): { voice1Bars: DraftTabBar[]; voice2Bars: DraftTabBar[] } | null {
+): { voice1Bars: DraftTabBar[]; voice2Bars: Array<DraftTabBar | null> } | null {
   const analyzed = bars.map((bar) => ({
     bar,
     ...extractLogicalVoiceSpans(bar),
   }));
 
-  const shouldSplit = analyzed.map(({ spans }) => {
-    const bassSpans = spans.filter((sp) => sp.note.string >= 4);
+  // Per-bar voice routing: only bass spans that overlap a treble span with distinct
+  // onset/duration move to Voice 2. Everything else stays in Voice 1.
+  const perBarPlan = analyzed.map(({ bar, spans, hasIntraBarTies }) => {
     const trebleSpans = spans.filter((sp) => sp.note.string <= 3);
-    if (bassSpans.length === 0 || trebleSpans.length === 0) return false;
-    for (const b of bassSpans) {
-      const bassEnd = Math.max(b.endStep, b.ringEndStep);
-      for (const tr of trebleSpans) {
-        if (tr.startStep > b.startStep && tr.startStep < bassEnd) {
-          return true;
-        }
-      }
+    const bassSpans = spans.filter((sp) => sp.note.string >= 4);
+    if (trebleSpans.length === 0 || bassSpans.length === 0) {
+      return {
+        bar,
+        hasIntraBarTies,
+        split: false,
+        v1Spans: spans,
+        v2Spans: [] as VoiceSpan[],
+      };
     }
-    return false;
+
+    const v2Spans = bassSpans.filter((b) =>
+      trebleSpans.some((tr) => isSimultaneousDistinctOverlap(b, tr)),
+    );
+    if (v2Spans.length === 0) {
+      return {
+        bar,
+        hasIntraBarTies,
+        split: false,
+        v1Spans: spans,
+        v2Spans: [] as VoiceSpan[],
+      };
+    }
+
+    const v2Set = new Set(v2Spans);
+    const v1Spans = spans.filter((sp) => !v2Set.has(sp));
+    return {
+      bar,
+      hasIntraBarTies,
+      split: true,
+      v1Spans,
+      v2Spans,
+    };
   });
 
-  if (!shouldSplit.some(Boolean)) {
+  if (!perBarPlan.some((p) => p.split)) {
     return null;
   }
 
-  // Propagate split flag across adjacent bars linked by cross-bar bass ties so ties never orphan across voices
-  for (let pass = 0; pass < 2; pass += 1) {
-    for (let i = 0; i < analyzed.length; i += 1) {
-      if (!shouldSplit[i]) continue;
-      if (
-        i > 0 &&
-        !shouldSplit[i - 1] &&
-        analyzed[i].spans.some((sp) => sp.note.string >= 4 && sp.tieFromPrevBar)
-      ) {
-        shouldSplit[i - 1] = true;
+  // Prevent orphan cross-bar ties whenever a tied string transitions between Voice 1 and Voice 2
+  const clearEndStrings = perBarPlan.map(() => new Set<number>());
+  const clearStartStrings = perBarPlan.map(() => new Set<number>());
+
+  for (let i = 0; i < perBarPlan.length - 1; i += 1) {
+    const curr = perBarPlan[i];
+    const next = perBarPlan[i + 1];
+
+    const currEndVoiceByString = new Map<number, 1 | 2>();
+    for (const sp of curr.v1Spans) {
+      if (sp.tieToNextBar) currEndVoiceByString.set(sp.note.string, 1);
+    }
+    for (const sp of curr.v2Spans) {
+      if (sp.tieToNextBar) currEndVoiceByString.set(sp.note.string, 2);
+    }
+
+    for (const sp of next.v1Spans) {
+      if (!sp.tieFromPrevBar) continue;
+      const prevVoice = currEndVoiceByString.get(sp.note.string);
+      if (prevVoice === 2) {
+        sp.tieFromPrevBar = false;
+        clearStartStrings[i + 1].add(sp.note.string);
+        for (const prevSp of curr.v2Spans) {
+          if (prevSp.note.string === sp.note.string && prevSp.tieToNextBar) {
+            prevSp.tieToNextBar = false;
+          }
+        }
+        clearEndStrings[i].add(sp.note.string);
       }
-      if (
-        i + 1 < analyzed.length &&
-        !shouldSplit[i + 1] &&
-        analyzed[i].spans.some((sp) => sp.note.string >= 4 && sp.tieToNextBar)
-      ) {
-        shouldSplit[i + 1] = true;
+    }
+
+    for (const sp of next.v2Spans) {
+      if (!sp.tieFromPrevBar) continue;
+      const prevVoice = currEndVoiceByString.get(sp.note.string);
+      if (prevVoice !== 2) {
+        sp.tieFromPrevBar = false;
+        clearStartStrings[i + 1].add(sp.note.string);
+        if (prevVoice === 1) {
+          for (const prevSp of curr.v1Spans) {
+            if (prevSp.note.string === sp.note.string && prevSp.tieToNextBar) {
+              prevSp.tieToNextBar = false;
+            }
+          }
+          clearEndStrings[i].add(sp.note.string);
+        }
       }
     }
   }
 
   const voice1Bars: DraftTabBar[] = [];
-  const voice2Bars: DraftTabBar[] = [];
+  const voice2Bars: Array<DraftTabBar | null> = [];
 
-  for (let i = 0; i < analyzed.length; i += 1) {
-    const { bar, spans, hasIntraBarTies } = analyzed[i];
-    if (!shouldSplit[i]) {
-      voice1Bars.push(bar);
-      voice2Bars.push({
-        barIndex: bar.barIndex,
-        grid: bar.grid,
-        stepsPerBar: bar.stepsPerBar,
-        events: [],
-      });
+  for (let i = 0; i < perBarPlan.length; i += 1) {
+    const plan = perBarPlan[i];
+    if (!plan.split) {
+      let cleanBar = clearBarStartTieForStrings(plan.bar, clearStartStrings[i]);
+      cleanBar = clearBarEndTieForStrings(cleanBar, clearEndStrings[i]);
+      voice1Bars.push(cleanBar);
+      voice2Bars.push(null);
       continue;
     }
 
-    const trebleSpans = spans.filter((sp) => sp.note.string <= 3);
-    const bassSpans = spans.filter((sp) => sp.note.string >= 4);
-
-    voice1Bars.push(serializeVoiceSpansToBar(bar, trebleSpans, hasIntraBarTies, true));
-    voice2Bars.push(serializeVoiceSpansToBar(bar, bassSpans, hasIntraBarTies, false));
+    voice1Bars.push(serializeVoiceSpansToBar(plan.bar, plan.v1Spans, plan.hasIntraBarTies, true));
+    voice2Bars.push(serializeVoiceSpansToBar(plan.bar, plan.v2Spans, plan.hasIntraBarTies, false));
   }
 
   return { voice1Bars, voice2Bars };
@@ -762,17 +936,32 @@ export function emitAlphaTex(
   const safeBpm = Math.max(30, Math.min(300, Math.round(doc.bpm)));
 
   const buildEmptyFullBarRest = () => {
-    const emptyRestUnits = decomposeSpan(0, 1, doc.meter, doc.timingGrid);
-    return (
-      decomposeSpan(
-        0,
-        doc.meter === '6/8' ? 6 : doc.meter === '3/4' ? 6 : 8,
-        doc.meter,
-        '1/8',
-      )
-        .map((u) => formatRestToken(u))
-        .join(' ') || formatRestToken(emptyRestUnits[0])
-    );
+    switch (doc.meter) {
+      case '5/4':
+        return 'r.1 r.4';
+      case '7/8':
+        return 'r.2 r.4{d}';
+      case '12/8':
+        return 'r.2{d} r.2{d}';
+      case '6/8':
+      case '3/4':
+        return 'r.2{d}';
+      case '4/4':
+      default:
+        return 'r.1';
+    }
+  };
+
+  /**
+   * Formats a bar-level dynamic tempo change using parenthesized `\\tempo (<bpm>) ` syntax
+   * so alphaTab 1.9 never consumes a following quoted drum articulation string as a tempo label.
+   */
+  const formatBarTempoPrefix = (bar: DraftTabBar | undefined, barIdx: number): string => {
+    if (barIdx === 0 || !bar || typeof bar.tempoBpm !== 'number' || !Number.isFinite(bar.tempoBpm)) {
+      return '';
+    }
+    const clamped = Math.max(30, Math.min(300, Math.round(bar.tempoBpm)));
+    return `\\tempo (${clamped}) `;
   };
 
   // Dedicated Piano Grand Staff emitter (2 staves: Treble G2 Right Hand + Bass F4 Left Hand,
@@ -814,7 +1003,7 @@ export function emitAlphaTex(
       const body = bar
         ? emitBarBody(bar, doc.meter, showChords, 'piano', preferFlats)
         : emptyBarRest;
-      const prefix = i === 0 ? rhFirstBarPrefix : '';
+      const prefix = i === 0 ? rhFirstBarPrefix : formatBarTempoPrefix(bar, i);
       lines.push(`${prefix}${body} |`);
     }
 
@@ -848,7 +1037,7 @@ export function emitAlphaTex(
     for (let i = 0; i < doc.bars.length; i += 1) {
       const bar = doc.bars[i];
       const body = emitBarBody(bar, doc.meter, false, 'drums', false);
-      const prefix = i === 0 ? firstBarPrefix : '';
+      const prefix = i === 0 ? firstBarPrefix : formatBarTempoPrefix(bar, i);
       lines.push(`${prefix}${body} |`);
     }
     return lines.join('\n');
@@ -878,7 +1067,7 @@ export function emitAlphaTex(
     for (let i = 0; i < doc.bars.length; i += 1) {
       const bar = doc.bars[i];
       const body = emitBarBody(bar, doc.meter, showChords, 'vocals', preferFlats);
-      const prefix = i === 0 ? firstBarPrefix : '';
+      const prefix = i === 0 ? firstBarPrefix : formatBarTempoPrefix(bar, i);
       lines.push(`${prefix}${body} |`);
     }
     return lines.join('\n');
@@ -915,18 +1104,24 @@ export function emitAlphaTex(
       : null;
 
   if (twoVoiceSplit) {
+    // Suppress colliding rest glyphs on TAB-only staves while keeping Standard-staff rests intact
+    lines.push('\\staffDisplay tabs { restsVisibility false }');
     lines.push('\\voice');
     for (let i = 0; i < twoVoiceSplit.voice1Bars.length; i += 1) {
       const bar = twoVoiceSplit.voice1Bars[i];
       const body = emitBarBody(bar, doc.meter, showChords, 'fretted');
-      const prefix = i === 0 ? firstBarPrefix : '';
+      const prefix = i === 0 ? firstBarPrefix : formatBarTempoPrefix(doc.bars[i], i);
       lines.push(`${prefix}${body} |`);
     }
     lines.push('\\voice');
     for (let i = 0; i < twoVoiceSplit.voice2Bars.length; i += 1) {
       const bar = twoVoiceSplit.voice2Bars[i];
-      const body = emitBarBody(bar, doc.meter, false, 'fretted');
-      lines.push(`${body} |`);
+      if (!bar) {
+        lines.push('|');
+      } else {
+        const body = emitBarBody(bar, doc.meter, false, 'fretted');
+        lines.push(`${body} |`);
+      }
     }
     return lines.join('\n');
   }
@@ -934,7 +1129,7 @@ export function emitAlphaTex(
   for (let i = 0; i < doc.bars.length; i += 1) {
     const bar = doc.bars[i];
     const body = emitBarBody(bar, doc.meter, showChords, 'fretted');
-    const prefix = i === 0 ? firstBarPrefix : '';
+    const prefix = i === 0 ? firstBarPrefix : formatBarTempoPrefix(bar, i);
     lines.push(`${prefix}${body} |`);
   }
 

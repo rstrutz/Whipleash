@@ -133,8 +133,8 @@ describe('trimmerLogic: device tier & Safari/WebKit detection', () => {
   });
 });
 
-describe('trimmerLogic: smart framing, clamping, sliding, and A-B precedence', () => {
-  it('frames full track for <= 45s files without auto-frame flag', () => {
+describe('trimmerLogic: whole-song defaults, clamping, sliding, and A-B precedence', () => {
+  it('defaults short files to full duration', () => {
     const res = computeInitialSelection({ durationSec: 32.4, maxCapSec: 180 });
     expect(res).toEqual({
       startSec: 0,
@@ -144,17 +144,33 @@ describe('trimmerLogic: smart framing, clamping, sliding, and A-B precedence', (
     });
   });
 
-  it('auto-frames first 30.0s for files > 45s', () => {
-    const res = computeInitialSelection({ durationSec: 252, maxCapSec: null });
-    expect(res).toEqual({
+  it('defaults > 60s files to whole song on Desktop and 3:00 cap on Mobile/Safari', () => {
+    const desktop = computeInitialSelection({ durationSec: 252, maxCapSec: null });
+    expect(desktop).toEqual({
       startSec: 0,
-      endSec: 30,
-      wasAutoFramed: true,
+      endSec: 252,
+      wasAutoFramed: false,
+      usedPresetLoop: false,
+    });
+
+    const mobile = computeInitialSelection({ durationSec: 252, maxCapSec: 180 });
+    expect(mobile).toEqual({
+      startSec: 0,
+      endSec: 180,
+      wasAutoFramed: false,
+      usedPresetLoop: false,
+    });
+
+    const mobileUnderCap = computeInitialSelection({ durationSec: 95.4, maxCapSec: 180 });
+    expect(mobileUnderCap).toEqual({
+      startSec: 0,
+      endSec: 95.4,
+      wasAutoFramed: false,
       usedPresetLoop: false,
     });
   });
 
-  it('gives active A-B loop precedence over 30s auto-frame and clamps against device cap', () => {
+  it('preserves active A-B loop handoff bounds and clamps against device cap', () => {
     const exact = computeInitialSelection({
       durationSec: 252,
       maxCapSec: null,

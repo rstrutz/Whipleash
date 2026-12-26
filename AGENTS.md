@@ -42,6 +42,11 @@ Branch `v2` is strictly `schemaVersion: 2` native. All edits must preserve offli
 13. **Optical Polish:** Apply `ml-0.5` optical alignment on `<Play>`, `ring-1 ring-inset` on covers, edge fades on horizontal scrollers, and `text-balance`/`text-pretty` where appropriate.
 14. **Overlay & Focus Hygiene:** Keep toasts at `z-40` strictly below `z-50` blocking modals; focus modal panels on mount (never auto-focus Close `×`).
 15. **Zero Wave-1 or Wave-2 Slop:** No warm cream `#FBF9F5`, serifs, glassmorphism, gradients, glows, or bounce easing.
+16. **Zero Nested Modals:** Flatten sub-steps and confirmations inline inside the active modal panel or move them to a dedicated route.
+17. **Exception-Only Status Badges:** Leave normal/expected rows unadorned; reserve colored badges strictly for exceptions and actionable states (folder colors remain organizational markers).
+18. **Zero Layout Shift (CLS Discipline):** Reserve explicit width/height or `aspect-ratio` with neutral tonal placeholders for async covers, canvases, waveforms, embeds, and lazy chunks.
+19. **One Layout-Matched Neutral Skeleton:** Never chain mismatched loading states; omit skeletons on fast local reads (`< 100ms`).
+20. **Intentional Copy, Full-Row Surfaces & Second-Pass Bloat Cut:** Reserve helper text strictly for non-obvious constraints, hardware limits, or destructive risks; make full rows clickable (zero tiny "View"/"Open" links, Guardrail #7 clean); follow proven spatial conventions with decision-critical context adjacent to its commit action; cut generic greetings, vanity KPIs, low-value row provenance metadata, and premature filter chrome on short/unpopulated lists.
 
 ## Session Handshake & Verification Gate
 - **`/plan` Handshake:** Every `/plan` must end with **Open Questions / Edge-Case Choices (max 5)**.

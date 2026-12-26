@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ChangeEvent,
   type DragEvent,
 } from 'react';
@@ -171,12 +172,19 @@ import {
   type PendingScoreLyricsSuggestion,
 } from '../components/song/SongSuggestionStrip';
 import { SongInstrumentFilterBar } from '../components/song/SongInstrumentFilterBar';
+import { TemplateTabLookupBar } from '../components/song/TemplateTabLookupBar';
 import { UniversalPopOut } from '../components/song/UniversalPopOut';
 import { VoiceMemoModal } from '../components/song/VoiceMemoModal';
 import { inferMetadataFromSongBlocks } from '../music/intakeInference';
 import { filterBlankMetadataPatch } from '../utils/intake/headerMetadata';
 import { fetchYouTubeMetadata } from '../utils/intake/onlineAutoFill';
 import { sanitizeAndClassifyWorkspacePaste } from '../utils/intake/pasteSanitizer';
+import {
+  dismissTemplateLookupPending,
+  getTemplateLookupPendingSnapshot,
+  isTemplateLookupPending,
+  subscribeTemplateLookupPending,
+} from '../utils/templateLookupPending';
 import {
   classifyWorkspaceFile,
   isScoreFileName,
@@ -302,6 +310,17 @@ export function SongPage() {
   } = useSync();
   const hasCloudProvider = Boolean(activeConnection);
   const isLocalOnlySong = Boolean(song && localOnlySongIds.has(song.id));
+
+  // Template-only bottom horizontal tab lookup bar state (strictly device-local)
+  const templateLookupSnapshot = useSyncExternalStore(
+    subscribeTemplateLookupPending,
+    getTemplateLookupPendingSnapshot,
+    getTemplateLookupPendingSnapshot,
+  );
+  const isTemplateLookupSong = useMemo(
+    () => Boolean(song && templateLookupSnapshot && isTemplateLookupPending(song.id)),
+    [song, templateLookupSnapshot],
+  );
 
   // Stage Mode & song-scoped Auto-Scroll speed (persisted per song in localStorage)
   const [stageHudHidden, setStageHudHidden] = useState(false);
@@ -2503,7 +2522,12 @@ export function SongPage() {
                     lastInteractedSurfaceRef.current = 'main';
                   }}
                   className="print-flow-root min-h-0 min-w-0 flex-1 overflow-y-auto"
-                  style={{ paddingBottom: 'calc(2.5rem + env(safe-area-inset-bottom))' }}
+                  style={{
+                    paddingBottom:
+                      isTemplateLookupSong && !stageModeActive && popOut.mode === 'closed'
+                        ? 'calc(5.5rem + env(safe-area-inset-bottom))'
+                        : 'calc(2.5rem + env(safe-area-inset-bottom))',
+                  }}
                 >
                   <SongPrintHeader song={song} activeGigCue={activeGigCue} />
 
@@ -2594,6 +2618,9 @@ export function SongPage() {
                     uploadingLabel={uploadingLabel}
                     actionError={pageError}
                     onClearActionError={() => setPageError(null)}
+                    hideFindOnlineLinks={
+                      isTemplateLookupSong && !stageModeActive && popOut.mode === 'closed'
+                    }
                     onRequestAddElement={() => {
                       if (isDesktop) {
                         const btn = document.querySelector<HTMLButtonElement>(
@@ -2643,6 +2670,14 @@ export function SongPage() {
                 updateReaderState={updateReaderState}
               />
             </div>
+
+            {isTemplateLookupSong && !stageModeActive && popOut.mode === 'closed' && (
+              <TemplateTabLookupBar
+                songTitle={song.title}
+                songArtist={song.metadata.artist}
+                onDismiss={() => dismissTemplateLookupPending(song.id)}
+              />
+            )}
 
             {stageModeActive &&
               !isDesktop &&

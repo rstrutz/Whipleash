@@ -60,7 +60,7 @@ const TIMING_GRIDS: ReadonlyArray<{ id: TimingGrid; label: string }> = [
   { id: 'triplets', label: 'Triplets' },
 ];
 
-const METERS: readonly MeterId[] = ['4/4', '3/4', '6/8'] as const;
+const METERS: readonly MeterId[] = ['3/4', '4/4', '5/4', '6/8', '7/8', '12/8'] as const;
 
 interface Stage3ControlsPanelProps {
   settings: MusicalTranscribeSettings;
@@ -587,7 +587,7 @@ export function Stage3ControlsPanel({
               <div
                 role="radiogroup"
                 aria-label="Meter"
-                className="grid grid-cols-3 rounded-lg border border-border-subtle bg-canvas p-0.5"
+                className="grid grid-cols-3 gap-0.5 rounded-lg border border-border-subtle bg-canvas p-0.5"
               >
                 {METERS.map((meter) => {
                   const active = settings.meter === meter;

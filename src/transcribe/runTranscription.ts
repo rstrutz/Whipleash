@@ -4,18 +4,24 @@ import {
   sliceAudioFileToStereo44100,
 } from './audioSlice';
 import {
-  detectDesktopSeparatorTier,
   detectFullMixCapability,
   markDesktopHighGpuSeparatorUnavailable,
 } from './deviceTier';
+import {
+  buildEnvFingerprint,
+  getDemotedModelKeys,
+  isModelDemoted,
+  readHardwareCapabilityCache,
+  recordModelDemotion,
+  writeHardwareCapabilityCache,
+  type HardwareCapabilityProfile,
+} from './hwCapability';
 import {
   DEFAULT_MUSICAL_SETTINGS,
   type MusicalTranscribeSettings,
 } from './draftDocument';
 import { applyNaturalTempoPrior } from './engine/dsp';
 import {
-  selectInferenceBackend,
-  selectModelSizeTier,
   type RawTranscriptionResult,
   type TranscribeProgress,
   type TranscriptionEngine,
@@ -69,19 +75,69 @@ export interface RunSelectionTranscriptionResult extends TranscriptionPipelineOu
 }
 
 let sharedWorkerEngine: EngineV2WorkerEngine | null = null;
+let inflightHwProbe: Promise<HardwareCapabilityProfile> | null = null;
 
-function getSharedEngine(): TranscriptionEngine {
+function getSharedWorkerEngine(): EngineV2WorkerEngine {
   if (!sharedWorkerEngine) {
     sharedWorkerEngine = new EngineV2WorkerEngine();
   }
   return sharedWorkerEngine;
 }
 
+function getSharedEngine(): TranscriptionEngine {
+  return getSharedWorkerEngine();
+}
+
 export function disposeTranscriptionEngine(): void {
+  inflightHwProbe = null;
   if (sharedWorkerEngine) {
     sharedWorkerEngine.dispose();
     sharedWorkerEngine = null;
   }
+}
+
+/**
+ * Resolves the silent 4-tier hardware capability profile (`T0`–`T3`) from bounded
+ * `localStorage` cache (`whipleash:hwCapabilityCache`) or by probing silently inside
+ * the Dedicated Web Worker on first run / browser-or-driver fingerprint change.
+ */
+export async function resolveHardwareCapabilityProfile(options?: {
+  signal?: AbortSignal;
+  forceReprobe?: boolean;
+}): Promise<HardwareCapabilityProfile> {
+  const envFingerprint = buildEnvFingerprint();
+  if (!options?.forceReprobe) {
+    const cached = readHardwareCapabilityCache({ expectedEnvFingerprint: envFingerprint });
+    if (cached) {
+      return cached;
+    }
+  }
+
+  if (!inflightHwProbe) {
+    inflightHwProbe = getSharedWorkerEngine()
+      .probeHardware(options?.signal)
+      .then((fresh) => {
+        // Preserve any prior demotion latches if browser + driver fingerprint matches
+        const prior = readHardwareCapabilityCache({ expectedFingerprint: fresh.fingerprint });
+        const merged: HardwareCapabilityProfile =
+          prior && Object.keys(prior.demotions).length > 0
+            ? {
+                ...fresh,
+                demotions: { ...prior.demotions, ...fresh.demotions },
+                ...(prior.demotions['*']
+                  ? { backendTier: 'wasm', separatorTier: 'standard' }
+                  : {}),
+                ...(prior.demotions.stem_bs_roformer_6s ? { separatorTier: 'standard' } : {}),
+              }
+            : fresh;
+        return writeHardwareCapabilityCache(merged);
+      })
+      .finally(() => {
+        inflightHwProbe = null;
+      });
+  }
+
+  return inflightHwProbe;
 }
 
 /**
@@ -160,11 +216,14 @@ export async function runSelectionTranscription(
     signal?: AbortSignal;
     onProgress?: (progress: TranscribeProgress) => void;
     engine?: TranscriptionEngine;
+    hwProfile?: HardwareCapabilityProfile;
   } = {},
 ): Promise<RunSelectionTranscriptionResult> {
   const { signal, onProgress } = options;
-  const backendTier = selectInferenceBackend();
-  const modelTier = selectModelSizeTier();
+  const hwProfile = options.hwProfile ?? (await resolveHardwareCapabilityProfile({ signal }));
+  const backendTier = hwProfile.backendTier;
+  const modelTier = hwProfile.modelSizeTier;
+  const demotedModels = getDemotedModelKeys(hwProfile);
   const fullMixCapability = detectFullMixCapability();
   const prefs = readAudioToTabPrefs(undefined, { allowFullMix: fullMixCapability.supported });
   const guitarTone: GuitarToneMode = payload.guitarTone ?? prefs.guitarTone;
@@ -201,8 +260,13 @@ export async function runSelectionTranscription(
   });
 
   const separatorTier =
-    recordingMode === 'full-mix' ? await detectDesktopSeparatorTier() : 'standard';
+    recordingMode === 'full-mix' &&
+    hwProfile.separatorTier === 'high-gpu' &&
+    !isModelDemoted(hwProfile, 'stem_bs_roformer_6s')
+      ? 'high-gpu'
+      : 'standard';
 
+  const detailLevel = payload.detailLevel ?? prefs.detailLevel ?? 'standard';
   const initialRoute = resolveTranscriptionRoute({
     instrument: baseSettings.instrument,
     tuningId: baseSettings.tuningId,
@@ -211,6 +275,10 @@ export async function runSelectionTranscription(
     modelTier,
     recordingMode,
     separatorTier,
+    hardwareTier: hwProfile.tier,
+    detailLevel,
+    hasShaderF16: Boolean(hwProfile.hasShaderF16 && hwProfile.fp16ProbePassed),
+    demotedModels,
     ...(recordingMode === 'full-mix' && requestedTargets.length > 0
       ? { targets: requestedTargets }
       : {}),
@@ -269,6 +337,7 @@ export async function runSelectionTranscription(
       {
         signal,
         backendTier,
+        demotedModels,
         onProgress,
       },
     );
@@ -356,11 +425,12 @@ export async function runSelectionTranscription(
           modelsBaseUrl,
           manifest,
         },
-        {
-          signal,
-          backendTier,
-          onProgress,
-        },
+          {
+            signal,
+            backendTier,
+            demotedModels,
+            onProgress,
+          },
       );
     } else {
       const sliced = await sliceAudioFileToMono22050(
@@ -387,27 +457,47 @@ export async function runSelectionTranscription(
           modelsBaseUrl,
           manifest,
         },
-        {
-          signal,
-          backendTier,
-          onProgress,
-        },
+          {
+            signal,
+            backendTier,
+            demotedModels,
+            onProgress,
+          },
       );
     }
   }
 
   if (rawEngineOut.stemFallbackUsed) {
     markDesktopHighGpuSeparatorUnavailable();
+    recordModelDemotion({
+      modelKey: 'stem_bs_roformer_6s',
+      reason: 'driver',
+      profile: hwProfile,
+    });
   }
 
-  // Strip transient WAV transfer buffers from `raw` so Stage 3 raw state remains lightweight
+  if (rawEngineOut.demotedModels && rawEngineOut.demotedModels.length > 0) {
+    let latestProfile: HardwareCapabilityProfile | null = hwProfile;
+    for (const d of rawEngineOut.demotedModels) {
+      latestProfile =
+        recordModelDemotion({
+          modelKey: d.modelKey,
+          reason: d.reason,
+          profile: latestProfile,
+        }) ?? latestProfile;
+    }
+  }
+
+  // Strip transient WAV transfer buffers and internal demotion latches from `raw`
   const {
     isolatedStemWavBuffer: _droppedWav,
     isolatedStemWavBuffers: _droppedWavs,
+    demotedModels: _droppedDemotions,
     ...cleanRawBase
   } = rawEngineOut;
   void _droppedWav;
   void _droppedWavs;
+  void _droppedDemotions;
 
   const normalizedBeats = applyNaturalTempoPrior(cleanRawBase.beats);
   const raw: RawTranscriptionResult =
