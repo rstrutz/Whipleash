@@ -1960,8 +1960,21 @@ async function publishV4AssetsAndManifest({ r2Cfg, publicBaseUrl, dryRun, skipEx
   const manifestBuf = Buffer.from(`${JSON.stringify(manifestV4, null, 2)}\n`, 'utf8');
   fs.writeFileSync(path.join(CACHE_DIR, MANIFEST_R2_KEY), manifestBuf);
   const totalCount = Object.keys(mergedFiles).length;
+  let totalBucketBytes = 0;
+  for (const entry of Object.values(mergedFiles)) {
+    totalBucketBytes += Number(entry.sizeBytes || 0);
+    if (entry.externalData?.totalSizeBytes) {
+      totalBucketBytes += Number(entry.externalData.totalSizeBytes);
+    }
+  }
+  const totalBucketGiB = totalBucketBytes / (1024 * 1024 * 1024);
+  if (totalBucketGiB >= 9.0) {
+    throw new Error(
+      `Total manifest-v4.json footprint (${totalBucketGiB.toFixed(2)} GiB) is too close to Cloudflare R2 10 GB free-tier ceiling.`,
+    );
+  }
   console.log(
-    `[r2:v4] Built ${MANIFEST_R2_KEY} (${totalCount} total files, ${uploadQueue.length} v4 immutable objects queued).`,
+    `[r2:v4] Built ${MANIFEST_R2_KEY} (${totalCount} total files, ${uploadQueue.length} v4 immutable objects queued, total manifest footprint=${totalBucketGiB.toFixed(2)} GiB / 10 GB cap).`,
   );
 
   if (dryRun) {

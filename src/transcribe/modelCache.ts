@@ -108,9 +108,20 @@ export const LARSNET_DRUM_SUBSTEM_ASSET_IDS = [
   'larsnet_cymbals',
 ] as const;
 
+export const MUSCRIPTOR_SMALL_ASSET_IDS = [
+  'muscriptor_small_cond',
+  'muscriptor_small',
+] as const;
+
+export const MUSCRIPTOR_MEDIUM_ASSET_IDS = [
+  'muscriptor_medium_cond',
+  'muscriptor_medium',
+] as const;
+
 export const T3_HIGH_DETAIL_ASSET_IDS = [
   ...LARSNET_DRUM_SUBSTEM_ASSET_IDS,
   'stem_scnet_xl',
+  ...MUSCRIPTOR_MEDIUM_ASSET_IDS,
 ] as const;
 
 export type ModelAssetId =
@@ -140,6 +151,10 @@ export type ModelAssetId =
   | 'larsnet_hihat'
   | 'larsnet_cymbals'
   | 'dereverb_mbr'
+  | 'muscriptor_small_cond'
+  | 'muscriptor_small'
+  | 'muscriptor_medium_cond'
+  | 'muscriptor_medium'
   | 'transkun_model'
   | 'transkun_heads'
   | 'transkun_freq2mels'
@@ -180,6 +195,10 @@ export const FALLBACK_ASSET_SIZES_BYTES: Readonly<Record<ModelAssetId, number>> 
   larsnet_hihat: 19_679_241,
   larsnet_cymbals: 19_679_241,
   dereverb_mbr: 248_457_830,
+  muscriptor_small_cond: 8_939_685,
+  muscriptor_small: 200_568_210,
+  muscriptor_medium_cond: 11_926_695,
+  muscriptor_medium: 607_309_701,
   transkun_model: 53_391_226,
   transkun_heads: 3_422_740,
   transkun_freq2mels: 1_876_884,
@@ -249,6 +268,8 @@ export interface TranscriptionRouteInput {
   hardwareTier?: HardwareCapabilityTier;
   /** Engine V4 detail tier (`'standard'` default; `'high-detail'` gated strictly to T3 Desktop). */
   detailLevel?: TranscribeDetailLevel;
+  /** True when the verified WebGPU adapter supports `shader-f16` and passed the FP16 sanity micro-probe. */
+  hasShaderF16?: boolean;
   /** Optional list of already-demoted model keys from `whipleash:hwCapabilityCache`. */
   demotedModels?: readonly string[];
 }
@@ -295,6 +316,8 @@ export interface TranscriptionRoute {
   useLarsNetSubStems?: boolean;
   /** True on T2/T3 Desktop WebGPU so invisible auto-gated De-Reverb may run on wet recordings. */
   allowAutoDeReverb?: boolean;
+  /** Optional MuScriptor FP16 full-mix hybrid fusion model (`muscriptor_small` on T2 / `muscriptor_medium` on T3 High detail). */
+  muscriptorModelId?: 'muscriptor_small' | 'muscriptor_medium';
 }
 
 export interface CacheDownloadProgress {
@@ -453,6 +476,22 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
   const useLarsNetSubStems = effectiveDetailLevel === 'high-detail' && hasDrumsStem;
   const allowAutoDeReverb =
     isT2OrT3 && !demoted.has('*') && !demoted.has('dereverb_mbr');
+  const hasMuscriptorHarmonic =
+    hasGuitarFamily || hasPianoStem || selectedStemTargets.includes('bass');
+  const hasMuscriptorVocal = selectedStemTargets.includes('vocals');
+  const t3HasShaderF16 = hardwareTier === 'T3' && input.hasShaderF16 !== false;
+  const t2HasShaderF16 = isT2OrT3 && input.hasShaderF16 === true;
+  const muscriptorModelId: 'muscriptor_small' | 'muscriptor_medium' | undefined =
+    recordingMode !== 'full-mix' || demoted.has('*')
+      ? undefined
+      : effectiveDetailLevel === 'high-detail' &&
+          t3HasShaderF16 &&
+          (hasMuscriptorHarmonic || hasMuscriptorVocal) &&
+          !demoted.has('muscriptor_medium')
+        ? 'muscriptor_medium'
+        : t2HasShaderF16 && hasMuscriptorHarmonic && !demoted.has('muscriptor_small')
+          ? 'muscriptor_small'
+          : undefined;
 
   const stemFields: Pick<
     TranscriptionRoute,
@@ -483,12 +522,13 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
 
   const v4Fields: Pick<
     TranscriptionRoute,
-    'hardwareTier' | 'detailLevel' | 'useLarsNetSubStems' | 'allowAutoDeReverb'
+    'hardwareTier' | 'detailLevel' | 'useLarsNetSubStems' | 'allowAutoDeReverb' | 'muscriptorModelId'
   > = {
     ...(input.hardwareTier ? { hardwareTier } : {}),
     ...(effectiveDetailLevel === 'high-detail' ? { detailLevel: 'high-detail' as const } : {}),
     ...(useLarsNetSubStems ? { useLarsNetSubStems: true } : {}),
     ...(allowAutoDeReverb ? { allowAutoDeReverb: true } : {}),
+    ...(muscriptorModelId ? { muscriptorModelId } : {}),
   };
 
   const targetField = normalizedTargets.length > 1 ? { targets: normalizedTargets } : {};
@@ -626,6 +666,15 @@ export function getRequiredModelAssetIds(
   }
   if (route.drumStemModelId) {
     pushUnique(route.drumStemModelId);
+  }
+  if (route.muscriptorModelId === 'muscriptor_medium') {
+    for (const mid of MUSCRIPTOR_MEDIUM_ASSET_IDS) {
+      pushUnique(mid);
+    }
+  } else if (route.muscriptorModelId === 'muscriptor_small') {
+    for (const mid of MUSCRIPTOR_SMALL_ASSET_IDS) {
+      pushUnique(mid);
+    }
   }
   pushUnique(tier === 'webgpu' ? 'ort_webgpu_bin' : 'ort_wasm_bin');
   if (!usesSoloPm2sBeatOnly) {
@@ -1240,6 +1289,15 @@ export function downgradeRouteSkipPm2s(route: TranscriptionRoute): Transcription
   };
 }
 
+export function downgradeRouteSkipMuscriptor(
+  route: TranscriptionRoute,
+): TranscriptionRoute | null {
+  if (!route.muscriptorModelId) return null;
+  const next: TranscriptionRoute = { ...route };
+  delete next.muscriptorModelId;
+  return next;
+}
+
 /**
  * Inspects available storage quota and gracefully downgrades heavy desktop weights
  * (`352.8 MB` `stem_bs_roformer_6s` -> `55.8 MB` `stem_htdemucs_6s`, and/or `51.1 MB`
@@ -1277,6 +1335,25 @@ export async function resolveQuotaAwareRoute(options: {
 
   if (await checkFits(currentState.missingBytes)) {
     return { route: currentRoute, downgradedForQuota: false, cacheState: currentState };
+  }
+
+  if (
+    currentRoute.muscriptorModelId &&
+    currentState.missingAssetIds.some(
+      (id) =>
+        (MUSCRIPTOR_SMALL_ASSET_IDS as readonly string[]).includes(id) ||
+        (MUSCRIPTOR_MEDIUM_ASSET_IDS as readonly string[]).includes(id),
+    )
+  ) {
+    const downgradedMusc = downgradeRouteSkipMuscriptor(currentRoute);
+    if (downgradedMusc) {
+      currentRoute = downgradedMusc;
+      downgradedForQuota = true;
+      currentState = await inspectRouteCacheState({ ...options, route: currentRoute });
+      if (await checkFits(currentState.missingBytes)) {
+        return { route: currentRoute, downgradedForQuota, cacheState: currentState };
+      }
+    }
   }
 
   if (
@@ -1440,6 +1517,20 @@ export async function ensureTranscribeAssetsCached(options: {
     fetchedFreshManifest = true;
   }
 
+  // Gracefully skip optional MuScriptor fusion if fetched manifest (e.g. legacy v3 mirror) omits it
+  if (effectiveRoute.muscriptorModelId) {
+    const condId: ModelAssetId =
+      effectiveRoute.muscriptorModelId === 'muscriptor_medium'
+        ? 'muscriptor_medium_cond'
+        : 'muscriptor_small_cond';
+    if (!manifest.files[effectiveRoute.muscriptorModelId] || !manifest.files[condId]) {
+      const stripped = downgradeRouteSkipMuscriptor(effectiveRoute);
+      if (stripped) {
+        effectiveRoute = stripped;
+      }
+    }
+  }
+
   const computeMissingForRoute = async (routeToCheck: TranscriptionRoute) => {
     const reqIds = getRequiredModelAssetIds(routeToCheck, tier);
     const missingIds: ModelAssetId[] = [];
@@ -1482,7 +1573,38 @@ export async function ensureTranscribeAssetsCached(options: {
     }
 
     let recovered = false;
-    if (effectiveRoute.stemModelId === 'stem_bs_roformer_6s' && plan.hasUncachedStem) {
+    if (
+      effectiveRoute.muscriptorModelId &&
+      plan.missingIds.some(
+        (id) =>
+          (MUSCRIPTOR_SMALL_ASSET_IDS as readonly string[]).includes(id) ||
+          (MUSCRIPTOR_MEDIUM_ASSET_IDS as readonly string[]).includes(id),
+      )
+    ) {
+      const downgradedMusc = downgradeRouteSkipMuscriptor(effectiveRoute);
+      if (downgradedMusc) {
+        effectiveRoute = downgradedMusc;
+        downgradedForQuota = true;
+        plan = await computeMissingForRoute(effectiveRoute);
+        initial = await inspectRouteCacheState({
+          route: effectiveRoute,
+          tier,
+          extraRuntimeUrls,
+          baseUrl,
+          cacheStorage,
+        });
+        try {
+          await checkStorageQuotaForDownload(plan.bytes, estimateStorage);
+          recovered = true;
+        } catch (errMusc) {
+          if (!(errMusc instanceof TranscribeStorageSpaceError)) {
+            throw errMusc;
+          }
+        }
+      }
+    }
+
+    if (!recovered && effectiveRoute.stemModelId === 'stem_bs_roformer_6s' && plan.hasUncachedStem) {
       const downgraded = downgradeRouteToFallbackStem(effectiveRoute);
       if (downgraded) {
         effectiveRoute = downgraded;

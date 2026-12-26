@@ -93,6 +93,51 @@ export function buildWasmSessionOptions(options?: {
   };
 }
 
+/**
+ * Creates a WebGPU `InferenceSession` with IO Binding (`preferredOutputLocation: 'gpu-buffer'`)
+ * and guarded ORT Graph Capture: attempts `enableGraphCapture: true` ONLY when static GPU IO
+ * bindings are supplied, and cleanly retries with standard WebGPU IO Binding (without Graph
+ * Capture) if the runtime/adapter rejects Graph Capture on dynamic shapes or driver quirks.
+ */
+export async function createGuardedWebGpuSession<TSession>(options: {
+  create: (sessionOptions: WebGpuSessionCreateOptions) => Promise<TSession>;
+  graphOptimizationLevel?: 'disabled' | 'basic' | 'extended' | 'layout' | 'all';
+  preferredOutputLocation?: 'cpu' | 'gpu-buffer';
+  enableGraphCapture?: boolean;
+  hasExternalGpuIoBuffers?: boolean;
+  externalData?: readonly OrtExternalDataBinding[];
+}): Promise<{ session: TSession; graphCaptureEnabled: boolean }> {
+  const wantsCapture = Boolean(
+    options.enableGraphCapture && options.hasExternalGpuIoBuffers,
+  );
+  if (wantsCapture) {
+    try {
+      const session = await options.create(
+        buildWebGpuSessionOptions({
+          graphOptimizationLevel: options.graphOptimizationLevel,
+          preferredOutputLocation: options.preferredOutputLocation ?? 'gpu-buffer',
+          enableGraphCapture: true,
+          hasExternalGpuIoBuffers: true,
+          externalData: options.externalData,
+        }),
+      );
+      return { session, graphCaptureEnabled: true };
+    } catch {
+      // Driver or dynamic-shape Graph Capture rejection -> fall back cleanly to IO Binding only
+    }
+  }
+
+  const session = await options.create(
+    buildWebGpuSessionOptions({
+      graphOptimizationLevel: options.graphOptimizationLevel,
+      preferredOutputLocation: options.preferredOutputLocation ?? 'gpu-buffer',
+      enableGraphCapture: false,
+      externalData: options.externalData,
+    }),
+  );
+  return { session, graphCaptureEnabled: false };
+}
+
 async function resolveOrtWebGpuDevice(
   ort: WebGpuOrtEnvLike,
 ): Promise<WebGpuErrorScopeDeviceLike | null> {

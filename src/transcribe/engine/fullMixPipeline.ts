@@ -9,6 +9,7 @@ import {
   type TranscribeInstrument,
 } from '../tunings';
 import { BEAT_THIS_SAMPLE_RATE } from './dsp';
+import { resample22050To16000 } from './okarinaDsp';
 import {
   downmixStereo44100ToMono22050,
   downmixStereoToMono44100,
@@ -42,6 +43,8 @@ export interface FullMixStage2Input {
   /** Optional per-stem full-bandwidth 44.1 kHz mono buffers for Drums & Vocals stems. */
   isolatedStemsMono44100?: Partial<Record<StemTargetName, Float32Array>>;
   originalMixMono22050: Float32Array;
+  /** Optional 16 kHz mono original mixdown for MuScriptor full-mix hybrid fusion. */
+  originalMixMono16000?: Float32Array;
   tuningOffsetCents: number;
   tuningOffsetCentsByStem?: Partial<Record<StemTargetName, number>>;
   stemMeta: {
@@ -59,6 +62,8 @@ export interface FullMixPipelineDeps {
   instrument?: TranscribeInstrument;
   /** Optional multi-instrument targets so A440 calibration receives the exact stem instrument (e.g. `bass-5` 30 Hz floor). */
   targets?: readonly TranscribeInstrument[];
+  /** When true, also computes a compact 16 kHz mono mixdown for MuScriptor full-mix fusion. */
+  includeOriginalMix16k?: boolean;
   separateStem: (
     mixLeft: Float32Array,
     mixRight: Float32Array,
@@ -130,6 +135,9 @@ export async function runFullMixTwoStagePipeline(
   // Retain drums/transients from the original mix for Beat This! beat tracking, then release
   // the original 44.1 kHz stereo input buffers strictly before instantiating Stage 2 sessions.
   const originalMixMono22050 = downmixStereo44100ToMono22050(mixLeft, mixRight);
+  const originalMixMono16000 = deps.includeOriginalMix16k
+    ? resample22050To16000(originalMixMono22050)
+    : undefined;
   mixLeft = null;
   mixRight = null;
   deps.stereoInput.left = null;
@@ -242,6 +250,7 @@ export async function runFullMixTwoStagePipeline(
       ? { isolatedStemsMono44100 }
       : {}),
     originalMixMono22050,
+    ...(originalMixMono16000 ? { originalMixMono16000 } : {}),
     tuningOffsetCents,
     ...(tuningOffsetCentsByStem ? { tuningOffsetCentsByStem } : {}),
     stemMeta: {

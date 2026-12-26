@@ -61,6 +61,14 @@ import {
   type LarsNetOrtModuleLike,
   type LarsNetStemName,
 } from './larsNetDsp';
+import {
+  mapTranscribeInstrumentToMuscriptorFamily,
+  runMuscriptorWebGpuTranscription,
+  type MuscriptorOrtModuleLike,
+  type MuscriptorRunResult,
+  type MuscriptorVariant,
+} from './muscriptorDsp';
+import { fuseHybridSpecialistNotes } from './hybridFusion';
 import { estimateRoomReverb } from './reverbEstimator';
 import type { MeterId } from '../draftDocument';
 import type { DetectedKeySignature } from '../keySignature';
@@ -2514,11 +2522,157 @@ async function runNotesAndArticulationsForRoute(
   return { notes: finalNotes, engineUsed: route.noteEngine };
 }
 
+/**
+ * Runs `MuScriptor` FP16 (`muscriptor_small` on T2 / `muscriptor_medium` on T3 High detail)
+ * ONCE on the untouched 16 kHz mono full mix with strict sequential VRAM lifecycle:
+ * - Releases all prior specialist/beat/chord sessions before loading MuScriptor.
+ * - Releases `cond` session strictly before loading the single WebGPU Transformer session.
+ * - Wraps every step in WebGPU error scopes + NaN/all-zero + degenerate-loop guards.
+ * - Circuit Breaker:
+ *   - T3 (`muscriptor_medium`) fault -> latches `muscriptor_medium` + `t3_high_detail`,
+ *     sets `activeDetailDemotedToStandard = true`, returns `null` (completes on Standard).
+ *   - T2 (`muscriptor_small`) fault -> latches `muscriptor_small`, returns `null` silently.
+ */
+async function runMuscriptorFullMixFusionPass(options: {
+  pcm16000: Float32Array | undefined;
+  targets: readonly TranscribeInstrument[];
+  route: TranscriptionRoute;
+  manifest: TranscribeModelManifest;
+  baseUrl: string;
+  progressRange?: readonly [number, number];
+}): Promise<MuscriptorRunResult | null> {
+  const { pcm16000, targets, route, manifest, baseUrl, progressRange } = options;
+  const modelId = route.muscriptorModelId;
+  if (
+    !modelId ||
+    !pcm16000 ||
+    pcm16000.length === 0 ||
+    !cachedOrt ||
+    activeRequestedTier !== 'webgpu' ||
+    activeDemotedSet.has('*') ||
+    activeDemotedSet.has(modelId) ||
+    (modelId === 'muscriptor_medium' && activeDemotedSet.has('t3_high_detail'))
+  ) {
+    return null;
+  }
+
+  const variant: MuscriptorVariant = modelId === 'muscriptor_medium' ? 'medium' : 'small';
+  const condAssetId: ModelAssetId =
+    variant === 'medium' ? 'muscriptor_medium_cond' : 'muscriptor_small_cond';
+  if (!manifest.files[modelId] || !manifest.files[condAssetId]) {
+    return null;
+  }
+
+  // Strictly release all active specialist/beat/chord sessions BEFORE allocating MuScriptor VRAM
+  await releaseAllTranscriptionSessions();
+
+  try {
+    const condEntry = manifest.files[condAssetId];
+    const condUrl = resolveRemoteAssetUrl(manifest, condAssetId, baseUrl);
+    const condModelBytes = await loadCachedTranscribeBinary(condUrl, undefined, {
+      remotePath: condEntry?.storage === 'opfs' ? condEntry.path : undefined,
+      baseUrl,
+    });
+
+    const decEntry = manifest.files[modelId];
+    const decUrl = resolveRemoteAssetUrl(manifest, modelId, baseUrl);
+    const decoderModelBytes = await loadCachedTranscribeBinary(decUrl, undefined, {
+      remotePath: decEntry?.storage === 'opfs' ? decEntry.path : undefined,
+      baseUrl,
+    });
+    const decoderExternalData = await loadCachedExternalDataBindings(manifest, modelId, {
+      baseUrl,
+    });
+
+    const [pStart, pEnd] = progressRange ?? [72, 86];
+    return await runMuscriptorWebGpuTranscription({
+      ort: cachedOrt as unknown as MuscriptorOrtModuleLike,
+      variant,
+      condModelBytes,
+      decoderModelBytes,
+      decoderExternalData,
+      pcm16000,
+      durationSec: activeDurationSec,
+      targets,
+      onProgress: (frac) => {
+        postProgress(pStart + frac * Math.max(1, pEnd - pStart), 'transcribing');
+      },
+    });
+  } catch (err) {
+    if (err instanceof TypeError || err instanceof ReferenceError) {
+      throw err;
+    }
+    recordActiveDemotion(modelId, err);
+    if (modelId === 'muscriptor_medium') {
+      recordActiveDemotion('t3_high_detail', err);
+      activeDetailDemotedToStandard = true;
+    }
+    return null;
+  }
+}
+
+function fuseTrackNotesWithMuscriptor(
+  instrument: TranscribeInstrument,
+  specialistNotes: RawNoteCandidate[],
+  muscriptorResult: MuscriptorRunResult | null,
+  route: TranscriptionRoute,
+): RawNoteCandidate[] {
+  if (!muscriptorResult) return specialistNotes;
+  const family = mapTranscribeInstrumentToMuscriptorFamily(instrument);
+  if (!family) return specialistNotes;
+  // T2 Standard does not run MuScriptor vocal verification (T3 High detail only)
+  if (family === 'vocals' && muscriptorResult.variant !== 'medium') {
+    return specialistNotes;
+  }
+  const muscNotes = muscriptorResult.notesByFamily[family];
+  if (!muscNotes || muscNotes.length === 0) return specialistNotes;
+
+  const lowestOpenMidi = getLowestOpenMidiForTuning({
+    instrument,
+    tuningId:
+      instrument === route.instrument
+        ? route.tuningId
+        : getDefaultTuningIdForInstrument(instrument),
+    customTuning: instrument === route.instrument ? route.customTuning : undefined,
+  });
+
+  const minMidi =
+    instrument === 'bass-5'
+      ? Math.min(OKARINA_BASS5_MIN_MIDI, lowestOpenMidi)
+      : instrument === 'bass-4'
+        ? Math.min(OKARINA_SOLO_BASS_MIN_MIDI, lowestOpenMidi)
+        : instrument === 'ukulele'
+          ? Math.min(OKARINA_UKULELE_MIN_MIDI, lowestOpenMidi)
+          : instrument === 'piano'
+            ? 21
+            : instrument === 'vocals'
+              ? 36
+              : lowestOpenMidi;
+
+  const maxMidi =
+    instrument === 'bass-4' || instrument === 'bass-5'
+      ? OKARINA_SOLO_BASS_MAX_MIDI
+      : instrument === 'ukulele'
+        ? OKARINA_UKULELE_MAX_MIDI
+        : instrument === 'piano'
+          ? 108
+          : 88;
+
+  return fuseHybridSpecialistNotes(specialistNotes, muscNotes, {
+    instrument,
+    variant: muscriptorResult.variant,
+    durationSec: activeDurationSec,
+    minMidi,
+    maxMidi,
+  });
+}
+
 async function finalizeFromMonoPcm(
   notePcm22050: Float32Array,
   options?: {
     notePcm44100?: Float32Array;
     beatPcm22050?: Float32Array;
+    originalMixMono16000?: Float32Array;
     stemMeta?: {
       stemModelId: StemModelAssetId;
       stemBackendUsed: InferenceBackendTier;
@@ -2537,14 +2691,46 @@ async function finalizeFromMonoPcm(
   const beatPcm22050 = options?.beatPcm22050 ?? notePcm22050;
   const stemMeta = options?.stemMeta;
 
-  const { notes, engineUsed } = await runNotesAndArticulationsForRoute(
+  const { notes: specialistNotes, engineUsed } = await runNotesAndArticulationsForRoute(
     notePcm22050,
     activeTuningOffsetCents,
     route,
     manifest,
-    route.noteEngine === 'transkun' ? [5, 60] : [5, 72],
+    route.noteEngine === 'transkun' ? [5, 52] : [5, 62],
     options?.notePcm44100,
   );
+
+  // Full-mix Hybrid Specialist Fusion (strictly skipped on Solo Piano and all Solo / T0 / T1 runs)
+  let notes = specialistNotes;
+  let muscriptorTag = '';
+  if (stemMeta && route.muscriptorModelId && options?.originalMixMono16000) {
+    const muscResult = await runMuscriptorFullMixFusionPass({
+      pcm16000: options.originalMixMono16000,
+      targets: [route.instrument],
+      route,
+      manifest,
+      baseUrl: activeModelsBaseUrl,
+      progressRange: route.noteEngine === 'transkun' ? [52, 62] : [62, 74],
+    });
+    if (muscResult) {
+      notes = fuseTrackNotesWithMuscriptor(route.instrument, specialistNotes, muscResult, route);
+      muscriptorTag = `+${route.muscriptorModelId}`;
+    }
+    // Re-instantiate ONLY lightweight WASM Beat This! sessions if MuScriptor released them
+    if (cachedOrt && (!logMelSession || !beatSession)) {
+      if (!logMelSession && manifest.files.logmel) {
+        const logMelUrl = resolveRemoteAssetUrl(manifest, 'logmel', activeModelsBaseUrl);
+        const bytes = await loadCachedTranscribeBinary(logMelUrl);
+        logMelSession = (await createSessionWithFallback(cachedOrt, bytes, 'wasm')).session;
+      }
+      if ((!beatSession || beatSessionModelId !== route.beatModelId) && manifest.files[route.beatModelId]) {
+        const beatUrl = resolveRemoteAssetUrl(manifest, route.beatModelId, activeModelsBaseUrl);
+        const bytes = await loadCachedTranscribeBinary(beatUrl);
+        beatSession = (await createSessionWithFallback(cachedOrt, bytes, 'wasm')).session;
+        beatSessionModelId = route.beatModelId;
+      }
+    }
+  }
 
   // Dedicated Piano path: `Transkun v2` + `chords_lvc` + full `PM2S` suite
   // - Solo Piano uses `pm2s-beat` (falling back to `Beat This!` under tight quota or if <4 beats).
@@ -2618,7 +2804,7 @@ async function finalizeFromMonoPcm(
     const pm2sTag = pm2s.usedPm2s ? '+pm2s' : '';
     return {
       engineId: stemMeta
-        ? `${stemMeta.stemModelId}+transkun${pm2sTag}+${beatTag}+${chordTag}`
+        ? `${stemMeta.stemModelId}+transkun${muscriptorTag}${pm2sTag}+${beatTag}+${chordTag}`
         : `transkun${pm2sTag}+${beatTag}+${chordTag}`,
       backendUsed: activeBackendUsed,
       durationSec: activeDurationSec,
@@ -2668,7 +2854,7 @@ async function finalizeFromMonoPcm(
 
   return {
     engineId: stemMeta
-      ? `${stemMeta.stemModelId}+${noteTag}+${route.beatModelId}+${chordTag}`
+      ? `${stemMeta.stemModelId}+${noteTag}${muscriptorTag}+${route.beatModelId}+${chordTag}`
       : `${noteTag}+${route.beatModelId}+${chordTag}`,
     backendUsed: activeBackendUsed,
     durationSec: activeDurationSec,
@@ -2782,6 +2968,7 @@ async function finalizeStereoFullMixRun(): Promise<{
     stemModelId,
     instrument: route.instrument,
     targets: route.targets,
+    includeOriginalMix16k: Boolean(route.muscriptorModelId),
     separateStem: async (mixLeft, mixRight, onProgress) => {
       const wantsSequentialScnetXlDrums = Boolean(
         route.drumStemModelId === 'stem_scnet_xl' &&
@@ -2925,6 +3112,7 @@ async function finalizeStereoFullMixRun(): Promise<{
       isolatedStemsMono22050,
       isolatedStemsMono44100,
       originalMixMono22050,
+      originalMixMono16000,
       tuningOffsetCentsByStem,
       stemMeta,
     }) => {
@@ -2993,6 +3181,28 @@ async function finalizeStereoFullMixRun(): Promise<{
           postProgress(Math.min(92, pEnd + 2), 'transcribing');
         }
 
+        // Run MuScriptor FP16 ONCE across all harmonic/vocal targets after specialist sessions
+        // are released, then fuse each eligible track before chords_lvc and PM2S engraving.
+        let muscriptorTag = '';
+        if (route.muscriptorModelId && originalMixMono16000) {
+          const muscResult = await runMuscriptorFullMixFusionPass({
+            pcm16000: originalMixMono16000,
+            targets: route.targets,
+            route,
+            manifest,
+            baseUrl: activeModelsBaseUrl,
+            progressRange: [82, 91],
+          });
+          if (muscResult) {
+            muscriptorTag = `+${route.muscriptorModelId}`;
+            for (const instKey of Object.keys(tracks) as TranscribeInstrument[]) {
+              const tr = tracks[instKey];
+              if (!tr) continue;
+              tr.notes = fuseTrackNotesWithMuscriptor(instKey, tr.notes, muscResult, route);
+            }
+          }
+        }
+
         // Run chords_lvc ONCE on the original full mix and attach strictly to harmonic tracks (never Drums)
         const primaryHarmonicTrack =
           (isHarmonicInstrument(route.instrument) ? tracks[route.instrument] : undefined) ??
@@ -3045,7 +3255,7 @@ async function finalizeStereoFullMixRun(): Promise<{
         postProgress(100, 'transcribing');
         const primaryTrack = tracks[route.instrument] ?? Object.values(tracks)[0];
         return {
-          engineId: `${stemMeta.stemModelId}+${route.noteModelId}+${route.beatModelId}+${chordTag}`,
+          engineId: `${stemMeta.stemModelId}+${route.noteModelId}${muscriptorTag}+${route.beatModelId}+${chordTag}`,
           backendUsed: activeBackendUsed,
           durationSec: activeDurationSec,
           notes: primaryTrack?.notes ?? [],
@@ -3073,6 +3283,7 @@ async function finalizeStereoFullMixRun(): Promise<{
       return finalizeFromMonoPcm(isolatedMono22050, {
         ...(isolatedMono44100 ? { notePcm44100: isolatedMono44100 } : {}),
         beatPcm22050: originalMixMono22050,
+        ...(originalMixMono16000 ? { originalMixMono16000 } : {}),
         stemMeta,
       });
     },

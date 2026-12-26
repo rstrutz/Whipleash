@@ -277,6 +277,7 @@ export async function runSelectionTranscription(
     separatorTier,
     hardwareTier: hwProfile.tier,
     detailLevel,
+    hasShaderF16: Boolean(hwProfile.hasShaderF16 && hwProfile.fp16ProbePassed),
     demotedModels,
     ...(recordingMode === 'full-mix' && requestedTargets.length > 0
       ? { targets: requestedTargets }
