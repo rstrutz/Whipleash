@@ -1,3 +1,13 @@
+/**
+ * Desktop-only 6-stem practice audio separator orchestrated via the lazy `transcribe.worker.ts` chunk.
+ *
+ * Lifecycle: enforces the 10-minute track cap, decodes audio from Dexie `mediaBlobs`, caches
+ * SHA-256-verified separator weights (`stem_bs_roformer_6s` on T2+ WebGPU with >= 6 GB RAM or
+ * `stem_htdemucs_6s` on T1/CPU fallback), streams stereo chunks to the worker, and encodes the
+ * 6 separated stems (`vocals`, `guitar`, `bass`, `piano`, `drums`, `other`) into OPFS
+ * `whipleash-song-stems-v1` (isolated from `mediaBlobs`, sync, and `.whipleash.zip`). On WebGPU
+ * OOM/driver failure, records a hardware demotion and transparently retries once on T1 CPU.
+ */
 import transcribeWorkerUrl from './engine/transcribe.worker.ts?worker&url';
 import type { WorkerRequestMessage, WorkerResponseMessage } from './engine/transcribe.worker';
 import type { HardwareCapabilityProfile, HwDemotionEntry } from './hwCapability';

@@ -1,3 +1,12 @@
+/**
+ * Hardware capability prober, 7-day `localStorage` cache, and persistent model demotion registry.
+ *
+ * Classifies devices into `T0` (mobile/low-memory), `T1` (desktop WASM/CPU fallback), `T2`
+ * (desktop hardware WebGPU), or `T3` (high-memory WebGPU with >= 1 GiB buffer and >= 3 GB free
+ * storage for opt-in `High detail`). Runs real WebGPU FP16/compute sanity probes inside the worker
+ * and persists per-model or global demotions on OOM/driver/corrupt-output failures so retries fall
+ * back cleanly without re-hitting broken paths.
+ */
 import {
   MIN_HIGH_GPU_SEPARATOR_MEMORY_GB,
   detectDeviceTier,

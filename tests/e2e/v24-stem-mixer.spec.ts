@@ -235,6 +235,26 @@ self.onmessage = (event) => {
       body: fakeWorkerJs,
     });
   });
+
+  // Firefox Playwright does not intercept ES module `new Worker()` script requests via `route()`.
+  // Intercept `transcribe.worker` constructor calls via a same-origin Blob URL so both Chromium
+  // and Firefox execute the exact same deterministic worker protocol.
+  await page.addInitScript((workerSource: string) => {
+    const NativeWorker = window.Worker;
+    class MockableWorker extends NativeWorker {
+      constructor(scriptURL: string | URL, options?: WorkerOptions) {
+        const raw = typeof scriptURL === 'string' ? scriptURL : scriptURL.toString();
+        if (raw.includes('transcribe.worker')) {
+          const blob = new Blob([workerSource], { type: 'application/javascript' });
+          const blobUrl = URL.createObjectURL(blob);
+          super(blobUrl, options);
+          return;
+        }
+        super(scriptURL, options);
+      }
+    }
+    window.Worker = MockableWorker as unknown as typeof Worker;
+  }, fakeWorkerJs);
 }
 
 test.describe('Phase 2.4-4 In-Song Practice Stem Mixer & Settings Cleanup', () => {
@@ -281,8 +301,11 @@ test.describe('Phase 2.4-4 In-Song Practice Stem Mixer & Settings Cleanup', () =
     await mixTrigger.click();
     const popover = page.getByTestId(`stem-mix-popover-${AUDIO_BLOCK_ID}`);
     await expect(popover).toBeVisible();
+    const hasSlowNote = (await page.getByTestId(`stem-mix-slow-note-${AUDIO_BLOCK_ID}`).count()) > 0;
     await expect(page.getByTestId(`stem-mix-prompt-${AUDIO_BLOCK_ID}`)).toContainText(
-      'Downloads separation tools once on this computer (~350 MB) and splits this track into 6 practice stems.',
+      hasSlowNote
+        ? 'Downloads separation tools once on this computer (~70 MB) and splits this track into 6 practice stems.'
+        : 'Downloads separation tools once on this computer (~350 MB) and splits this track into 6 practice stems.',
     );
 
     await page.keyboard.press('Escape');

@@ -89,13 +89,34 @@ export function TermsPage() {
 
           <section className="space-y-2">
             <h2 className="text-base font-semibold text-ink-primary">
-              4. Third-Party Services
+              4. External On-Device Runtime Models
+            </h2>
+            <p>
+              Optional on-device features such as{' '}
+              <strong className="font-medium text-ink-primary">Audio to Tab</strong> and desktop{' '}
+              <strong className="font-medium text-ink-primary">Mix stems</strong> download neural
+              model weights on demand from{' '}
+              <code className="text-ink-primary">models.whipleash.app</code>. These weights are
+              hosted separately from the AGPL-3.0-only Whipleash application source code. Certain
+              externally hosted model weights are licensed by their respective authors under{' '}
+              <strong className="font-medium text-ink-primary">CC BY-NC 4.0</strong> or{' '}
+              <strong className="font-medium text-ink-primary">CC BY-NC-SA 4.0</strong> strictly
+              for free, non-commercial personal use. By downloading or using those on-device models,
+              you agree to comply with their respective license terms and attribution notices listed
+              in <code className="text-ink-primary">THIRD_PARTY_NOTICES.md</code>.
+            </p>
+          </section>
+
+          <section className="space-y-2">
+            <h2 className="text-base font-semibold text-ink-primary">
+              5. Third-Party Services &amp; Metadata Lookups
             </h2>
             <p>
               Optional integrations with third-party services (Dropbox, Google Drive, Microsoft
-              OneDrive, YouTube, optional online song lookups, or your chosen WebDAV / S3 host) are
-              governed by those providers&apos; respective terms and policies. Availability of
-              third-party APIs is outside Whipleash&apos;s control, while local offline use of
+              OneDrive, YouTube, your chosen WebDAV / S3 host, and on-demand Song Info Template
+              Search / Auto-Fill lookups via the iTunes Search API and LRCLIB) are governed by those
+              providers&apos; respective terms and policies. Availability of third-party APIs and
+              metadata catalogs is outside Whipleash&apos;s control, while local offline use of
               Whipleash remains independent of any external service.
             </p>
           </section>

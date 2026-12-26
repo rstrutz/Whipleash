@@ -291,7 +291,7 @@ describe('AudioBlock Mix stems trigger & 3-state popover', () => {
     await flushEffects();
 
     expect(container?.querySelector('[data-testid="stem-mix-prompt-blk-audio-1"]')?.textContent).toBe(
-      'Downloads separation tools once on this computer (~350 MB) and splits this track into 6 practice stems.',
+      'Downloads separation tools once on this computer (~70 MB) and splits this track into 6 practice stems.',
     );
     expect(
       container?.querySelector('[data-testid="stem-mix-slow-note-blk-audio-1"]')?.textContent,
@@ -312,11 +312,27 @@ describe('AudioBlock Mix stems trigger & 3-state popover', () => {
     await flushEffects();
     expect(container?.querySelector('[data-testid="stem-mix-popover-blk-audio-1"]')).toBeNull();
 
-    // Now simulate cached weights on fast Desktop (T2) -> exact cached copy & no T1 slow note
+    // Now simulate uncached weights on fast Desktop (T2 / stem_bs_roformer_6s) -> ~350 MB copy & no T1 slow note
     vi.spyOn(stemCapability, 'inspectPracticeStemDesktopTier').mockResolvedValue({
       tier: 'T2',
       preferredModel: 'stem_bs_roformer_6s',
     });
+    vi.spyOn(stemStorage, 'isPracticeStemWeightsCached').mockResolvedValue(false);
+
+    act(() => trigger.click());
+    await flushEffects();
+
+    expect(container?.querySelector('[data-testid="stem-mix-prompt-blk-audio-1"]')?.textContent).toBe(
+      'Downloads separation tools once on this computer (~350 MB) and splits this track into 6 practice stems.',
+    );
+    expect(container?.querySelector('[data-testid="stem-mix-slow-note-blk-audio-1"]')).toBeNull();
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await flushEffects();
+
+    // Now simulate cached weights on fast Desktop (T2) -> exact cached copy & no T1 slow note
     vi.spyOn(stemStorage, 'isPracticeStemWeightsCached').mockResolvedValue(true);
 
     act(() => trigger.click());

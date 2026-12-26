@@ -41,7 +41,7 @@ Whipleash is licensed under the **GNU Affero General Public License v3.0 (AGPL-3
 
 ## On-Demand Audio to Tab Runtime Assets (`https://models.whipleash.app`)
 
-Audio to Tab downloads only the runtime and model files required for the active instrument(s), tone, recording mode, and device tier on first use from `https://models.whipleash.app` (**40 immutable runtime model entries**, **1,229,688,496 bytes** total across all graphs and `<= 100 MB` external-data shards, SHA-256 verified against `manifest-v4.json` v4 and cached locally in browser OPFS `whipleash-transcribe-opfs-v4` / CacheStorage `whipleash-transcribe-v2`). Zero `.onnx`, `.wasm`, or binary model weight files are committed to the AGPL-3.0-only Whipleash Git repository or bundled in the static application build (`dist/`).
+Audio to Tab downloads only the runtime and model files required for the active instrument(s), tone, recording mode, and device tier on first use from `https://models.whipleash.app` (**44 immutable runtime model entries**, **2,058,432,787 bytes** total across all graphs and `<= 100 MB` external-data shards, SHA-256 verified against `manifest-v4.json` v4 and cached locally in browser OPFS `whipleash-transcribe-opfs-v4` / CacheStorage `whipleash-transcribe-v2`). Zero `.onnx`, `.wasm`, or binary model weight files are committed to the AGPL-3.0-only Whipleash Git repository or bundled in the static application build (`dist/`).
 
 ### MIT-Licensed Assets (14 R2 Assets)
 
@@ -73,9 +73,9 @@ Audio to Tab downloads only the runtime and model files required for the active 
 | `models/v3/pm2s-key.onnx` | 20,999,600 | **CC BY 4.0** | bulpara / Lele Liu (`bulpara/piano-to-score-onnx` / `cheriell/PM2S` RNNKeySignatureModel, https://huggingface.co/bulpara/piano-to-score-onnx, https://github.com/cheriell/PM2S) | Piano symbolic key-signature estimation |
 | `models/v3/pm2s-beat.onnx` | 37,802,062 | **CC BY 4.0** | bulpara / Lele Liu (`bulpara/piano-to-score-onnx` / `cheriell/PM2S` RNNJointBeatModel, https://huggingface.co/bulpara/piano-to-score-onnx, https://github.com/cheriell/PM2S) | Piano symbolic beat and downbeat refinement |
 
-### CC BY-NC 4.0 Non-Commercial Runtime Model Weights (5 R2 Assets)
+### CC BY-NC 4.0 Non-Commercial Runtime Model Weights (9 R2 Assets)
 
-> **Non-Commercial Attribution Notice:** The five LarsNet drum kit sub-stem separation models listed below are licensed under the **Creative Commons Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0)** (https://creativecommons.org/licenses/by-nc/4.0/). They are **NOT** included in the AGPL-3.0-only Whipleash Git repository or static application bundle. They are hosted externally on `https://models.whipleash.app` and downloaded on demand directly by the user's browser into `whipleash-transcribe-opfs-v4` strictly for free, non-commercial personal use when `High detail` is opted in on high-memory Desktop WebGPU devices.
+> **Non-Commercial Attribution Notice:** The nine neural model weight files listed below (five LarsNet drum kit sub-stem separation models and four MuScriptor multi-instrument transcription models) are licensed under the **Creative Commons Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0)** (https://creativecommons.org/licenses/by-nc/4.0/) (MuScriptor upstream code is MIT-licensed; weights are CC BY-NC 4.0). They are **NOT** included in the AGPL-3.0-only Whipleash Git repository or static application bundle. They are hosted externally on `https://models.whipleash.app` and downloaded on demand directly by the user's browser into `whipleash-transcribe-opfs-v4` strictly for free, non-commercial personal use on capable Desktop WebGPU devices.
 
 | Asset Path (`https://models.whipleash.app/...`) | Size (Bytes) | License | Attribution & Source | Purpose |
 | --- | ---: | --- | --- | --- |
@@ -84,6 +84,10 @@ Audio to Tab downloads only the runtime and model files required for the active 
 | `models/v4/larsnet_toms_fp16.onnx` | 19,679,241 | **CC BY-NC 4.0** | Image and Sound Processing Lab, Politecnico di Milano (`polimi-ispl/larsnet`, https://github.com/polimi-ispl/larsnet, weights via `teamup-tech/LarsNet-weights`) | High-detail tom-tom sub-stem separation |
 | `models/v4/larsnet_hihat_fp16.onnx` | 19,679,241 | **CC BY-NC 4.0** | Image and Sound Processing Lab, Politecnico di Milano (`polimi-ispl/larsnet`, https://github.com/polimi-ispl/larsnet, weights via `teamup-tech/LarsNet-weights`) | High-detail hi-hat sub-stem separation |
 | `models/v4/larsnet_cymbals_fp16.onnx` | 19,679,241 | **CC BY-NC 4.0** | Image and Sound Processing Lab, Politecnico di Milano (`polimi-ispl/larsnet`, https://github.com/polimi-ispl/larsnet, weights via `teamup-tech/LarsNet-weights`) | High-detail crash and ride cymbal sub-stem separation |
+| `models/v4/muscriptor_small_cond.onnx` | 8,939,685 | **CC BY-NC 4.0** (MIT code) | Kyutai & Mirelo (`MuScriptor/muscriptor-small`, https://huggingface.co/MuScriptor/muscriptor-small, https://github.com/muscriptor/muscriptor) | Desktop WebGPU full-mix MuScriptor Small mel and class conditioner |
+| `models/v4/muscriptor_small_fp16.onnx` (+ 2 shards `muscriptor_small_fp16.onnx_data.part00..01`) | 200,568,210 | **CC BY-NC 4.0** (MIT code) | Kyutai & Mirelo (`MuScriptor/muscriptor-small`, https://huggingface.co/MuScriptor/muscriptor-small, https://github.com/muscriptor/muscriptor) | Desktop WebGPU full-mix MuScriptor Small FP16 hybrid transcription decoder |
+| `models/v4/muscriptor_medium_cond.onnx` | 11,926,695 | **CC BY-NC 4.0** (MIT code) | Kyutai & Mirelo (`MuScriptor/muscriptor-medium`, https://huggingface.co/MuScriptor/muscriptor-medium, https://github.com/muscriptor/muscriptor) | Desktop WebGPU High-detail MuScriptor Medium mel and class conditioner |
+| `models/v4/muscriptor_medium_fp16.onnx` (+ 6 shards `muscriptor_medium_fp16.onnx_data.part00..05`) | 607,309,701 | **CC BY-NC 4.0** (MIT code) | Kyutai & Mirelo (`MuScriptor/muscriptor-medium`, https://huggingface.co/MuScriptor/muscriptor-medium, https://github.com/muscriptor/muscriptor) | Desktop WebGPU High-detail MuScriptor Medium FP16 hybrid transcription decoder |
 
 ### CC BY-NC-SA 4.0 Non-Commercial Runtime Model Weights (17 R2 Assets)
 

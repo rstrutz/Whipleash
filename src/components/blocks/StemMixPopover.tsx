@@ -20,6 +20,7 @@ interface StemMixPopoverProps {
   durationSec: number;
   stemState: AudioChannelStemState;
   weightsCached: boolean;
+  preferredModel?: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s';
   isSlowCpuFallback: boolean;
   onClose: () => void;
   onStartSplit: () => void;
@@ -46,6 +47,7 @@ export function StemMixPopover({
   durationSec,
   stemState,
   weightsCached,
+  preferredModel = 'stem_bs_roformer_6s',
   isSlowCpuFallback,
   onClose,
   onStartSplit,
@@ -122,7 +124,9 @@ export function StemMixPopover({
                 >
                   {weightsCached
                     ? 'Split this track into 6 practice stems on this computer.'
-                    : 'Downloads separation tools once on this computer (~350 MB) and splits this track into 6 practice stems.'}
+                    : preferredModel === 'stem_htdemucs_6s'
+                      ? 'Downloads separation tools once on this computer (~70 MB) and splits this track into 6 practice stems.'
+                      : 'Downloads separation tools once on this computer (~350 MB) and splits this track into 6 practice stems.'}
                 </p>
                 {isSlowCpuFallback && (
                   <p

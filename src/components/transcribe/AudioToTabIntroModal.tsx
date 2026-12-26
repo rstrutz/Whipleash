@@ -28,7 +28,7 @@ const INTRO_BULLETS = [
   },
   {
     lead: 'Private on your device:',
-    body: 'Your audio stays on your device and is never uploaded. Audio models download once on demand (about 25 to 165 MB on mobile, 44 to 179 MB on desktop solo, or 104 to 532 MB on desktop full mix) and stay cached offline.',
+    body: 'Your audio stays on your device and is never uploaded. Compact audio tools download once on demand (about 25 to 165 MB for mobile solo, 44 to 550 MB for desktop solo or full mix, and around 600 MB extra for optional desktop High detail) and stay cached offline.',
   },
 ] as const;
 
@@ -181,7 +181,7 @@ export function AudioToTabIntroModal({
                     onClick={() => void handleClearModels()}
                     className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
                   >
-                    {clearing ? 'Clearing...' : 'Clear'}
+                    {clearing ? 'Clearing…' : 'Clear'}
                   </button>
                 </div>
               )}
@@ -205,7 +205,7 @@ export function AudioToTabIntroModal({
                     onClick={() => void handleClearDrafts()}
                     className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
                   >
-                    {clearingDrafts ? 'Clearing...' : 'Clear recent drafts'}
+                    {clearingDrafts ? 'Clearing…' : 'Clear recent drafts'}
                   </button>
                 </div>
               )}

@@ -1,3 +1,12 @@
+/**
+ * Lightweight SHA-256-verified weight & ORT runtime loader for the Desktop Practice Stem Mixer.
+ *
+ * Fetches `manifest-v4.json` (with `manifest-v3.json` fallback), verifies local quota headroom,
+ * and caches `stem_bs_roformer_6s` / `stem_htdemucs_6s` plus ORT WASM/WebGPU binaries into the
+ * shared transcription storage buckets (OPFS `whipleash-transcribe-opfs-v4` for heavy >40 MB files,
+ * Cache Storage `whipleash-transcribe-v2` / fallback bucket otherwise), keeping `whipleash-song-stems-v1`
+ * and `whipleash-transcribe-drafts-v1` strictly isolated and never importing `modelCache.ts` into `SongPage`.
+ */
 import type {
   InferenceBackendTier,
   ModelAssetId,

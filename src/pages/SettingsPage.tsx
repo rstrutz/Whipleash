@@ -82,7 +82,7 @@ import {
 } from '../components/sync/SelfHostedStoragePanel';
 import { Modal } from '../components/ui/Modal';
 
-const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.3.0';
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.4.0';
 const REPO_URL = 'https://github.com/rstrutz/whipleash';
 
 interface StorageQuotaInfo {
@@ -1585,9 +1585,9 @@ export function SettingsPage() {
                       data-testid="settings-transcription-tools-clear-btn"
                       disabled={clearingTranscribeTools}
                       onClick={() => void handleClearTranscribeTools()}
-                      className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 md:min-h-[32px]"
+                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 fine-md:min-h-[32px] fine-md:min-w-0"
                     >
-                      <span>{clearingTranscribeTools ? 'Clearing...' : 'Clear'}</span>
+                      <span>{clearingTranscribeTools ? 'Clearing…' : 'Clear'}</span>
                     </button>
                   </div>
                 </div>
@@ -1613,7 +1613,7 @@ export function SettingsPage() {
                       data-testid="settings-practice-stems-clear-btn"
                       disabled={clearingPracticeStems}
                       onClick={() => void handleClearPracticeStems()}
-                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 md:min-h-[32px] md:min-w-0"
+                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 fine-md:min-h-[32px] fine-md:min-w-0"
                     >
                       <span>{clearingPracticeStems ? 'Clearing…' : 'Clear'}</span>
                     </button>

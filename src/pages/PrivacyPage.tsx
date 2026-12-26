@@ -57,30 +57,44 @@ export function PrivacyPage() {
             </p>
             <p data-testid="privacy-audio-to-tab-disclosure">
               On-device tools like <strong className="font-medium text-ink-primary">Audio to Tab</strong>{' '}
-              download only the model files needed for your chosen instruments and mode on demand from{' '}
-              <code className="text-ink-primary">models.whipleash.app</code> (about 25 to 165 MB on
-              mobile, 44 to 179 MB on desktop solo, or 104 to 532 MB on desktop full mix across 33
+              and the desktop <strong className="font-medium text-ink-primary">Mix stems</strong>{' '}
+              practice stem mixer download only the model files needed for your chosen instruments,
+              mode, and hardware tier on demand from{' '}
+              <code className="text-ink-primary">models.whipleash.app</code> (44 SHA-256-verified
               lazy-loaded runtime assets in{' '}
-              <code className="text-ink-primary">manifest-v3.json</code>). Your audio (including
-              live microphone recordings made with{' '}
-              <strong className="font-medium text-ink-primary">Record riff</strong>, Voice Memos,
-              and the Chromatic Tuner) is processed strictly on your device with zero uploads;
-              downloaded models stay cached offline in{' '}
-              <code className="text-ink-primary">whipleash-transcribe-v2</code> and recent
-              transcription drafts (compact note drafts only, zero audio blobs) are stored locally
-              in <code className="text-ink-primary">whipleash-transcribe-drafts-v1</code> Cache
-              Storage. Both caches can be cleared anytime from the{' '}
-              <code className="text-ink-primary">?</code> help dialog. Externally hosted
-              transcription weights from{' '}
+              <code className="text-ink-primary">manifest-v4.json</code>, totaling 2,058,432,787
+              bytes across all tiers; typical downloads are about 25 to 165 MB on mobile, 44 to 550
+              MB on desktop depending on solo vs. full-mix instruments, or ~600 MB extra when
+              opting into desktop High detail). Your audio (including live microphone recordings
+              made with <strong className="font-medium text-ink-primary">Record riff</strong>, Voice
+              Memos, and the Chromatic Tuner) is processed strictly on your device with zero
+              uploads. Downloaded runtime models stay cached offline in browser OPFS (
+              <code className="text-ink-primary">whipleash-transcribe-opfs-v4</code>) and Cache
+              Storage (<code className="text-ink-primary">whipleash-transcribe-v2</code>),
+              separated practice stems stay cached locally in OPFS (
+              <code className="text-ink-primary">whipleash-song-stems-v1</code>), and recent
+              transcription drafts (compact note drafts only, zero audio blobs) are stored in{' '}
+              <code className="text-ink-primary">whipleash-transcribe-drafts-v1</code> Cache
+              Storage. None of these local caches are synced to cloud storage or included in{' '}
+              <code className="text-ink-primary">.zip</code> /{' '}
+              <code className="text-ink-primary">.whipleash.zip</code> exports, and each can be
+              cleared anytime from <strong className="font-medium text-ink-primary">Settings → Device Storage</strong>{' '}
+              or the <code className="text-ink-primary">?</code> help dialog. Externally hosted
+              runtime weights include MIT-licensed models (such as{' '}
+              <code className="text-ink-primary">starrytong/SCNet</code> SCNet-XL, BS-RoFormer, and
+              HTDemucs), CC BY 4.0 symbolic piano weights (
+              <code className="text-ink-primary">cheriell/PM2S</code>), CC BY-NC 4.0 non-commercial
+              weights (LarsNet drum sub-stem models from{' '}
+              <code className="text-ink-primary">polimi-ispl/larsnet</code> and MuScriptor Small /
+              Medium from Kyutai &amp; Mirelo), and CC BY-NC-SA 4.0 non-commercial weights (
               <code className="text-ink-primary">danmor/guitab</code>,{' '}
               <code className="text-ink-primary">mazun/rekord</code>,{' '}
               <code className="text-ink-primary">openvpi/GAME</code>,{' '}
-              <code className="text-ink-primary">MZehren/ADTOF</code>, and{' '}
-              <code className="text-ink-primary">Yujia-Yan/Skipping-The-Frame-Level</code> are
-              provided for free, non-commercial use under CC BY-NC-SA 4.0, and symbolic piano
-              engraving weights from <code className="text-ink-primary">cheriell/PM2S</code> are
-              provided under CC BY 4.0; full attributions and exact sizes for all 33 externally
-              hosted runtime assets are listed in{' '}
+              <code className="text-ink-primary">MZehren/ADTOF</code>,{' '}
+              <code className="text-ink-primary">Yujia-Yan/Skipping-The-Frame-Level</code>, and{' '}
+              <code className="text-ink-primary">Sucial/Dereverb-Echo_Mel_Band_Roformer</code>).
+              Full attributions, licenses, and exact byte sizes for all 44 externally hosted runtime
+              assets are listed in{' '}
               <code className="text-ink-primary">THIRD_PARTY_NOTICES.md</code>.
             </p>
           </section>
@@ -173,8 +187,16 @@ export function PrivacyPage() {
               3. Optional Online Lookups &amp; Embedded YouTube Videos
             </h2>
             <p data-testid="privacy-autofill-disclosure">
-              Optional online Auto-Fill runs only when you tap it and sends only the song title and
-              artist you choose to look up.
+              Optional online <strong className="font-medium text-ink-primary">Song Info Template Search</strong>{' '}
+              and <strong className="font-medium text-ink-primary">Auto-Fill</strong> run only when
+              you explicitly search or tap them. They send only the song title and artist query you
+              enter directly from your browser to the public{' '}
+              <strong className="font-medium text-ink-primary">iTunes Search API</strong> (track
+              metadata, cover artwork, and optional 30-second audio preview URL) and{' '}
+              <strong className="font-medium text-ink-primary">LRCLIB</strong> (optional starter
+              plain-text lyrics). When a 30-second audio preview is available during template
+              confirmation, your browser may fetch and analyze it strictly locally on your device to
+              estimate starting BPM and key without uploading any user data.
             </p>
             <p>
               If you add a YouTube reference element to a song and are online, Whipleash embeds the

@@ -332,7 +332,7 @@ test.describe('Whipleash V2.1.0 Feature Flows', () => {
     await expect(page.getByTestId('provider-card-dropbox')).toBeVisible();
     await expect(page.getByTestId('provider-card-google-drive')).toBeVisible();
     await expect(page.getByTestId('settings-inbox-auto-ingest-row')).toBeVisible();
-    await expect(page.getByTestId('settings-legal-footer')).toContainText('Whipleash v2.3.0');
+    await expect(page.getByTestId('settings-legal-footer')).toContainText('Whipleash v2.4.0');
 
     const disclosureBtn = page.getByTestId('self-hosted-storage-toggle');
     await expect(disclosureBtn).toHaveAttribute('aria-expanded', 'false');

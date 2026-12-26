@@ -105,6 +105,9 @@ export function AudioBlock({
   const [abTrayOpen, setAbTrayOpen] = useState(false);
   const [loopError, setLoopError] = useState<string | null>(null);
   const [desktopStemTier, setDesktopStemTier] = useState<PracticeStemDesktopTier | null>(null);
+  const [preferredStemModel, setPreferredStemModel] = useState<
+    'stem_bs_roformer_6s' | 'stem_htdemucs_6s'
+  >('stem_bs_roformer_6s');
   const [stemWeightsCached, setStemWeightsCached] = useState(false);
 
   // Quiet 1-tap Detect BPM state (<= 25 MB iOS OOM guard, only when song BPM is empty)
@@ -175,6 +178,7 @@ export function AudioBlock({
     void inspectPracticeStemDesktopTier().then(async ({ tier, preferredModel }) => {
       if (!active) return;
       setDesktopStemTier(tier);
+      setPreferredStemModel(preferredModel);
       if (tier === 'T0') {
         setStemPopoverOpen(false);
         return;
@@ -648,6 +652,7 @@ export function AudioBlock({
                       durationSec={safeDuration}
                       stemState={stemState}
                       weightsCached={stemWeightsCached}
+                      preferredModel={preferredStemModel}
                       isSlowCpuFallback={desktopStemTier === 'T1'}
                       onClose={() => setStemPopoverOpen(false)}
                       onStartSplit={() => void controls.startStemSeparation()}

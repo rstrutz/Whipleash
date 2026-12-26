@@ -1093,7 +1093,7 @@ function NewSongModalContent({ initialMode }: { initialMode: NewSongModalMode })
                     required
                     value={confirmTitle}
                     onChange={(e) => setConfirmTitle(e.target.value)}
-                    className="w-full rounded-md border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                    className="min-h-[44px] w-full rounded-md border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base fine-md:min-h-[36px]"
                   />
                 </div>
 
@@ -1110,7 +1110,7 @@ function NewSongModalContent({ initialMode }: { initialMode: NewSongModalMode })
                     value={confirmArtist}
                     onChange={(e) => setConfirmArtist(e.target.value)}
                     placeholder="Band or artist…"
-                    className="w-full rounded-md border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                    className="min-h-[44px] w-full rounded-md border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base fine-md:min-h-[36px]"
                   />
                 </div>
               </div>
@@ -1130,7 +1130,7 @@ function NewSongModalContent({ initialMode }: { initialMode: NewSongModalMode })
                   value={confirmDuration}
                   onChange={(e) => setConfirmDuration(e.target.value)}
                   placeholder="3:45"
-                  className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary tabular-nums placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                  className="min-h-[44px] w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary tabular-nums placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base fine-md:min-h-[36px]"
                 />
               </div>
 
@@ -1153,7 +1153,7 @@ function NewSongModalContent({ initialMode }: { initialMode: NewSongModalMode })
                     setConfirmBpm(e.target.value);
                   }}
                   placeholder="120"
-                  className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary tabular-nums placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                  className="min-h-[44px] w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary tabular-nums placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base fine-md:min-h-[36px]"
                 />
               </div>
 
@@ -1173,7 +1173,7 @@ function NewSongModalContent({ initialMode }: { initialMode: NewSongModalMode })
                     setConfirmKey(e.target.value);
                   }}
                   placeholder="Am"
-                  className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                  className="min-h-[44px] w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base fine-md:min-h-[36px]"
                 />
               </div>
             </div>
@@ -1189,7 +1189,7 @@ function NewSongModalContent({ initialMode }: { initialMode: NewSongModalMode })
                 id="template-song-folder"
                 value={folderId ?? ''}
                 onChange={(e) => setFolderId(e.target.value || null)}
-                className="w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-2 text-sm text-ink-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base"
+                className="min-h-[44px] w-full rounded-md border border-border-subtle bg-canvas px-2.5 py-2 text-sm text-ink-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base fine-md:min-h-[36px]"
               >
                 <option value="">Unfiled</option>
                 {folders.map((folder) => (

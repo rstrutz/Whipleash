@@ -492,10 +492,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
     const onFirstGesture = () => {
       void requestPersistentStorage();
-      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('click', onFirstGesture);
     };
-    window.addEventListener('pointerdown', onFirstGesture, { once: true, passive: true });
-    return () => window.removeEventListener('pointerdown', onFirstGesture);
+    window.addEventListener('click', onFirstGesture, { once: true, passive: true });
+    return () => window.removeEventListener('click', onFirstGesture);
   }, [requestPersistentStorage]);
 
   // 7. Provider Connect / Reconnect / 2-Option Account Switch
