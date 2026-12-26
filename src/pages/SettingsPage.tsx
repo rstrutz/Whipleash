@@ -66,6 +66,10 @@ import {
   getTranscriptionToolsStorageStats,
 } from '../transcribe/transcriptionStorage';
 import {
+  clearAllCachedStems,
+  getPracticeStemsStorageStats,
+} from '../utils/stemStorage';
+import {
   checkSoundfontCached,
   clearSoundfontCache,
   downloadSoundfontToCache,
@@ -194,6 +198,10 @@ export function SettingsPage() {
   // Unified Audio-to-Tab downloaded transcription tools storage (auto-hidden at 0 MB)
   const [transcribeToolsBytes, setTranscribeToolsBytes] = useState(0);
   const [clearingTranscribeTools, setClearingTranscribeTools] = useState(false);
+
+  // Device-local Practice Stems cache storage (auto-hidden at 0 MB)
+  const [practiceStemsBytes, setPracticeStemsBytes] = useState(0);
+  const [clearingPracticeStems, setClearingPracticeStems] = useState(false);
 
   const [demoBusy, setDemoBusy] = useState<'clear' | 'restore' | null>(null);
   const [confirmSyncedDemoClear, setConfirmSyncedDemoClear] = useState(false);
@@ -354,6 +362,9 @@ export function SettingsPage() {
     void getTranscriptionToolsStorageStats().then((stats) => {
       if (active) setTranscribeToolsBytes(stats.totalBytes);
     });
+    void getPracticeStemsStorageStats().then((stats) => {
+      if (active) setPracticeStemsBytes(stats.totalBytes);
+    });
     return () => {
       active = false;
     };
@@ -368,6 +379,18 @@ export function SettingsPage() {
       await refreshQuota();
     } finally {
       setClearingTranscribeTools(false);
+    }
+  };
+
+  const handleClearPracticeStems = async () => {
+    if (clearingPracticeStems) return;
+    setClearingPracticeStems(true);
+    try {
+      await clearAllCachedStems();
+      setPracticeStemsBytes(0);
+      await refreshQuota();
+    } finally {
+      setClearingPracticeStems(false);
     }
   };
 
@@ -1565,6 +1588,34 @@ export function SettingsPage() {
                       className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 md:min-h-[32px]"
                     >
                       <span>{clearingTranscribeTools ? 'Clearing...' : 'Clear'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Practice Stems Storage Row (auto-hidden when 0 MB) */}
+              {practiceStemsBytes > 0 && (
+                <div
+                  data-testid="settings-practice-stems-row"
+                  className="px-4 py-3 sm:px-5"
+                >
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 text-xs text-ink-secondary tabular-nums">
+                      <span className="font-medium text-ink-primary">Practice stems</span>
+                      {' · '}
+                      <span data-testid="settings-practice-stems-size">
+                        {formatRoundedDownloadMb(practiceStemsBytes)} MB
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid="settings-practice-stems-clear-btn"
+                      disabled={clearingPracticeStems}
+                      onClick={() => void handleClearPracticeStems()}
+                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 md:min-h-[32px] md:min-w-0"
+                    >
+                      <span>{clearingPracticeStems ? 'Clearing…' : 'Clear'}</span>
                     </button>
                   </div>
                 </div>

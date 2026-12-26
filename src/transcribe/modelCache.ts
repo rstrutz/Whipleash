@@ -1888,3 +1888,433 @@ export async function clearDownloadedModelsCache(
 ): Promise<boolean> {
   return clearTranscriptionToolsStorage(storageEnv ?? { cacheStorage });
 }
+
+/**
+ * Ensures ONLY the 6-stem separator weights (`stem_bs_roformer_6s` or `stem_htdemucs_6s`)
+ * and single matching ORT runtime binary + JS glue are SHA-256 verified and cached in
+ * `whipleash-transcribe-v2` / OPFS `whipleash-transcribe-opfs-v4` for the In-Song Practice Stem Mixer
+ * (zero note/beat/chord/PM2S models downloaded, zero extra R2 assets).
+ */
+export async function ensureStemSeparatorAssetsCached(options: {
+  primaryModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s';
+  fallbackModelId?: 'stem_htdemucs_6s';
+  tier: InferenceBackendTier;
+  extraRuntimeUrls?: readonly string[];
+  baseUrl?: string;
+  signal?: AbortSignal;
+  onProgress?: (progress: CacheDownloadProgress) => void;
+  cacheStorage?: CacheStorage | null;
+  storageEnv?: TranscriptionStorageEnv;
+  fetchImpl?: typeof fetch;
+  estimateStorage?: () => Promise<StorageEstimate>;
+}): Promise<{
+  downloaded: boolean;
+  manifest: TranscribeModelManifest;
+  effectiveStemModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s';
+  effectiveTier: InferenceBackendTier;
+  downgradedForQuota?: boolean;
+}> {
+  const {
+    fallbackModelId,
+    extraRuntimeUrls = [],
+    signal,
+    onProgress,
+    fetchImpl,
+    estimateStorage,
+  } = options;
+  let effectiveStemModelId = options.primaryModelId;
+  const effectiveTier: InferenceBackendTier = options.tier;
+  let downgradedForQuota = false;
+  const baseUrl = options.baseUrl ?? getTranscribeModelsBaseUrl();
+  const cacheStorage = options.cacheStorage !== undefined ? options.cacheStorage : getCacheStorage();
+  const storageEnv: TranscriptionStorageEnv = options.storageEnv ?? { cacheStorage };
+  const fetcher = fetchImpl ?? fetch;
+
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
+  await evictStaleTranscribeCaches(cacheStorage, baseUrl);
+
+  const requiredIdsFor = (
+    modelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s',
+    tier: InferenceBackendTier,
+  ): ModelAssetId[] => [modelId, tier === 'webgpu' ? 'ort_webgpu_bin' : 'ort_wasm_bin'];
+
+  const requiredLocalUrlsFor = (tier: InferenceBackendTier): string[] => [
+    ...getRequiredLocalOrtGlueUrls(tier),
+    ...normalizeLocalRuntimeUrls(extraRuntimeUrls),
+  ];
+
+  const cache = cacheStorage ? await cacheStorage.open(TRANSCRIBE_CACHE_NAME) : null;
+  const cachedManifest = await readCachedManifest(cacheStorage, baseUrl);
+
+  const inspectMissing = async (
+    manifest: TranscribeModelManifest | null,
+    modelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s',
+    tier: InferenceBackendTier,
+  ) => {
+    const reqIds = requiredIdsFor(modelId, tier);
+    const reqLocal = requiredLocalUrlsFor(tier);
+    const missingLocal: string[] = [];
+    if (cache) {
+      for (const localUrl of reqLocal) {
+        const hit = await cache.match(localUrl, { ignoreVary: true });
+        if (!hit || !hit.ok) missingLocal.push(localUrl);
+      }
+    } else {
+      missingLocal.push(...reqLocal);
+    }
+
+    if (!manifest) {
+      const fallbackBytes = reqIds.reduce(
+        (sum, id) => sum + (FALLBACK_ASSET_SIZES_BYTES[id] ?? 0),
+        0,
+      );
+      return { missingIds: reqIds, missingLocal, missingBytes: fallbackBytes };
+    }
+
+    const missingIds: ModelAssetId[] = [];
+    let missingBytes = 0;
+    for (const id of reqIds) {
+      const check = await isManifestEntryFullyCached({
+        manifest,
+        id,
+        baseUrl,
+        cache,
+        storageEnv,
+      });
+      if (!check.cached) {
+        missingIds.push(id);
+        missingBytes +=
+          check.missingBytes > 0 ? check.missingBytes : getEntryTotalBytes(id, manifest.files[id]);
+      }
+    }
+    return { missingIds, missingLocal, missingBytes };
+  };
+
+  const initialPlan = await inspectMissing(cachedManifest, effectiveStemModelId, effectiveTier);
+  if (
+    cachedManifest &&
+    initialPlan.missingIds.length === 0 &&
+    initialPlan.missingLocal.length === 0
+  ) {
+    return {
+      downloaded: false,
+      manifest: cachedManifest,
+      effectiveStemModelId,
+      effectiveTier,
+    };
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new TranscribeOfflineError(
+      'Connect to the internet once to download separation tools on this computer.',
+      initialPlan.missingBytes,
+    );
+  }
+
+  let activeManifestUrl = getTranscribeManifestUrl(baseUrl);
+  const fallbackManifestV3Url = getTranscribeManifestV3Url(baseUrl);
+  const cachedCoversAll = Boolean(
+    cachedManifest &&
+      requiredIdsFor(effectiveStemModelId, effectiveTier).every((id) =>
+        Boolean(cachedManifest.files[id]),
+      ),
+  );
+
+  let manifest: TranscribeModelManifest;
+  let fetchedFreshManifest = false;
+
+  if (cachedManifest && cachedCoversAll) {
+    manifest = cachedManifest;
+  } else {
+    const fetchManifestCandidate = async (url: string): Promise<Response | null> => {
+      try {
+        const res = await fetcher(url, {
+          mode: 'cors',
+          credentials: 'omit',
+          signal,
+          cache: cachedManifest ? 'no-cache' : 'default',
+        });
+        return res.ok ? res : null;
+      } catch (err) {
+        if (isAbortError(err)) throw err;
+        return null;
+      }
+    };
+
+    let manifestRes = await fetchManifestCandidate(activeManifestUrl);
+    if (!manifestRes) {
+      const v3Res = await fetchManifestCandidate(fallbackManifestV3Url);
+      if (v3Res) {
+        manifestRes = v3Res;
+        activeManifestUrl = fallbackManifestV3Url;
+      }
+    }
+    if (!manifestRes) {
+      throw new TranscribeOfflineError(
+        'Connect to the internet once to download separation tools on this computer.',
+        initialPlan.missingBytes,
+      );
+    }
+    const parsed: unknown = await manifestRes.json();
+    if (!isValidManifest(parsed)) {
+      throw new TranscribeIntegrityError('Invalid separation model manifest.');
+    }
+    manifest = parsed;
+    fetchedFreshManifest = true;
+  }
+
+  let plan = await inspectMissing(manifest, effectiveStemModelId, effectiveTier);
+
+  try {
+    await checkStorageQuotaForDownload(plan.missingBytes, estimateStorage);
+  } catch (err) {
+    if (
+      err instanceof TranscribeStorageSpaceError &&
+      effectiveStemModelId === 'stem_bs_roformer_6s' &&
+      fallbackModelId === 'stem_htdemucs_6s'
+    ) {
+      effectiveStemModelId = 'stem_htdemucs_6s';
+      downgradedForQuota = true;
+      plan = await inspectMissing(manifest, effectiveStemModelId, effectiveTier);
+      await checkStorageQuotaForDownload(plan.missingBytes, estimateStorage);
+    } else {
+      throw err;
+    }
+  }
+
+  if (plan.missingIds.length === 0 && plan.missingLocal.length === 0) {
+    if (cache && fetchedFreshManifest) {
+      const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
+      await cache
+        .put(
+          activeManifestUrl,
+          new Response(manifestBytes, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Content-Length': String(manifestBytes.byteLength),
+            },
+          }),
+        )
+        .catch(() => {});
+    }
+    return {
+      downloaded: false,
+      manifest,
+      effectiveStemModelId,
+      effectiveTier,
+      ...(downgradedForQuota ? { downgradedForQuota: true } : {}),
+    };
+  }
+
+  let missingIds = plan.missingIds;
+  let missingLocal = plan.missingLocal;
+  let missingBytes = plan.missingBytes;
+  let totalExpectedBytes = Math.max(missingBytes, missingLocal.length * 60_000, 1);
+  let loadedBytes = 0;
+
+  if (missingBytes >= HEAVY_MODEL_PERSIST_THRESHOLD_BYTES) {
+    void requestBestEffortPersistentStorage();
+  }
+
+  const emitChunk = (delta: number) => {
+    loadedBytes += delta;
+    const denom = Math.max(loadedBytes, totalExpectedBytes, 1);
+    const percent = Math.min(99, Math.round((loadedBytes / denom) * 100));
+    onProgress?.({
+      loadedBytes,
+      totalBytes: denom,
+      percent,
+      missingBytes,
+      hasUncachedStem: true,
+    });
+  };
+
+  onProgress?.({
+    loadedBytes: 0,
+    totalBytes: totalExpectedBytes,
+    percent: 0,
+    missingBytes,
+    hasUncachedStem: true,
+  });
+
+  try {
+    for (let idx = 0; idx < missingIds.length; idx += 1) {
+      const id = missingIds[idx];
+      if (signal?.aborted) throw createAbortError();
+      const entry = manifest.files[id];
+      if (!entry) {
+        throw new TranscribeIntegrityError(`Model manifest is missing "${id}".`);
+      }
+      const remoteUrl = resolveRemoteAssetUrl(manifest, id, baseUrl);
+
+      if (entry.storage === 'opfs') {
+        const ok = await isOpfsWeightEntryCached({
+          remotePath: entry.path,
+          expectedSha256: entry.sha256,
+          baseUrl,
+          env: storageEnv,
+        });
+        if (!ok) {
+          try {
+            await streamVerifiedWeightToOpfsOrFallback({
+              remotePath: entry.path,
+              expectedSha256: entry.sha256,
+              expectedSizeBytes: entry.sizeBytes,
+              baseUrl,
+              signal,
+              fetchImpl: fetcher,
+              env: storageEnv,
+              onChunk: emitChunk,
+            });
+          } catch (opfsErr) {
+            if (opfsErr instanceof OpfsIntegrityError) {
+              throw new TranscribeIntegrityError(opfsErr.message);
+            }
+            throw opfsErr;
+          }
+        }
+      } else {
+        const hit = cache ? await cache.match(remoteUrl, { ignoreVary: true }) : undefined;
+        if (!hit || !hit.ok) {
+          const { buffer, contentType } = await fetchBufferWithProgress(remoteUrl, {
+            cors: true,
+            signal,
+            fetchImpl: fetcher,
+            onChunk: emitChunk,
+          });
+          if (signal?.aborted) throw createAbortError();
+
+          const actualSha256 = await computeBufferSha256Hex(buffer);
+          if (actualSha256 !== entry.sha256.toLowerCase()) {
+            throw new TranscribeIntegrityError(
+              `SHA-256 verification failed for ${entry.path}: expected ${entry.sha256}, got ${actualSha256}.`,
+            );
+          }
+
+          if (cache) {
+            try {
+              await cache.put(
+                remoteUrl,
+                new Response(buffer, {
+                  status: 200,
+                  headers: {
+                    'Content-Type': contentType,
+                    'Content-Length': String(buffer.byteLength),
+                    'X-Whipleash-Sha256': actualSha256,
+                  },
+                }),
+              );
+            } catch {
+              if (id === 'stem_bs_roformer_6s' && fallbackModelId === 'stem_htdemucs_6s') {
+                effectiveStemModelId = 'stem_htdemucs_6s';
+                downgradedForQuota = true;
+                const fbPlan = await inspectMissing(manifest, effectiveStemModelId, effectiveTier);
+                missingIds = fbPlan.missingIds;
+                missingLocal = fbPlan.missingLocal;
+                missingBytes = fbPlan.missingBytes;
+                totalExpectedBytes = Math.max(missingBytes, missingLocal.length * 60_000, 1);
+                loadedBytes = 0;
+                idx = -1;
+                continue;
+              }
+              throw new TranscribeStorageSpaceError(missingBytes);
+            }
+          }
+        }
+      }
+
+      if (entry.externalData?.shards && entry.externalData.shards.length > 0) {
+        try {
+          await ensureExternalDataShardsCached({
+            externalData: entry.externalData,
+            baseUrl,
+            signal,
+            fetchImpl: fetcher,
+            env: storageEnv,
+            onChunk: emitChunk,
+          });
+        } catch (opfsErr) {
+          if (opfsErr instanceof OpfsIntegrityError) {
+            throw new TranscribeIntegrityError(opfsErr.message);
+          }
+          throw opfsErr;
+        }
+      }
+    }
+
+    for (const localUrl of missingLocal) {
+      if (signal?.aborted) throw createAbortError();
+      const { buffer, contentType } = await fetchBufferWithProgress(localUrl, {
+        cors: false,
+        signal,
+        fetchImpl: fetcher,
+        onChunk: emitChunk,
+      });
+      if (cache) {
+        await cache
+          .put(
+            localUrl,
+            new Response(buffer, {
+              status: 200,
+              headers: {
+                'Content-Type': contentType,
+                'Content-Length': String(buffer.byteLength),
+                'Cross-Origin-Embedder-Policy': 'require-corp',
+                'Cross-Origin-Resource-Policy': 'same-origin',
+              },
+            }),
+          )
+          .catch(() => {});
+      }
+    }
+
+    if (cache && fetchedFreshManifest) {
+      const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
+      await cache
+        .put(
+          activeManifestUrl,
+          new Response(manifestBytes, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Content-Length': String(manifestBytes.byteLength),
+            },
+          }),
+        )
+        .catch(() => {});
+      await evictRetiredManifestAssets(cache, manifest, baseUrl);
+    }
+
+    onProgress?.({
+      loadedBytes: Math.max(loadedBytes, totalExpectedBytes),
+      totalBytes: Math.max(loadedBytes, totalExpectedBytes),
+      percent: 100,
+      missingBytes,
+      hasUncachedStem: true,
+    });
+
+    return {
+      downloaded: true,
+      manifest,
+      effectiveStemModelId,
+      effectiveTier,
+      ...(downgradedForQuota ? { downgradedForQuota: true } : {}),
+    };
+  } catch (err) {
+    if (
+      isAbortError(err) ||
+      err instanceof TranscribeStorageSpaceError ||
+      err instanceof TranscribeIntegrityError
+    ) {
+      throw err;
+    }
+    throw new TranscribeOfflineError(
+      'Connect to the internet once to download separation tools on this computer.',
+      missingBytes,
+    );
+  }
+}

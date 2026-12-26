@@ -27,6 +27,25 @@ import {
   readAudioSpeed,
   writeAudioSpeed,
 } from '../utils/audioSpeedPrefs';
+import { formatUserError } from '../utils/errors';
+import {
+  createDefaultStemMix,
+  hasCustomStemMix,
+  pruneStemMixPrefs,
+  readStemMixPrefs,
+  setStemMixLevel,
+  toggleStemMixMute,
+  toggleStemMixSolo,
+  writeStemMixPrefs,
+  type PracticeStemId,
+  type StemMixState,
+} from '../utils/stemMixPrefs';
+import { StemPlaybackEngine } from '../utils/stemPlaybackEngine';
+import {
+  deleteCachedStems,
+  hasCachedStems,
+  readCachedStems,
+} from '../utils/stemStorage';
 
 export const AUDIO_SPEED_PRESETS = [0.5, 0.6, 0.75, 0.85, 1.0, 1.1, 1.25] as const;
 export const MIN_LOOP_SPAN_SECONDS = 0.3;
@@ -107,6 +126,16 @@ function resolveEffectiveLoopBounds(
   return { a, b };
 }
 
+export interface AudioChannelStemState {
+  status: 'checking' | 'unseparated' | 'splitting' | 'ready';
+  splitPhase: 'preparing' | 'separating' | null;
+  splitPercent: number;
+  splitError: string | null;
+  mix: StemMixState;
+  hasCustomMix: boolean;
+  usingStemPlayback: boolean;
+}
+
 export interface AudioChannelSnapshot {
   url: string | null;
   mediaMeta: MediaMeta | undefined;
@@ -123,6 +152,7 @@ export interface AudioChannelSnapshot {
   loopB: number | null;
   loopEnabled: boolean;
   activeLoopId: string | null;
+  stemState: AudioChannelStemState;
 }
 
 export interface AudioChannelControls {
@@ -140,6 +170,14 @@ export interface AudioChannelControls {
   clearLoop: () => void;
   activateSavedLoop: (loop: SavedAudioLoop) => Promise<void>;
   disarmLoopKeepPlaying: () => void;
+  startStemSeparation: () => Promise<void>;
+  cancelStemSeparation: () => void;
+  setStemLevel: (stemId: PracticeStemId, level: number) => void;
+  toggleStemMute: (stemId: PracticeStemId) => void;
+  toggleStemSolo: (stemId: PracticeStemId) => void;
+  resetStemMix: () => void;
+  clearTrackStems: () => Promise<void>;
+  ensureStemPlaybackLoaded: () => Promise<void>;
 }
 
 export interface PendingLoopUndoSnapshot {
@@ -151,12 +189,26 @@ export interface PendingLoopUndoSnapshot {
 
 interface ChannelRegistryEntry {
   blockId: string;
+  mediaId: string;
   blockTitle: string;
   fileName: string;
   audioEl: HTMLAudioElement | null;
+  stemEngine: StemPlaybackEngine | null;
   snapshot: AudioChannelSnapshot;
   listeners: Set<() => void>;
   controls: AudioChannelControls;
+}
+
+function createInitialStemState(): AudioChannelStemState {
+  return {
+    status: 'checking',
+    splitPhase: null,
+    splitPercent: 0,
+    splitError: null,
+    mix: createDefaultStemMix(),
+    hasCustomMix: false,
+    usingStemPlayback: false,
+  };
 }
 
 function createInitialSnapshot(blockId?: string): AudioChannelSnapshot {
@@ -176,6 +228,7 @@ function createInitialSnapshot(blockId?: string): AudioChannelSnapshot {
     loopB: null,
     loopEnabled: false,
     activeLoopId: null,
+    stemState: createInitialStemState(),
   };
 }
 
@@ -194,6 +247,14 @@ const NOOP_CONTROLS: AudioChannelControls = {
   clearLoop: () => {},
   activateSavedLoop: async () => {},
   disarmLoopKeepPlaying: () => {},
+  startStemSeparation: async () => {},
+  cancelStemSeparation: () => {},
+  setStemLevel: () => {},
+  toggleStemMute: () => {},
+  toggleStemSolo: () => {},
+  resetStemMix: () => {},
+  clearTrackStems: async () => {},
+  ensureStemPlaybackLoaded: async () => {},
 };
 
 interface SongAudioPoolContextValue {
@@ -230,25 +291,30 @@ function AudioPoolChannelHost({
   const { url, mediaMeta, blobExists, loading, error } = useMediaObjectUrl(block.mediaId);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafIdRef = useRef<number | null>(null);
+  const splitAbortRef = useRef<AbortController | null>(null);
+  const stemLoadPromiseRef = useRef<Promise<StemPlaybackEngine | null> | null>(null);
   const onSessionSyncRef = useRef(onSessionSync);
   onSessionSyncRef.current = onSessionSync;
-  const blockMetaRef = useRef({ title: block.title, fileName: block.fileName });
-  blockMetaRef.current = { title: block.title, fileName: block.fileName };
+  const blockMetaRef = useRef({ title: block.title, fileName: block.fileName, mediaId: block.mediaId });
+  blockMetaRef.current = { title: block.title, fileName: block.fileName, mediaId: block.mediaId };
 
   const ensureEntry = useCallback((): ChannelRegistryEntry => {
     let entry = registryRef.current.get(block.id);
     if (!entry) {
       entry = {
         blockId: block.id,
+        mediaId: blockMetaRef.current.mediaId,
         blockTitle: blockMetaRef.current.title,
         fileName: blockMetaRef.current.fileName,
         audioEl: null,
+        stemEngine: null,
         snapshot: createInitialSnapshot(block.id),
         listeners: new Set(),
         controls: NOOP_CONTROLS,
       };
       registryRef.current.set(block.id, entry);
     }
+    entry.mediaId = blockMetaRef.current.mediaId;
     entry.blockTitle = blockMetaRef.current.title;
     entry.fileName = blockMetaRef.current.fileName;
     return entry;
@@ -288,11 +354,11 @@ function AudioPoolChannelHost({
     (entry: ChannelRegistryEntry) => {
       stopRaf();
       const s = entry.snapshot;
+      const needsLoopTick = s.loopEnabled && s.loopA !== null && s.loopB !== null;
+      const needsStemTick = Boolean(entry.stemEngine && s.stemState.usingStemPlayback);
       if (
         !s.isPlaying ||
-        !s.loopEnabled ||
-        s.loopA === null ||
-        s.loopB === null ||
+        (!needsLoopTick && !needsStemTick) ||
         (typeof document !== 'undefined' && document.visibilityState === 'hidden')
       ) {
         return;
@@ -301,6 +367,39 @@ function AudioPoolChannelHost({
       let lastUiEmitMs = 0;
 
       const tick = (frameTs: number) => {
+        const stemMode = Boolean(entry.stemEngine && entry.snapshot.stemState.usingStemPlayback);
+        if (stemMode && entry.stemEngine) {
+          if (!entry.stemEngine.isPlaying()) {
+            rafIdRef.current = null;
+            return;
+          }
+          entry.stemEngine.syncDrift(frameTs);
+          const { loopEnabled, loopA, loopB, duration } = entry.snapshot;
+          const now = safeTime(entry.stemEngine.getCurrentTime());
+          if (loopEnabled && loopA !== null && loopB !== null) {
+            const { a, b } = resolveEffectiveLoopBounds(
+              loopA,
+              loopB,
+              duration || entry.stemEngine.getDuration(),
+            );
+            if (now >= b) {
+              entry.stemEngine.seek(a);
+              entry.snapshot = { ...entry.snapshot, currentTime: a };
+              lastUiEmitMs = frameTs;
+              emit(entry, true);
+              rafIdRef.current = window.requestAnimationFrame(tick);
+              return;
+            }
+          }
+          if (frameTs - lastUiEmitMs >= RAF_UI_EMIT_INTERVAL_MS) {
+            lastUiEmitMs = frameTs;
+            entry.snapshot = { ...entry.snapshot, currentTime: now };
+            emit(entry, false);
+          }
+          rafIdRef.current = window.requestAnimationFrame(tick);
+          return;
+        }
+
         const audio = entry.audioEl;
         if (!audio || audio.paused) {
           rafIdRef.current = null;
@@ -332,12 +431,232 @@ function AudioPoolChannelHost({
     [stopRaf, emit],
   );
 
+  const disposeStemEngineForEntry = useCallback((entry: ChannelRegistryEntry) => {
+    stemLoadPromiseRef.current = null;
+    if (entry.stemEngine) {
+      entry.stemEngine.dispose();
+      entry.stemEngine = null;
+    }
+  }, []);
+
+  const ensureStemEngineLoaded = useCallback(async (): Promise<StemPlaybackEngine | null> => {
+    const entry = ensureEntry();
+    if (entry.stemEngine) return entry.stemEngine;
+    if (stemLoadPromiseRef.current) return stemLoadPromiseRef.current;
+
+    const targetMediaId = block.mediaId;
+    const loader = (async (): Promise<StemPlaybackEngine | null> => {
+      const pack = await readCachedStems(targetMediaId);
+      if (!pack) return null;
+      const ch = registryRef.current.get(block.id);
+      if (!ch || ch.mediaId !== targetMediaId) return null;
+      if (ch.stemEngine) return ch.stemEngine;
+
+      const engine = new StemPlaybackEngine({
+        blobs: pack.blobs,
+        durationHint: ch.snapshot.duration || pack.meta.durationSec,
+        initialSpeed: ch.snapshot.playbackRate,
+        initialMix: ch.snapshot.stemState.mix,
+        callbacks: {
+          onTimeUpdate: (t) => {
+            const cur = registryRef.current.get(block.id);
+            if (!cur || !cur.snapshot.stemState.usingStemPlayback || !cur.stemEngine) return;
+            const actuallyPlaying = cur.stemEngine.isPlaying();
+            const { loopEnabled, loopA, loopB, duration } = cur.snapshot;
+            if (loopEnabled && loopA !== null && loopB !== null) {
+              const { a, b } = resolveEffectiveLoopBounds(
+                loopA,
+                loopB,
+                duration || cur.stemEngine.getDuration(),
+              );
+              if (t >= b) {
+                cur.stemEngine.seek(a);
+                cur.snapshot = { ...cur.snapshot, currentTime: a, isPlaying: actuallyPlaying };
+                emit(cur, true);
+                return;
+              }
+            }
+            cur.snapshot = { ...cur.snapshot, currentTime: t, isPlaying: actuallyPlaying };
+            emit(cur, false);
+          },
+          onEnded: () => {
+            const cur = registryRef.current.get(block.id);
+            if (!cur || !cur.snapshot.stemState.usingStemPlayback || !cur.stemEngine) return;
+            const { loopEnabled, loopA, loopB, duration } = cur.snapshot;
+            if (loopEnabled && loopA !== null && loopB !== null) {
+              const { a } = resolveEffectiveLoopBounds(
+                loopA,
+                loopB,
+                duration || cur.stemEngine.getDuration(),
+              );
+              cur.snapshot = { ...cur.snapshot, currentTime: a };
+              emit(cur, true);
+              void cur.stemEngine.play(a).then((playing) => {
+                cur.snapshot = { ...cur.snapshot, isPlaying: playing };
+                if (playing) syncRaf(cur);
+                emit(cur, true);
+              });
+              return;
+            }
+            audioCoordinator.notifyPause(block.id);
+            stopRaf();
+            cur.snapshot = { ...cur.snapshot, isPlaying: false };
+            emit(cur, true);
+          },
+          onError: () => {
+            const cur = registryRef.current.get(block.id);
+            if (!cur) return;
+            const resumeTime = cur.stemEngine?.getCurrentTime() ?? cur.snapshot.currentTime;
+            disposeStemEngineForEntry(cur);
+            cur.snapshot = {
+              ...cur.snapshot,
+              isPlaying: false,
+              currentTime: resumeTime,
+              stemState: {
+                ...cur.snapshot.stemState,
+                usingStemPlayback: false,
+              },
+            };
+            stopRaf();
+            audioCoordinator.notifyPause(block.id);
+            emit(cur, true);
+          },
+        },
+      });
+
+      ch.stemEngine = engine;
+      return engine;
+    })().finally(() => {
+      if (stemLoadPromiseRef.current === loader) {
+        stemLoadPromiseRef.current = null;
+      }
+    });
+
+    stemLoadPromiseRef.current = loader;
+    return loader;
+  }, [block.id, block.mediaId, ensureEntry, registryRef, emit, syncRaf, stopRaf, disposeStemEngineForEntry]);
+
+  // Hydrate OPFS stem cache presence + whipleash:stemMixPrefs recall on block/mediaId mount
+  useEffect(() => {
+    let active = true;
+    const ch = ensureEntry();
+    disposeStemEngineForEntry(ch);
+
+    const savedMix = readStemMixPrefs(block.mediaId) ?? createDefaultStemMix();
+    const customMix = hasCustomStemMix(savedMix);
+
+    ch.snapshot = {
+      ...ch.snapshot,
+      stemState: {
+        status: 'checking',
+        splitPhase: null,
+        splitPercent: 0,
+        splitError: null,
+        mix: savedMix,
+        hasCustomMix: customMix,
+        usingStemPlayback: false,
+      },
+    };
+    emit(ch, false);
+
+    void hasCachedStems(block.mediaId).then((exists) => {
+      if (!active) return;
+      const cur = registryRef.current.get(block.id);
+      if (!cur || cur.mediaId !== block.mediaId) return;
+      if (cur.snapshot.stemState.status === 'splitting') return;
+
+      if (exists) {
+        cur.snapshot = {
+          ...cur.snapshot,
+          stemState: {
+            ...cur.snapshot.stemState,
+            status: 'ready',
+            mix: savedMix,
+            hasCustomMix: customMix,
+            usingStemPlayback: customMix,
+          },
+        };
+        emit(cur, false);
+        if (customMix) {
+          // Warm stem engine so reopening a song (including in Stage Mode) plays saved stem mix immediately
+          void ensureStemEngineLoaded();
+        }
+      } else {
+        cur.snapshot = {
+          ...cur.snapshot,
+          stemState: {
+            status: 'unseparated',
+            splitPhase: null,
+            splitPercent: 0,
+            splitError: null,
+            mix: createDefaultStemMix(),
+            hasCustomMix: false,
+            usingStemPlayback: false,
+          },
+        };
+        emit(cur, false);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [block.id, block.mediaId, ensureEntry, disposeStemEngineForEntry, emit, registryRef, ensureStemEngineLoaded]);
+
   const startPlayback = useCallback(async () => {
     const entry = ensureEntry();
     const audio = entry.audioEl;
     if (!audio || !entry.snapshot.url) return;
 
     audioCoordinator.notifyPlay(block.id);
+
+    const { stemState } = entry.snapshot;
+    const wantsStems =
+      stemState.status === 'ready' && (stemState.hasCustomMix || stemState.usingStemPlayback);
+
+    if (wantsStems) {
+      const engine = await ensureStemEngineLoaded();
+      if (engine) {
+        if (!audio.paused) {
+          audio.pause();
+        }
+        engine.setSpeed(entry.snapshot.playbackRate);
+        engine.applyMix(entry.snapshot.stemState.mix, true);
+
+        let targetTime = safeTime(entry.snapshot.currentTime);
+        const { loopEnabled, loopA, loopB, duration } = entry.snapshot;
+        if (loopEnabled && loopA !== null && loopB !== null) {
+          const { a, b } = resolveEffectiveLoopBounds(loopA, loopB, duration || engine.getDuration());
+          if (targetTime < a || targetTime >= b) {
+            targetTime = a;
+          }
+        }
+
+        const started = await engine.play(targetTime);
+        entry.snapshot = {
+          ...entry.snapshot,
+          currentTime: targetTime,
+          isPlaying: started,
+          stemState: {
+            ...entry.snapshot.stemState,
+            usingStemPlayback: started || entry.snapshot.stemState.hasCustomMix,
+          },
+        };
+        if (started) {
+          syncRaf(entry);
+        } else {
+          audioCoordinator.notifyPause(block.id);
+          stopRaf();
+        }
+        emit(entry, true);
+        return;
+      }
+    }
+
+    // Standard original stereo track playback
+    if (entry.stemEngine?.isPlaying()) {
+      entry.stemEngine.pause();
+    }
     applyPitchPreservingRate(audio, entry.snapshot.playbackRate);
 
     const { loopEnabled, loopA, loopB, duration } = entry.snapshot;
@@ -353,7 +672,14 @@ function AudioPoolChannelHost({
     try {
       await audio.play();
       const actuallyPlaying = !audio.paused && !audio.ended;
-      entry.snapshot = { ...entry.snapshot, isPlaying: actuallyPlaying };
+      entry.snapshot = {
+        ...entry.snapshot,
+        isPlaying: actuallyPlaying,
+        stemState: {
+          ...entry.snapshot.stemState,
+          usingStemPlayback: false,
+        },
+      };
       if (actuallyPlaying) {
         syncRaf(entry);
       } else {
@@ -366,13 +692,16 @@ function AudioPoolChannelHost({
       entry.snapshot = { ...entry.snapshot, isPlaying: false };
       emit(entry, true);
     }
-  }, [block.id, ensureEntry, syncRaf, stopRaf, emit]);
+  }, [block.id, ensureEntry, ensureStemEngineLoaded, syncRaf, stopRaf, emit]);
 
   const pausePlayback = useCallback(() => {
     const entry = ensureEntry();
     const audio = entry.audioEl;
     if (audio && !audio.paused) {
       audio.pause();
+    }
+    if (entry.stemEngine?.isPlaying()) {
+      entry.stemEngine.pause();
     }
     audioCoordinator.notifyPause(block.id);
     stopRaf();
@@ -384,12 +713,90 @@ function AudioPoolChannelHost({
     const entry = ensureEntry();
     const audio = entry.audioEl;
     if (!audio || !entry.snapshot.url) return;
-    if (!audio.paused) {
+    const playingNow =
+      entry.snapshot.stemState.usingStemPlayback && entry.stemEngine
+        ? entry.stemEngine.isPlaying()
+        : !audio.paused;
+    if (playingNow) {
       pausePlayback();
     } else {
       await startPlayback();
     }
   }, [ensureEntry, pausePlayback, startPlayback]);
+
+  /**
+   * Smoothly switches live playback from untouched original stereo `<audio>` into
+   * the 6-stem `StemPlaybackEngine` at the exact current timestamp with zero double-play.
+   */
+  const handoffOriginalToStems = useCallback(
+    async (entry: ChannelRegistryEntry, nextMix: StemMixState) => {
+      const engine = await ensureStemEngineLoaded();
+      if (!engine) return;
+      engine.setSpeed(entry.snapshot.playbackRate);
+      engine.applyMix(nextMix, true);
+
+      const audio = entry.audioEl;
+      const wasPlayingOriginal = Boolean(audio && !audio.paused && !audio.ended);
+      const handoffTime = safeTime(audio?.currentTime ?? entry.snapshot.currentTime);
+
+      if (wasPlayingOriginal && audio) {
+        const started = await engine.play(handoffTime);
+        if (started) {
+          audio.pause();
+          entry.snapshot = {
+            ...entry.snapshot,
+            currentTime: handoffTime,
+            isPlaying: true,
+            stemState: {
+              ...entry.snapshot.stemState,
+              usingStemPlayback: true,
+            },
+          };
+          syncRaf(entry);
+          emit(entry, true);
+        }
+      } else {
+        engine.seek(handoffTime);
+        entry.snapshot = {
+          ...entry.snapshot,
+          stemState: {
+            ...entry.snapshot.stemState,
+            usingStemPlayback: true,
+          },
+        };
+        emit(entry, false);
+      }
+    },
+    [ensureStemEngineLoaded, syncRaf, emit],
+  );
+
+  const commitStemMixUpdate = useCallback(
+    (entry: ChannelRegistryEntry, nextMix: StemMixState) => {
+      const custom = hasCustomStemMix(nextMix);
+      writeStemMixPrefs(block.mediaId, nextMix);
+      entry.snapshot = {
+        ...entry.snapshot,
+        stemState: {
+          ...entry.snapshot.stemState,
+          mix: nextMix,
+          hasCustomMix: custom,
+        },
+      };
+      if (entry.stemEngine) {
+        entry.stemEngine.applyMix(nextMix);
+      }
+      emit(entry, false);
+
+      if (
+        entry.snapshot.stemState.status === 'ready' &&
+        custom &&
+        !entry.snapshot.stemState.usingStemPlayback
+      ) {
+        void handoffOriginalToStems(entry, nextMix);
+      }
+    },
+    [block.mediaId, emit, handoffOriginalToStems],
+  );
 
   // Attach live controls onto registry entry
   const controls = useMemo<AudioChannelControls>(
@@ -401,9 +808,14 @@ function AudioPoolChannelHost({
       scrub: (nextVal: number) => {
         const entry = ensureEntry();
         const audio = entry.audioEl;
-        const dur = safeTime(entry.snapshot.duration || audio?.duration || 0);
+        const dur = safeTime(
+          entry.snapshot.duration || entry.stemEngine?.getDuration() || audio?.duration || 0,
+        );
         const clamped = dur > 0 ? Math.min(dur, safeTime(nextVal)) : safeTime(nextVal);
         entry.snapshot = { ...entry.snapshot, currentTime: clamped };
+        if (entry.stemEngine) {
+          entry.stemEngine.seek(clamped);
+        }
         if (audio && entry.snapshot.metadataLoaded) {
           audio.currentTime = clamped;
         }
@@ -413,10 +825,21 @@ function AudioPoolChannelHost({
       skipBy: (deltaSeconds: number) => {
         const entry = ensureEntry();
         const audio = entry.audioEl;
-        const base = safeTime(audio?.currentTime ?? entry.snapshot.currentTime);
-        const dur = safeTime(entry.snapshot.duration || audio?.duration || 0);
-        const target = dur > 0 ? Math.min(dur, Math.max(0, base + deltaSeconds)) : Math.max(0, base + deltaSeconds);
+        const base =
+          entry.snapshot.stemState.usingStemPlayback && entry.stemEngine
+            ? safeTime(entry.stemEngine.getCurrentTime())
+            : safeTime(audio?.currentTime ?? entry.snapshot.currentTime);
+        const dur = safeTime(
+          entry.snapshot.duration || entry.stemEngine?.getDuration() || audio?.duration || 0,
+        );
+        const target =
+          dur > 0
+            ? Math.min(dur, Math.max(0, base + deltaSeconds))
+            : Math.max(0, base + deltaSeconds);
         entry.snapshot = { ...entry.snapshot, currentTime: target };
+        if (entry.stemEngine) {
+          entry.stemEngine.seek(target);
+        }
         if (audio && entry.snapshot.metadataLoaded) {
           audio.currentTime = target;
         }
@@ -430,12 +853,19 @@ function AudioPoolChannelHost({
         if (entry.audioEl) {
           applyPitchPreservingRate(entry.audioEl, persisted);
         }
+        if (entry.stemEngine) {
+          entry.stemEngine.setSpeed(persisted);
+        }
         emit(entry, true);
       },
 
       setLoopA: () => {
         const entry = ensureEntry();
-        const t = roundToTenth(entry.audioEl?.currentTime ?? entry.snapshot.currentTime);
+        const currentPos =
+          entry.snapshot.stemState.usingStemPlayback && entry.stemEngine
+            ? entry.stemEngine.getCurrentTime()
+            : entry.audioEl?.currentTime ?? entry.snapshot.currentTime;
+        const t = roundToTenth(currentPos);
         if (entry.snapshot.loopB !== null) {
           const [a, b] = normalizeLoopRange(t, entry.snapshot.loopB, entry.snapshot.duration);
           entry.snapshot = { ...entry.snapshot, loopA: a, loopB: b, activeLoopId: null };
@@ -448,7 +878,11 @@ function AudioPoolChannelHost({
 
       setLoopB: () => {
         const entry = ensureEntry();
-        const t = roundToTenth(entry.audioEl?.currentTime ?? entry.snapshot.currentTime);
+        const currentPos =
+          entry.snapshot.stemState.usingStemPlayback && entry.stemEngine
+            ? entry.stemEngine.getCurrentTime()
+            : entry.audioEl?.currentTime ?? entry.snapshot.currentTime;
+        const t = roundToTenth(currentPos);
         if (entry.snapshot.loopA !== null) {
           const [a, b] = normalizeLoopRange(entry.snapshot.loopA, t, entry.snapshot.duration);
           entry.snapshot = { ...entry.snapshot, loopA: a, loopB: b, activeLoopId: null };
@@ -495,11 +929,16 @@ function AudioPoolChannelHost({
         if (loopA === null || loopB === null) return;
         const nextEnabled = !loopEnabled;
         let nextTime = entry.snapshot.currentTime;
-        if (nextEnabled && entry.audioEl) {
-          const { a, b } = resolveEffectiveLoopBounds(loopA, loopB, duration || entry.audioEl.duration);
-          const t = safeTime(entry.audioEl.currentTime);
-          if (t < a || t >= b) {
-            entry.audioEl.currentTime = a;
+        if (nextEnabled) {
+          const activeDur = duration || entry.stemEngine?.getDuration() || entry.audioEl?.duration || 0;
+          const { a, b } = resolveEffectiveLoopBounds(loopA, loopB, activeDur);
+          const curTime =
+            entry.snapshot.stemState.usingStemPlayback && entry.stemEngine
+              ? safeTime(entry.stemEngine.getCurrentTime())
+              : safeTime(entry.audioEl?.currentTime ?? entry.snapshot.currentTime);
+          if (curTime < a || curTime >= b) {
+            if (entry.stemEngine) entry.stemEngine.seek(a);
+            if (entry.audioEl) entry.audioEl.currentTime = a;
             nextTime = a;
           }
         }
@@ -522,13 +961,15 @@ function AudioPoolChannelHost({
           loopEnabled: false,
           activeLoopId: null,
         };
-        stopRaf();
+        syncRaf(entry);
         emit(entry, false);
       },
 
       activateSavedLoop: async (loop: SavedAudioLoop) => {
         const entry = ensureEntry();
-        const dur = safeTime(entry.snapshot.duration || entry.audioEl?.duration || 0);
+        const dur = safeTime(
+          entry.snapshot.duration || entry.stemEngine?.getDuration() || entry.audioEl?.duration || 0,
+        );
         const { a, b } = resolveEffectiveLoopBounds(loop.start, loop.end, dur);
         entry.snapshot = {
           ...entry.snapshot,
@@ -538,12 +979,11 @@ function AudioPoolChannelHost({
           activeLoopId: loop.id,
           currentTime: a,
         };
-        if (entry.audioEl && (entry.snapshot.metadataLoaded || dur > 0)) {
-          entry.audioEl.currentTime = a;
+        if (entry.stemEngine) {
+          entry.stemEngine.seek(b <= a && dur > 0 ? 0 : a);
         }
-        // Keep markers accurate even if dur wasn't loaded yet
-        if (b <= a && entry.audioEl && dur > 0) {
-          entry.audioEl.currentTime = 0;
+        if (entry.audioEl && (entry.snapshot.metadataLoaded || dur > 0)) {
+          entry.audioEl.currentTime = b <= a && dur > 0 ? 0 : a;
         }
         emit(entry, true);
         await startPlayback();
@@ -556,11 +996,225 @@ function AudioPoolChannelHost({
           loopEnabled: false,
           activeLoopId: null,
         };
-        stopRaf();
+        syncRaf(entry);
         emit(entry, false);
       },
+
+      startStemSeparation: async () => {
+        const entry = ensureEntry();
+        if (entry.snapshot.stemState.status === 'splitting') return;
+        const dur = safeTime(entry.snapshot.duration || entry.audioEl?.duration || 0);
+        if (dur > 600) return;
+
+        splitAbortRef.current?.abort();
+        const controller = new AbortController();
+        splitAbortRef.current = controller;
+
+        entry.snapshot = {
+          ...entry.snapshot,
+          stemState: {
+            ...entry.snapshot.stemState,
+            status: 'splitting',
+            splitPhase: 'preparing',
+            splitPercent: 0,
+            splitError: null,
+          },
+        };
+        emit(entry, false);
+
+        try {
+          // Strictly lazy-loaded on explicit Split stems click (0 KB added to initial /songs/* bundle)
+          const { runPracticeStemSeparation } = await import('../transcribe/runStemSeparation');
+          if (controller.signal.aborted) return;
+
+          await runPracticeStemSeparation({
+            mediaId: block.mediaId,
+            mimeType: entry.snapshot.mediaMeta?.mimeType,
+            signal: controller.signal,
+            onProgress: (p) => {
+              if (controller.signal.aborted) return;
+              const cur = registryRef.current.get(block.id);
+              if (!cur || cur.mediaId !== block.mediaId) return;
+              cur.snapshot = {
+                ...cur.snapshot,
+                stemState: {
+                  ...cur.snapshot.stemState,
+                  status: 'splitting',
+                  splitPhase: p.phase,
+                  splitPercent: p.percent,
+                  splitError: null,
+                },
+              };
+              emit(cur, false);
+            },
+          });
+
+          if (controller.signal.aborted) return;
+          const cur = registryRef.current.get(block.id);
+          if (!cur || cur.mediaId !== block.mediaId) return;
+
+          const restoredMix = readStemMixPrefs(block.mediaId) ?? createDefaultStemMix();
+          const custom = hasCustomStemMix(restoredMix);
+          cur.snapshot = {
+            ...cur.snapshot,
+            stemState: {
+              status: 'ready',
+              splitPhase: null,
+              splitPercent: 100,
+              splitError: null,
+              mix: restoredMix,
+              hasCustomMix: custom,
+              usingStemPlayback: false,
+            },
+          };
+          emit(cur, false);
+          void ensureStemEngineLoaded();
+        } catch (err) {
+          const isAbort =
+            controller.signal.aborted ||
+            (err instanceof DOMException && err.name === 'AbortError') ||
+            (err instanceof Error && err.name === 'AbortError');
+          const cur = registryRef.current.get(block.id);
+          if (!cur || cur.mediaId !== block.mediaId) return;
+
+          cur.snapshot = {
+            ...cur.snapshot,
+            stemState: {
+              ...cur.snapshot.stemState,
+              status: 'unseparated',
+              splitPhase: null,
+              splitPercent: 0,
+              splitError: isAbort
+                ? null
+                : formatUserError(err, 'Could not split stems on this computer.'),
+              usingStemPlayback: false,
+            },
+          };
+          emit(cur, false);
+        } finally {
+          if (splitAbortRef.current === controller) {
+            splitAbortRef.current = null;
+          }
+        }
+      },
+
+      cancelStemSeparation: () => {
+        if (splitAbortRef.current) {
+          splitAbortRef.current.abort();
+          splitAbortRef.current = null;
+        }
+        const entry = ensureEntry();
+        if (entry.snapshot.stemState.status === 'splitting') {
+          entry.snapshot = {
+            ...entry.snapshot,
+            stemState: {
+              ...entry.snapshot.stemState,
+              status: 'unseparated',
+              splitPhase: null,
+              splitPercent: 0,
+              splitError: null,
+            },
+          };
+          emit(entry, false);
+        }
+      },
+
+      setStemLevel: (stemId: PracticeStemId, level: number) => {
+        const entry = ensureEntry();
+        const nextMix = setStemMixLevel(entry.snapshot.stemState.mix, stemId, level);
+        commitStemMixUpdate(entry, nextMix);
+      },
+
+      toggleStemMute: (stemId: PracticeStemId) => {
+        const entry = ensureEntry();
+        const nextMix = toggleStemMixMute(entry.snapshot.stemState.mix, stemId);
+        commitStemMixUpdate(entry, nextMix);
+      },
+
+      toggleStemSolo: (stemId: PracticeStemId) => {
+        const entry = ensureEntry();
+        const nextMix = toggleStemMixSolo(entry.snapshot.stemState.mix, stemId);
+        commitStemMixUpdate(entry, nextMix);
+      },
+
+      resetStemMix: () => {
+        const entry = ensureEntry();
+        const nextMix = createDefaultStemMix();
+        commitStemMixUpdate(entry, nextMix);
+      },
+
+      clearTrackStems: async () => {
+        const entry = ensureEntry();
+        const wasPlayingStems = Boolean(
+          entry.snapshot.stemState.usingStemPlayback && entry.stemEngine?.isPlaying(),
+        );
+        const resumeTime = safeTime(
+          entry.snapshot.stemState.usingStemPlayback && entry.stemEngine
+            ? entry.stemEngine.getCurrentTime()
+            : entry.snapshot.currentTime,
+        );
+
+        disposeStemEngineForEntry(entry);
+        await deleteCachedStems(block.mediaId);
+        pruneStemMixPrefs([block.mediaId]);
+
+        entry.snapshot = {
+          ...entry.snapshot,
+          currentTime: resumeTime,
+          isPlaying: false,
+          stemState: {
+            status: 'unseparated',
+            splitPhase: null,
+            splitPercent: 0,
+            splitError: null,
+            mix: createDefaultStemMix(),
+            hasCustomMix: false,
+            usingStemPlayback: false,
+          },
+        };
+
+        const audio = entry.audioEl;
+        if (audio) {
+          applyPitchPreservingRate(audio, entry.snapshot.playbackRate);
+          if (entry.snapshot.metadataLoaded) {
+            audio.currentTime = resumeTime;
+          }
+          if (wasPlayingStems) {
+            try {
+              await audio.play();
+              const actuallyPlaying = !audio.paused && !audio.ended;
+              entry.snapshot = { ...entry.snapshot, isPlaying: actuallyPlaying };
+              if (actuallyPlaying) syncRaf(entry);
+            } catch {
+              audioCoordinator.notifyPause(block.id);
+              stopRaf();
+            }
+          } else {
+            stopRaf();
+          }
+        }
+        emit(entry, true);
+      },
+
+      ensureStemPlaybackLoaded: async () => {
+        await ensureStemEngineLoaded();
+      },
     }),
-    [block.id, ensureEntry, emit, startPlayback, pausePlayback, togglePlayback, syncRaf, stopRaf],
+    [
+      block.id,
+      block.mediaId,
+      ensureEntry,
+      emit,
+      startPlayback,
+      pausePlayback,
+      togglePlayback,
+      syncRaf,
+      stopRaf,
+      registryRef,
+      ensureStemEngineLoaded,
+      commitStemMixUpdate,
+      disposeStemEngineForEntry,
+    ],
   );
 
   // Sync controls + media hook state into entry (NEVER resets playback on syncStatus change!)
@@ -599,6 +1253,9 @@ function AudioPoolChannelHost({
         if (ch.audioEl && !ch.audioEl.paused) {
           ch.audioEl.pause();
         }
+        if (ch.stemEngine?.isPlaying()) {
+          ch.stemEngine.pause();
+        }
         stopRaf();
         ch.snapshot = { ...ch.snapshot, isPlaying: false };
         emit(ch, true);
@@ -627,6 +1284,10 @@ function AudioPoolChannelHost({
   useEffect(() => {
     const registry = registryRef.current;
     return () => {
+      if (splitAbortRef.current) {
+        splitAbortRef.current.abort();
+        splitAbortRef.current = null;
+      }
       stopRaf();
       const ch = registry.get(block.id);
       if (ch?.audioEl && !ch.audioEl.paused) {
@@ -636,9 +1297,12 @@ function AudioPoolChannelHost({
           // Ignore pause error on teardown
         }
       }
+      if (ch) {
+        disposeStemEngineForEntry(ch);
+      }
       registry.delete(block.id);
     };
-  }, [block.id, registryRef, stopRaf]);
+  }, [block.id, registryRef, stopRaf, disposeStemEngineForEntry]);
 
   const setAudioNode = useCallback(
     (node: HTMLAudioElement | null) => {
@@ -697,6 +1361,10 @@ function AudioPoolChannelHost({
       }}
       onPause={() => {
         const ch = ensureEntry();
+        // Ignore pause event fired when handing off cleanly from original <audio> to 6-stem engine
+        if (ch.snapshot.stemState.usingStemPlayback && ch.stemEngine?.isPlaying()) {
+          return;
+        }
         audioCoordinator.notifyPause(block.id);
         stopRaf();
         ch.snapshot = { ...ch.snapshot, isPlaying: false };
@@ -705,6 +1373,7 @@ function AudioPoolChannelHost({
       onTimeUpdate={(e) => {
         const audio = e.currentTarget;
         const ch = ensureEntry();
+        if (ch.snapshot.stemState.usingStemPlayback) return;
         const t = safeTime(audio.currentTime);
         const actuallyPlaying = !audio.paused && !audio.ended;
         const { loopEnabled, loopA, loopB, duration } = ch.snapshot;
@@ -839,6 +1508,7 @@ export function SongAudioPoolProvider({
     prevScopeRef.current = { songId: song.id, itemId };
 
     for (const ch of registryRef.current.values()) {
+      ch.controls.cancelStemSeparation();
       ch.controls.pause();
       ch.controls.clearLoop();
     }
@@ -932,13 +1602,21 @@ export function SongAudioPoolProvider({
   const getSnapshot = useCallback((blockId: string): AudioChannelSnapshot | null => {
     const ch = registryRef.current.get(blockId);
     if (!ch) return null;
-    if (ch.audioEl) {
+    if (ch.snapshot.stemState.usingStemPlayback && ch.stemEngine) {
+      const actuallyPlaying = ch.stemEngine.isPlaying();
+      if (ch.snapshot.isPlaying !== actuallyPlaying) {
+        ch.snapshot = { ...ch.snapshot, isPlaying: actuallyPlaying };
+      }
+    } else if (ch.audioEl) {
       const actuallyPlaying = !ch.audioEl.paused && !ch.audioEl.ended;
       if (ch.snapshot.isPlaying !== actuallyPlaying) {
         ch.snapshot = { ...ch.snapshot, isPlaying: actuallyPlaying };
       }
     }
-    return { ...ch.snapshot };
+    return {
+      ...ch.snapshot,
+      stemState: { ...ch.snapshot.stemState },
+    };
   }, []);
 
   const subscribe = useCallback((blockId: string, listener: () => void) => {
@@ -946,9 +1624,11 @@ export function SongAudioPoolProvider({
     if (!ch) {
       ch = {
         blockId,
+        mediaId: '',
         blockTitle: '',
         fileName: '',
         audioEl: null,
+        stemEngine: null,
         snapshot: createInitialSnapshot(blockId),
         listeners: new Set(),
         controls: NOOP_CONTROLS,
@@ -980,6 +1660,21 @@ export function SongAudioPoolProvider({
         registryRef.current.get(blockId)?.controls.activateSavedLoop(loop) ?? Promise.resolve(),
       disarmLoopKeepPlaying: () =>
         registryRef.current.get(blockId)?.controls.disarmLoopKeepPlaying(),
+      startStemSeparation: () =>
+        registryRef.current.get(blockId)?.controls.startStemSeparation() ?? Promise.resolve(),
+      cancelStemSeparation: () =>
+        registryRef.current.get(blockId)?.controls.cancelStemSeparation(),
+      setStemLevel: (stemId, level) =>
+        registryRef.current.get(blockId)?.controls.setStemLevel(stemId, level),
+      toggleStemMute: (stemId) =>
+        registryRef.current.get(blockId)?.controls.toggleStemMute(stemId),
+      toggleStemSolo: (stemId) =>
+        registryRef.current.get(blockId)?.controls.toggleStemSolo(stemId),
+      resetStemMix: () => registryRef.current.get(blockId)?.controls.resetStemMix(),
+      clearTrackStems: () =>
+        registryRef.current.get(blockId)?.controls.clearTrackStems() ?? Promise.resolve(),
+      ensureStemPlaybackLoaded: () =>
+        registryRef.current.get(blockId)?.controls.ensureStemPlaybackLoaded() ?? Promise.resolve(),
     };
   }, []);
 

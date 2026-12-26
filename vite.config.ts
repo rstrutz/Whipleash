@@ -88,7 +88,9 @@ export default defineConfig(({ mode }) => {
             if (
               norm.endsWith('/src/utils/alphaTabLoader.ts') ||
               norm.endsWith('/src/utils/soundfontCache.ts') ||
-              norm.endsWith('/src/transcribe/transcriptionStorage.ts')
+              norm.endsWith('/src/transcribe/transcriptionStorage.ts') ||
+              norm.endsWith('/src/utils/stemStorage.ts') ||
+              norm.endsWith('/src/utils/stemMixPrefs.ts')
             ) {
               return 'soundfontCache';
             }
@@ -100,6 +102,12 @@ export default defineConfig(({ mode }) => {
             }
             if (chunkInfo.name === 'runTranscription') {
               return 'transcribe-models/transcribe-engine-[hash].js';
+            }
+            if (chunkInfo.name === 'runStemSeparation') {
+              return 'transcribe-models/stem-engine-[hash].js';
+            }
+            if (chunkInfo.name === 'transcribe.worker') {
+              return 'transcribe-models/transcribe-worker-ref-[hash].js';
             }
             return 'assets/[name]-[hash].js';
           },

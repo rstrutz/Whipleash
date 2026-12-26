@@ -247,6 +247,18 @@ export type WorkerRequestMessage =
       isFinal: boolean;
     }
   | {
+      type: 'init-stems';
+      runId: number;
+      backendTier: InferenceBackendTier;
+      stemModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s';
+      fallbackStemModelId?: 'stem_htdemucs_6s';
+      totalSamples: number;
+      durationSec: number;
+      modelsBaseUrl: string;
+      manifest: TranscribeModelManifest;
+      demotedModels?: string[];
+    }
+  | {
       type: 'stereo-chunk';
       runId: number;
       chunkIndex: number;
@@ -280,6 +292,18 @@ export type WorkerResponseMessage =
       result: RawTranscriptionResult;
       isolatedStemWav?: ArrayBuffer;
       isolatedStemWavBuffers?: Partial<Record<StemTargetName, ArrayBuffer>>;
+    }
+  | {
+      type: 'stems-result';
+      runId: number;
+      stems: Record<
+        'vocals' | 'guitar' | 'bass' | 'piano' | 'drums' | 'other',
+        { left: Float32Array; right: Float32Array }
+      >;
+      backendUsed: InferenceBackendTier;
+      stemModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s';
+      fallbackUsed?: boolean;
+      demotedModels?: HwDemotionEntry[];
     }
   | { type: 'error'; runId: number; message: string };
 
@@ -326,6 +350,10 @@ let activeManifest: TranscribeModelManifest | null = null;
 let activeModelsBaseUrl = '';
 let activeDemotedSet: Set<string> = new Set();
 let activeRunDemotions: HwDemotionEntry[] = [];
+let activeStemsOnlyConfig: {
+  stemModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s';
+  fallbackStemModelId?: 'stem_htdemucs_6s';
+} | null = null;
 let pcmChunks: Float32Array[] = [];
 let pcmTotalReceived = 0;
 let stereoLeftChunks: Float32Array[] = [];
@@ -2750,6 +2778,118 @@ async function finalizeStereoFullMixRun(): Promise<{
 
 let messageChain: Promise<void> = Promise.resolve();
 
+async function finalizePracticeSixStemsRun(): Promise<{
+  stems: Record<
+    'vocals' | 'guitar' | 'bass' | 'piano' | 'drums' | 'other',
+    { left: Float32Array; right: Float32Array }
+  >;
+  backendUsed: InferenceBackendTier;
+  stemModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s';
+  fallbackUsed: boolean;
+}> {
+  if (!activeStemsOnlyConfig || !activeManifest) {
+    throw new Error('Practice stem separation run not initialized');
+  }
+
+  const manifest = activeManifest;
+  const stemModelId = activeStemsOnlyConfig.stemModelId;
+  const fallbackStemModelId = activeStemsOnlyConfig.fallbackStemModelId;
+  const stereoInput = concatStereoChunks();
+  resetRunBuffers();
+
+  await releaseAllTranscriptionSessions();
+  postProgress(2, 'separating');
+
+  const ort = await loadOrtModule(
+    activeRequestedTier,
+    'desktop',
+    manifest,
+    activeModelsBaseUrl,
+  );
+
+  const ALL_SIX_STEMS: readonly StemTargetName[] = [
+    'vocals',
+    'guitar',
+    'bass',
+    'piano',
+    'drums',
+    'other',
+  ];
+
+  const stemEntry = manifest.files[stemModelId];
+  const stemUrl = resolveRemoteAssetUrl(manifest, stemModelId, activeModelsBaseUrl);
+  let stemBytes: ArrayBuffer | null = await loadCachedTranscribeBinary(stemUrl, undefined, {
+    remotePath: stemEntry?.path,
+    baseUrl: activeModelsBaseUrl,
+  });
+  let activeSeparator = createStemSeparator(
+    stemModelId,
+    ort as unknown as StemOrtModuleLike,
+    stemBytes,
+    activeRequestedTier,
+  );
+
+  let effectiveModelId: 'stem_bs_roformer_6s' | 'stem_htdemucs_6s' = stemModelId;
+  let fallbackUsed = false;
+
+  try {
+    let out;
+    try {
+      out = await activeSeparator.separate(stereoInput.left, stereoInput.right, {
+        targets: ALL_SIX_STEMS,
+        onProgress: (frac) => postProgress(2 + frac * 93, 'separating'),
+      });
+    } catch (err) {
+      if (
+        err instanceof WebGpuSeparatorFailedError &&
+        stemModelId === 'stem_bs_roformer_6s'
+      ) {
+        recordActiveDemotion('stem_bs_roformer_6s', err);
+        await activeSeparator.dispose();
+        stemBytes = null;
+        const fbId: 'stem_htdemucs_6s' = fallbackStemModelId ?? 'stem_htdemucs_6s';
+        const fbBytes = await loadOrFetchVerifiedTranscribeAsset(manifest, fbId, {
+          baseUrl: activeModelsBaseUrl,
+        });
+        activeSeparator = new Htdemucs6sSeparator(
+          ort as unknown as StemOrtModuleLike,
+          fbBytes,
+          'wasm',
+        );
+        effectiveModelId = fbId;
+        fallbackUsed = true;
+        out = await activeSeparator.separate(stereoInput.left, stereoInput.right, {
+          targets: ALL_SIX_STEMS,
+          onProgress: (frac) => postProgress(2 + frac * 93, 'separating'),
+        });
+      } else {
+        throw err;
+      }
+    }
+
+    const empty = { left: new Float32Array(0), right: new Float32Array(0) };
+    const stems = {
+      vocals: out.stems.vocals ?? empty,
+      guitar: out.stems.guitar ?? empty,
+      bass: out.stems.bass ?? empty,
+      piano: out.stems.piano ?? empty,
+      drums: out.stems.drums ?? empty,
+      other: out.stems.other ?? empty,
+    };
+
+    return {
+      stems,
+      backendUsed: out.backendUsed,
+      stemModelId: effectiveModelId,
+      fallbackUsed,
+    };
+  } finally {
+    await activeSeparator.dispose();
+    stemBytes = null;
+    activeStemsOnlyConfig = null;
+  }
+}
+
 ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
   const msg = event.data;
   messageChain = messageChain
@@ -2771,6 +2911,7 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
       }
 
       if (msg.type === 'init') {
+        activeStemsOnlyConfig = null;
         activeRunId = msg.runId;
         activeStartedAt = performance.now();
         activeTotalSamples = Math.max(0, msg.totalSamples);
@@ -2831,6 +2972,49 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         return;
       }
 
+      if (msg.type === 'init-stems') {
+        activeRunId = msg.runId;
+        activeStartedAt = performance.now();
+        activeTotalSamples = Math.max(0, msg.totalSamples);
+        activePcmSampleRate = 44100;
+        activeDurationSec =
+          msg.durationSec > 0 ? msg.durationSec : activeTotalSamples / 44100;
+        activeRequestedTier = msg.backendTier;
+        activeRoute = null;
+        activeManifest = msg.manifest;
+        activeModelsBaseUrl = msg.modelsBaseUrl;
+        activeDemotedSet = new Set(msg.demotedModels ?? []);
+        activeRunDemotions = [];
+        activeStemsOnlyConfig = {
+          stemModelId: msg.stemModelId,
+          fallbackStemModelId: msg.fallbackStemModelId,
+        };
+        resetRunBuffers();
+
+        postProgress(0, 'separating');
+        await releaseAllTranscriptionSessions();
+        try {
+          await loadOrtModule(msg.backendTier, 'desktop', msg.manifest, msg.modelsBaseUrl);
+          activeBackendUsed = msg.backendTier;
+        } catch {
+          if (msg.backendTier === 'webgpu') {
+            await loadOrtModule('wasm', 'desktop', msg.manifest, msg.modelsBaseUrl);
+            activeRequestedTier = 'wasm';
+            activeBackendUsed = 'wasm';
+          } else {
+            throw new Error('Failed to initialize stem separation runtime');
+          }
+        }
+
+        ctx.postMessage({
+          type: 'ready',
+          runId: msg.runId,
+          backendUsed: activeBackendUsed,
+          crossOriginIsolated: Boolean(ctx.crossOriginIsolated),
+        } satisfies WorkerResponseMessage);
+        return;
+      }
+
       if (msg.type === 'pcm-chunk') {
         if (msg.runId !== activeRunId) return;
         if (msg.samples.length > 0) {
@@ -2873,6 +3057,30 @@ ctx.onmessage = (event: MessageEvent<WorkerRequestMessage>) => {
         } satisfies WorkerResponseMessage);
 
         if (msg.isFinal) {
+          if (activeStemsOnlyConfig) {
+            const out = await finalizePracticeSixStemsRun();
+            const transferSet = new Set<ArrayBuffer>();
+            for (const track of Object.values(out.stems)) {
+              transferSet.add(track.left.buffer as ArrayBuffer);
+              transferSet.add(track.right.buffer as ArrayBuffer);
+            }
+            ctx.postMessage(
+              {
+                type: 'stems-result',
+                runId: msg.runId,
+                stems: out.stems,
+                backendUsed: out.backendUsed,
+                stemModelId: out.stemModelId,
+                ...(out.fallbackUsed ? { fallbackUsed: true } : {}),
+                ...(activeRunDemotions.length > 0
+                  ? { demotedModels: [...activeRunDemotions] }
+                  : {}),
+              } satisfies WorkerResponseMessage,
+              Array.from(transferSet),
+            );
+            return;
+          }
+
           const { result: baseResult, isolatedStemWav, isolatedStemWavBuffers } =
             await finalizeStereoFullMixRun();
           const result: RawTranscriptionResult =

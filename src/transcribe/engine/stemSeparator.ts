@@ -5,6 +5,7 @@ import {
   BS_ROFORMER_GUITAR_STEM_INDEX,
   BS_ROFORMER_N_FRAMES,
   BS_ROFORMER_N_FREQS,
+  BS_ROFORMER_OTHER_STEM_INDEX,
   BS_ROFORMER_OVERLAP_SAMPLES,
   BS_ROFORMER_PIANO_STEM_INDEX,
   BS_ROFORMER_SEGMENT_SAMPLES,
@@ -42,7 +43,7 @@ import {
   planOverlapAddChunks,
 } from './stemDsp';
 
-export type StemTargetName = 'guitar' | 'bass' | 'piano' | 'drums' | 'vocals';
+export type StemTargetName = 'vocals' | 'guitar' | 'bass' | 'piano' | 'drums' | 'other';
 
 export interface StereoStemTrack {
   left: Float32Array;
@@ -91,6 +92,7 @@ export interface StemSeparateOptions {
   /** Requested stem(s) to extract in a single forward pass (defaults to separator's primary stem). */
   targets?: readonly StemTargetName[];
   onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
 }
 
 export interface StemSeparationResult {
@@ -244,7 +246,7 @@ function normalizeSeparateOptions(
   defaultTarget: StemTargetName,
   supported: readonly StemTargetName[],
   optionsOrProgress?: StemSeparateOptions | ((fraction: number) => void),
-): { targets: StemTargetName[]; onProgress?: (fraction: number) => void } {
+): { targets: StemTargetName[]; onProgress?: (fraction: number) => void; signal?: AbortSignal } {
   const opts: StemSeparateOptions =
     typeof optionsOrProgress === 'function'
       ? { onProgress: optionsOrProgress }
@@ -259,7 +261,18 @@ function normalizeSeparateOptions(
   return {
     targets: valid.length > 0 ? valid : [defaultTarget],
     onProgress: opts.onProgress,
+    signal: opts.signal,
   };
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  if (typeof DOMException !== 'undefined') {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  const err = new Error('Aborted');
+  err.name = 'AbortError';
+  throw err;
 }
 
 /**
@@ -275,7 +288,14 @@ function normalizeSeparateOptions(
 export class BsRoformer6sSeparator implements StemSeparator {
   readonly id: StemModelAssetId = 'stem_bs_roformer_6s';
   readonly targetStem: StemTargetName = 'guitar';
-  readonly supportedStems: readonly StemTargetName[] = ['guitar', 'bass', 'piano', 'drums', 'vocals'];
+  readonly supportedStems: readonly StemTargetName[] = [
+    'vocals',
+    'guitar',
+    'bass',
+    'piano',
+    'drums',
+    'other',
+  ];
 
   private readonly ort: StemOrtModuleLike;
   private modelBytes: ArrayBuffer | null;
@@ -308,11 +328,12 @@ export class BsRoformer6sSeparator implements StemSeparator {
     right: Float32Array,
     optionsOrProgress?: StemSeparateOptions | ((fraction: number) => void),
   ): Promise<StemSeparationResult> {
-    const { targets, onProgress } = normalizeSeparateOptions(
+    const { targets, onProgress, signal } = normalizeSeparateOptions(
       this.targetStem,
       this.supportedStems,
       optionsOrProgress,
     );
+    throwIfAborted(signal);
     const totalSamples = Math.min(left.length, right.length);
     if (totalSamples === 0) {
       const empty: StereoStemTrack = { left: new Float32Array(0), right: new Float32Array(0) };
@@ -339,21 +360,24 @@ export class BsRoformer6sSeparator implements StemSeparator {
     const chunkR = new Float32Array(segLen);
 
     const perTargetChunks: Record<StemTargetName, StereoStemTrack[]> = {
+      vocals: [],
       guitar: [],
       bass: [],
       piano: [],
       drums: [],
-      vocals: [],
+      other: [],
     };
     const bsStemIndexMap: Record<StemTargetName, number> = {
+      vocals: BS_ROFORMER_VOCALS_STEM_INDEX,
       guitar: BS_ROFORMER_GUITAR_STEM_INDEX,
       bass: BS_ROFORMER_BASS_STEM_INDEX,
       piano: BS_ROFORMER_PIANO_STEM_INDEX,
       drums: BS_ROFORMER_DRUMS_STEM_INDEX,
-      vocals: BS_ROFORMER_VOCALS_STEM_INDEX,
+      other: BS_ROFORMER_OTHER_STEM_INDEX,
     };
 
     for (let idx = 0; idx < plans.length; idx += 1) {
+      throwIfAborted(signal);
       const plan = plans[idx];
       chunkL.fill(0);
       chunkR.fill(0);
@@ -460,7 +484,14 @@ export class BsRoformer6sSeparator implements StemSeparator {
 export class Htdemucs6sSeparator implements StemSeparator {
   readonly id: StemModelAssetId = 'stem_htdemucs_6s';
   readonly targetStem: StemTargetName = 'guitar';
-  readonly supportedStems: readonly StemTargetName[] = ['guitar', 'bass', 'piano', 'drums', 'vocals'];
+  readonly supportedStems: readonly StemTargetName[] = [
+    'vocals',
+    'guitar',
+    'bass',
+    'piano',
+    'drums',
+    'other',
+  ];
 
   private readonly ort: StemOrtModuleLike;
   private modelBytes: ArrayBuffer | null;
@@ -516,11 +547,12 @@ export class Htdemucs6sSeparator implements StemSeparator {
     right: Float32Array,
     optionsOrProgress?: StemSeparateOptions | ((fraction: number) => void),
   ): Promise<StemSeparationResult> {
-    const { targets, onProgress } = normalizeSeparateOptions(
+    const { targets, onProgress, signal } = normalizeSeparateOptions(
       this.targetStem,
       this.supportedStems,
       optionsOrProgress,
     );
+    throwIfAborted(signal);
     const totalSamples = Math.min(left.length, right.length);
     if (totalSamples === 0) {
       const empty: StereoStemTrack = { left: new Float32Array(0), right: new Float32Array(0) };
@@ -551,6 +583,7 @@ export class Htdemucs6sSeparator implements StemSeparator {
     const wantsPiano = targets.includes('piano');
     const wantsDrums = targets.includes('drums');
     const wantsVocals = targets.includes('vocals');
+    const wantsOther = targets.includes('other');
 
     const runPass = async (forceWasm: boolean): Promise<StemSeparationResult> => {
       const session = await this.ensureSession(forceWasm);
@@ -562,6 +595,7 @@ export class Htdemucs6sSeparator implements StemSeparator {
       const vocalsChunks: StereoStemTrack[] = [];
 
       for (let idx = 0; idx < plans.length; idx += 1) {
+        throwIfAborted(signal);
         const plan = plans[idx];
         chunkL.fill(0);
         chunkR.fill(0);
@@ -621,16 +655,18 @@ export class Htdemucs6sSeparator implements StemSeparator {
               outWave,
               HTDEMUCS_GUITAR_STEM_INDEX,
             );
+            guitarChunks.push({
+              left: g.left.slice(0, plan.copyLen),
+              right: g.right.slice(0, plan.copyLen),
+            });
+          }
+          if (wantsGuitar || wantsOther) {
             const o = extractHtdemucsStereoStem(
               outReal,
               outImag,
               outWave,
               HTDEMUCS_OTHER_STEM_INDEX,
             );
-            guitarChunks.push({
-              left: g.left.slice(0, plan.copyLen),
-              right: g.right.slice(0, plan.copyLen),
-            });
             otherChunks.push({
               left: o.left.slice(0, plan.copyLen),
               right: o.right.slice(0, plan.copyLen),
@@ -697,7 +733,7 @@ export class Htdemucs6sSeparator implements StemSeparator {
       const producedList: StereoStemTrack[] = [];
       let rescuedWithOther = false;
 
-      if (wantsGuitar) {
+      if (wantsGuitar && !wantsOther) {
         const stitchedG = overlapAddStereoChunks(totalSamples, plans, guitarChunks);
         const stitchedO = overlapAddStereoChunks(totalSamples, plans, otherChunks);
         denormalizeStereoTrack(stitchedG.left, stitchedG.right, norm.mean, norm.std, HTDEMUCS_NORM_EPSILON);
@@ -707,6 +743,21 @@ export class Htdemucs6sSeparator implements StemSeparator {
         rescuedWithOther = blended.rescuedWithOther;
         stems.guitar = { left: blended.left, right: blended.right };
         producedList.push(stems.guitar);
+      } else {
+        if (wantsGuitar) {
+          const stitchedG = overlapAddStereoChunks(totalSamples, plans, guitarChunks);
+          denormalizeStereoTrack(stitchedG.left, stitchedG.right, norm.mean, norm.std, HTDEMUCS_NORM_EPSILON);
+          clampStereoPeakSafe(stitchedG.left, stitchedG.right, 0.99);
+          stems.guitar = stitchedG;
+          producedList.push(stitchedG);
+        }
+        if (wantsOther) {
+          const stitchedO = overlapAddStereoChunks(totalSamples, plans, otherChunks);
+          denormalizeStereoTrack(stitchedO.left, stitchedO.right, norm.mean, norm.std, HTDEMUCS_NORM_EPSILON);
+          clampStereoPeakSafe(stitchedO.left, stitchedO.right, 0.99);
+          stems.other = stitchedO;
+          producedList.push(stitchedO);
+        }
       }
 
       const finalizeSimpleStem = (
@@ -799,11 +850,12 @@ export class ScnetBaseSeparator implements StemSeparator {
     right: Float32Array,
     optionsOrProgress?: StemSeparateOptions | ((fraction: number) => void),
   ): Promise<StemSeparationResult> {
-    const { targets, onProgress } = normalizeSeparateOptions(
+    const { targets, onProgress, signal } = normalizeSeparateOptions(
       this.targetStem,
       this.supportedStems,
       optionsOrProgress,
     );
+    throwIfAborted(signal);
     const totalSamples = Math.min(left.length, right.length);
     if (totalSamples === 0) {
       const empty: StereoStemTrack = { left: new Float32Array(0), right: new Float32Array(0) };
@@ -865,7 +917,7 @@ export class ScnetBaseSeparator implements StemSeparator {
         const sepTensor = outputs.separated ?? outputs[session.outputNames[0]];
         const sepData = await readFloat32Tensor(sepTensor);
         for (const t of targets) {
-          if (t === 'guitar' || t === 'piano') continue;
+          if (t === 'guitar' || t === 'piano' || t === 'other') continue;
           const stemOut = extractScnetStereoStem(sepData, scnetIndexMap[t]);
           perTargetChunks[t]!.push({
             left: stemOut.left.slice(0, plan.copyLen),

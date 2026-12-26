@@ -10,6 +10,7 @@ import { OverlayProvider } from '../../context/OverlayContext';
 import { SyncProvider } from '../../context/SyncContext';
 import { ThemeProvider } from '../../context/ThemeContext';
 import * as transcriptionStorage from '../../transcribe/transcriptionStorage';
+import * as stemStorage from '../../utils/stemStorage';
 import { AudioToTabIntroModal } from './AudioToTabIntroModal';
 import { SettingsPage } from '../../pages/SettingsPage';
 
@@ -219,6 +220,102 @@ describe('Unified Auto-Hidden Storage Cleanup UI (Lock 3B-1)', () => {
 
     expect(clearSpy).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[data-testid="settings-transcription-tools-row"]')).toBeNull();
+    expect(document.querySelectorAll('[role="dialog"]').length).toBe(0);
+  });
+
+  it('SettingsPage Practice stems row auto-hides at 0 MB, shows tabular-nums MB when cached, and clears stems without touching Transcription tools', async () => {
+    let stemsBytes = 0;
+    let toolsBytes = 52_000_000;
+
+    vi.spyOn(transcriptionStorage, 'getTranscriptionToolsStorageStats').mockImplementation(
+      async () => ({
+        totalBytes: toolsBytes,
+        fileCount: toolsBytes > 0 ? 3 : 0,
+        cacheBytes: toolsBytes,
+        opfsBytes: 0,
+      }),
+    );
+    const clearToolsSpy = vi
+      .spyOn(transcriptionStorage, 'clearTranscriptionToolsStorage')
+      .mockImplementation(async () => {
+        toolsBytes = 0;
+        return true;
+      });
+
+    vi.spyOn(stemStorage, 'getPracticeStemsStorageStats').mockImplementation(async () => ({
+      totalBytes: stemsBytes,
+      songCount: stemsBytes > 0 ? 2 : 0,
+      opfsBytes: stemsBytes,
+      fallbackBytes: 0,
+    }));
+    const clearStemsSpy = vi
+      .spyOn(stemStorage, 'clearAllCachedStems')
+      .mockImplementation(async () => {
+        stemsBytes = 0;
+        return true;
+      });
+
+    const renderSettings = () => (
+      <MemoryRouter initialEntries={['/settings']}>
+        <ThemeProvider>
+          <MusicPrefsProvider>
+            <LibraryFilterProvider>
+              <OverlayProvider>
+                <SyncProvider>
+                  <SettingsPage />
+                </SyncProvider>
+              </OverlayProvider>
+            </LibraryFilterProvider>
+          </MusicPrefsProvider>
+        </ThemeProvider>
+      </MemoryRouter>
+    );
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    // 1. At 0 MB -> Practice stems row is strictly auto-hidden while Transcription tools is visible
+    act(() => {
+      root?.render(renderSettings());
+    });
+    await flushEffects();
+    expect(container.querySelector('[data-testid="settings-practice-stems-row"]')).toBeNull();
+    expect(container.querySelector('[data-testid="settings-transcription-tools-row"]')).not.toBeNull();
+
+    // 2. When populated (34 MB) -> displays exact copy & clears stems inline without touching Transcription tools
+    stemsBytes = 34_000_000;
+    act(() => {
+      root?.unmount();
+    });
+    root = createRoot(container);
+    act(() => {
+      root?.render(renderSettings());
+    });
+    await flushEffects();
+
+    const stemsRow = container.querySelector('[data-testid="settings-practice-stems-row"]');
+    expect(stemsRow).not.toBeNull();
+    expect(stemsRow?.textContent).toContain('Practice stems');
+    expect(stemsRow?.textContent).toContain('34 MB');
+    expect(stemsRow?.innerHTML).toContain('tabular-nums');
+
+    const clearStemsBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="settings-practice-stems-clear-btn"]',
+    )!;
+    expect(clearStemsBtn.textContent?.trim()).toBe('Clear');
+
+    await act(async () => {
+      clearStemsBtn.click();
+      await Promise.resolve();
+    });
+    await flushEffects();
+
+    expect(clearStemsSpy).toHaveBeenCalledTimes(1);
+    expect(clearToolsSpy).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="settings-practice-stems-row"]')).toBeNull();
+    // Transcription tools row remains completely intact
+    expect(container.querySelector('[data-testid="settings-transcription-tools-row"]')).not.toBeNull();
     expect(document.querySelectorAll('[role="dialog"]').length).toBe(0);
   });
 });
