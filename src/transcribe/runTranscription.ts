@@ -266,6 +266,7 @@ export async function runSelectionTranscription(
       ? 'high-gpu'
       : 'standard';
 
+  const detailLevel = payload.detailLevel ?? prefs.detailLevel ?? 'standard';
   const initialRoute = resolveTranscriptionRoute({
     instrument: baseSettings.instrument,
     tuningId: baseSettings.tuningId,
@@ -274,6 +275,9 @@ export async function runSelectionTranscription(
     modelTier,
     recordingMode,
     separatorTier,
+    hardwareTier: hwProfile.tier,
+    detailLevel,
+    demotedModels,
     ...(recordingMode === 'full-mix' && requestedTargets.length > 0
       ? { targets: requestedTargets }
       : {}),
@@ -420,11 +424,12 @@ export async function runSelectionTranscription(
           modelsBaseUrl,
           manifest,
         },
-        {
-          signal,
-          backendTier,
-          onProgress,
-        },
+          {
+            signal,
+            backendTier,
+            demotedModels,
+            onProgress,
+          },
       );
     } else {
       const sliced = await sliceAudioFileToMono22050(
@@ -451,11 +456,12 @@ export async function runSelectionTranscription(
           modelsBaseUrl,
           manifest,
         },
-        {
-          signal,
-          backendTier,
-          onProgress,
-        },
+          {
+            signal,
+            backendTier,
+            demotedModels,
+            onProgress,
+          },
       );
     }
   }

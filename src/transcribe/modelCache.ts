@@ -3,7 +3,10 @@ import {
   getTranscribeStorageSpaceMessage,
 } from './messages';
 import type { DesktopSeparatorTier } from './deviceTier';
-import { requestBestEffortPersistentStorage } from './hwCapability';
+import {
+  requestBestEffortPersistentStorage,
+  type HardwareCapabilityTier,
+} from './hwCapability';
 import {
   OpfsIntegrityError,
   ensureExternalDataShardsCached,
@@ -14,7 +17,7 @@ import {
   type OpfsExternalDataSpec,
   type OrtExternalDataBinding,
 } from './opfsWeightStore';
-import type { GuitarToneMode, RecordingMode } from './prefs';
+import type { GuitarToneMode, RecordingMode, TranscribeDetailLevel } from './prefs';
 import {
   TRANSCRIBE_CACHE_NAME,
   TRANSCRIBE_CACHE_PREFIX,
@@ -55,7 +58,11 @@ export const ORT_WEBGPU_GLUE_URL = `${TRANSCRIBE_LOCAL_BASE}/ort/ort-wasm-simd-t
 export type InferenceBackendTier = 'wasm' | 'webgpu';
 export type ModelSizeTier = 'desktop' | 'mobile';
 
-export type StemModelAssetId = 'stem_bs_roformer_6s' | 'stem_htdemucs_6s' | 'stem_scnet_base';
+export type StemModelAssetId =
+  | 'stem_bs_roformer_6s'
+  | 'stem_htdemucs_6s'
+  | 'stem_scnet_base'
+  | 'stem_scnet_xl';
 
 export type ActiveStemTarget = 'guitar' | 'bass' | 'piano' | 'drums' | 'vocals';
 
@@ -93,6 +100,19 @@ export const PM2S_ALL_ASSET_IDS = [
   'pm2s_beat',
 ] as const;
 
+export const LARSNET_DRUM_SUBSTEM_ASSET_IDS = [
+  'larsnet_kick',
+  'larsnet_snare',
+  'larsnet_toms',
+  'larsnet_hihat',
+  'larsnet_cymbals',
+] as const;
+
+export const T3_HIGH_DETAIL_ASSET_IDS = [
+  ...LARSNET_DRUM_SUBSTEM_ASSET_IDS,
+  'stem_scnet_xl',
+] as const;
+
 export type ModelAssetId =
   | 'guitab_e25'
   | 'guitab_e24'
@@ -114,6 +134,12 @@ export type ModelAssetId =
   | 'game_config'
   | 'swift_f0'
   | 'adtof_drums'
+  | 'larsnet_kick'
+  | 'larsnet_snare'
+  | 'larsnet_toms'
+  | 'larsnet_hihat'
+  | 'larsnet_cymbals'
+  | 'dereverb_mbr'
   | 'transkun_model'
   | 'transkun_heads'
   | 'transkun_freq2mels'
@@ -126,7 +152,7 @@ export type ModelAssetId =
   | 'ort_webgpu_bin'
   | StemModelAssetId;
 
-/** Accurate byte-size fallbacks used strictly when offline before manifest-v3.json is cached. */
+/** Accurate byte-size fallbacks used strictly when offline before manifest-v4.json is cached. */
 export const FALLBACK_ASSET_SIZES_BYTES: Readonly<Record<ModelAssetId, number>> = Object.freeze({
   guitab_e25: 21_085_721,
   guitab_e24: 9_504_911,
@@ -148,6 +174,12 @@ export const FALLBACK_ASSET_SIZES_BYTES: Readonly<Record<ModelAssetId, number>> 
   game_config: 198,
   swift_f0: 135_090,
   adtof_drums: 2_171_762,
+  larsnet_kick: 19_679_241,
+  larsnet_snare: 19_679_241,
+  larsnet_toms: 19_679_241,
+  larsnet_hihat: 19_679_241,
+  larsnet_cymbals: 19_679_241,
+  dereverb_mbr: 248_457_830,
   transkun_model: 53_391_226,
   transkun_heads: 3_422_740,
   transkun_freq2mels: 1_876_884,
@@ -161,6 +193,7 @@ export const FALLBACK_ASSET_SIZES_BYTES: Readonly<Record<ModelAssetId, number>> 
   stem_bs_roformer_6s: 352_778_874,
   stem_htdemucs_6s: 55_845_005,
   stem_scnet_base: 22_608_133,
+  stem_scnet_xl: 109_426_145,
 });
 
 const STORAGE_QUOTA_HEADROOM_BYTES = 20 * 1024 * 1024; // 20 MiB safety margin
@@ -212,6 +245,12 @@ export interface TranscriptionRouteInput {
   forceSwiftF0?: boolean;
   /** When true (tight browser quota fallback), skips PM2S symbolic engraving models in favor of pure-TS C4/BeatThis/Krumhansl. */
   skipPm2s?: boolean;
+  /** Engine V4 hardware capability tier (`T0`–`T3`) for T2/T3 drum & De-Reverb routing. */
+  hardwareTier?: HardwareCapabilityTier;
+  /** Engine V4 detail tier (`'standard'` default; `'high-detail'` gated strictly to T3 Desktop). */
+  detailLevel?: TranscribeDetailLevel;
+  /** Optional list of already-demoted model keys from `whipleash:hwCapabilityCache`. */
+  demotedModels?: readonly string[];
 }
 
 export interface TranscriptionRoute {
@@ -246,6 +285,16 @@ export interface TranscriptionRoute {
   skipPm2s?: boolean;
   /** Optional lightweight fallback vocal engine for Desktop GAME runs. */
   fallbackVocalEngine?: 'swift_f0';
+  /** Engine V4 hardware capability tier (`T0`–`T3`). */
+  hardwareTier?: HardwareCapabilityTier;
+  /** Engine V4 effective detail level (`'high-detail'` strictly on T3 Desktop). */
+  detailLevel?: TranscribeDetailLevel;
+  /** Dedicated transient-faithful drum separator (`stem_scnet_xl`) run sequentially after 6-stem harmonic separation when both Guitar/Piano and Drums are selected on T2/T3. */
+  drumStemModelId?: 'stem_scnet_xl';
+  /** True on T3 High detail when LarsNet 5-stem drum sub-stems should refine drum hits. */
+  useLarsNetSubStems?: boolean;
+  /** True on T2/T3 Desktop WebGPU so invisible auto-gated De-Reverb may run on wet recordings. */
+  allowAutoDeReverb?: boolean;
 }
 
 export interface CacheDownloadProgress {
@@ -385,27 +434,62 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
 
   const hasGuitarFamily = selectedStemTargets.includes('guitar');
   const hasPianoStem = selectedStemTargets.includes('piano');
+  const hasDrumsStem = selectedStemTargets.includes('drums');
   const wantsSixStem = recordingMode === 'full-mix' && (hasGuitarFamily || hasPianoStem);
   const preferHighGpu6Stem = input.separatorTier === 'high-gpu';
+  const demoted = new Set(input.demotedModels ?? []);
+  const hardwareTier: HardwareCapabilityTier =
+    input.hardwareTier ?? (input.modelTier === 'mobile' ? 'T0' : 'T1');
+  const isT2OrT3 = hardwareTier === 'T2' || hardwareTier === 'T3';
+  const scnetXlAllowed =
+    isT2OrT3 && !demoted.has('*') && !demoted.has('stem_scnet_xl');
+  const effectiveDetailLevel: TranscribeDetailLevel =
+    hardwareTier === 'T3' &&
+    input.detailLevel === 'high-detail' &&
+    !demoted.has('*') &&
+    !demoted.has('t3_high_detail')
+      ? 'high-detail'
+      : 'standard';
+  const useLarsNetSubStems = effectiveDetailLevel === 'high-detail' && hasDrumsStem;
+  const allowAutoDeReverb =
+    isT2OrT3 && !demoted.has('*') && !demoted.has('dereverb_mbr');
 
   const stemFields: Pick<
     TranscriptionRoute,
-    'stemModelId' | 'fallbackStemModelId' | 'stemTarget' | 'stemTargets'
+    'stemModelId' | 'fallbackStemModelId' | 'drumStemModelId' | 'stemTarget' | 'stemTargets'
   > =
     recordingMode === 'full-mix'
       ? wantsSixStem
         ? {
             stemModelId: preferHighGpu6Stem ? 'stem_bs_roformer_6s' : 'stem_htdemucs_6s',
             ...(preferHighGpu6Stem ? { fallbackStemModelId: 'stem_htdemucs_6s' } : {}),
+            ...(hasDrumsStem && scnetXlAllowed ? { drumStemModelId: 'stem_scnet_xl' as const } : {}),
             stemTarget: primaryStemTarget,
             stemTargets: selectedStemTargets,
           }
-        : {
-            stemModelId: 'stem_scnet_base',
-            stemTarget: primaryStemTarget,
-            stemTargets: selectedStemTargets,
-          }
+        : hasDrumsStem && scnetXlAllowed
+          ? {
+              stemModelId: 'stem_scnet_xl',
+              fallbackStemModelId: 'stem_scnet_base',
+              stemTarget: primaryStemTarget,
+              stemTargets: selectedStemTargets,
+            }
+          : {
+              stemModelId: 'stem_scnet_base',
+              stemTarget: primaryStemTarget,
+              stemTargets: selectedStemTargets,
+            }
       : {};
+
+  const v4Fields: Pick<
+    TranscriptionRoute,
+    'hardwareTier' | 'detailLevel' | 'useLarsNetSubStems' | 'allowAutoDeReverb'
+  > = {
+    ...(input.hardwareTier ? { hardwareTier } : {}),
+    ...(effectiveDetailLevel === 'high-detail' ? { detailLevel: 'high-detail' as const } : {}),
+    ...(useLarsNetSubStems ? { useLarsNetSubStems: true } : {}),
+    ...(allowAutoDeReverb ? { allowAutoDeReverb: true } : {}),
+  };
 
   const targetField = normalizedTargets.length > 1 ? { targets: normalizedTargets } : {};
   const customTuningField =
@@ -426,6 +510,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       tuningId: input.tuningId,
       recordingMode,
       ...stemFields,
+      ...v4Fields,
       ...targetField,
       ...forceSwiftField,
       ...skipPm2sField,
@@ -445,6 +530,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       recordingMode,
       ...(!hasHarmonic ? { skipChordsLvc: true } : {}),
       ...stemFields,
+      ...v4Fields,
       ...targetField,
       ...forceSwiftField,
       ...skipPm2sField,
@@ -464,6 +550,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       tuningId: input.tuningId,
       recordingMode,
       ...stemFields,
+      ...v4Fields,
       ...targetField,
       ...forceSwiftField,
       ...skipPm2sField,
@@ -487,6 +574,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
       ...customTuningField,
       recordingMode,
       ...stemFields,
+      ...v4Fields,
       ...targetField,
       ...forceSwiftField,
       ...skipPm2sField,
@@ -505,6 +593,7 @@ export function resolveTranscriptionRoute(input: TranscriptionRouteInput): Trans
     ...customTuningField,
     recordingMode,
     ...stemFields,
+    ...v4Fields,
     ...targetField,
     ...forceSwiftField,
     ...skipPm2sField,
@@ -535,6 +624,9 @@ export function getRequiredModelAssetIds(
   if (route.stemModelId) {
     pushUnique(route.stemModelId);
   }
+  if (route.drumStemModelId) {
+    pushUnique(route.drumStemModelId);
+  }
   pushUnique(tier === 'webgpu' ? 'ort_webgpu_bin' : 'ort_wasm_bin');
   if (!usesSoloPm2sBeatOnly) {
     pushUnique('logmel');
@@ -559,6 +651,11 @@ export function getRequiredModelAssetIds(
     }
     if (inst === 'drums') {
       pushUnique('adtof_drums');
+      if (route.useLarsNetSubStems) {
+        for (const lid of LARSNET_DRUM_SUBSTEM_ASSET_IDS) {
+          pushUnique(lid);
+        }
+      }
       continue;
     }
     if (inst === 'vocals') {
@@ -871,6 +968,43 @@ async function isManifestEntryFullyCached(options: {
   }
 
   return { cached: missingBytes === 0, missingBytes };
+}
+
+/**
+ * Zero-network check verifying whether all T3 High-detail assets (`LarsNet` 5-stem sub-stems
+ * and `SCNet-XL`) are already cached locally in OPFS or Cache Storage, so Stage 2 hides the
+ * uncached size helper line automatically once downloaded.
+ */
+export async function areT3HighDetailAssetsCached(options?: {
+  baseUrl?: string;
+  cacheStorage?: CacheStorage | null;
+  storageEnv?: TranscriptionStorageEnv;
+}): Promise<boolean> {
+  const baseUrl = options?.baseUrl ?? getTranscribeModelsBaseUrl();
+  const cacheStorage = options?.cacheStorage !== undefined ? options.cacheStorage : getCacheStorage();
+  const storageEnv: TranscriptionStorageEnv = options?.storageEnv ?? { cacheStorage };
+  if (!cacheStorage) return false;
+  try {
+    const manifest = await readCachedManifest(cacheStorage, baseUrl);
+    if (!manifest) return false;
+    const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
+    let checkedAny = false;
+    for (const id of T3_HIGH_DETAIL_ASSET_IDS) {
+      if (!manifest.files[id]) return false;
+      checkedAny = true;
+      const status = await isManifestEntryFullyCached({
+        manifest,
+        id,
+        baseUrl,
+        cache,
+        storageEnv,
+      });
+      if (!status.cached) return false;
+    }
+    return checkedAny;
+  } catch {
+    return false;
+  }
 }
 
 export async function inspectRouteCacheState(options: {
@@ -1711,8 +1845,9 @@ export async function ensureTranscribeAssetsCached(options: {
 }
 
 /**
- * Loads one R2 asset from `whipleash-transcribe-v2` cache or downloads, verifies SHA-256,
- * and caches it cleanly (used for automatic runtime fallback to `stem_htdemucs_6s`).
+ * Loads one R2 asset from `whipleash-transcribe-v2` or OPFS `whipleash-transcribe-opfs-v4`,
+ * or downloads, verifies SHA-256 (including any `<= 100 MB` external-data shards), and caches it
+ * cleanly (used for automatic runtime fallback and lazy auto-gated De-Reverb).
  */
 export async function loadOrFetchVerifiedTranscribeAsset(
   manifest: TranscribeModelManifest,
@@ -1720,22 +1855,76 @@ export async function loadOrFetchVerifiedTranscribeAsset(
   options?: {
     baseUrl?: string;
     cacheStorage?: CacheStorage | null;
+    storageEnv?: TranscriptionStorageEnv;
     fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
+    estimateStorage?: () => Promise<StorageEstimate>;
   },
 ): Promise<ArrayBuffer> {
   const baseUrl = options?.baseUrl ?? getTranscribeModelsBaseUrl();
   const cacheStorage = options?.cacheStorage !== undefined ? options.cacheStorage : getCacheStorage();
+  const storageEnv: TranscriptionStorageEnv = options?.storageEnv ?? { cacheStorage };
   const entry = manifest.files[assetId];
   if (!entry) {
     throw new TranscribeIntegrityError(`Model manifest is missing "${assetId}".`);
   }
   const remoteUrl = resolveRemoteAssetUrl(manifest, assetId, baseUrl);
 
+  // Ensure any sharded external data is cached and verified in OPFS
+  const ensureShards = async () => {
+    if (entry.externalData?.shards && entry.externalData.shards.length > 0) {
+      await ensureExternalDataShardsCached({
+        externalData: entry.externalData,
+        baseUrl,
+        signal: options?.signal,
+        fetchImpl: options?.fetchImpl,
+        env: storageEnv,
+      });
+    }
+  };
+
+  if (entry.storage === 'opfs') {
+    const existingOk = await isOpfsWeightEntryCached({
+      remotePath: entry.path,
+      expectedSha256: entry.sha256,
+      baseUrl,
+      env: storageEnv,
+    });
+    if (existingOk) {
+      await ensureShards();
+      const blob = await readStoredOpfsBlob({ remotePath: entry.path, baseUrl, env: storageEnv });
+      if (blob && blob.size > 0) {
+        return blob.arrayBuffer();
+      }
+    }
+
+    const totalNeed = getEntryTotalBytes(assetId, entry);
+    await checkStorageQuotaForDownload(totalNeed, options?.estimateStorage);
+    if (totalNeed >= HEAVY_MODEL_PERSIST_THRESHOLD_BYTES) {
+      void requestBestEffortPersistentStorage();
+    }
+    await streamVerifiedWeightToOpfsOrFallback({
+      remotePath: entry.path,
+      expectedSha256: entry.sha256,
+      expectedSizeBytes: entry.sizeBytes,
+      baseUrl,
+      signal: options?.signal,
+      fetchImpl: options?.fetchImpl,
+      env: storageEnv,
+    });
+    await ensureShards();
+    const blob = await readStoredOpfsBlob({ remotePath: entry.path, baseUrl, env: storageEnv });
+    if (blob && blob.size > 0) {
+      return blob.arrayBuffer();
+    }
+  }
+
   if (cacheStorage) {
     try {
       const cache = await cacheStorage.open(TRANSCRIBE_CACHE_NAME);
       const hit = await cache.match(remoteUrl, { ignoreVary: true });
       if (hit && hit.ok) {
+        await ensureShards();
         const buf = await hit.arrayBuffer();
         if (buf.byteLength > 0) return buf;
       }
@@ -1744,8 +1933,15 @@ export async function loadOrFetchVerifiedTranscribeAsset(
     }
   }
 
+  const totalNeed = getEntryTotalBytes(assetId, entry);
+  await checkStorageQuotaForDownload(totalNeed, options?.estimateStorage);
+  if (totalNeed >= HEAVY_MODEL_PERSIST_THRESHOLD_BYTES) {
+    void requestBestEffortPersistentStorage();
+  }
+
   const { buffer, contentType } = await fetchBufferWithProgress(remoteUrl, {
     cors: true,
+    signal: options?.signal,
     fetchImpl: options?.fetchImpl,
     onChunk: () => {},
   });
@@ -1775,6 +1971,7 @@ export async function loadOrFetchVerifiedTranscribeAsset(
     }
   }
 
+  await ensureShards();
   return buffer;
 }
 

@@ -775,4 +775,74 @@ describe('deterministic alphaTex & ASCII Tab emitters', () => {
     expect(lines[3]).toContain('o'); // Tom (survived +12 over Kick!)
     expect(lines[4]).toContain('o'); // Kick
   });
+
+  it('engraves odd & compound meters (5/4, 7/8, 12/8) and dynamic \\tempo updates cleanly across all 8 instruments through alphaTab 1.9 + Gp7Exporter', () => {
+    const instruments = [
+      { instrument: 'guitar-6' as const, tuningId: 'guitar-standard' as const, midi: 52 },
+      { instrument: 'guitar-7' as const, tuningId: 'guitar7-standard' as const, midi: 47 },
+      { instrument: 'bass-4' as const, tuningId: 'bass-standard' as const, midi: 33 },
+      { instrument: 'bass-5' as const, tuningId: 'bass5-standard' as const, midi: 28 },
+      { instrument: 'ukulele' as const, tuningId: 'ukulele-high-g' as const, midi: 60 },
+      { instrument: 'piano' as const, tuningId: 'guitar-standard' as const, midi: 64 },
+      { instrument: 'drums' as const, tuningId: 'guitar-standard' as const, midi: 38, drumPiece: 'snare' as const },
+      { instrument: 'vocals' as const, tuningId: 'guitar-standard' as const, midi: 64 },
+    ];
+
+    for (const meter of ['5/4', '7/8', '12/8'] as const) {
+      const [num, den] = meter.split('/').map(Number);
+      for (const spec of instruments) {
+        const raw: RawTranscriptionResult = {
+          engineId: 'test',
+          backendUsed: 'wasm',
+          durationSec: 5.0,
+          elapsedMs: 5,
+          beats: {
+            beatsSec: Array.from({ length: 12 }, (_, i) => i * 0.45),
+            downbeatsSec: [0, 2.25],
+            estimatedBpm: 120,
+            confidence: 0.9,
+          },
+          notes: [
+            {
+              startSec: 0.0,
+              endSec: 0.35,
+              midiPitch: spec.midi,
+              confidence: 0.92,
+              ...(spec.drumPiece ? { drumPiece: spec.drumPiece } : {}),
+            },
+            {
+              startSec: 2.5,
+              endSec: 2.85,
+              midiPitch: spec.midi,
+              confidence: 0.9,
+              ...(spec.drumPiece ? { drumPiece: spec.drumPiece } : {}),
+            },
+          ],
+        };
+
+        const out = buildDraftTabFromRaw(raw, {
+          ...DEFAULT_MUSICAL_SETTINGS,
+          instrument: spec.instrument,
+          tuningId: spec.tuningId,
+          meter,
+          bpm: 120,
+          timingGrid: '1/8',
+          showChords: false,
+        });
+        // Inject a mid-score bar tempo shift to verify parenthesized \tempo (<bpm>) round-trips on every instrument (including Drums!)
+        if (out.draft.bars.length >= 2) {
+          out.draft.bars[1].tempoBpm = 136;
+        }
+        const tex = emitAlphaTex(out.draft);
+        expect(tex).toContain(`\\ts (${num} ${den})`);
+        if (out.draft.bars.length >= 2) {
+          expect(tex).toContain('\\tempo (136)');
+        }
+        assertAlphaTabRoundTrip(tex, out.draft.bars.length, 0);
+        if (spec.instrument !== 'piano' && spec.instrument !== 'vocals') {
+          expect(emitAsciiTab(out.draft)).toContain(meter);
+        }
+      }
+    }
+  });
 });

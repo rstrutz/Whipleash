@@ -16,6 +16,7 @@ import {
   type CommittedCleanupState,
 } from '../../transcribe/cleanupEngine';
 import { formatChordsForClipboard } from '../../transcribe/chordExport';
+import { T3_DEMOTED_TO_STANDARD_NOTE } from '../../transcribe/messages';
 import type { DraftTabDocument, MusicalTranscribeSettings } from '../../transcribe/draftDocument';
 import {
   DESKTOP_ALPHATAB_MAX_TITLE_CHARS,
@@ -25,6 +26,7 @@ import {
 import { emitAsciiTab } from '../../transcribe/emitAsciiTab';
 import { buildDraftTabFromRaw } from '../../transcribe/pipeline';
 import {
+  readAudioToTabPrefs,
   writeAudioToTabPrefs,
   type GuitarToneMode,
   type RecordingMode,
@@ -738,13 +740,15 @@ export function AudioToTabWorkbench({
         updateActiveStage3TrackSettings(prev, next, Boolean(options?.nonDestructive)),
       );
       if (options?.persistPrefs) {
-        writeAudioToTabPrefs(
-          extractPrefsFromSettings(next, guitarTone, recordingMode, fullMixInstruments, {
+        const existingPrefs = readAudioToTabPrefs();
+        writeAudioToTabPrefs({
+          ...extractPrefsFromSettings(next, guitarTone, recordingMode, fullMixInstruments, {
             fullMixStems,
             fullMixGuitarVariant,
             fullMixBassVariant,
           }),
-        );
+          ...(existingPrefs.detailLevel ? { detailLevel: existingPrefs.detailLevel } : {}),
+        });
       }
     },
     [
@@ -1251,6 +1255,17 @@ export function AudioToTabWorkbench({
           </section>
           );
         })()}
+
+        {/* Calm Inline Detail Demotion Note (strictly neutral, zero amber banner) */}
+        {raw.detailDemotedToStandard && (
+          <p
+            role="status"
+            data-testid="stage3-detail-demoted-note"
+            className="no-print order-2 px-1 text-xs text-ink-secondary lg:order-none"
+          >
+            {T3_DEMOTED_TO_STANDARD_NOTE}
+          </p>
+        )}
 
         {/* Single-Instance Live Preview Card (Tab | Tab + Staff | Staff | Text) */}
         <div className="print-flow-root order-4 lg:order-none">

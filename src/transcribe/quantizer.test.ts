@@ -4,6 +4,7 @@ import type { BeatEstimate, RawNoteCandidate } from './engine/types';
 import { buildDraftTabFromRaw } from './pipeline';
 import {
   DEFAULT_FALLBACK_BPM,
+  attachDynamicBarTempoMap,
   cleanRawNoteCandidates,
   filterMonophonicBassCandidates,
   inferDetectedMeter,
@@ -503,5 +504,119 @@ describe('pure-TS beat-warped rhythm quantizer', () => {
       { startSec: 0.01, endSec: 0.35, midiPitch: 30, confidence: 0.6 },
     ];
     expect(cleanRawNoteCandidates(bass5Bleed, { instrument: 'bass-5' }).map((n) => n.midiPitch)).toEqual([23]);
+  });
+
+  it('detects odd & compound meters (5/4, 7/8, 12/8) with strict confidence gating and zero false positives on 4/4', () => {
+    // 5/4 Take Five style: 5 quarter beats per downbeat across 4 bars (100% consistent)
+    const fiveFourBeats: BeatEstimate = {
+      beatsSec: Array.from({ length: 21 }, (_, i) => i * 0.5),
+      downbeatsSec: [0, 2.5, 5.0, 7.5, 10.0],
+      estimatedBpm: 120,
+      confidence: 0.9,
+    };
+    expect(inferDetectedMeter(fiveFourBeats)).toBe('5/4');
+
+    // 7/8 asymmetric groove (2+2+3): 7 eighth pulses per downbeat across 4 bars at 210 eighth-BPM
+    const step78 = 60 / 210;
+    const sevenEightBeats: BeatEstimate = {
+      beatsSec: Array.from({ length: 29 }, (_, i) => i * step78),
+      downbeatsSec: [0, 7 * step78, 14 * step78, 21 * step78, 28 * step78],
+      estimatedBpm: 210,
+      confidence: 0.9,
+    };
+    expect(inferDetectedMeter(sevenEightBeats)).toBe('7/8');
+
+    // 12/8 slow blues shuffle: 12 eighth pulses per downbeat across 3 bars at 180 eighth-BPM
+    const step128 = 60 / 180;
+    const twelveEightBeats: BeatEstimate = {
+      beatsSec: Array.from({ length: 37 }, (_, i) => i * step128),
+      downbeatsSec: [0, 12 * step128, 24 * step128, 36 * step128],
+      estimatedBpm: 180,
+      confidence: 0.9,
+    };
+    expect(inferDetectedMeter(twelveEightBeats)).toBe('12/8');
+
+    // Straight 4/4 with a single 5-beat glitch bar MUST NOT false-trigger 5/4
+    const fourFourWithGlitch: BeatEstimate = {
+      beatsSec: Array.from({ length: 18 }, (_, i) => i * 0.5),
+      downbeatsSec: [0, 2.0, 4.0, 6.5, 8.5], // [4, 4, 5, 4]
+      estimatedBpm: 120,
+      confidence: 0.9,
+    };
+    expect(inferDetectedMeter(fourFourWithGlitch)).toBe('4/4');
+  });
+
+  it('attaches smoothed bar-level dynamic tempo changes without jittering on small +/- 2 BPM drift', () => {
+    // 4 bars at 120 BPM (0.5s/beat) followed by 4 bars at 144 BPM (0.4167s/beat)
+    const beatsSec: number[] = [];
+    let t = 0;
+    for (let i = 0; i < 16; i += 1) {
+      beatsSec.push(t);
+      t += 0.5;
+    }
+    for (let i = 0; i < 17; i += 1) {
+      beatsSec.push(t);
+      t += 60 / 144;
+    }
+    const accelBeats: BeatEstimate = {
+      beatsSec,
+      downbeatsSec: [0, 2, 4, 6, 8, 8 + 4 * (60 / 144), 8 + 8 * (60 / 144), 8 + 12 * (60 / 144)],
+      estimatedBpm: 120,
+      confidence: 0.94,
+    };
+    const notes: RawNoteCandidate[] = Array.from({ length: 8 }, (_, bar) => ({
+      startSec: beatsSec[bar * 4],
+      endSec: beatsSec[bar * 4] + 0.3,
+      midiPitch: 52,
+      confidence: 0.92,
+    }));
+
+    const q = quantizeRawNotes(notes, accelBeats, t, {
+      sensitivity: 0.5,
+      timingGrid: '1/8',
+      tempoMultiplier: 1,
+      meter: '4/4',
+      followTempoDrift: true,
+      bar1OffsetSteps: 0,
+    });
+    const tempoUpdates = q.bars.filter((b) => b.tempoBpm !== undefined);
+    expect(tempoUpdates.length).toBeGreaterThanOrEqual(1);
+    expect(tempoUpdates.some((b) => (b.tempoBpm ?? 0) >= 138 && (b.tempoBpm ?? 0) <= 148)).toBe(true);
+
+    // Slight +/- 2 BPM human timing jitter stays completely clean (0 mid-song tempo changes)
+    const jitterBeatsSec: number[] = [0];
+    const deltas = [0.5, 0.492, 0.508, 0.496, 0.505, 0.494, 0.506, 0.498, 0.5, 0.504, 0.495, 0.503, 0.499, 0.501, 0.497, 0.502];
+    for (const d of deltas) jitterBeatsSec.push(jitterBeatsSec[jitterBeatsSec.length - 1] + d);
+    const jitterBeats: BeatEstimate = {
+      beatsSec: jitterBeatsSec,
+      downbeatsSec: [0, jitterBeatsSec[4], jitterBeatsSec[8], jitterBeatsSec[12]],
+      estimatedBpm: 120,
+      confidence: 0.92,
+    };
+    const steadyNotes: RawNoteCandidate[] = [0, 4, 8, 12].map((idx) => ({
+      startSec: jitterBeatsSec[idx],
+      endSec: jitterBeatsSec[idx] + 0.3,
+      midiPitch: 52,
+      confidence: 0.92,
+    }));
+    const steadyQ = quantizeRawNotes(steadyNotes, jitterBeats, jitterBeatsSec[jitterBeatsSec.length - 1], {
+      sensitivity: 0.5,
+      timingGrid: '1/8',
+      tempoMultiplier: 1,
+      meter: '4/4',
+      followTempoDrift: true,
+      bar1OffsetSteps: 0,
+    });
+    expect(steadyQ.bars.filter((b) => b.tempoBpm !== undefined)).toHaveLength(0);
+    // Also verify attachDynamicBarTempoMap is a clean exported no-op when followTempoDrift is false
+    const copyBars = steadyQ.bars.map((b) => ({ ...b, tempoBpm: undefined }));
+    attachDynamicBarTempoMap(copyBars, {
+      usedTempoDrift: false,
+      beats: accelBeats,
+      baseBpm: 120,
+      quartersPerBar: 4,
+      quarterToTime: (qVal) => qVal * 0.5,
+    });
+    expect(copyBars.filter((b) => b.tempoBpm !== undefined)).toHaveLength(0);
   });
 });

@@ -28,8 +28,15 @@ import {
   updateSelectionStart,
   type SelectionWindow,
 } from '../../transcribe/trimmerLogic';
-import { FULL_MIX_DESKTOP_ONLY_NOTE } from '../../transcribe/messages';
-import type { GuitarToneMode, RecordingMode } from '../../transcribe/prefs';
+import {
+  FULL_MIX_DESKTOP_ONLY_NOTE,
+  T3_HIGH_DETAIL_DOWNLOAD_NOTE,
+} from '../../transcribe/messages';
+import type {
+  GuitarToneMode,
+  RecordingMode,
+  TranscribeDetailLevel,
+} from '../../transcribe/prefs';
 import {
   ALL_FULL_MIX_STEMS,
   ALL_TRANSCRIBE_INSTRUMENTS,
@@ -78,6 +85,10 @@ interface AudioTrimmerRackProps {
   guitarTone: GuitarToneMode;
   recordingMode: RecordingMode;
   fullMixSupported: boolean;
+  /** Strictly true only on verified T3 Desktop hardware (>= 768px). */
+  canUseHighDetail?: boolean;
+  detailLevel?: TranscribeDetailLevel;
+  highDetailCached?: boolean;
   isTranscribing?: boolean;
   hideSourceStrip?: boolean;
   enableSpaceShortcut?: boolean;
@@ -87,6 +98,7 @@ interface AudioTrimmerRackProps {
   onChangeFullMixBassVariant: (variant: BassFamilyVariant) => void;
   onChangeGuitarTone: (tone: GuitarToneMode) => void;
   onChangeRecordingMode: (mode: RecordingMode) => void;
+  onChangeDetailLevel?: (level: TranscribeDetailLevel) => void;
   onClose?: () => void;
   onRequestChangeAudio: () => void;
   onDropNewFile: (file: File) => void;
@@ -114,6 +126,9 @@ export function AudioTrimmerRack({
   guitarTone,
   recordingMode,
   fullMixSupported,
+  canUseHighDetail = false,
+  detailLevel = 'standard',
+  highDetailCached = false,
   isTranscribing = false,
   hideSourceStrip = false,
   enableSpaceShortcut = true,
@@ -123,6 +138,7 @@ export function AudioTrimmerRack({
   onChangeFullMixBassVariant,
   onChangeGuitarTone,
   onChangeRecordingMode,
+  onChangeDetailLevel,
   onClose,
   onRequestChangeAudio,
   onDropNewFile,
@@ -492,6 +508,11 @@ export function AudioTrimmerRack({
   const showSoloGuitarTone = !isFullMixActive && instrument === 'guitar-6';
   const showFullMixGuitarTone = guitarStemActive && fullMixGuitarVariant === 'guitar-6';
 
+  const showDetailToggle = Boolean(isDesktop && canUseHighDetail && onChangeDetailLevel);
+  const effectiveDetailLevel: TranscribeDetailLevel = showDetailToggle ? detailLevel : 'standard';
+  const showHighDetailDownloadNote =
+    showDetailToggle && effectiveDetailLevel === 'high-detail' && !highDetailCached;
+
   const handleTranscribeClick = () => {
     if (isTranscribing || !onTranscribe) return;
     stopPlayback();
@@ -511,6 +532,7 @@ export function AudioTrimmerRack({
       targets,
       guitarTone,
       recordingMode: effectiveRecordingMode,
+      detailLevel: effectiveDetailLevel,
     };
 
     onTranscribe(payload);
@@ -895,7 +917,59 @@ export function AudioTrimmerRack({
               </div>
             </div>
           )}
+
+          {showDetailToggle && (
+            <div
+              data-testid="trimmer-detail-group"
+              className="flex items-center justify-between gap-3 sm:justify-end"
+            >
+              <span className="w-20 shrink-0 text-xs font-medium text-ink-secondary sm:w-auto">
+                Detail
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Transcription detail"
+                className="grid flex-1 grid-cols-2 rounded-lg border border-border-subtle bg-canvas p-0.5 sm:inline-grid sm:flex-none"
+              >
+                {(
+                  [
+                    { id: 'standard', label: 'Standard' },
+                    { id: 'high-detail', label: 'High detail' },
+                  ] as ReadonlyArray<{ id: TranscribeDetailLevel; label: string }>
+                ).map((opt) => {
+                  const active = effectiveDetailLevel === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={isTranscribing}
+                      data-testid={`trimmer-detail-${opt.id}`}
+                      onClick={() => onChangeDetailLevel?.(opt.id)}
+                      className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[30px] fine-md:min-w-0 md:px-3 ${
+                        active
+                          ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
+                          : 'text-ink-secondary hover:text-ink-primary'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
+
+        {showHighDetailDownloadNote && (
+          <p
+            data-testid="trimmer-high-detail-note"
+            className="text-xs leading-relaxed text-ink-secondary"
+          >
+            {T3_HIGH_DETAIL_DOWNLOAD_NOTE}
+          </p>
+        )}
 
         {/* Inline Full-Mix Fretted Sub-Rows (Desktop only when Guitar and/or Bass stem is active) */}
         {isFullMixActive && (guitarStemActive || bassStemActive) && (

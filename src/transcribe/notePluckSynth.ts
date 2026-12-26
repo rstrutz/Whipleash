@@ -121,12 +121,21 @@ export class NotePluckSynth {
         return;
       }
 
-      if (piece === 'tom') {
+      if (
+        piece === 'tom' ||
+        piece === 'tom-high' ||
+        piece === 'tom-mid' ||
+        piece === 'tom-floor'
+      ) {
         const osc = ctx.createOscillator();
         const env = ctx.createGain();
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(185, now);
-        osc.frequency.exponentialRampToValueAtTime(112, now + 0.16);
+        const startHz =
+          piece === 'tom-floor' ? 118 : piece === 'tom-mid' ? 152 : 192;
+        const endHz =
+          piece === 'tom-floor' ? 72 : piece === 'tom-mid' ? 96 : 120;
+        osc.frequency.setValueAtTime(startHz, now);
+        osc.frequency.exponentialRampToValueAtTime(endHz, now + 0.16);
         env.gain.setValueAtTime(0.0001, now);
         env.gain.linearRampToValueAtTime(0.28, now + 0.004);
         env.gain.exponentialRampToValueAtTime(0.0008, now + 0.24);
@@ -138,9 +147,12 @@ export class NotePluckSynth {
       }
 
       // Noise buffer for snare, hi-hats, and cymbals
-      const dur =
-        piece === 'cymbal'
-          ? 0.34
+      const isCrash = piece === 'cymbal' || piece === 'crash';
+      const isRide = piece === 'ride';
+      const dur = isCrash
+        ? 0.34
+        : isRide
+          ? 0.26
           : piece === 'hihat-open'
             ? 0.24
             : piece === 'snare'
@@ -162,13 +174,17 @@ export class NotePluckSynth {
         filter.type = 'bandpass';
         filter.frequency.setValueAtTime(1800, now);
         filter.Q.setValueAtTime(0.9, now);
+      } else if (isRide) {
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(5800, now);
+        filter.Q.setValueAtTime(2.6, now);
       } else {
         filter.type = 'highpass';
-        filter.frequency.setValueAtTime(piece === 'cymbal' ? 5200 : 6800, now);
+        filter.frequency.setValueAtTime(isCrash ? 5200 : 6800, now);
       }
 
       const env = ctx.createGain();
-      const peak = piece === 'snare' ? 0.26 : piece === 'cymbal' ? 0.16 : 0.18;
+      const peak = piece === 'snare' ? 0.26 : isCrash || isRide ? 0.16 : 0.18;
       env.gain.setValueAtTime(0.0001, now);
       env.gain.linearRampToValueAtTime(peak, now + 0.003);
       env.gain.exponentialRampToValueAtTime(0.0008, now + dur);

@@ -10,7 +10,7 @@ import {
   type NoteArticulation,
 } from './draftDocument';
 import { MAX_NECK_FRET } from './fretboardSolver';
-import type { DrumPieceId, RawTranscriptionResult } from './engine/types';
+import type { DrumDynamics, DrumPieceId, RawTranscriptionResult } from './engine/types';
 import { buildDraftTabFromRaw } from './pipeline';
 import type { TimingGrid } from './prefs';
 import { getMaxFretForInstrument } from './tunings';
@@ -42,13 +42,16 @@ export const DRUM_KIT_ROWS: readonly DrumKitRowSpec[] = [
 
 /**
  * Vertical top-to-bottom drum piece order for `Move kit piece ↑ / ↓`:
- * stepping through Hi-Hat flips between Open (`o`) and Closed (`x`) in place.
+ * stepping through Cymbals cycles Crash/Ride, Hi-Hat flips Open/Closed, and Toms cycle High/Mid/Floor.
  */
 export const DRUM_KIT_MOVE_ORDER: readonly DrumPieceId[] = [
-  'cymbal',
+  'crash',
+  'ride',
   'hihat-open',
   'hihat-closed',
-  'tom',
+  'tom-high',
+  'tom-mid',
+  'tom-floor',
   'snare',
   'kick',
 ] as const;
@@ -58,7 +61,7 @@ export interface DrumPieceMeta {
   rowId: DrumKitRowId;
   laneString: number;
   midiPitch: number;
-  symbol: 'X' | 'x' | 'o';
+  symbol: 'X' | 'x' | 'o' | 'h' | 'm' | 'f';
   label: string;
 }
 
@@ -69,7 +72,23 @@ export const DRUM_PIECE_META: Readonly<Record<DrumPieceId, DrumPieceMeta>> = {
     laneString: 1,
     midiPitch: 49,
     symbol: 'X',
-    label: 'Cymbals',
+    label: 'Crash',
+  },
+  crash: {
+    piece: 'crash',
+    rowId: 'cymbals',
+    laneString: 1,
+    midiPitch: 49,
+    symbol: 'X',
+    label: 'Crash',
+  },
+  ride: {
+    piece: 'ride',
+    rowId: 'cymbals',
+    laneString: 1,
+    midiPitch: 51,
+    symbol: 'x',
+    label: 'Ride',
   },
   'hihat-open': {
     piece: 'hihat-open',
@@ -93,7 +112,31 @@ export const DRUM_PIECE_META: Readonly<Record<DrumPieceId, DrumPieceMeta>> = {
     laneString: 4,
     midiPitch: 48,
     symbol: 'o',
-    label: 'Toms',
+    label: 'High Tom',
+  },
+  'tom-high': {
+    piece: 'tom-high',
+    rowId: 'toms',
+    laneString: 4,
+    midiPitch: 48,
+    symbol: 'h',
+    label: 'High Tom',
+  },
+  'tom-mid': {
+    piece: 'tom-mid',
+    rowId: 'toms',
+    laneString: 4,
+    midiPitch: 47,
+    symbol: 'm',
+    label: 'Mid Tom',
+  },
+  'tom-floor': {
+    piece: 'tom-floor',
+    rowId: 'toms',
+    laneString: 4,
+    midiPitch: 41,
+    symbol: 'f',
+    label: 'Floor Tom',
   },
   snare: {
     piece: 'snare',
@@ -123,14 +166,17 @@ export function resolveDrumPieceForNote(
   if (note.midiPitch === 38 || note.midiPitch === 40) return 'snare';
   if (note.midiPitch === 46) return 'hihat-open';
   if (note.midiPitch === 42 || note.midiPitch === 44) return 'hihat-closed';
-  if (note.midiPitch === 49 || note.midiPitch === 51 || note.midiPitch === 55 || note.midiPitch === 57) {
-    return 'cymbal';
+  if (note.midiPitch === 51 || note.midiPitch === 53) return 'ride';
+  if (note.midiPitch === 49 || note.midiPitch === 55 || note.midiPitch === 57) {
+    return 'crash';
   }
-  if (note.string === 1) return 'cymbal';
+  if (note.midiPitch === 41 || note.midiPitch === 43) return 'tom-floor';
+  if (note.midiPitch === 45 || note.midiPitch === 47) return 'tom-mid';
+  if (note.string === 1) return 'crash';
   if (note.string === 2) return 'hihat-closed';
   if (note.string === 3) return 'snare';
   if (note.string === 5) return 'kick';
-  return 'tom';
+  return 'tom-high';
 }
 
 export interface BarNoteSpan {
@@ -150,6 +196,8 @@ export interface BarNoteSpan {
   ringEndStep?: number;
   articulation?: NoteArticulation;
   drumPiece?: DrumPieceId;
+  velocity?: number;
+  drumDynamics?: DrumDynamics;
   hand?: PianoHandId;
 }
 
@@ -214,6 +262,7 @@ export function cloneDraftTabBar(bar: DraftTabBar): DraftTabBar {
       })),
     })),
     ...(bar.chords && bar.chords.length > 0 ? { chords: bar.chords.map((c) => ({ ...c })) } : {}),
+    ...(typeof bar.tempoBpm === 'number' ? { tempoBpm: bar.tempoBpm } : {}),
   };
 }
 
@@ -226,36 +275,43 @@ export function cloneDraftTabBars(bars: readonly DraftTabBar[]): DraftTabBar[] {
  * for every `(meter, grid)` pair (`1/16`, `1/8`, `dotted 1/8`, `1/4`, `dotted 1/4`, `1/2`, `whole`).
  */
 export function getDurationLadder(meter: MeterId, grid: TimingGrid): readonly DurationLadderStep[] {
-  if (meter === '6/8') {
-    if (grid === '1/8') {
-      return [
-        { steps: 1, label: '1/8' },
-        { steps: 2, label: '1/4' },
-        { steps: 3, label: '1/4.' },
-        { steps: 4, label: '1/2' },
-        { steps: 6, label: '1/2.' },
-      ];
-    }
-    if (grid === '1/16') {
-      return [
-        { steps: 1, label: '1/16' },
-        { steps: 2, label: '1/8' },
-        { steps: 3, label: '1/8.' },
-        { steps: 4, label: '1/4' },
-        { steps: 6, label: '1/4.' },
-        { steps: 8, label: '1/2' },
-        { steps: 12, label: '1/2.' },
-      ];
-    }
-    return [
-      { steps: 1, label: '1/16t' },
-      { steps: 2, label: '2/16t' },
-      { steps: 3, label: '1/8' },
-      { steps: 6, label: '1/4' },
-      { steps: 9, label: '1/4.' },
-      { steps: 12, label: '1/2' },
-      { steps: 18, label: '1/2.' },
-    ];
+  if (meter === '6/8' || meter === '7/8' || meter === '12/8') {
+    const maxSteps = getStepsPerBar(meter, grid);
+    const candidates: DurationLadderStep[] =
+      grid === '1/8'
+        ? [
+            { steps: 1, label: '1/8' },
+            { steps: 2, label: '1/4' },
+            { steps: 3, label: '1/4.' },
+            { steps: 4, label: '1/2' },
+            { steps: 6, label: '1/2.' },
+            { steps: 8, label: 'Whole' },
+            { steps: 12, label: 'Whole.' },
+          ]
+        : grid === '1/16'
+          ? [
+              { steps: 1, label: '1/16' },
+              { steps: 2, label: '1/8' },
+              { steps: 3, label: '1/8.' },
+              { steps: 4, label: '1/4' },
+              { steps: 6, label: '1/4.' },
+              { steps: 8, label: '1/2' },
+              { steps: 12, label: '1/2.' },
+              { steps: 16, label: 'Whole' },
+              { steps: 24, label: 'Whole.' },
+            ]
+          : [
+              { steps: 1, label: '1/16t' },
+              { steps: 2, label: '2/16t' },
+              { steps: 3, label: '1/8' },
+              { steps: 6, label: '1/4' },
+              { steps: 9, label: '1/4.' },
+              { steps: 12, label: '1/2' },
+              { steps: 18, label: '1/2.' },
+              { steps: 24, label: 'Whole' },
+              { steps: 36, label: 'Whole.' },
+            ];
+    return candidates.filter((c) => c.steps <= maxSteps);
   }
 
   if (grid === '1/8') {
@@ -266,7 +322,7 @@ export function getDurationLadder(meter: MeterId, grid: TimingGrid): readonly Du
       { steps: 4, label: '1/2' },
       { steps: 6, label: '1/2.' },
     ];
-    if (meter === '4/4') {
+    if (meter === '4/4' || meter === '5/4') {
       base.push({ steps: 8, label: 'Whole' });
     }
     return base;
@@ -281,7 +337,7 @@ export function getDurationLadder(meter: MeterId, grid: TimingGrid): readonly Du
       { steps: 6, label: '1/4.' },
       { steps: 8, label: '1/2' },
     ];
-    if (meter === '4/4') {
+    if (meter === '4/4' || meter === '5/4') {
       base.push({ steps: 16, label: 'Whole' });
     } else {
       base.push({ steps: 12, label: '1/2.' });
@@ -289,7 +345,7 @@ export function getDurationLadder(meter: MeterId, grid: TimingGrid): readonly Du
     return base;
   }
 
-  // 4/4 and 3/4 triplets (3 eighth-note triplets per quarter)
+  // 3/4, 4/4, and 5/4 triplets (3 eighth-note triplets per quarter)
   const base: DurationLadderStep[] = [
     { steps: 1, label: '1/8t' },
     { steps: 2, label: '2/8t' },
@@ -297,7 +353,7 @@ export function getDurationLadder(meter: MeterId, grid: TimingGrid): readonly Du
     { steps: 6, label: '1/2' },
     { steps: 9, label: '1/2.' },
   ];
-  if (meter === '4/4') {
+  if (meter === '4/4' || meter === '5/4') {
     base.push({ steps: 12, label: 'Whole' });
   }
   return base;
@@ -369,6 +425,8 @@ export function extractBarNoteSpans(
         ...(note.ringEndStep !== undefined ? { ringEndStep: note.ringEndStep } : {}),
         ...(note.articulation ? { articulation: { ...note.articulation } } : {}),
         ...(note.drumPiece ? { drumPiece: note.drumPiece } : {}),
+        ...(typeof note.velocity === 'number' ? { velocity: note.velocity } : {}),
+        ...(note.drumDynamics ? { drumDynamics: note.drumDynamics } : {}),
         ...(hand ? { hand } : {}),
       };
       spans.push(span);
@@ -459,6 +517,8 @@ export function serializeBarNoteSpans(
             ? { articulation: { ...s.articulation } }
             : {}),
           ...(s.drumPiece ? { drumPiece: s.drumPiece } : {}),
+          ...(typeof s.velocity === 'number' ? { velocity: s.velocity } : {}),
+          ...(s.drumDynamics ? { drumDynamics: s.drumDynamics } : {}),
         });
       }
     }
@@ -998,6 +1058,7 @@ function serializeDrumBarSpans(
     grid: bar.grid,
     stepsPerBar: bar.stepsPerBar,
     events,
+    ...(typeof bar.tempoBpm === 'number' ? { tempoBpm: bar.tempoBpm } : {}),
   };
 }
 
@@ -1006,7 +1067,9 @@ function resolveDrumKitMove(
   target: BarNoteSpan,
   direction: 'up' | 'down',
 ): DrumPieceMeta | null {
-  const curPiece = resolveDrumPieceForNote(target);
+  const rawPiece = resolveDrumPieceForNote(target);
+  const curPiece: DrumPieceId =
+    rawPiece === 'cymbal' ? 'crash' : rawPiece === 'tom' ? 'tom-high' : rawPiece;
   const curIdx = DRUM_KIT_MOVE_ORDER.indexOf(curPiece);
   if (curIdx === -1) return null;
   const nextIdx = direction === 'up' ? curIdx - 1 : curIdx + 1;

@@ -1,4 +1,5 @@
 import type { InferenceBackendTier, StemModelAssetId } from '../modelCache';
+import type { OrtExternalDataBinding } from '../opfsWeightStore';
 import {
   BS_ROFORMER_BASS_STEM_INDEX,
   BS_ROFORMER_DRUMS_STEM_INDEX,
@@ -83,7 +84,11 @@ export interface StemOrtModuleLike {
   InferenceSession: {
     create(
       buffer: Uint8Array | ArrayBuffer,
-      options?: { executionProviders?: string[]; graphOptimizationLevel?: string },
+      options?: {
+        executionProviders?: string[];
+        graphOptimizationLevel?: string;
+        externalData?: readonly OrtExternalDataBinding[];
+      },
     ): Promise<StemOrtSessionLike>;
   };
 }
@@ -966,12 +971,199 @@ export class ScnetBaseSeparator implements StemSeparator {
   }
 }
 
+/**
+ * Engine V4 Desktop WebGPU 4-stem separator backed by `SCNet-XL` (`scnet_xl_fp16.onnx`, MIT,
+ * `<= 100 MB` OPFS external-data shards). Delivers transient-faithful drum separation on T2/T3.
+ *
+ * - Runs strictly on WebGPU (`graphOptimizationLevel: 'disabled'`) wrapped in WebGPU
+ *   `validation` / `out-of-memory` / `internal` error scopes + finite & non-zero RMS checks.
+ * - Throws `WebGpuSeparatorFailedError` on failure so the worker falls back seamlessly to
+ *   `ScnetBaseSeparator` (`stem_scnet_base`) or the 6-stem drums stem and latches demotion.
+ */
+export class ScnetXlSeparator implements StemSeparator {
+  readonly id: StemModelAssetId = 'stem_scnet_xl';
+  readonly targetStem: StemTargetName = 'drums';
+  readonly supportedStems: readonly StemTargetName[] = ['drums', 'bass', 'vocals'];
+
+  private readonly ort: StemOrtModuleLike;
+  private modelBytes: ArrayBuffer | null;
+  private readonly externalData?: readonly OrtExternalDataBinding[];
+  private session: StemOrtSessionLike | null = null;
+
+  constructor(
+    ort: StemOrtModuleLike,
+    modelBytes: ArrayBuffer,
+    externalData?: readonly OrtExternalDataBinding[],
+  ) {
+    this.ort = ort;
+    this.modelBytes = modelBytes;
+    this.externalData = externalData;
+  }
+
+  private async ensureWebGpuSession(): Promise<StemOrtSessionLike> {
+    if (this.session) return this.session;
+    if (!this.modelBytes) {
+      throw new WebGpuSeparatorFailedError('SCNet-XL separator has already been disposed');
+    }
+    try {
+      this.session = await this.ort.InferenceSession.create(new Uint8Array(this.modelBytes), {
+        executionProviders: ['webgpu'],
+        graphOptimizationLevel: 'disabled',
+        ...(this.externalData && this.externalData.length > 0
+          ? { externalData: this.externalData }
+          : {}),
+      });
+      return this.session;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new WebGpuSeparatorFailedError(`SCNet-XL WebGPU init failed: ${msg}`);
+    }
+  }
+
+  async separate(
+    left: Float32Array,
+    right: Float32Array,
+    optionsOrProgress?: StemSeparateOptions | ((fraction: number) => void),
+  ): Promise<StemSeparationResult> {
+    const { targets, onProgress, signal } = normalizeSeparateOptions(
+      this.targetStem,
+      this.supportedStems,
+      optionsOrProgress,
+    );
+    throwIfAborted(signal);
+    const totalSamples = Math.min(left.length, right.length);
+    if (totalSamples === 0) {
+      const empty: StereoStemTrack = { left: new Float32Array(0), right: new Float32Array(0) };
+      const stems: Partial<Record<StemTargetName, StereoStemTrack>> = {};
+      for (const t of targets) stems[t] = empty;
+      return {
+        left: empty.left,
+        right: empty.right,
+        stems,
+        backendUsed: 'webgpu',
+        chunksProcessed: 0,
+      };
+    }
+
+    const inputRms = computeStereoRms(left, right);
+    const session = await this.ensureWebGpuSession();
+    const norm = normalizeStereoTrack(left, right);
+    const plans = planOverlapAddChunks(
+      totalSamples,
+      SCNET_SEGMENT_SAMPLES,
+      SCNET_OVERLAP_SAMPLES,
+    );
+    const segLen = SCNET_SEGMENT_SAMPLES;
+    const perTargetChunks: Partial<Record<StemTargetName, StereoStemTrack[]>> = {};
+    for (const t of targets) {
+      perTargetChunks[t] = [];
+    }
+    const scnetIndexMap: Record<'bass' | 'drums' | 'vocals', number> = {
+      drums: SCNET_DRUMS_STEM_INDEX,
+      bass: SCNET_BASS_STEM_INDEX,
+      vocals: SCNET_VOCALS_STEM_INDEX,
+    };
+    const chunkL = new Float32Array(segLen);
+    const chunkR = new Float32Array(segLen);
+
+    for (let idx = 0; idx < plans.length; idx += 1) {
+      throwIfAborted(signal);
+      const plan = plans[idx];
+      chunkL.fill(0);
+      chunkR.fill(0);
+      chunkL.set(norm.left.subarray(plan.start, plan.start + plan.copyLen));
+      chunkR.set(norm.right.subarray(plan.start, plan.start + plan.copyLen));
+
+      const specData = buildScnetInputSpectrogram(chunkL, chunkR);
+      const inputName = session.inputNames[0] ?? 'spectrogram';
+      const inputTensor = new this.ort.Tensor('float32', specData, [
+        1,
+        4,
+        SCNET_N_FREQS,
+        SCNET_N_FRAMES,
+      ]);
+
+      let outputs: Record<string, StemOrtTensorLike>;
+      try {
+        outputs = await withWebGpuErrorScopes(this.ort, () =>
+          session.run({ [inputName]: inputTensor }),
+        );
+      } catch (err) {
+        if (err instanceof WebGpuSeparatorFailedError) throw err;
+        throw new WebGpuSeparatorFailedError(
+          `SCNet-XL WebGPU run failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      } finally {
+        inputTensor.dispose?.();
+      }
+
+      try {
+        const sepTensor = outputs.separated ?? outputs[session.outputNames[0]];
+        const sepData = await readFloat32Tensor(sepTensor);
+        for (const t of targets) {
+          if (t === 'guitar' || t === 'piano' || t === 'other') continue;
+          const stemOut = extractScnetStereoStem(sepData, scnetIndexMap[t]);
+          perTargetChunks[t]!.push({
+            left: stemOut.left.slice(0, plan.copyLen),
+            right: stemOut.right.slice(0, plan.copyLen),
+          });
+        }
+      } finally {
+        for (const t of Object.values(outputs)) {
+          t.dispose?.();
+        }
+      }
+
+      onProgress?.((idx + 1) / plans.length);
+    }
+
+    const stems: Partial<Record<StemTargetName, StereoStemTrack>> = {};
+    const producedList: StereoStemTrack[] = [];
+    for (const t of targets) {
+      const chunks = perTargetChunks[t];
+      if (!chunks) continue;
+      const stitched = overlapAddStereoChunks(totalSamples, plans, chunks);
+      denormalizeStereoTrack(stitched.left, stitched.right, norm.mean, norm.std);
+      clampStereoPeakSafe(stitched.left, stitched.right, 0.99);
+      stems[t] = stitched;
+      producedList.push(stitched);
+    }
+
+    assertValidStemOutputs(producedList, inputRms, 'SCNet-XL');
+
+    const primary = stems[targets[0]] ?? producedList[0];
+    return {
+      left: primary.left,
+      right: primary.right,
+      stems,
+      backendUsed: 'webgpu',
+      chunksProcessed: plans.length,
+    };
+  }
+
+  async dispose(): Promise<void> {
+    if (this.session) {
+      try {
+        await this.session.release();
+      } catch {
+        // Ignore release errors
+      }
+      this.session = null;
+    }
+    this.modelBytes = null;
+  }
+}
+
 export function createStemSeparator(
   modelId: StemModelAssetId,
   ort: StemOrtModuleLike,
   modelBytes: ArrayBuffer,
   preferredTier: InferenceBackendTier,
+  externalData?: readonly OrtExternalDataBinding[],
 ): StemSeparator {
+  if (modelId === 'stem_scnet_xl') {
+    return new ScnetXlSeparator(ort, modelBytes, externalData);
+  }
   if (modelId === 'stem_scnet_base') {
     return new ScnetBaseSeparator(ort, modelBytes);
   }

@@ -1,5 +1,6 @@
 import type {
   BeatEstimate,
+  DrumDynamics,
   DrumPieceId,
   NoteEngineId,
   RawChordSpan,
@@ -56,6 +57,8 @@ export interface QuantizedPitchNote {
   ringEndStep?: number;
   articulation?: NoteArticulation;
   drumPiece?: DrumPieceId;
+  velocity?: number;
+  drumDynamics?: DrumDynamics;
 }
 
 export interface QuantizedSlot {
@@ -72,6 +75,7 @@ export interface QuantizedBar {
   stepsPerBar: number;
   slots: QuantizedSlot[];
   chords?: DraftTabChordMark[];
+  tempoBpm?: number;
 }
 
 export interface QuantizationResult {
@@ -413,8 +417,9 @@ export function cleanRawNoteCandidates(
 }
 
 /**
- * Infers default time signature (`4/4 | 3/4 | 6/8`) from detected downbeat grouping
- * when beat confidence passes the floor and at least 2 downbeats are present.
+ * Infers default time signature (`3/4 | 4/4 | 5/4 | 6/8 | 7/8 | 12/8`) from detected
+ * beat/downbeat grouping with strict confidence & interval-consistency gating so straight
+ * `4/4`, `3/4`, and `6/8` recordings never falsely misclassify as odd meters (`5/4` / `7/8`).
  */
 export function inferDetectedMeter(beats: BeatEstimate): MeterId {
   if (
@@ -426,35 +431,151 @@ export function inferDetectedMeter(beats: BeatEstimate): MeterId {
   }
 
   const beatsPerBarCounts: number[] = [];
+  const barDurationsSec: number[] = [];
+  let asymmetric78Matches = 0;
+  let asymmetricCandidates = 0;
+
   for (let i = 0; i < beats.downbeatsSec.length - 1; i += 1) {
     const startDb = beats.downbeatsSec[i];
     const endDb = beats.downbeatsSec[i + 1];
     if (!Number.isFinite(startDb) || !Number.isFinite(endDb) || endDb <= startDb) continue;
 
-    // Count beats falling inside [startDb - 0.04, endDb - 0.04)
-    let count = 0;
+    // Collect beats falling inside [startDb - 0.04, endDb - 0.04)
+    const barBeats: number[] = [];
     for (const b of beats.beatsSec) {
       if (b >= startDb - 0.04 && b < endDb - 0.04) {
-        count += 1;
+        barBeats.push(b);
       }
     }
-    if (count >= 2 && count <= 8) {
+    const count = barBeats.length;
+    if (count >= 2 && count <= 14) {
       beatsPerBarCounts.push(count);
+      barDurationsSec.push(endDb - startDb);
+
+      // Detect asymmetric 3-beat 7/8 pulse grouping (2+2+3 or 3+2+2 -> ratio 1.5:1:1)
+      if (count === 3) {
+        asymmetricCandidates += 1;
+        const ibis = [
+          barBeats[1] - barBeats[0],
+          barBeats[2] - barBeats[1],
+          endDb - barBeats[2],
+        ].sort((a, b) => a - b);
+        const shortAvg = 0.5 * (ibis[0] + ibis[1]);
+        const longIbi = ibis[2];
+        const shortSpread = shortAvg > 1e-4 ? Math.abs(ibis[1] - ibis[0]) / shortAvg : 1;
+        const longRatio = shortAvg > 1e-4 ? longIbi / shortAvg : 1;
+        if (shortSpread <= 0.14 && longRatio >= 1.36 && longRatio <= 1.68) {
+          asymmetric78Matches += 1;
+        }
+      }
     }
   }
 
   if (beatsPerBarCounts.length === 0) return '4/4';
-  beatsPerBarCounts.sort((a, b) => a - b);
-  const median = beatsPerBarCounts[Math.floor(beatsPerBarCounts.length / 2)];
-  if (median === 3 || median === 6) {
-    // Require >= 60% interval consistency before switching away from default 4/4
-    const matching = beatsPerBarCounts.filter((c) => c === median).length;
-    if (matching / beatsPerBarCounts.length < 0.6) {
-      return '4/4';
-    }
-    return median === 3 ? '3/4' : '6/8';
+  const sorted = [...beatsPerBarCounts].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  const totalBars = beatsPerBarCounts.length;
+  const matchRatio = beatsPerBarCounts.filter((c) => c === median).length / totalBars;
+
+  // Asymmetric 3-beat 7/8 (2+2+3 / 3+2+2): require >= 3 bars & >= 75% asymmetric consistency
+  if (
+    median === 3 &&
+    asymmetricCandidates >= 3 &&
+    asymmetric78Matches / asymmetricCandidates >= 0.75
+  ) {
+    return '7/8';
   }
+
+  if (median === 3) {
+    return matchRatio >= 0.6 ? '3/4' : '4/4';
+  }
+
+  if (median === 5) {
+    // Strict odd-meter gate: >= 3 downbeat bars, >= 72% exact 5-beat bars, strong beat confidence
+    if (totalBars >= 3 && matchRatio >= 0.72 && beats.confidence >= 0.55) {
+      return '5/4';
+    }
+    return '4/4';
+  }
+
+  if (median === 6) {
+    return matchRatio >= 0.6 ? '6/8' : '4/4';
+  }
+
+  if (median === 7) {
+    // Strict odd-meter gate: >= 3 downbeat bars, >= 75% exact 7-beat bars, strong beat confidence
+    if (totalBars >= 3 && matchRatio >= 0.75 && beats.confidence >= 0.55) {
+      return '7/8';
+    }
+    return '4/4';
+  }
+
+  if (median === 12) {
+    if (totalBars >= 2 && matchRatio >= 0.7 && beats.confidence >= 0.5) {
+      return '12/8';
+    }
+    return '4/4';
+  }
+
   return '4/4';
+}
+
+/**
+ * Estimates a smoothed, hysteresis-gated bar-level dynamic tempo map from detected beat timestamps.
+ * Populates `bar.tempoBpm` ONLY on bars where a real tempo shift occurs (`>= 6%` AND `>= 5 BPM`
+ * sustained across `>= 2` bars), preventing noisy bar-by-bar jitter on natural human phrasing.
+ */
+export function attachDynamicBarTempoMap(
+  bars: QuantizedBar[],
+  options: {
+    usedTempoDrift: boolean;
+    beats: BeatEstimate;
+    baseBpm: number;
+    quartersPerBar: number;
+    quarterToTime: (q: number) => number;
+  },
+): void {
+  const { usedTempoDrift, beats, baseBpm, quartersPerBar, quarterToTime } = options;
+  if (!usedTempoDrift || bars.length < 3 || beats.beatsSec.length < 6) return;
+
+  const rawBpms: number[] = new Array(bars.length);
+  for (let i = 0; i < bars.length; i += 1) {
+    const t0 = quarterToTime(i * quartersPerBar);
+    const t1 = quarterToTime((i + 1) * quartersPerBar);
+    const durSec = Math.max(0.1, t1 - t0);
+    rawBpms[i] = clampBpm((quartersPerBar * 60) / durSec);
+  }
+
+  // 3-bar median smoothing to eliminate single-bar micro-rubato jitter
+  const smoothBpms: number[] = new Array(bars.length);
+  for (let i = 0; i < bars.length; i += 1) {
+    const win = [
+      rawBpms[Math.max(0, i - 1)],
+      rawBpms[i],
+      rawBpms[Math.min(bars.length - 1, i + 1)],
+    ].sort((a, b) => a - b);
+    smoothBpms[i] = win[1];
+  }
+
+  let activeBpm = clampBpm(baseBpm);
+  for (let i = 1; i < bars.length; i += 1) {
+    const candidate = smoothBpms[i];
+    const delta = candidate - activeBpm;
+    const absDelta = Math.abs(delta);
+    const relDelta = activeBpm > 0 ? absDelta / activeBpm : 0;
+    if (absDelta < 5 || relDelta < 0.06) continue;
+
+    // Hysteresis confirmation: require the following bar (when present) to stay shifted in the same direction
+    if (i + 1 < bars.length) {
+      const nextDelta = smoothBpms[i + 1] - activeBpm;
+      if (Math.sign(nextDelta) !== Math.sign(delta) || Math.abs(nextDelta) < 4) {
+        continue;
+      }
+    }
+
+    bars[i].tempoBpm = candidate;
+    activeBpm = candidate;
+  }
 }
 
 /**
@@ -653,6 +774,8 @@ interface BarNoteSpan {
   detectedFret?: number;
   articulation?: NoteArticulation;
   drumPiece?: DrumPieceId;
+  velocity?: number;
+  drumDynamics?: DrumDynamics;
 }
 
 /**
@@ -811,6 +934,8 @@ export function quantizeRawNotes(
     detectedFret?: number;
     articulation?: NoteArticulation;
     drumPiece?: DrumPieceId;
+    velocity?: number;
+    drumDynamics?: DrumDynamics;
   }
 
   const mapped: QuarterNoteEvent[] = [];
@@ -841,6 +966,8 @@ export function quantizeRawNotes(
         : {}),
       ...(n.articulation ? { articulation: { ...n.articulation } } : {}),
       ...(n.drumPiece ? { drumPiece: n.drumPiece } : {}),
+      ...(typeof n.velocity === 'number' ? { velocity: n.velocity } : {}),
+      ...(n.drumDynamics ? { drumDynamics: n.drumDynamics } : {}),
     });
   }
 
@@ -902,6 +1029,8 @@ export function quantizeRawNotes(
               : {}),
             ...(ev.articulation ? { articulation: { ...ev.articulation } } : {}),
             ...(ev.drumPiece ? { drumPiece: ev.drumPiece } : {}),
+            ...(typeof ev.velocity === 'number' ? { velocity: ev.velocity } : {}),
+            ...(ev.drumDynamics ? { drumDynamics: ev.drumDynamics } : {}),
           });
         }
         continue;
@@ -928,6 +1057,8 @@ export function quantizeRawNotes(
           : {}),
         ...(ev.articulation ? { articulation: { ...ev.articulation } } : {}),
         ...(ev.drumPiece ? { drumPiece: ev.drumPiece } : {}),
+        ...(typeof ev.velocity === 'number' ? { velocity: ev.velocity } : {}),
+        ...(ev.drumDynamics ? { drumDynamics: ev.drumDynamics } : {}),
       });
     }
   }
@@ -1082,6 +1213,8 @@ export function quantizeRawNotes(
             ...(s.endStep > finalEnd ? { ringEndStep: Math.min(stepsPerBar, s.endStep) } : {}),
             ...(s.articulation ? { articulation: { ...s.articulation } } : {}),
             ...(s.drumPiece ? { drumPiece: s.drumPiece } : {}),
+            ...(typeof s.velocity === 'number' ? { velocity: s.velocity } : {}),
+            ...(s.drumDynamics ? { drumDynamics: s.drumDynamics } : {}),
           }))
           .sort((a, b) => a.midiPitch - b.midiPitch);
 
@@ -1175,6 +1308,8 @@ export function quantizeRawNotes(
               ? { articulation: { ...s.articulation } }
               : {}),
             ...(s.drumPiece ? { drumPiece: s.drumPiece } : {}),
+            ...(typeof s.velocity === 'number' ? { velocity: s.velocity } : {}),
+            ...(s.drumDynamics ? { drumDynamics: s.drumDynamics } : {}),
           });
         }
       }
@@ -1203,6 +1338,14 @@ export function quantizeRawNotes(
   if (!isDrums) {
     attachChordsToQuantizedBars(bars, rawChords, timeToQuarter, quartersPerBar);
   }
+
+  attachDynamicBarTempoMap(bars, {
+    usedTempoDrift,
+    beats: effectiveBeats,
+    baseBpm: effectiveBpm,
+    quartersPerBar,
+    quarterToTime,
+  });
 
   return {
     bpm: effectiveBpm,

@@ -1,8 +1,8 @@
-import type { DrumPieceId } from './engine/types';
+import type { DrumDynamics, DrumPieceId } from './engine/types';
 import type { TimingGrid, VocalClef } from './prefs';
 import type { TranscribeInstrument, TuningSelectionId } from './tunings';
 
-export type MeterId = '4/4' | '3/4' | '6/8';
+export type MeterId = '3/4' | '4/4' | '5/4' | '6/8' | '7/8' | '12/8';
 export type TempoMultiplier = 0.5 | 1 | 2;
 export type HandPosition = 'open' | 'low' | 'mid' | 'high';
 
@@ -62,8 +62,12 @@ export interface DraftTabNote {
   ringEndStep?: number;
   /** Optional detected expressive articulation (guitar bend or legato slide). */
   articulation?: NoteArticulation;
-  /** Optional canonical drum kit piece for Drums tracks (distinguishing closed vs. open hi-hat). */
+  /** Optional canonical drum kit piece for Drums tracks (closed/open hi-hat, 3 toms, ride/crash). */
   drumPiece?: DrumPieceId;
+  /** Optional relative MIDI velocity (`1..127`) for drums & piano. */
+  velocity?: number;
+  /** Optional expressive drum hit dynamics (`'ghost'` vs `'accent'`). */
+  drumDynamics?: DrumDynamics;
 }
 
 export interface DraftTabEvent {
@@ -91,6 +95,8 @@ export interface DraftTabBar {
   events: DraftTabEvent[];
   /** Optional sorted chord labels anchored to grid steps inside this bar. */
   chords?: DraftTabChordMark[];
+  /** Optional smoothed bar-level tempo change (BPM) emitted when a real dynamic tempo shift occurs. */
+  tempoBpm?: number;
 }
 
 export interface DraftTabDocument {
@@ -134,8 +140,14 @@ export function getMeterParts(meter: MeterId): { numerator: number; denominator:
   switch (meter) {
     case '3/4':
       return { numerator: 3, denominator: 4 };
+    case '5/4':
+      return { numerator: 5, denominator: 4 };
     case '6/8':
       return { numerator: 6, denominator: 8 };
+    case '7/8':
+      return { numerator: 7, denominator: 8 };
+    case '12/8':
+      return { numerator: 12, denominator: 8 };
     case '4/4':
     default:
       return { numerator: 4, denominator: 4 };
@@ -144,7 +156,7 @@ export function getMeterParts(meter: MeterId): { numerator: number; denominator:
 
 /**
  * Quarter-note length of a single bar in the given time signature.
- * (`4/4` = 4, `3/4` = 3, `6/8` = 3 quarter-note equivalents = 6 eighth notes).
+ * (`4/4` = 4, `3/4` = 3, `5/4` = 5, `6/8` = 3, `7/8` = 3.5, `12/8` = 6).
  */
 export function getQuartersPerBar(meter: MeterId): number {
   const { numerator, denominator } = getMeterParts(meter);
@@ -155,18 +167,20 @@ export function getQuartersPerBar(meter: MeterId): number {
  * Exact integer grid steps per bar for a `(meter, timingGrid)` pair.
  */
 export function getStepsPerBar(meter: MeterId, grid: TimingGrid): number {
-  if (meter === '6/8') {
+  const { numerator, denominator } = getMeterParts(meter);
+  if (denominator === 8) {
+    // 6/8, 7/8, 12/8: eighth-note denominator grids
     switch (grid) {
       case '1/8':
-        return 6; // 6 eighth notes
+        return numerator; // 6, 7, 12 eighth notes
       case '1/16':
-        return 12; // 12 sixteenth notes
+        return numerator * 2; // 12, 14, 24 sixteenth notes
       case 'triplets':
-        return 18; // 18 sixteenth-note triplets (3 per eighth)
+        return numerator * 3; // 18, 21, 36 sixteenth-note triplets (3 per eighth)
     }
   }
 
-  const quarters = getQuartersPerBar(meter); // 4 or 3
+  const quarters = getQuartersPerBar(meter); // 3, 4, or 5
   switch (grid) {
     case '1/8':
       return quarters * 2;

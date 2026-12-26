@@ -41,9 +41,9 @@ Whipleash is licensed under the **GNU Affero General Public License v3.0 (AGPL-3
 
 ## On-Demand Audio to Tab Runtime Assets (`https://models.whipleash.app`)
 
-Audio to Tab downloads only the runtime and model files required for the active instrument(s), tone, recording mode, and device tier on first use from `https://models.whipleash.app` (**33 immutable runtime assets**, **773,408,316 bytes** total, SHA-256 verified against `manifest-v3.json` v3 and cached locally in browser CacheStorage `whipleash-transcribe-v2`). Zero `.onnx`, `.wasm`, or binary model weight files are committed to the AGPL-3.0-only Whipleash Git repository or bundled in the static application build (`dist/`).
+Audio to Tab downloads only the runtime and model files required for the active instrument(s), tone, recording mode, and device tier on first use from `https://models.whipleash.app` (**40 immutable runtime model entries**, **1,229,688,496 bytes** total across all graphs and `<= 100 MB` external-data shards, SHA-256 verified against `manifest-v4.json` v4 and cached locally in browser OPFS `whipleash-transcribe-opfs-v4` / CacheStorage `whipleash-transcribe-v2`). Zero `.onnx`, `.wasm`, or binary model weight files are committed to the AGPL-3.0-only Whipleash Git repository or bundled in the static application build (`dist/`).
 
-### MIT-Licensed Assets (13 R2 Assets)
+### MIT-Licensed Assets (14 R2 Assets)
 
 | Asset Path (`https://models.whipleash.app/...`) | Size (Bytes) | License | Attribution & Source | Purpose |
 | --- | ---: | --- | --- | --- |
@@ -56,6 +56,7 @@ Audio to Tab downloads only the runtime and model files required for the active 
 | `models/v2/bs_roformer_sw_6stem_fp16.onnx` | 352,778,874 | **MIT** | elicwhite / jarredou (`elicwhite/bs-roformer-sw-6stem-onnx` / `jarredou/BS-ROFO-SW-Fixed`, https://huggingface.co/elicwhite/bs-roformer-sw-6stem-onnx) | Desktop WebGPU primary 6-stem separation model (guitar, bass, piano, drums, vocals) |
 | `models/v2/htdemucs_6s_fp16.onnx` | 55,845,005 | **MIT** | Ryan5453 / Meta Research Demucs (`Ryan5453/unblend` / `facebookresearch/demucs` `htdemucs_6s`, https://huggingface.co/Ryan5453/unblend, https://github.com/facebookresearch/demucs) | Desktop universal fallback 6-stem separation model |
 | `models/v2/scnet_base_fp16.onnx` | 22,608,133 | **MIT** | elicwhite / ZFTurbo (`elicwhite/scnet-browser-onnx` / `ZFTurbo/SCNet`, https://huggingface.co/elicwhite/scnet-browser-onnx, https://github.com/ZFTurbo/SCNet) | Desktop full-mix 4-stem fast separation model (bass, drums, vocals) |
+| `models/v4/scnet_xl_fp16.onnx` (+ 2 shards `scnet_xl_fp16.onnx_data.part00..01`) | 109,426,145 | **MIT** | starrytong / ZFTurbo (`starrytong/SCNet` via `ZFTurbo/Music-Source-Separation-Training` v1.0.13 `model_scnet_ep_54_sdr_9.8051.ckpt`, https://github.com/starrytong/SCNet, https://github.com/ZFTurbo/Music-Source-Separation-Training) | Desktop WebGPU transient-faithful full-mix drum separation model |
 | `models/v3/chords_lvc.onnx` | 9,449,912 | **MIT** | d0d0d9 / Music X Lab (`d0d0d9/prisjam-models`, ISMIR 2019 5-model averaged ensemble, https://huggingface.co/d0d0d9/prisjam-models) | Large-vocabulary automatic chord recognition model |
 | `models/v3/chords_lvc.json` | 9,659 | **MIT** | d0d0d9 / Music X Lab (`d0d0d9/prisjam-models`, https://huggingface.co/d0d0d9/prisjam-models) | Large-vocabulary chord label and head mapping table |
 | `models/v3/swift_f0.onnx` | 135,090 | **MIT** | Lars Nieradzik (`lars76/swift-f0` v0.3.0, https://github.com/lars76/swift-f0) | Lightweight neural vocal pitch tracker (mobile and tight-quota fallback) |
@@ -72,9 +73,21 @@ Audio to Tab downloads only the runtime and model files required for the active 
 | `models/v3/pm2s-key.onnx` | 20,999,600 | **CC BY 4.0** | bulpara / Lele Liu (`bulpara/piano-to-score-onnx` / `cheriell/PM2S` RNNKeySignatureModel, https://huggingface.co/bulpara/piano-to-score-onnx, https://github.com/cheriell/PM2S) | Piano symbolic key-signature estimation |
 | `models/v3/pm2s-beat.onnx` | 37,802,062 | **CC BY 4.0** | bulpara / Lele Liu (`bulpara/piano-to-score-onnx` / `cheriell/PM2S` RNNJointBeatModel, https://huggingface.co/bulpara/piano-to-score-onnx, https://github.com/cheriell/PM2S) | Piano symbolic beat and downbeat refinement |
 
-### CC BY-NC-SA 4.0 Non-Commercial Runtime Model Weights (16 R2 Assets)
+### CC BY-NC 4.0 Non-Commercial Runtime Model Weights (5 R2 Assets)
 
-> **Non-Commercial Attribution Notice:** The sixteen neural model weight and configuration files listed below are licensed under the **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA 4.0)** (https://creativecommons.org/licenses/by-nc-sa/4.0/). They are **NOT** included in the AGPL-3.0-only Whipleash Git repository or static application bundle. They are hosted externally on `https://models.whipleash.app` and downloaded on demand directly by the user's browser into `whipleash-transcribe-v2` strictly for free, non-commercial personal use in Whipleash's Audio to Tab tool. No modifications were made to the upstream ONNX weight files. Anyone hosting or redistributing these weights must preserve attribution, share-alike terms, and the non-commercial restriction.
+> **Non-Commercial Attribution Notice:** The five LarsNet drum kit sub-stem separation models listed below are licensed under the **Creative Commons Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0)** (https://creativecommons.org/licenses/by-nc/4.0/). They are **NOT** included in the AGPL-3.0-only Whipleash Git repository or static application bundle. They are hosted externally on `https://models.whipleash.app` and downloaded on demand directly by the user's browser into `whipleash-transcribe-opfs-v4` strictly for free, non-commercial personal use when `High detail` is opted in on high-memory Desktop WebGPU devices.
+
+| Asset Path (`https://models.whipleash.app/...`) | Size (Bytes) | License | Attribution & Source | Purpose |
+| --- | ---: | --- | --- | --- |
+| `models/v4/larsnet_kick_fp16.onnx` | 19,679,241 | **CC BY-NC 4.0** | Image and Sound Processing Lab, Politecnico di Milano (`polimi-ispl/larsnet`, https://github.com/polimi-ispl/larsnet, weights via `teamup-tech/LarsNet-weights`) | High-detail kick drum sub-stem separation |
+| `models/v4/larsnet_snare_fp16.onnx` | 19,679,241 | **CC BY-NC 4.0** | Image and Sound Processing Lab, Politecnico di Milano (`polimi-ispl/larsnet`, https://github.com/polimi-ispl/larsnet, weights via `teamup-tech/LarsNet-weights`) | High-detail snare drum sub-stem separation |
+| `models/v4/larsnet_toms_fp16.onnx` | 19,679,241 | **CC BY-NC 4.0** | Image and Sound Processing Lab, Politecnico di Milano (`polimi-ispl/larsnet`, https://github.com/polimi-ispl/larsnet, weights via `teamup-tech/LarsNet-weights`) | High-detail tom-tom sub-stem separation |
+| `models/v4/larsnet_hihat_fp16.onnx` | 19,679,241 | **CC BY-NC 4.0** | Image and Sound Processing Lab, Politecnico di Milano (`polimi-ispl/larsnet`, https://github.com/polimi-ispl/larsnet, weights via `teamup-tech/LarsNet-weights`) | High-detail hi-hat sub-stem separation |
+| `models/v4/larsnet_cymbals_fp16.onnx` | 19,679,241 | **CC BY-NC 4.0** | Image and Sound Processing Lab, Politecnico di Milano (`polimi-ispl/larsnet`, https://github.com/polimi-ispl/larsnet, weights via `teamup-tech/LarsNet-weights`) | High-detail crash and ride cymbal sub-stem separation |
+
+### CC BY-NC-SA 4.0 Non-Commercial Runtime Model Weights (17 R2 Assets)
+
+> **Non-Commercial Attribution Notice:** The seventeen neural model weight and configuration files listed below are licensed under the **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA 4.0)** (https://creativecommons.org/licenses/by-nc-sa/4.0/). They are **NOT** included in the AGPL-3.0-only Whipleash Git repository or static application bundle. They are hosted externally on `https://models.whipleash.app` and downloaded on demand directly by the user's browser into `whipleash-transcribe-opfs-v4` / `whipleash-transcribe-v2` strictly for free, non-commercial personal use in Whipleash's Audio to Tab tool. Anyone hosting or redistributing these weights must preserve attribution, share-alike terms, and the non-commercial restriction.
 
 | Asset Path (`https://models.whipleash.app/...`) | Size (Bytes) | License | Attribution & Source | Purpose |
 | --- | ---: | --- | --- | --- |
@@ -94,6 +107,7 @@ Audio to Tab downloads only the runtime and model files required for the active 
 | `models/v3/transkun.onnx` | 53,391,226 | **CC BY-NC-SA 4.0** | TuesdayCrowd / Yujia Yan (`TuesdayCrowd/transkun-onnx` / `Yujia-Yan/Skipping-The-Frame-Level` 2.0, MIT export / CC BY-NC-SA 4.0 MAESTRO weights, https://huggingface.co/TuesdayCrowd/transkun-onnx, https://github.com/Yujia-Yan/Skipping-The-Frame-Level) | Polyphonic piano transcription encoder & decoder |
 | `models/v3/transkun-heads.onnx` | 3,422,740 | **CC BY-NC-SA 4.0** | TuesdayCrowd / Yujia Yan (`TuesdayCrowd/transkun-onnx` / `Yujia-Yan/Skipping-The-Frame-Level` 2.0, https://huggingface.co/TuesdayCrowd/transkun-onnx, https://github.com/Yujia-Yan/Skipping-The-Frame-Level) | Polyphonic piano velocity and timing heads |
 | `models/v3/transkun_windows.f32` | 98,304 | **CC BY-NC-SA 4.0** | TuesdayCrowd / Yujia Yan (`TuesdayCrowd/transkun-onnx`, Hann + 5 learned Gaussian analysis windows, https://huggingface.co/TuesdayCrowd/transkun-onnx) | Learned spectral analysis windows for piano transcription |
+| `models/v4/dereverb_mbr_fp16.onnx` (+ 3 shards `dereverb_mbr_fp16.onnx_data.part00..02`) | 248,457,830 | **CC BY-NC-SA 4.0** | Sucial (`Sucial/Dereverb-Echo_Mel_Band_Roformer` V2 `dereverb_echo_mbr_v2_sdr_dry_13.4843.ckpt`, https://huggingface.co/Sucial/Dereverb-Echo_Mel_Band_Roformer) | Desktop WebGPU automatic room de-reverb preprocessing on wet live recordings |
 
 ---
 

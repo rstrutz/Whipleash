@@ -14,7 +14,20 @@ import type { TranscribeInstrument } from '../tunings';
 
 export type NoteEngineId = 'guitab' | 'okarina' | 'transkun' | 'game' | 'swift_f0' | 'adtof';
 
-export type DrumPieceId = 'kick' | 'snare' | 'tom' | 'hihat-closed' | 'hihat-open' | 'cymbal';
+export type DrumPieceId =
+  | 'kick'
+  | 'snare'
+  | 'tom'
+  | 'tom-high'
+  | 'tom-mid'
+  | 'tom-floor'
+  | 'hihat-closed'
+  | 'hihat-open'
+  | 'cymbal'
+  | 'crash'
+  | 'ride';
+
+export type DrumDynamics = 'ghost' | 'normal' | 'accent';
 
 export interface RawNoteCandidate {
   startSec: number;
@@ -28,9 +41,11 @@ export interface RawNoteCandidate {
   detectedFret?: number;
   /** Optional pure-TS detected guitar bend / legato slide articulation. */
   articulation?: NoteArticulation;
-  /** Optional canonical drum kit piece for Drums tracks (with closed/open hi-hat distinction). */
+  /** Optional canonical drum kit piece for Drums tracks (with closed/open hi-hat, 3 toms, ride/crash). */
   drumPiece?: DrumPieceId;
-  /** Optional MIDI velocity (`1..127`) predicted by `Transkun v2` for piano notes and `PM2S`. */
+  /** Optional expressive drum hit dynamics (`'ghost'` soft snare/kick vs `'accent'`). */
+  drumDynamics?: DrumDynamics;
+  /** Optional MIDI velocity (`1..127`) predicted by `Transkun v2` (piano) or `LarsNet` (drums). */
   velocity?: number;
   /** Optional sustain-pedal (CC64) extended release timestamp in seconds for piano `Let notes ring`. */
   sustainedEndSec?: number;
@@ -95,6 +110,10 @@ export interface RawTranscriptionResult {
   isolatedStemWavBuffers?: Partial<Record<'guitar' | 'bass' | 'piano' | 'drums' | 'vocals', ArrayBuffer>>;
   /** Per-model WebGPU auto-demotion latches tripped during this run (persisted by main thread). */
   demotedModels?: HwDemotionEntry[];
+  /** True when a T3 High-detail run hit a WebGPU fault and seamlessly completed on Standard. */
+  detailDemotedToStandard?: boolean;
+  /** True when invisible auto-gated room cleanup ran cleanly on wet audio. */
+  deReverbApplied?: boolean;
 }
 
 export type TranscribeProgressPhase = 'downloading' | 'separating' | 'transcribing';

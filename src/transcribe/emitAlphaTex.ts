@@ -27,8 +27,9 @@ interface RhythmUnit {
 function getRhythmPalette(meter: MeterId, grid: TimingGrid): {
   units: readonly RhythmUnit[];
   beatGroupSteps: number;
+  customBoundaries?: readonly number[];
 } {
-  if (meter === '6/8') {
+  if (meter === '6/8' || meter === '12/8') {
     if (grid === '1/8') {
       return {
         beatGroupSteps: 3,
@@ -55,7 +56,7 @@ function getRhythmPalette(meter: MeterId, grid: TimingGrid): {
         ],
       };
     }
-    // 6/8 triplets: 18 sixteenth-note triplets per bar (3 per eighth)
+    // 6/8 & 12/8 triplets: 3 sixteenth-note triplets per eighth
     return {
       beatGroupSteps: 3,
       units: [
@@ -68,7 +69,47 @@ function getRhythmPalette(meter: MeterId, grid: TimingGrid): {
     };
   }
 
-  // 4/4 and 3/4
+  if (meter === '7/8') {
+    if (grid === '1/8') {
+      return {
+        beatGroupSteps: 2,
+        customBoundaries: [0, 2, 4, 7],
+        units: [
+          { steps: 4, duration: 2 },
+          { steps: 3, duration: 4, dotted: true },
+          { steps: 2, duration: 4 },
+          { steps: 1, duration: 8 },
+        ],
+      };
+    }
+    if (grid === '1/16') {
+      return {
+        beatGroupSteps: 4,
+        customBoundaries: [0, 4, 8, 14],
+        units: [
+          { steps: 8, duration: 2 },
+          { steps: 6, duration: 4, dotted: true },
+          { steps: 4, duration: 4 },
+          { steps: 3, duration: 8, dotted: true },
+          { steps: 2, duration: 8 },
+          { steps: 1, duration: 16 },
+        ],
+      };
+    }
+    return {
+      beatGroupSteps: 3,
+      customBoundaries: [0, 6, 12, 21],
+      units: [
+        { steps: 12, duration: 2 },
+        { steps: 9, duration: 4, dotted: true },
+        { steps: 6, duration: 4 },
+        { steps: 3, duration: 8 },
+        { steps: 1, duration: 16, tuplet: 3 },
+      ],
+    };
+  }
+
+  // 3/4, 4/4, and 5/4
   if (grid === '1/8') {
     return {
       beatGroupSteps: 2,
@@ -99,7 +140,7 @@ function getRhythmPalette(meter: MeterId, grid: TimingGrid): {
     };
   }
 
-  // 4/4 or 3/4 triplets: 3 eighth-note triplets per quarter beat
+  // 3/4, 4/4, and 5/4 triplets: 3 eighth-note triplets per quarter beat
   return {
     beatGroupSteps: 3,
     units: [
@@ -122,15 +163,24 @@ function decomposeSpan(
   meter: MeterId,
   grid: TimingGrid,
 ): RhythmUnit[] {
-  const { units, beatGroupSteps } = getRhythmPalette(meter, grid);
+  const { units, beatGroupSteps, customBoundaries } = getRhythmPalette(meter, grid);
   const out: RhythmUnit[] = [];
   let cursor = startStep;
   let remaining = spanSteps;
 
   while (remaining > 0) {
-    const posInBeat = cursor % beatGroupSteps;
-    const isOnBeat = posInBeat === 0;
-    const stepsToNextBeat = isOnBeat ? beatGroupSteps : beatGroupSteps - posInBeat;
+    let isOnBeat: boolean;
+    let stepsToNextBeat: number;
+    if (customBoundaries && customBoundaries.length >= 2) {
+      isOnBeat = customBoundaries.includes(cursor);
+      const nextBoundary = customBoundaries.find((b) => b > cursor);
+      stepsToNextBeat =
+        nextBoundary !== undefined ? Math.max(1, nextBoundary - cursor) : beatGroupSteps;
+    } else {
+      const posInBeat = cursor % beatGroupSteps;
+      isOnBeat = posInBeat === 0;
+      stepsToNextBeat = isOnBeat ? beatGroupSteps : beatGroupSteps - posInBeat;
+    }
 
     let picked: RhythmUnit | null = null;
     for (const u of units) {
@@ -282,19 +332,39 @@ function getDrumArticulationToken(note: DraftTabNote): string {
       return '"Hi-Hat (Open)"';
     case 'hihat-closed':
       return '"Hi-Hat (Closed)"';
+    case 'ride':
+      return '"Ride (Middle)"';
     case 'cymbal':
+    case 'crash':
       return '"Crash High (Hit)"';
+    case 'tom-floor':
+      return '"Low Floor Tom (Hit)"';
+    case 'tom-mid':
+      return '"Mid Tom (Hit)"';
     case 'tom':
+    case 'tom-high':
       return '"High Tom (Hit)"';
     default: {
       if (note.midiPitch === 35 || note.midiPitch === 36) return '"Kick (Hit)"';
       if (note.midiPitch === 38 || note.midiPitch === 40) return '"Snare (Hit)"';
       if (note.midiPitch === 46) return '"Hi-Hat (Open)"';
       if (note.midiPitch === 42 || note.midiPitch === 44) return '"Hi-Hat (Closed)"';
-      if (note.midiPitch === 49 || note.midiPitch === 51) return '"Crash High (Hit)"';
+      if (note.midiPitch === 51 || note.midiPitch === 53) return '"Ride (Middle)"';
+      if (note.midiPitch === 49 || note.midiPitch === 55 || note.midiPitch === 57) {
+        return '"Crash High (Hit)"';
+      }
+      if (note.midiPitch === 41 || note.midiPitch === 43) return '"Low Floor Tom (Hit)"';
+      if (note.midiPitch === 45 || note.midiPitch === 47) return '"Mid Tom (Hit)"';
       return '"High Tom (Hit)"';
     }
   }
+}
+
+function formatDrumSingleNoteToken(note: DraftTabNote): string {
+  const base = getDrumArticulationToken(note);
+  if (note.drumDynamics === 'ghost') return `${base}{g}`;
+  if (note.drumDynamics === 'accent') return `${base}{ac}`;
+  return base;
 }
 
 function formatVocalNotesToken(
@@ -345,9 +415,9 @@ function formatDrumNotesToken(
 ): string {
   const propSuffix = formatBeatProperties(unit);
   if (notes.length === 1) {
-    return `${getDrumArticulationToken(notes[0])}.${unit.duration}${propSuffix}`;
+    return `${formatDrumSingleNoteToken(notes[0])}.${unit.duration}${propSuffix}`;
   }
-  const inner = notes.map((n) => getDrumArticulationToken(n)).join(' ');
+  const inner = notes.map((n) => formatDrumSingleNoteToken(n)).join(' ');
   return `(${inner}).${unit.duration}${propSuffix}`;
 }
 
@@ -866,17 +936,32 @@ export function emitAlphaTex(
   const safeBpm = Math.max(30, Math.min(300, Math.round(doc.bpm)));
 
   const buildEmptyFullBarRest = () => {
-    const emptyRestUnits = decomposeSpan(0, 1, doc.meter, doc.timingGrid);
-    return (
-      decomposeSpan(
-        0,
-        doc.meter === '6/8' ? 6 : doc.meter === '3/4' ? 6 : 8,
-        doc.meter,
-        '1/8',
-      )
-        .map((u) => formatRestToken(u))
-        .join(' ') || formatRestToken(emptyRestUnits[0])
-    );
+    switch (doc.meter) {
+      case '5/4':
+        return 'r.1 r.4';
+      case '7/8':
+        return 'r.2 r.4{d}';
+      case '12/8':
+        return 'r.2{d} r.2{d}';
+      case '6/8':
+      case '3/4':
+        return 'r.2{d}';
+      case '4/4':
+      default:
+        return 'r.1';
+    }
+  };
+
+  /**
+   * Formats a bar-level dynamic tempo change using parenthesized `\\tempo (<bpm>) ` syntax
+   * so alphaTab 1.9 never consumes a following quoted drum articulation string as a tempo label.
+   */
+  const formatBarTempoPrefix = (bar: DraftTabBar | undefined, barIdx: number): string => {
+    if (barIdx === 0 || !bar || typeof bar.tempoBpm !== 'number' || !Number.isFinite(bar.tempoBpm)) {
+      return '';
+    }
+    const clamped = Math.max(30, Math.min(300, Math.round(bar.tempoBpm)));
+    return `\\tempo (${clamped}) `;
   };
 
   // Dedicated Piano Grand Staff emitter (2 staves: Treble G2 Right Hand + Bass F4 Left Hand,
@@ -918,7 +1003,7 @@ export function emitAlphaTex(
       const body = bar
         ? emitBarBody(bar, doc.meter, showChords, 'piano', preferFlats)
         : emptyBarRest;
-      const prefix = i === 0 ? rhFirstBarPrefix : '';
+      const prefix = i === 0 ? rhFirstBarPrefix : formatBarTempoPrefix(bar, i);
       lines.push(`${prefix}${body} |`);
     }
 
@@ -952,7 +1037,7 @@ export function emitAlphaTex(
     for (let i = 0; i < doc.bars.length; i += 1) {
       const bar = doc.bars[i];
       const body = emitBarBody(bar, doc.meter, false, 'drums', false);
-      const prefix = i === 0 ? firstBarPrefix : '';
+      const prefix = i === 0 ? firstBarPrefix : formatBarTempoPrefix(bar, i);
       lines.push(`${prefix}${body} |`);
     }
     return lines.join('\n');
@@ -982,7 +1067,7 @@ export function emitAlphaTex(
     for (let i = 0; i < doc.bars.length; i += 1) {
       const bar = doc.bars[i];
       const body = emitBarBody(bar, doc.meter, showChords, 'vocals', preferFlats);
-      const prefix = i === 0 ? firstBarPrefix : '';
+      const prefix = i === 0 ? firstBarPrefix : formatBarTempoPrefix(bar, i);
       lines.push(`${prefix}${body} |`);
     }
     return lines.join('\n');
@@ -1025,7 +1110,7 @@ export function emitAlphaTex(
     for (let i = 0; i < twoVoiceSplit.voice1Bars.length; i += 1) {
       const bar = twoVoiceSplit.voice1Bars[i];
       const body = emitBarBody(bar, doc.meter, showChords, 'fretted');
-      const prefix = i === 0 ? firstBarPrefix : '';
+      const prefix = i === 0 ? firstBarPrefix : formatBarTempoPrefix(doc.bars[i], i);
       lines.push(`${prefix}${body} |`);
     }
     lines.push('\\voice');
@@ -1044,7 +1129,7 @@ export function emitAlphaTex(
   for (let i = 0; i < doc.bars.length; i += 1) {
     const bar = doc.bars[i];
     const body = emitBarBody(bar, doc.meter, showChords, 'fretted');
-    const prefix = i === 0 ? firstBarPrefix : '';
+    const prefix = i === 0 ? firstBarPrefix : formatBarTempoPrefix(bar, i);
     lines.push(`${prefix}${body} |`);
   }
 

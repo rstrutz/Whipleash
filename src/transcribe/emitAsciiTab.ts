@@ -91,17 +91,27 @@ function buildAlignedChordLine(placements: ReadonlyArray<{ col: number; label: s
 function getDrumHitSymbol(note: DraftTabEvent['notes'][number]): string {
   switch (note.drumPiece) {
     case 'cymbal':
+    case 'crash':
       return 'X';
+    case 'ride':
+      return 'x';
     case 'hihat-closed':
       return 'x';
     case 'hihat-open':
       return 'o';
     case 'snare':
+      return note.drumDynamics === 'ghost' ? 'g' : note.drumDynamics === 'accent' ? 'O' : 'o';
+    case 'tom-high':
+      return 'h';
+    case 'tom-mid':
+      return 'm';
+    case 'tom-floor':
+      return 'f';
     case 'tom':
     case 'kick':
       return 'o';
     default: {
-      if (note.string === 1) return 'X';
+      if (note.string === 1) return note.midiPitch === 51 || note.midiPitch === 53 ? 'x' : 'X';
       if (note.string === 2) return note.midiPitch === 46 ? 'o' : 'x';
       return 'o';
     }

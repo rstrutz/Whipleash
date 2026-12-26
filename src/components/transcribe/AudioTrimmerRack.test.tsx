@@ -2,7 +2,8 @@
 import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GuitarToneMode, RecordingMode } from '../../transcribe/prefs';
+import type { GuitarToneMode, RecordingMode, TranscribeDetailLevel } from '../../transcribe/prefs';
+import { T3_HIGH_DETAIL_DOWNLOAD_NOTE } from '../../transcribe/messages';
 import type {
   BassFamilyVariant,
   FullMixStemId,
@@ -261,5 +262,87 @@ describe('AudioTrimmerRack whole-song default & parameter-change persistence', (
     const endInput = container.querySelector('[data-testid="trimmer-end-input"]') as HTMLInputElement;
     expect(startInput.value).toBe('0:00.0');
     expect(endInput.value).toBe('3:00.0');
+    // Detail toggle MUST stay completely absent on Mobile
+    expect(container.querySelector('[data-testid="trimmer-detail-group"]')).toBeNull();
+  });
+
+  it('renders T3 Desktop-only Detail toggle, preserves [trimStart, trimEnd], and shows download note strictly when uncached', () => {
+    const source = makeAudioSource('t3-drums.wav', 180);
+
+    function T3Harness({
+      canUseHighDetail,
+      highDetailCached,
+    }: {
+      canUseHighDetail: boolean;
+      highDetailCached: boolean;
+    }) {
+      const [detailLevel, setDetailLevel] = useState<TranscribeDetailLevel>('standard');
+      return createElement(AudioTrimmerRack, {
+        source,
+        instrument: 'drums',
+        fullMixStems: ['drums'],
+        fullMixGuitarVariant: 'guitar-6',
+        fullMixBassVariant: 'bass-4',
+        fullMixInstruments: ['drums'],
+        guitarTone: 'clean',
+        recordingMode: 'solo',
+        fullMixSupported: true,
+        canUseHighDetail,
+        detailLevel,
+        highDetailCached,
+        onChangeDetailLevel: setDetailLevel,
+        onChangeInstrument: vi.fn(),
+        onToggleFullMixStem: vi.fn(),
+        onChangeFullMixGuitarVariant: vi.fn(),
+        onChangeFullMixBassVariant: vi.fn(),
+        onChangeGuitarTone: vi.fn(),
+        onChangeRecordingMode: vi.fn(),
+        onRequestChangeAudio: vi.fn(),
+        onDropNewFile: vi.fn(),
+      });
+    }
+
+    // Hidden on T0–T2 (canUseHighDetail=false)
+    act(() => {
+      root.render(createElement(T3Harness, { canUseHighDetail: false, highDetailCached: false }));
+    });
+    expect(container.querySelector('[data-testid="trimmer-detail-group"]')).toBeNull();
+
+    // Shown on verified T3 Desktop (canUseHighDetail=true)
+    act(() => {
+      root.render(createElement(T3Harness, { canUseHighDetail: true, highDetailCached: false }));
+    });
+    expect(container.querySelector('[data-testid="trimmer-detail-group"]')).not.toBeNull();
+    // Standard selected -> download note hidden
+    expect(container.querySelector('[data-testid="trimmer-high-detail-note"]')).toBeNull();
+
+    // Edit custom trim bounds before toggling High detail
+    const startInput = container.querySelector('[data-testid="trimmer-start-input"]') as HTMLInputElement;
+    const endInput = container.querySelector('[data-testid="trimmer-end-input"]') as HTMLInputElement;
+    act(() => {
+      setInputValue(startInput, '0:12.0');
+      startInput.dispatchEvent(new FocusEvent('blur', { bubbles: true }));
+    });
+    act(() => {
+      setInputValue(endInput, '0:48.0');
+      endInput.dispatchEvent(new FocusEvent('blur', { bubbles: true }));
+    });
+
+    // Switch to High detail -> trim bounds preserved AND uncached download note shown
+    act(() => {
+      (container.querySelector('[data-testid="trimmer-detail-high-detail"]') as HTMLButtonElement).click();
+    });
+    expect(startInput.value).toBe('0:12.0');
+    expect(endInput.value).toBe('0:48.0');
+    const note = container.querySelector('[data-testid="trimmer-high-detail-note"]');
+    expect(note?.textContent).toBe(T3_HIGH_DETAIL_DOWNLOAD_NOTE);
+
+    // Once cached (highDetailCached=true), download note hides automatically
+    act(() => {
+      root.render(createElement(T3Harness, { canUseHighDetail: true, highDetailCached: true }));
+    });
+    expect(container.querySelector('[data-testid="trimmer-high-detail-note"]')).toBeNull();
+    expect(startInput.value).toBe('0:12.0');
+    expect(endInput.value).toBe('0:48.0');
   });
 });

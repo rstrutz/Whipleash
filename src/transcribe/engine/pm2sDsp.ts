@@ -241,15 +241,20 @@ export function assignPianoHandsFallback(notes: readonly RawNoteCandidate[]): Pi
 
 /**
  * Decodes `pm2s-timesig.onnx` binary probabilities (`0` = 4-based, `1` = 3-based) into
- * Whipleash's `MeterId` (`4/4 | 3/4 | 6/8`), using beat/downbeat grouping to distinguish
- * `3/4` vs `6/8` when 3-based meter wins.
+ * Whipleash's `MeterId` (`3/4 | 4/4 | 5/4 | 6/8 | 7/8 | 12/8`), honoring confident odd/compound
+ * meters detected from symbolic beat/downbeat intervals before falling back to `3/4` vs `4/4`.
  */
 export function decodePm2sTimeSignature(
   timesigProbs: Float32Array | readonly number[],
   beats?: BeatEstimate,
 ): MeterId {
+  const beatMeter = beats ? inferDetectedMeter(beats) : '4/4';
+  if (beatMeter === '5/4' || beatMeter === '7/8' || beatMeter === '12/8') {
+    return beatMeter;
+  }
+
   if (!timesigProbs || timesigProbs.length === 0) {
-    return beats ? inferDetectedMeter(beats) : '4/4';
+    return beatMeter;
   }
 
   let threeBasedCount = 0;
@@ -262,11 +267,7 @@ export function decodePm2sTimeSignature(
     return '4/4';
   }
 
-  // Disambiguate 3/4 vs 6/8 from beat/downbeat bar grouping when beats are confident
-  if (beats) {
-    const inferred = inferDetectedMeter(beats);
-    if (inferred === '6/8') return '6/8';
-  }
+  if (beatMeter === '6/8') return '6/8';
   return '3/4';
 }
 

@@ -579,9 +579,11 @@ describe('cleanupEngine surgical operations', () => {
     expect(openHatSpan.drumPiece).toBe('hihat-open');
     expect(openHatSpan.midiPitch).toBe(46);
 
-    // Move open hi-hat UP again -> Cymbals (`X`, MIDI 49)
-    const toCymbal = moveDrumKitPieceInBar(toOpenHat.bar, hh.id, 'up', '4/4')!;
-    expect(toCymbal.nextPiece).toBe('cymbal');
+    // Move open hi-hat UP again -> Ride (`x`, MIDI 51), then UP once more -> Crash (`X`, MIDI 49)
+    const toRide = moveDrumKitPieceInBar(toOpenHat.bar, hh.id, 'up', '4/4')!;
+    expect(toRide.nextPiece).toBe('ride');
+    const toCrash = moveDrumKitPieceInBar(toRide.bar, hh.id, 'up', '4/4')!;
+    expect(toCrash.nextPiece).toBe('crash');
 
     // Nudge snare 1 slot later & verify ASCII + alphaTex emission
     const snare = extractBarNoteSpans(toOpenHat.bar).find((s) => s.drumPiece === 'snare')!;

@@ -20,6 +20,12 @@ export interface TranscribeCopyParams {
 export const FULL_MIX_DESKTOP_ONLY_NOTE =
   'Full-mix separation works on desktop browsers. Use a solo recording here or open on desktop.';
 
+export const T3_HIGH_DETAIL_DOWNLOAD_NOTE =
+  'Downloads higher-detail tools once on this computer (~600 MB) for denser mixes and fuller drum detail.';
+
+export const T3_DEMOTED_TO_STANDARD_NOTE =
+  'Switched to standard detail for this recording.';
+
 function joinListNatural(words: readonly string[]): string {
   if (words.length <= 1) return words[0] ?? 'guitar';
   if (words.length === 2) return `${words[0]} and ${words[1]}`;

@@ -1,8 +1,11 @@
 import {
   calibrateOnsetConfidence,
+  type DrumDynamics,
   type DrumPieceId,
   type RawNoteCandidate,
 } from './types';
+import type { LarsNetSubStemsMono44k } from './larsNetDsp';
+import { radix2FftInPlace } from './stemDsp';
 
 // ---------------------------------------------------------------------------
 // ADTOF Frame_RNN (`thebluescreen/adtof-drums-onnx`) exact calibrated constants
@@ -51,7 +54,12 @@ export const DRUM_PIECE_MIDI: Readonly<Record<DrumPieceId, number>> = Object.fre
   'hihat-closed': 42,
   'hihat-open': 46,
   tom: 48,
+  'tom-high': 48,
+  'tom-mid': 47,
+  'tom-floor': 41,
   cymbal: 49,
+  crash: 49,
+  ride: 51,
 });
 
 /** Pure-TS Hi-Hat Closed vs. Open decay-ratio classifier constants (5 kHz Butterworth HPF). */
@@ -460,4 +468,355 @@ export function decodeAdtofDrumHits(
   }
 
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Engine V4 Rich Drum Refinement (Multi-Tom, Ride vs. Crash, Velocity/Ghost Notes)
+// ---------------------------------------------------------------------------
+
+const TOM_FFT_SIZE = 2048;
+const CYMBAL_FFT_SIZE = 1024;
+const tomHannWindow = (() => {
+  const w = new Float32Array(TOM_FFT_SIZE);
+  for (let i = 0; i < TOM_FFT_SIZE; i += 1) {
+    w[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / TOM_FFT_SIZE));
+  }
+  return w;
+})();
+const cymbalHannWindow = (() => {
+  const w = new Float32Array(CYMBAL_FFT_SIZE);
+  for (let i = 0; i < CYMBAL_FFT_SIZE; i += 1) {
+    w[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / CYMBAL_FFT_SIZE));
+  }
+  return w;
+})();
+
+/**
+ * Classifies a tom strike into High (`> 165 Hz`), Mid (`115..165 Hz`), or Floor (`< 115 Hz`)
+ * tom by inspecting the dominant `[55..320 Hz]` spectral peak over `[0..80 ms]` of the tom stem.
+ */
+export function classifyTomPitchBand(
+  tomPcm44100: Float32Array,
+  hitTimeSec: number,
+  sampleRate = ADTOF_SAMPLE_RATE,
+): 'tom-high' | 'tom-mid' | 'tom-floor' {
+  if (tomPcm44100.length < TOM_FFT_SIZE) return 'tom-high';
+  const start = Math.max(
+    0,
+    Math.min(tomPcm44100.length - TOM_FFT_SIZE, Math.round(hitTimeSec * sampleRate)),
+  );
+  const re = new Float32Array(TOM_FFT_SIZE);
+  const im = new Float32Array(TOM_FFT_SIZE);
+  for (let i = 0; i < TOM_FFT_SIZE; i += 1) {
+    re[i] = tomPcm44100[start + i] * tomHannWindow[i];
+  }
+  radix2FftInPlace(re, im);
+
+  const binHz = sampleRate / TOM_FFT_SIZE;
+  const kMin = Math.max(1, Math.floor(55 / binHz));
+  const kMax = Math.min((TOM_FFT_SIZE >> 1) - 1, Math.ceil(320 / binHz));
+
+  let peakBin = kMin;
+  let peakPow = 0;
+  let weightedFreqSum = 0;
+  let powerSum = 0;
+  for (let k = kMin; k <= kMax; k += 1) {
+    const p = re[k] * re[k] + im[k] * im[k];
+    if (p > peakPow) {
+      peakPow = p;
+      peakBin = k;
+    }
+    weightedFreqSum += p * (k * binHz);
+    powerSum += p;
+  }
+
+  if (powerSum < 1e-9) return 'tom-high';
+  const peakHz = peakBin * binHz;
+  const centroidHz = weightedFreqSum / powerSum;
+  // Blend fundamental peak (70%) with low-band centroid (30%) for robust tom pitch estimation
+  const estHz = peakHz * 0.7 + centroidHz * 0.3;
+
+  if (estHz < 115) return 'tom-floor';
+  if (estHz <= 165) return 'tom-mid';
+  return 'tom-high';
+}
+
+/**
+ * Classifies a cymbal strike into `crash` (broadband sustained wash, high flatness / long tail)
+ * vs. `ride` (pingy narrowband bell/bow resonance, concentrated spectral peak, tighter body decay).
+ */
+export function classifyCymbalRideVsCrash(
+  cymbalPcm44100: Float32Array,
+  hitTimeSec: number,
+  sampleRate = ADTOF_SAMPLE_RATE,
+): 'crash' | 'ride' {
+  if (cymbalPcm44100.length < CYMBAL_FFT_SIZE) return 'crash';
+  const hitSample = Math.max(0, Math.round(hitTimeSec * sampleRate));
+  const attackLen = Math.round(0.045 * sampleRate);
+  const tailStart = hitSample + Math.round(0.11 * sampleRate);
+  const tailEnd = Math.min(cymbalPcm44100.length, hitSample + Math.round(0.32 * sampleRate));
+
+  let attackSq = 0;
+  let attackN = 0;
+  const aEnd = Math.min(cymbalPcm44100.length, hitSample + attackLen);
+  for (let i = hitSample; i < aEnd; i += 1) {
+    attackSq += cymbalPcm44100[i] * cymbalPcm44100[i];
+    attackN += 1;
+  }
+  let tailSq = 0;
+  let tailN = 0;
+  for (let i = tailStart; i < tailEnd; i += 1) {
+    tailSq += cymbalPcm44100[i] * cymbalPcm44100[i];
+    tailN += 1;
+  }
+
+  const attackRms = attackN > 0 ? Math.sqrt(attackSq / attackN) : 0;
+  const tailRms = tailN > 0 ? Math.sqrt(tailSq / tailN) : 0;
+  const sustainRatio = attackRms > 1e-5 ? tailRms / attackRms : 0;
+
+  // Spectral peakiness in [1.5 kHz .. 12 kHz] over [10..33 ms] after strike
+  const specStart = Math.max(
+    0,
+    Math.min(cymbalPcm44100.length - CYMBAL_FFT_SIZE, hitSample + Math.round(0.01 * sampleRate)),
+  );
+  const re = new Float32Array(CYMBAL_FFT_SIZE);
+  const im = new Float32Array(CYMBAL_FFT_SIZE);
+  for (let i = 0; i < CYMBAL_FFT_SIZE; i += 1) {
+    re[i] = cymbalPcm44100[specStart + i] * cymbalHannWindow[i];
+  }
+  radix2FftInPlace(re, im);
+
+  const binHz = sampleRate / CYMBAL_FFT_SIZE;
+  const kMin = Math.max(1, Math.floor(1500 / binHz));
+  const kMax = Math.min((CYMBAL_FFT_SIZE >> 1) - 1, Math.ceil(12000 / binHz));
+  let maxPow = 0;
+  let meanPow = 0;
+  let count = 0;
+  for (let k = kMin; k <= kMax; k += 1) {
+    const p = re[k] * re[k] + im[k] * im[k];
+    if (p > maxPow) maxPow = p;
+    meanPow += p;
+    count += 1;
+  }
+  const avg = count > 0 ? meanPow / count : 0;
+  const spectralPeakiness = avg > 1e-12 ? maxPow / avg : 0;
+
+  // Ride has strong tonal ping (high spectral peakiness >= 14) and/or tighter sustain (< 0.42);
+  // Crash has broadband noise wash (low peakiness < 12) and strong sustained wash (>= 0.42).
+  if (spectralPeakiness >= 14 && sustainRatio < 0.65) {
+    return 'ride';
+  }
+  if (sustainRatio < 0.34 && spectralPeakiness >= 8) {
+    return 'ride';
+  }
+  return 'crash';
+}
+
+function measureWindowPeakRms(
+  pcm: Float32Array,
+  timeSec: number,
+  sampleRate = ADTOF_SAMPLE_RATE,
+  windowSec = 0.04,
+): number {
+  if (pcm.length === 0) return 0;
+  const start = Math.max(0, Math.round((timeSec - 0.004) * sampleRate));
+  const end = Math.min(pcm.length, Math.round((timeSec + windowSec) * sampleRate));
+  if (end <= start) return 0;
+  let sq = 0;
+  for (let i = start; i < end; i += 1) {
+    sq += pcm[i] * pcm[i];
+  }
+  return Math.sqrt(sq / (end - start));
+}
+
+function percentileSorted(values: readonly number[], p: number): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.max(0, Math.min(sorted.length - 1, Math.floor(p * (sorted.length - 1))));
+  return sorted[idx];
+}
+
+function getStemBucketForPiece(piece: DrumPieceId): keyof LarsNetSubStemsMono44k {
+  switch (piece) {
+    case 'kick':
+      return 'kick';
+    case 'snare':
+      return 'snare';
+    case 'tom':
+    case 'tom-high':
+    case 'tom-mid':
+    case 'tom-floor':
+      return 'toms';
+    case 'hihat-closed':
+    case 'hihat-open':
+      return 'hihat';
+    case 'cymbal':
+    case 'crash':
+    case 'ride':
+      return 'cymbals';
+  }
+}
+
+/**
+ * Estimates per-hit relative MIDI velocity (`1..127`) and expressive dynamics
+ * (`'ghost'` / `'normal'` / `'accent'`) using each drum piece's isolated sub-stem RMS.
+ */
+export function applyDrumHitVelocities(
+  hits: readonly RawNoteCandidate[],
+  subStems: LarsNetSubStemsMono44k,
+  sampleRate = ADTOF_SAMPLE_RATE,
+): RawNoteCandidate[] {
+  if (hits.length === 0) return [];
+
+  const rmsByHit: number[] = new Array(hits.length).fill(0);
+  const byBucket: Record<keyof LarsNetSubStemsMono44k, number[]> = {
+    kick: [],
+    snare: [],
+    toms: [],
+    hihat: [],
+    cymbals: [],
+  };
+
+  for (let i = 0; i < hits.length; i += 1) {
+    const piece = hits[i].drumPiece ?? 'snare';
+    const bucket = getStemBucketForPiece(piece);
+    const rms = measureWindowPeakRms(subStems[bucket], hits[i].startSec, sampleRate);
+    rmsByHit[i] = rms;
+    if (rms > 1e-5) {
+      byBucket[bucket].push(rms);
+    }
+  }
+
+  const refP90: Record<keyof LarsNetSubStemsMono44k, number> = {
+    kick: Math.max(1e-4, percentileSorted(byBucket.kick, 0.9)),
+    snare: Math.max(1e-4, percentileSorted(byBucket.snare, 0.9)),
+    toms: Math.max(1e-4, percentileSorted(byBucket.toms, 0.9)),
+    hihat: Math.max(1e-4, percentileSorted(byBucket.hihat, 0.9)),
+    cymbals: Math.max(1e-4, percentileSorted(byBucket.cymbals, 0.9)),
+  };
+  const refMed: Record<keyof LarsNetSubStemsMono44k, number> = {
+    kick: Math.max(1e-4, percentileSorted(byBucket.kick, 0.5)),
+    snare: Math.max(1e-4, percentileSorted(byBucket.snare, 0.5)),
+    toms: Math.max(1e-4, percentileSorted(byBucket.toms, 0.5)),
+    hihat: Math.max(1e-4, percentileSorted(byBucket.hihat, 0.5)),
+    cymbals: Math.max(1e-4, percentileSorted(byBucket.cymbals, 0.5)),
+  };
+
+  return hits.map((hit, idx) => {
+    const piece = hit.drumPiece ?? 'snare';
+    const bucket = getStemBucketForPiece(piece);
+    const rms = rmsByHit[idx];
+    const p90 = refP90[bucket];
+    const med = refMed[bucket];
+    const norm = Math.max(0.15, Math.min(1.25, rms / p90));
+    const velocity = Math.max(24, Math.min(127, Math.round(norm * 108)));
+
+    let drumDynamics: DrumDynamics = 'normal';
+    if ((piece === 'snare' || piece === 'kick') && byBucket[bucket].length >= 2) {
+      const relMed = rms / med;
+      if (relMed < 0.42 || velocity <= 46) {
+        drumDynamics = 'ghost';
+      } else if (relMed > 1.32 && velocity >= 106) {
+        drumDynamics = 'accent';
+      }
+    } else if (velocity >= 114 && byBucket[bucket].length >= 3 && rms > med * 1.35) {
+      drumDynamics = 'accent';
+    }
+
+    return {
+      ...hit,
+      velocity,
+      ...(drumDynamics !== 'normal' ? { drumDynamics } : {}),
+    };
+  });
+}
+
+/**
+ * Engine V4 T3 High-detail drum decoder combining calibrated ADTOF activations with
+ * `LarsNet` 5-stem isolated sub-stems (`kick`, `snare`, `toms`, `hihat`, `cymbals`):
+ * - Bleed-free closed (`x`) vs. open (`o`) hi-hat decay on the isolated `hihat` stem
+ * - Multi-tom pitch discrimination (`tom-high`, `tom-mid`, `tom-floor`) on the isolated `toms` stem
+ * - Ride vs. Crash discrimination (`ride` vs. `crash`) on the isolated `cymbals` stem
+ * - Per-hit relative velocity (`1..127`) & ghost-note / accent classification (recovering soft
+ *   snare ghost notes below ADTOF's standard floor when clearly present in the isolated `snare` stem)
+ * - Strictly preserves 35 ms same-piece double-trigger suppression & snare flam preservation.
+ */
+export function decodeLarsNetEnhancedDrumHits(
+  activations: Float32Array,
+  numFrames: number,
+  subStems: LarsNetSubStemsMono44k,
+  durationSec: number,
+  sampleRate = ADTOF_SAMPLE_RATE,
+): RawNoteCandidate[] {
+  // Use slightly more permissive floorMultiplier (0.34) so soft snare ghost notes can be
+  // validated against the isolated LarsNet snare stem energy without admitting false positives.
+  const picked = pickAdtofPeaks(activations, numFrames, {
+    maxDurationSec: durationSec,
+    floorMultiplier: 0.34,
+  });
+  if (picked.length === 0) return [];
+
+  // Reference snare stem energy for ghost-note validation
+  const strongSnareRms: number[] = [];
+  for (const h of picked) {
+    if (h.className === 'snare' && h.confidence >= 0.5) {
+      const rms = measureWindowPeakRms(subStems.snare, h.timeSec, sampleRate);
+      if (rms > 1e-4) strongSnareRms.push(rms);
+    }
+  }
+  const snareP90 = Math.max(1e-4, percentileSorted(strongSnareRms, 0.9));
+
+  const hiHatIndices: number[] = [];
+  const hiHatTimes: number[] = [];
+  for (let i = 0; i < picked.length; i += 1) {
+    if (picked[i].className === 'hihat') {
+      hiHatIndices.push(i);
+      hiHatTimes.push(picked[i].timeSec);
+    }
+  }
+
+  // Classify closed/open hi-hat directly on the isolated bleed-free LarsNet hi-hat stem
+  const hiHatKinds = classifyHiHatOpenClosed(subStems.hihat, hiHatTimes, { sampleRate });
+  const hiHatKindByIdx = new Map<number, 'hihat-closed' | 'hihat-open'>();
+  for (let i = 0; i < hiHatIndices.length; i += 1) {
+    hiHatKindByIdx.set(hiHatIndices[i], hiHatKinds[i]);
+  }
+
+  const rawHits: RawNoteCandidate[] = [];
+  for (let i = 0; i < picked.length; i += 1) {
+    const h = picked[i];
+    let confidence = h.confidence;
+
+    // For sub-threshold hits admitted by 0.34 floor, only promote soft snare ghost notes
+    // corroborated by clear isolated snare stem energy (> 12% of main snare peak RMS).
+    if (h.rawActivation < ADTOF_CLASS_THRESHOLDS[h.classIndex] * 0.45) {
+      if (h.className !== 'snare') continue;
+      const snareRms = measureWindowPeakRms(subStems.snare, h.timeSec, sampleRate);
+      if (strongSnareRms.length === 0 || snareRms < snareP90 * 0.12) continue;
+      confidence = Math.max(confidence, 0.52);
+    }
+
+    let piece: DrumPieceId;
+    if (h.className === 'hihat') {
+      piece = hiHatKindByIdx.get(i) ?? 'hihat-closed';
+    } else if (h.className === 'tom') {
+      piece = classifyTomPitchBand(subStems.toms, h.timeSec, sampleRate);
+    } else if (h.className === 'cymbal') {
+      piece = classifyCymbalRideVsCrash(subStems.cymbals, h.timeSec, sampleRate);
+    } else {
+      piece = h.className;
+    }
+
+    const startSec = Math.max(0, Math.min(durationSec, h.timeSec));
+    const endSec = Math.min(Math.max(durationSec, startSec + 0.05), startSec + 0.05);
+    rawHits.push({
+      startSec,
+      endSec,
+      midiPitch: DRUM_PIECE_MIDI[piece],
+      confidence,
+      drumPiece: piece,
+    });
+  }
+
+  return applyDrumHitVelocities(rawHits, subStems, sampleRate);
 }
