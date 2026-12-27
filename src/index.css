@@ -423,6 +423,19 @@ html.theme-switching *::after {
   filter: invert(0.92) hue-rotate(180deg) contrast(0.95);
 }
 
+/* Isolate alphaTab's internal cursor layer (inline z-index: 1000) inside its own
+   stacking context so playback highlights, beat cursors, and loop selections always
+   paint strictly beneath Score Mix, track/practice popovers, dropdowns, and modals. */
+.alphatab-surface {
+  isolation: isolate;
+  position: relative;
+  z-index: 0;
+}
+
+.alphatab-surface .at-cursors {
+  z-index: 10 !important;
+}
+
 /* alphaTab playback cursors & selection highlight using semantic accent tokens */
 .alphatab-surface .at-cursor-bar {
   background: var(--accent-soft-bg);

@@ -65,8 +65,8 @@ export function WelcomeModal() {
         <div className="px-3.5 py-3">
           <h3 className="text-xs font-semibold text-ink-primary">Ready with 2 Sample Songs</h3>
           <p className="mt-1 text-pretty text-xs leading-relaxed text-ink-secondary">
-            Includes <strong className="font-medium text-ink-primary">Wayfaring Stranger</strong>{' '}
-            for bands, Bach&apos;s{' '}
+            Includes <strong className="font-medium text-ink-primary">Cadillac</strong> for bands,
+            Bach&apos;s{' '}
             <strong className="font-medium text-ink-primary">Cello Suite No. 1</strong> in Drop D
             for solo practice, and a sample setlist. Remove them anytime in Settings.
           </p>

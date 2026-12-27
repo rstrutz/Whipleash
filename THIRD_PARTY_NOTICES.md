@@ -135,6 +135,12 @@ Audio to Tab downloads only the runtime and model files required for the active 
 
 ---
 
-## Original Demo Pack (`public/demo-assets/*`)
+## Public-Domain Demo Pack (`public/demo-assets/*`)
 
-All audio, PDF, MusicXML, and cover image files under `public/demo-assets/` are 100% original synthetic assets generated deterministically by `scripts/generate-demo-assets.mjs` for Whipleash and contain zero copyrighted third-party recordings or transcriptions. See [`docs/DEMO_ASSETS.md`](docs/DEMO_ASSETS.md) for the complete asset ledger.
+All audio, PDF, MusicXML, and cover image files under `public/demo-assets/` are public-domain works or original Whipleash charts/engravings managed by `scripts/generate-demo-assets.mjs` and contain zero third-party copyrighted material:
+
+- **`public/demo-assets/cadillac-excerpt.m4a`** — Excerpt (`35.38s–56.60s`) from *"Cadillac"* performed by **Max Impact** of the **United States Air Force Band** (*Connected*, 2008; Composition & Arrangement: Matthew Geist; Lyrics: Matthew Geist and Regina Coonrod). Public domain (`PD-USGov-Military-Air Force` covering composition, arrangement, lyrics, performance, and recording). Source: https://commons.wikimedia.org/wiki/File:Cadillac_-_Max_Impact_-_United_States_Air_Force_Band.mp3 (originally from https://www.music.af.mil/Multimedia/Music/Public-Domain-Music/).
+- **`public/demo-assets/sample-guitar-riff.m4a`** — Excerpt (`0.55s–10.00s`) from *"Desert Storm Blues"* performed by **Systems Go** of the **United States Air Force Band of Flight** (*Holding the Flag*, 2007; Composition: Wyatt). Public domain (`PD-USGov-Military-Air Force` covering composition, performance, and recording). Source: https://commons.wikimedia.org/wiki/File:Desert_Storm_Blues_-_Systems_Go_-_United_States_Air_Force_Band_of_Flight.mp3 (originally from https://www.music.af.mil/Multimedia/Music/Public-Domain-Music/).
+- **`cadillac-lead-sheet.pdf`**, **`cadillac-cover.png`**, **`cello-suite-prelude.mxl`** (J.S. Bach BWV 1007, public domain), and **`cello-suite-prelude-cover.png`** — Original deterministic engravings and geometric covers generated for Whipleash (CC0).
+
+See [`docs/DEMO_ASSETS.md`](docs/DEMO_ASSETS.md) for the complete asset ledger and checksums.

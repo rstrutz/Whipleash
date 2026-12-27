@@ -2557,7 +2557,7 @@ export function ScoreViewerCore({
         onScroll={(e) => {
           onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop });
         }}
-        className={`alphatab-surface relative min-w-0 print:block print:h-auto print:max-h-none print:overflow-visible print:bg-white print:p-0 ${
+        className={`alphatab-surface relative isolate z-0 min-w-0 print:block print:h-auto print:max-h-none print:overflow-visible print:bg-white print:p-0 ${
           mode === 'inline'
             ? stageExpanded
               ? 'w-full overflow-x-auto overflow-y-visible rounded-b-lg bg-canvas p-2'

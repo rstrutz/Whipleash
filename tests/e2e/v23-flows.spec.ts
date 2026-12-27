@@ -270,7 +270,7 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
     });
 
     await page.goto('/songs/sample-song-wayfaring-stranger');
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible({ timeout: 20_000 });
 
     // Upload the 6-bar Guitar Pro (.gp) score with collapsed 4-bar rest (Bars 2-5)
     await uploadScoreViaAddElement(
@@ -341,7 +341,7 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
     });
 
     await page.goto('/songs/sample-song-wayfaring-stranger');
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible({ timeout: 20_000 });
 
     // Filter strip is strictly auto-hidden when 0 elements are tagged
     await expect(page.getByTestId('song-instrument-filter-bar')).toHaveCount(0);
@@ -384,11 +384,11 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
 
     // Filter to Vocals + Hide untagged
     await filterBar.getByTestId('song-instrument-filter-vocals').click();
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible();
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible();
     await expect(page.getByTestId('audio-player-sample-block-ws-audio')).toBeVisible();
 
     await filterBar.getByTestId('song-instrument-filter-hide-untagged').click();
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible();
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible();
     await expect(page.getByTestId('audio-player-sample-block-ws-audio')).toHaveCount(0);
 
     // Carryover persisted in localStorage -> applies automatically on another song
@@ -431,7 +431,7 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
     });
 
     await page.goto('/songs/sample-song-wayfaring-stranger');
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible({ timeout: 20_000 });
 
     // Upload 2-track score (Lead Guitar + Bass) via Add Element -> Score
     await uploadScoreViaAddElement(

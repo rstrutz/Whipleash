@@ -448,7 +448,7 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
       timeout: 20_000,
     });
 
-    // Activate saved A-B loop ("Verse Groove")
+    // Activate saved A-B loop ("Chorus Hook")
     const loopChip = page.getByTestId('audio-loop-chip-sample-loop-ws-1');
     await expect(loopChip).toBeVisible();
     await loopChip.click();
@@ -471,7 +471,7 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     if (isMobileViewport) {
       await expect(backLink).toHaveText('Back to song');
     } else {
-      await expect(backLink).toContainText('Back to Wayfaring Stranger');
+      await expect(backLink).toContainText('Back to Cadillac');
     }
 
     // Active A-B loop pre-filled the trimmer Start/End inputs

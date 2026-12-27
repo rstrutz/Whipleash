@@ -30,22 +30,22 @@ export interface DemoMediaAssetSpec {
 export const DEMO_MEDIA_ASSETS: readonly DemoMediaAssetSpec[] = [
   {
     mediaId: DEMO_MEDIA_IDS.wayfaringAudio,
-    publicPath: '/demo-assets/wayfaring-stranger-loop.m4a',
-    fileName: 'wayfaring-stranger-loop.m4a',
+    publicPath: '/demo-assets/cadillac-excerpt.m4a',
+    fileName: 'cadillac-excerpt.m4a',
     mimeType: 'audio/mp4',
-    fallbackSize: 71534,
+    fallbackSize: 164157,
   },
   {
     mediaId: DEMO_MEDIA_IDS.wayfaringPdf,
-    publicPath: '/demo-assets/wayfaring-stranger-lead-sheet.pdf',
-    fileName: 'wayfaring-stranger-lead-sheet.pdf',
+    publicPath: '/demo-assets/cadillac-lead-sheet.pdf',
+    fileName: 'cadillac-lead-sheet.pdf',
     mimeType: 'application/pdf',
-    fallbackSize: 2953,
+    fallbackSize: 3027,
   },
   {
     mediaId: DEMO_MEDIA_IDS.wayfaringCover,
-    publicPath: '/demo-assets/wayfaring-stranger-cover.png',
-    fileName: 'wayfaring-stranger-cover.png',
+    publicPath: '/demo-assets/cadillac-cover.png',
+    fileName: 'cadillac-cover.png',
     mimeType: 'image/png',
     fallbackSize: 942,
   },
@@ -116,46 +116,52 @@ export function buildDemoPackEntities(
     {
       id: DEMO_SONG_WAYFARING_ID,
       folderId: DEMO_FOLDER_ID,
-      title: 'Wayfaring Stranger',
+      title: 'Cadillac',
       tags: ['band', 'rehearsal', 'opener'],
       coverMediaId: DEMO_MEDIA_IDS.wayfaringCover,
       metadata: {
-        artist: 'Traditional',
+        artist: 'Max Impact',
         tuning: 'E Std',
-        key: 'Em',
-        bpm: 112,
+        key: 'F',
+        bpm: 176,
         timeSignature: '4/4',
         instrument: 'Full Band',
         status: 'ready',
-        duration: '3:45',
-        startingNote: 'E4 (vocal)',
+        duration: '4:06',
+        startingNote: 'C4 (vocal)',
       },
       blocks: [
         {
           id: 'sample-block-ws-lyrics',
           type: 'lyrics',
           title: 'Lyrics & Chords',
-          content: `{comment: Verse 1 · Acoustic & vocal}
-I am a [Em]poor wayfaring stranger
-Traveling [Am]through this world of [Em]woe
-Yet there's no sickness, toil, nor danger
-In that bright [C]land to [B7]which I [Em]go
+          content: `{comment: Verse 1 · Tight rhythm section & keys}
+Well I lost my [F7]baby in a Cadillac
+Now I'm searching [Bb7]everywhere, trying hard to get my girl [F7]back
+I don't re[Eb7]member if I left her, or if I lost her, but where the [Bb7]heck can she be
+She meant the whole [C7]world, even held my own identity
 
-{comment: Chorus · Full band}
-I'm going [G]there to see my [D]father
-I'm going [G]there no more to [B7]roam
-I'm only [Em]going over Jordan
-I'm only [C]going [B7]over [Em]home
+{comment: Chorus · Full band & brass hits}
+[C7]S.O.S., wish I could [B7]take it [Bb7]back
+That dark cold [C7]night in a [F7]Cadillac
 
-{comment: Verse 2 · Bass & swells}
-I know dark [Em]clouds will gather 'round me
-I know my [Am]way is rough and [Em]steep
-Yet beauteous fields lie just before me
-Where God's re[C]deemed their [B7]vigils [Em]keep
+{comment: Guitar Turnaround · Lead riff & band hits}
+[F7]Hold tight on the [Bb7]groove, punch beats [F7]one and three
+Hard band [C7]stop on beat four, drop back down for Verse 2
 
-{comment: Outro · Half-time}
-I'm only [Em]going over Jordan
-I'm only [C]going [B7]over [Em]home`,
+{comment: Verse 2 · Driving groove}
+Well I heard Captain [F7]Morgan found her all alone
+He saw her crying, [Bb7]dried her tears, picked her up and took her [F7]home
+Didn't care who she be[Eb7]longed to, address un[Bb7]known
+Now I'm dying in[C7]side 'cause a great big piece of me is gone
+
+{comment: Chorus · Full band & brass hits}
+[C7]S.O.S., wish I could [B7]take it [Bb7]back
+That dark cold [C7]night in a [F7]Cadillac
+
+{comment: Outro · Tag & ring out}
+[C7]S.O.S., wish I could [B7]take it [Bb7]back
+That dark cold [C7]night in a [F7]Cadillac`,
         },
         {
           id: 'sample-block-ws-chords',
@@ -164,54 +170,47 @@ I'm only [C]going [B7]over [Em]home`,
           sections: [
             {
               id: 'sample-sec-ws-intro',
-              label: 'Intro',
-              repeat: 2,
-              items: [
-                { kind: 'chord', id: 'sample-c-ws-1', root: 'E', suffix: 'm' },
-                { kind: 'bar', id: 'sample-c-ws-2' },
-                { kind: 'chord', id: 'sample-c-ws-3', root: 'A', suffix: 'm' },
-                { kind: 'bar', id: 'sample-c-ws-4' },
-                { kind: 'chord', id: 'sample-c-ws-5', root: 'C', suffix: '' },
-                { kind: 'chord', id: 'sample-c-ws-6', root: 'B', suffix: '7' },
-                { kind: 'bar', id: 'sample-c-ws-7' },
-                { kind: 'chord', id: 'sample-c-ws-8', root: 'E', suffix: 'm' },
-              ],
-            },
-            {
-              id: 'sample-sec-ws-verse',
               label: 'Verse',
               repeat: 2,
               items: [
-                { kind: 'chord', id: 'sample-c-ws-9', root: 'E', suffix: 'm' },
-                { kind: 'bar', id: 'sample-c-ws-10' },
-                { kind: 'chord', id: 'sample-c-ws-11', root: 'A', suffix: 'm' },
-                { kind: 'bar', id: 'sample-c-ws-12' },
-                { kind: 'chord', id: 'sample-c-ws-13', root: 'E', suffix: 'm' },
-                { kind: 'bar', id: 'sample-c-ws-14' },
-                { kind: 'chord', id: 'sample-c-ws-15', root: 'C', suffix: '' },
-                { kind: 'chord', id: 'sample-c-ws-16', root: 'B', suffix: '7' },
+                { kind: 'chord', id: 'sample-c-ws-1', root: 'F', suffix: '7' },
+                { kind: 'bar', id: 'sample-c-ws-2' },
+                { kind: 'chord', id: 'sample-c-ws-3', root: 'Bb', suffix: '7' },
+                { kind: 'bar', id: 'sample-c-ws-4' },
+                { kind: 'chord', id: 'sample-c-ws-5', root: 'F', suffix: '7' },
+                { kind: 'bar', id: 'sample-c-ws-6' },
+                { kind: 'chord', id: 'sample-c-ws-7', root: 'Eb', suffix: '7' },
+                { kind: 'chord', id: 'sample-c-ws-8', root: 'Bb', suffix: '7' },
+                { kind: 'bar', id: 'sample-c-ws-9' },
+                { kind: 'chord', id: 'sample-c-ws-10', root: 'C', suffix: '7' },
               ],
             },
             {
               id: 'sample-sec-ws-chorus',
               label: 'Chorus',
               items: [
-                { kind: 'chord', id: 'sample-c-ws-17', root: 'G', suffix: '' },
+                { kind: 'chord', id: 'sample-c-ws-17', root: 'C', suffix: '7' },
                 { kind: 'bar', id: 'sample-c-ws-18' },
-                { kind: 'chord', id: 'sample-c-ws-19', root: 'D', suffix: '' },
+                { kind: 'chord', id: 'sample-c-ws-19', root: 'B', suffix: '7' },
                 { kind: 'bar', id: 'sample-c-ws-20' },
-                { kind: 'chord', id: 'sample-c-ws-21', root: 'G', suffix: '' },
+                { kind: 'chord', id: 'sample-c-ws-21', root: 'Bb', suffix: '7' },
                 { kind: 'bar', id: 'sample-c-ws-22' },
-                { kind: 'chord', id: 'sample-c-ws-23', root: 'B', suffix: '7' },
+                { kind: 'chord', id: 'sample-c-ws-23', root: 'C', suffix: '7' },
                 { kind: 'break', id: 'sample-c-ws-24' },
-                { kind: 'chord', id: 'sample-c-ws-25', root: 'E', suffix: 'm' },
-                { kind: 'bar', id: 'sample-c-ws-26' },
-                { kind: 'chord', id: 'sample-c-ws-27', root: 'A', suffix: 'm' },
-                { kind: 'bar', id: 'sample-c-ws-28' },
-                { kind: 'chord', id: 'sample-c-ws-29', root: 'C', suffix: '' },
-                { kind: 'chord', id: 'sample-c-ws-30', root: 'B', suffix: '7' },
+                { kind: 'chord', id: 'sample-c-ws-25', root: 'F', suffix: '7' },
+              ],
+            },
+            {
+              id: 'sample-sec-ws-turnaround',
+              label: 'Guitar Turnaround',
+              items: [
+                { kind: 'chord', id: 'sample-c-ws-26', root: 'F', suffix: '7' },
+                { kind: 'bar', id: 'sample-c-ws-27' },
+                { kind: 'chord', id: 'sample-c-ws-28', root: 'Bb', suffix: '7' },
+                { kind: 'bar', id: 'sample-c-ws-29' },
+                { kind: 'chord', id: 'sample-c-ws-30', root: 'F', suffix: '7' },
                 { kind: 'bar', id: 'sample-c-ws-31' },
-                { kind: 'chord', id: 'sample-c-ws-32', root: 'E', suffix: 'm' },
+                { kind: 'chord', id: 'sample-c-ws-32', root: 'C', suffix: '7' },
               ],
             },
           ],
@@ -219,22 +218,22 @@ I'm only [C]going [B7]over [Em]home`,
         {
           id: 'sample-block-ws-audio',
           type: 'audio',
-          title: 'Backing Track (112 BPM)',
+          title: 'Full Band Excerpt (176 BPM)',
           mediaId: DEMO_MEDIA_IDS.wayfaringAudio,
-          fileName: 'wayfaring-stranger-loop.m4a',
+          fileName: 'cadillac-excerpt.m4a',
           mimeType: 'audio/mp4',
           loops: [
             {
               id: 'sample-loop-ws-1',
-              label: 'Verse Groove',
+              label: 'Chorus Hook',
               start: 0.0,
-              end: 4.3,
+              end: 11.4,
             },
             {
               id: 'sample-loop-ws-2',
-              label: 'Turnaround',
-              start: 4.3,
-              end: 8.5,
+              label: 'Guitar Turnaround',
+              start: 11.4,
+              end: 21.2,
             },
           ],
         },
@@ -243,17 +242,17 @@ I'm only [C]going [B7]over [Em]home`,
           type: 'pdf',
           title: 'Band Lead Sheet (PDF)',
           mediaId: DEMO_MEDIA_IDS.wayfaringPdf,
-          fileName: 'wayfaring-stranger-lead-sheet.pdf',
+          fileName: 'cadillac-lead-sheet.pdf',
         },
         {
           id: 'sample-block-ws-notes',
           type: 'notes',
           title: 'Band Cues',
           content: `### Count-In & Dynamics
-- **Intro:** 4-bar acoustic guitar pick-up on Em at 112 BPM; vocal enters on beat 1 of bar 5.
-- **Chorus 1:** Full band enters on the pickup to G; 2-part harmony on "see my father" and "no more to roam".
-- **Turnaround:** Accent the C to B7 push together before resolving back to Em.
-- **Ending:** Drop to half-time on the final two lines; let Em ring until vocal cuts off.`,
+- **Tempo:** Crisp snare pickup at 176 BPM; lock bass and drums tight on the driving backbeat.
+- **Chorus Walkdown:** Accent the C7 to B7 to Bb7 drop cleanly under the vocal hook.
+- **Guitar Turnaround:** Lead electric guitar takes the blues-rock riff while keys and bass punch beats 1 and 3.
+- **Transition:** Hard band stop on beat 4 of C7 before dropping back down for Verse 2.`,
         },
       ],
       isSample: true,
@@ -361,8 +360,8 @@ D|-0---------------0---------------|-0---------------0---------------|`,
           type: 'song',
           id: 'sample-sl-item-1',
           songId: DEMO_SONG_WAYFARING_ID,
-          titleSnapshot: 'Wayfaring Stranger',
-          note: '4-bar acoustic count-in, full band in on chorus',
+          titleSnapshot: 'Cadillac',
+          note: 'Crisp snare count-in at 176 BPM, lock brass and guitar hits',
         },
         {
           type: 'song',
