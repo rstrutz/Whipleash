@@ -8,13 +8,19 @@ import {
 describe('changelogParser (zero-dependency CHANGELOG.md parser)', () => {
   it('parses the real repository CHANGELOG.md accurately', () => {
     const releases = getAppChangelogReleases();
-    expect(releases.length).toBeGreaterThanOrEqual(7);
+    expect(releases.length).toBeGreaterThanOrEqual(8);
 
     const latest = releases[0];
-    expect(latest.version).toBe('2.4.0');
-    expect(latest.date).toBe('2026-12-26');
+    expect(latest.version).toBe('2.4.1');
+    expect(latest.date).toBe('2026-12-28');
     expect(latest.bullets.length).toBeGreaterThanOrEqual(5);
-    expect(latest.bullets[0]).toContain('Song Info Template Search');
+    expect(latest.bullets[0]).toContain('Studio-Recorded Sample Pack');
+
+    const v240 = releases.find((r) => r.version === '2.4.0');
+    expect(v240).toBeDefined();
+    expect(v240?.date).toBe('2026-12-26');
+    expect(v240?.bullets.length).toBeGreaterThanOrEqual(5);
+    expect(v240?.bullets[0]).toContain('Song Info Template Search');
 
     const v230 = releases.find((r) => r.version === '2.3.0');
     expect(v230).toBeDefined();

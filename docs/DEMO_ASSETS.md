@@ -41,16 +41,17 @@ node scripts/generate-demo-assets.mjs --fetch-audio
 
 ## 2. Public Brand & README Media Kit (`docs/media/*` & `public/og-banner.png`)
 
-All presentation assets are generated and captured deterministically from the live `v2.0.1` production build (`vite preview`) via `scripts/capture-media.mjs`:
+All presentation assets are generated and captured deterministically from the live `v2.4.1` production build (`vite preview`) via `scripts/capture-media.mjs`:
 
 | Asset | Target Dimensions | Budget | Actual Size | Purpose |
 | --- | --- | ---: | ---: | --- |
-| `public/og-banner.png` | `1280×640` | `<= 150 KB` | 46.2 KB (47,276 B) | Social preview card (precache-excluded, wired via `VITE_PUBLIC_URL`) |
-| `docs/media/desktop-dark-workspace.png` | `1440×900` | `<= 250 KB` | 112.8 KB (115,503 B) | Dark Studio Song Workspace & Side Reader (*Wayfaring Stranger*) |
-| `docs/media/desktop-light-score.png` | `1440×900` | `<= 250 KB` | 133.8 KB (137,004 B) | Outdoor Light Drop D Score & Tab (*Cello Suite No. 1 (Prelude)*) |
-| `docs/media/desktop-setlist-stage.png` | `1440×900` | `<= 250 KB` | 57.8 KB (59,217 B) | Stage Mode launched from *Rehearsal Setlist* |
-| `docs/media/mobile-ios-trio.png` | 3-up `375×812` composite | `<= 250 KB` | 149.5 KB (153,083 B) | Mobile Home, Song Workspace, and *Rehearsal Setlist* trio |
-| `docs/media/demo.gif` | `960×600` animated GIF | `<= 3.5 MB` | 0.51 MB (531,712 B) | End-to-end README product walkthrough |
+| `public/og-banner.png` | `1280×640` | `<= 150 KB` | 46.3 KB (47,454 B) | Social preview card featuring *Cadillac* (precache-excluded, wired via `VITE_PUBLIC_URL`) |
+| `docs/media/desktop-dark-workspace.png` | `1440×900` | `<= 250 KB` | 133.7 KB (136,922 B) | Dark Studio Song Workspace & Side Reader (*Cadillac*, waveform, `Mix stems`, Saved Loops, Lead Sheet) |
+| `docs/media/desktop-light-score.png` | `1440×900` | `<= 250 KB` | 132.4 KB (135,553 B) | Outdoor Light Drop D Score & Tab (*Cello Suite No. 1 (Prelude)*) |
+| `docs/media/desktop-setlist-stage.png` | `1440×900` | `<= 250 KB` | 69.8 KB (71,513 B) | Stage Mode launched from *Rehearsal Setlist* (*Cadillac*) |
+| `docs/media/desktop-audio-to-tab.png` | `1440×900` | `<= 250 KB` | 40.0 KB (40,944 B) | `/audio-to-tab` Stage 2 waveform trimmer & controls (`sample-guitar-riff.m4a`) |
+| `docs/media/mobile-ios-trio.png` | 3-up `375×812` composite (`1280×840`) | `<= 250 KB` | 144.0 KB (147,422 B) | Mobile Home, *Cadillac* Workspace, and *Rehearsal Setlist* trio |
+| `docs/media/demo.gif` | `960×600` animated GIF | `<= 3.5 MB` | 0.62 MB (654,339 B) | End-to-end `v2.4.1` README product walkthrough |
 
 ### Re-Capturing Presentation Media
 

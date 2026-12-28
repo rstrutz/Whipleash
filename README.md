@@ -13,7 +13,7 @@
 Whipleash keeps lyrics, chord charts, ASCII tabs, Guitar Pro, PowerTab, and MusicXML scores, PDFs, backing tracks, voice memos, and rehearsal notes together in one place for every song. Everything saves directly on your device so charts, audio loops, tuner, and metronome work without an internet connection at practice or on stage. Connect your own Dropbox, Google Drive, OneDrive, or self-hosted WebDAV / S3 storage whenever you want to sync across phones, tablets, and laptops, or share songs and setlists as `.whipleash.zip` files.
 
 <p align="center">
-  <img src="docs/media/demo.gif" alt="Whipleash walkthrough showing sample songs, transposition, Side Reader, Outdoor Light score engraving, setlists, and settings" width="840" />
+  <img src="docs/media/demo.gif" alt="Whipleash walkthrough showing Cadillac workspace, Mix stems, song template search, Audio to Tab, Outdoor Light score engraving, Rehearsal Setlist Stage Mode, and Settings" width="840" />
 </p>
 
 ## Features
@@ -33,9 +33,13 @@ Whipleash keeps lyrics, chord charts, ASCII tabs, Guitar Pro, PowerTab, and Musi
 | :---: | :---: |
 | ![Dark Studio Song Workspace and Side Reader](docs/media/desktop-dark-workspace.png) | ![Outdoor Light Drop D Score and Tab](docs/media/desktop-light-score.png) |
 
-| Setlist Stage Mode | Mobile: Home, Song & Setlist |
+| Setlist Stage Mode | Audio to Tab: On-Device Riff Drafting |
 | :---: | :---: |
-| ![Setlist Stage Mode](docs/media/desktop-setlist-stage.png) | ![Mobile: Home, Song & Setlist](docs/media/mobile-ios-trio.png) |
+| ![Setlist Stage Mode](docs/media/desktop-setlist-stage.png) | ![Audio to Tab On-Device Riff Drafting](docs/media/desktop-audio-to-tab.png) |
+
+| Mobile: Home, Song Workspace & Setlist |
+| :---: |
+| ![Mobile Home, Song Workspace, and Setlist](docs/media/mobile-ios-trio.png) |
 
 ## Browser Support
 

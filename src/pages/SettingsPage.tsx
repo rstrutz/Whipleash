@@ -81,7 +81,7 @@ import {
 } from '../components/sync/SelfHostedStoragePanel';
 import { Modal } from '../components/ui/Modal';
 
-const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.4.0';
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.4.1';
 const REPO_URL = 'https://github.com/rstrutz/whipleash';
 
 interface StorageQuotaInfo {

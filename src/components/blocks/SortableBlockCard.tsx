@@ -452,7 +452,7 @@ export function SortableBlockCard({
                 data-testid={`block-instruments-label-${block.id}`}
                 onClick={() => setInstrumentSheetOpen(true)}
                 title={`Instruments: ${instrumentLabelText}`}
-                className="no-print inline-flex min-h-[24px] max-w-full shrink-0 select-none items-center rounded-md px-1 text-left text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="no-print inline-flex min-h-[44px] min-w-[44px] max-w-full shrink-0 select-none items-center rounded-md px-1 text-left text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <span className="truncate">{instrumentLabelText}</span>
               </button>

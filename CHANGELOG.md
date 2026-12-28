@@ -4,6 +4,17 @@ All notable changes to Whipleash are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.1] - 2026-12-28
+
+### Changed
+- **Studio-Recorded Sample Pack & Sample Riff:** Upgraded the built-in Sample Songs audio (*Cadillac* by Max Impact) and Audio to Tab sample riff (*Desert Storm Blues*) with real studio-recorded public-domain band recordings.
+- **Streamlined Home, Library & Audio to Tab Flows:** Collapsed **About Whipleash** on Home by default so your songs and folders appear right away, opened Audio to Tab directly on the file picker with a primary **Choose file** action, kept healthy song rows free of status badges, flattened Library list details, and improved Outdoor Light contrast on the **Mix stems** button.
+- **Updated Previews & Documentation:** Refreshed the social link preview, product screenshots, walkthrough animation, and guide documentation for v2.4.1.
+
+### Fixed
+- **Score Mix Popover Layering:** Fixed the live score playback cursor and bar highlight so they stay cleanly beneath the open **Mix** popover.
+- **Tablet, Mobile Stage & Touch Ergonomics:** Fixed the tablet song workspace sidebar and Dual Split layout, fitted mobile Stage Mode scores cleanly to screen width, and brought tablet and mobile toolbars, Stage controls, and Privacy and Terms links up to reliable finger-sized touch targets.
+
 ## [2.4.0] - 2026-12-26
 
 ### Added

@@ -301,7 +301,7 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
       const svgBox = await targetSvg.boundingBox();
       if (!svgBox || svgBox.height < 20) continue;
       for (const yRatio of [0.55, 0.45, 0.65, 0.35]) {
-        for (const xRatio of [0.5, 0.42, 0.58, 0.35, 0.65]) {
+        for (const xRatio of [0.5, 0.42, 0.58, 0.35, 0.65, 0.76, 0.84, 0.9]) {
           await page.mouse.click(
             svgBox.x + svgBox.width * xRatio,
             svgBox.y + svgBox.height * yRatio,

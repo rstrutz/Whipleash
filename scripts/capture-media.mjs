@@ -377,7 +377,7 @@ async function generateOgBanner(browser, ffmpeg, tmpDir) {
           </h1>
 
           <p class="meta-line">
-            Lyrics · Chords · Tabs · Scores · PDFs · Loops · Setlists
+            Lyrics · Chords · Tabs · Scores · PDFs · Loops · Stems · Audio to Tab · Setlists
           </p>
         </div>
 
@@ -386,24 +386,25 @@ async function generateOgBanner(browser, ffmpeg, tmpDir) {
 
       <div class="card">
         <div class="card-head">
-          <div class="song-title">Wayfaring Stranger</div>
-          <div class="song-meta">Traditional · E Std · Key Em · 112 BPM · 4/4</div>
+          <div class="song-title">Cadillac</div>
+          <div class="song-meta">Max Impact · E Std · Key F · 176 BPM · 4/4</div>
         </div>
 
         <div class="rack-row">
           <div class="row-label">
-            <span class="accent">Verse 1</span>
+            <span class="accent">Chorus</span>
             <span>Lyrics &amp; Chords</span>
           </div>
           <div class="lyric-lines">
             <div class="lyric-row">
-              <span class="run"><span class="chord-over">&nbsp;</span><span>I am a&nbsp;</span></span>
-              <span class="run"><span class="chord-over">Em</span><span>poor wayfaring stranger</span></span>
+              <span class="run"><span class="chord-over">C7</span><span>S.O.S., wish I could&nbsp;</span></span>
+              <span class="run"><span class="chord-over">B7</span><span>take it&nbsp;</span></span>
+              <span class="run"><span class="chord-over">Bb7</span><span>back</span></span>
             </div>
             <div class="lyric-row">
-              <span class="run"><span class="chord-over">&nbsp;</span><span>Traveling&nbsp;</span></span>
-              <span class="run"><span class="chord-over">Am</span><span>through this world of&nbsp;</span></span>
-              <span class="run"><span class="chord-over">Em</span><span>woe</span></span>
+              <span class="run"><span class="chord-over">&nbsp;</span><span>That dark cold&nbsp;</span></span>
+              <span class="run"><span class="chord-over">C7</span><span>night in a&nbsp;</span></span>
+              <span class="run"><span class="chord-over">F7</span><span>Cadillac</span></span>
             </div>
           </div>
         </div>
@@ -411,29 +412,30 @@ async function generateOgBanner(browser, ffmpeg, tmpDir) {
         <div class="rack-row">
           <div class="row-label">
             <span class="accent">Band Roadmap</span>
-            <span>×2</span>
+            <span>Chorus</span>
           </div>
           <div class="chart-row">
-            <span>Em</span>
+            <span>C7</span>
             <span class="barline">|</span>
-            <span>Am</span>
-            <span class="barline">|</span>
-            <span>C</span>
             <span>B7</span>
             <span class="barline">|</span>
-            <span>Em</span>
+            <span>Bb7</span>
+            <span class="barline">|</span>
+            <span>C7</span>
+            <span class="barline">/</span>
+            <span>F7</span>
           </div>
         </div>
 
         <div class="rack-row">
           <div class="row-label">
             <span>Backing Track</span>
-            <span>112 BPM · 1×</span>
+            <span>176 BPM · 1×</span>
           </div>
           <div class="scrubber"><div class="scrubber-loop"></div></div>
           <div class="loops">
-            <span class="loop-chip active">Verse Groove <span class="loop-time">0:00–0:04.3</span></span>
-            <span class="loop-chip">Turnaround <span class="loop-time">0:04.3–0:08.5</span></span>
+            <span class="loop-chip active">Chorus Hook <span class="loop-time">0:00–0:11.4</span></span>
+            <span class="loop-chip">Guitar Turnaround <span class="loop-time">0:11.4–0:21.2</span></span>
           </div>
         </div>
       </div>
@@ -457,7 +459,7 @@ async function composeThreeUpMobile(browser, ffmpeg, tmpDir, mobilePaths) {
   const dataUrls = mobilePaths.map(
     (p) => `data:image/png;base64,${fs.readFileSync(p).toString('base64')}`,
   );
-  const labels = ['Home & Sample Songs', 'Wayfaring Stranger', 'Rehearsal Setlist'];
+  const labels = ['Home & Sample Songs', 'Cadillac', 'Rehearsal Setlist'];
 
   const page = await browser.newPage({ viewport: { width: 1280, height: 840 } });
   const html = `<!doctype html>
@@ -664,23 +666,28 @@ async function main() {
         const p = path.join(tmpDir, `gif-${gifFrames.length + 1}-${name}.png`);
         await page.screenshot({ path: p, type: 'png' });
         gifFrames.push(p);
+        if (walkthroughDir) {
+          const gifFramesDir = path.join(walkthroughDir, 'gif-frames');
+          fs.mkdirSync(gifFramesDir, { recursive: true });
+          fs.copyFileSync(p, path.join(gifFramesDir, path.basename(p)));
+        }
         return p;
       };
 
-      // Frame 1: Fresh-profile WelcomeModal
+      // Frame 1: Fresh-profile WelcomeModal (Cadillac + Cello Suite No. 1)
       await page.goto(BASE_URL, { waitUntil: 'networkidle' });
       await page.getByTestId('welcome-modal').waitFor({ state: 'visible', timeout: 15_000 });
       await page.waitForTimeout(350);
       await captureGifFrame('welcome');
 
-      // Frame 2: Click Open Sample Song -> Wayfaring Stranger (Dark Studio)
+      // Frame 2: Click Open Sample Song -> Cadillac (Dark Studio) + Side Reader PDF -> desktop-dark-workspace.png
       await page.getByTestId('welcome-explore-demo-btn').click();
       await page.waitForURL(/sample-song-wayfaring-stranger/);
+      await page.getByTestId('audio-player-sample-block-ws-audio').waitFor({ state: 'visible', timeout: 15_000 });
       await page.getByTestId('pdf-page-counter').waitFor({ state: 'visible', timeout: 15_000 });
-      await page.waitForTimeout(700);
-      await captureGifFrame('wayfaring-workspace');
+      await page.waitForTimeout(800);
 
-      // Frame 3: Pop out Band Lead Sheet (PDF) into Side Reader with Night Paper ON -> desktop-dark-workspace.png
+      // Pop out Band Lead Sheet (PDF) into Side Reader with Night Paper ON
       await page.getByTestId('block-popout-btn-sample-block-ws-pdf').click();
       await page.getByTestId('universal-popout-side-desktop').waitFor({ state: 'visible' });
       await page.waitForTimeout(500);
@@ -691,18 +698,18 @@ async function main() {
         await nightPaperBtn.click();
       }
       await page.waitForTimeout(350);
-      // Frame flattened Band Roadmap + Backing Track Saved Loops cleanly beside the Side Reader PDF
+      // Frame Band Roadmap + Full Band Excerpt (waveform, Mix stems, Saved Loops, inline Audio to Tab) beside Side Reader PDF
       await page.evaluate(() => {
         const scroller = globalThis.document.querySelector('[data-stage-scroll-surface="true"]');
         const chordsCard = globalThis.document.querySelector('[data-block-id="sample-block-ws-chords"]');
         if (scroller && chordsCard) {
           const scrollerRect = scroller.getBoundingClientRect();
           const cardRect = chordsCard.getBoundingClientRect();
-          scroller.scrollTop += cardRect.top - scrollerRect.top - 16;
+          scroller.scrollTop += cardRect.top - scrollerRect.top - 12;
         }
       });
-      await page.waitForTimeout(300);
-      const workspaceRaw = await captureGifFrame('side-reader');
+      await page.waitForTimeout(350);
+      const workspaceRaw = await captureGifFrame('cadillac-workspace');
       const workspaceOut = path.join(MEDIA_DIR, 'desktop-dark-workspace.png');
       const workspaceSize = optimizePngToBudget(ffmpeg, workspaceRaw, workspaceOut, MAX_SCREENSHOT_BYTES);
       console.log(
@@ -712,55 +719,52 @@ async function main() {
         fs.copyFileSync(workspaceOut, path.join(walkthroughDir, 'desktop-dark-workspace.png'));
       }
 
-      // Walkthrough Proof: Dual Split (Band Roadmap + Band Lead Sheet PDF) proving neutral A/B/Dock & trimmed icons
-      if (walkthroughDir) {
-        await page.getByTestId('popout-split-btn').click();
-        await page.getByTestId('split-pick-sample-block-ws-chords').click();
-        await page.getByTestId('universal-popout-dual-desktop').waitFor({ state: 'visible' });
-        await page.waitForTimeout(500);
-        await page.screenshot({
-          path: path.join(walkthroughDir, 'desktop-wayfaring-dual-split.png'),
-          type: 'png',
-        });
-        await page.getByTestId('popout-dock-btn').click();
-        await page.waitForTimeout(250);
-      }
-
-      // Frame 4: Stage Mode launched from Rehearsal Setlist -> desktop-setlist-stage.png
-      await page.goto(
-        `${BASE_URL}/songs/sample-song-wayfaring-stranger?fromSetlist=sample-setlist-rehearsal&item=sample-sl-item-1`,
-        { waitUntil: 'networkidle' },
-      );
-      await page.getByTestId('pdf-page-counter').waitFor({ state: 'visible', timeout: 15_000 });
-      await page.keyboard.press('g');
-      await page.getByTestId('stage-hud-desktop').waitFor({ state: 'visible', timeout: 10_000 });
-      await page.waitForTimeout(500);
-      // Keep framed cleanly from the top of Wayfaring Stranger so Verse 1 is fully visible
-      await page.evaluate(() => {
-        const scroller = globalThis.document.querySelector('[data-stage-scroll-surface="true"]');
-        if (scroller) scroller.scrollTop = 0;
-      });
+      // Frame 3: Desktop Mix stems popover open on Cadillac
+      await page.getByTestId('audio-mix-stems-trigger-sample-block-ws-audio').click();
+      await page.getByTestId('stem-mix-popover-sample-block-ws-audio').waitFor({ state: 'visible', timeout: 10_000 });
       await page.waitForTimeout(300);
-      const stageRaw = await captureGifFrame('setlist-stage');
-      const stageOut = path.join(MEDIA_DIR, 'desktop-setlist-stage.png');
-      const stageSize = optimizePngToBudget(ffmpeg, stageRaw, stageOut, MAX_SCREENSHOT_BYTES);
-      console.log(
-        `[capture-media] docs/media/desktop-setlist-stage.png: ${(stageSize / 1024).toFixed(1)} KB (${stageSize} B)`,
-      );
-      if (walkthroughDir) {
-        fs.copyFileSync(stageOut, path.join(walkthroughDir, 'desktop-setlist-stage.png'));
-      }
-
-      // Exit Stage Mode
-      await page.keyboard.press('g');
-      await page.waitForTimeout(300);
-
-      // Frame 5: Outdoor Light on Cello Suite No. 1 (Prelude) -> desktop-light-score.png
-      await page.getByTestId('desktop-theme-toggle-btn').click();
+      await captureGifFrame('mix-stems');
+      await page.getByTestId('stem-mix-close-sample-block-ws-audio').click();
+      await page.waitForTimeout(200);
+      await page.getByTestId('popout-dock-btn').click();
       await page.waitForTimeout(250);
+
+      // Frame 4: + -> Search song info template modal
+      await page.getByTestId('global-plus-btn').click();
+      await page.getByTestId('global-plus-search-template').click();
+      await page.getByTestId('new-song-modal').waitFor({ state: 'visible', timeout: 10_000 });
+      await page.waitForTimeout(300);
+      await captureGifFrame('search-song-template');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(250);
+
+      // Frame 5: /audio-to-tab with built-in sample-guitar-riff.m4a -> desktop-audio-to-tab.png
+      await page.goto(`${BASE_URL}/audio-to-tab`, { waitUntil: 'networkidle' });
+      await page.getByTestId('audio-to-tab-dropzone').waitFor({ state: 'visible', timeout: 15_000 });
+      await page.getByTestId('audio-to-tab-sample-riff-btn').click();
+      await page.getByTestId('audio-trimmer-rack').waitFor({ state: 'visible', timeout: 20_000 });
+      await page.waitForTimeout(700);
+      const audioToTabRaw = await captureGifFrame('audio-to-tab');
+      const audioToTabOut = path.join(MEDIA_DIR, 'desktop-audio-to-tab.png');
+      const audioToTabSize = optimizePngToBudget(
+        ffmpeg,
+        audioToTabRaw,
+        audioToTabOut,
+        MAX_SCREENSHOT_BYTES,
+      );
+      console.log(
+        `[capture-media] docs/media/desktop-audio-to-tab.png: ${(audioToTabSize / 1024).toFixed(1)} KB (${audioToTabSize} B)`,
+      );
+      if (walkthroughDir) {
+        fs.copyFileSync(audioToTabOut, path.join(walkthroughDir, 'desktop-audio-to-tab.png'));
+      }
+
+      // Frame 6: Outdoor Light on Cello Suite No. 1 (Prelude) -> desktop-light-score.png
       await page.goto(`${BASE_URL}/songs/sample-song-cello-suite-prelude`, {
         waitUntil: 'networkidle',
       });
+      await page.getByTestId('desktop-theme-toggle-btn').click();
+      await page.waitForTimeout(250);
       await page.locator('[data-testid="score-alphatab-mount"] svg').first().waitFor({
         state: 'visible',
         timeout: 20_000,
@@ -781,18 +785,46 @@ async function main() {
         fs.copyFileSync(lightScoreOut, path.join(walkthroughDir, 'desktop-light-score.png'));
       }
 
-      // Restore Dark Studio for Setlist & Settings frames
+      // Restore Dark Studio for Setlist, Stage Mode & Settings frames
       await page.getByTestId('desktop-theme-toggle-btn').click();
       await page.waitForTimeout(250);
 
-      // Frame 6: Rehearsal Setlist with E Std -> Drop D tuning alert
+      // Frame 7: Rehearsal Setlist with E Std -> Drop D tuning switch
       await page.goto(`${BASE_URL}/setlists/sample-setlist-rehearsal`, {
         waitUntil: 'networkidle',
       });
       await page.waitForTimeout(450);
       await captureGifFrame('rehearsal-setlist');
 
-      // Frame 7: Settings & Sync showing Device Storage + Whipleash v2.0.1 footer
+      // Frame 8: Stage Mode launched from Rehearsal Setlist on Cadillac -> desktop-setlist-stage.png
+      await page.goto(
+        `${BASE_URL}/songs/sample-song-wayfaring-stranger?fromSetlist=sample-setlist-rehearsal&item=sample-sl-item-1`,
+        { waitUntil: 'networkidle' },
+      );
+      await page.getByTestId('pdf-page-counter').waitFor({ state: 'visible', timeout: 15_000 });
+      await page.keyboard.press('g');
+      await page.getByTestId('stage-hud-desktop').waitFor({ state: 'visible', timeout: 10_000 });
+      await page.waitForTimeout(500);
+      await page.evaluate(() => {
+        const scroller = globalThis.document.querySelector('[data-stage-scroll-surface="true"]');
+        if (scroller) scroller.scrollTop = 0;
+      });
+      await page.waitForTimeout(300);
+      const stageRaw = await captureGifFrame('setlist-stage');
+      const stageOut = path.join(MEDIA_DIR, 'desktop-setlist-stage.png');
+      const stageSize = optimizePngToBudget(ffmpeg, stageRaw, stageOut, MAX_SCREENSHOT_BYTES);
+      console.log(
+        `[capture-media] docs/media/desktop-setlist-stage.png: ${(stageSize / 1024).toFixed(1)} KB (${stageSize} B)`,
+      );
+      if (walkthroughDir) {
+        fs.copyFileSync(stageOut, path.join(walkthroughDir, 'desktop-setlist-stage.png'));
+      }
+
+      // Exit Stage Mode
+      await page.keyboard.press('g');
+      await page.waitForTimeout(300);
+
+      // Frame 9: Settings & Sync showing Device Storage + Whipleash v2.4.1 footer
       await page.goto(`${BASE_URL}/settings`, { waitUntil: 'networkidle' });
       await page.waitForTimeout(400);
       await page.evaluate(() => {
@@ -802,7 +834,7 @@ async function main() {
       await page.waitForTimeout(250);
       const settingsFrame = await captureGifFrame('settings');
       if (walkthroughDir) {
-        fs.copyFileSync(settingsFrame, path.join(walkthroughDir, 'desktop-settings-v201.png'));
+        fs.copyFileSync(settingsFrame, path.join(walkthroughDir, 'desktop-settings-v241.png'));
       }
 
       await desktopCtx.close();

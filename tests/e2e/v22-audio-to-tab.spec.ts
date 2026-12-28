@@ -247,8 +247,8 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     });
     expect(wrappedInside).toBe(true);
 
-    // Ensure active bar has at least one note
-    const noteLocator = sheet.locator('[data-testid^="cleanup-note-"]');
+    // Ensure active bar has at least one note (match note buttons only, never cleanup-note-dock footer)
+    const noteLocator = sheet.locator('button[data-testid^="cleanup-note-"]');
     for (let step = 0; step < 8; step += 1) {
       if ((await noteLocator.count()) > 0) break;
       const nextBtn = sheet.getByTestId('cleanup-next-bar-btn');

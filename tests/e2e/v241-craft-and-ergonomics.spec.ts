@@ -232,6 +232,8 @@ test.describe('Phase 2.4.1-2: Visual Craft, Tablet/Mobile Ergonomics, Cold-Boot 
     // 3b. Desktop 1440x900 Outdoor Light: Mix stems active style + <= 1 solid amber CTA & uncapped duration precision
     const desktopCtx = await browser.newContext({
       viewport: { width: 1440, height: 900 },
+      hasTouch: false,
+      isMobile: false,
     });
     const dPage = await desktopCtx.newPage();
     dPage.on('pageerror', (err) => pageErrors.push(err.message));
