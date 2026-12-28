@@ -91,13 +91,22 @@ describe('Standalone /audio-to-tab zero-Dexie SW update prompt', () => {
         await Promise.resolve();
       });
 
-      // Cold visit opens Intro Modal + renders standalone SW update toast with ZERO indexedDB.open calls
+      // Cold visit lands straight on Stage 1 (zero blocking Intro Modal) + renders standalone SW update toast with ZERO indexedDB.open calls
       expect(idbOpenSpy).not.toHaveBeenCalled();
-      expect(container.querySelector('[data-testid="audio-to-tab-intro-modal"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="audio-to-tab-intro-modal"]')).toBeNull();
       const toast = container.querySelector('[data-testid="pwa-update-toast"]');
       expect(toast).not.toBeNull();
 
-      // First Esc dismisses Layer 1 Intro Modal while preserving the update toast
+      // Open ? Intro Modal -> first Esc dismisses Layer 1 Intro Modal while preserving the update toast
+      const helpBtn = container.querySelector<HTMLButtonElement>(
+        '[data-testid="audio-to-tab-help-btn"]',
+      )!;
+      await act(async () => {
+        helpBtn.click();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('[data-testid="audio-to-tab-intro-modal"]')).not.toBeNull();
+
       await act(async () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         await Promise.resolve();

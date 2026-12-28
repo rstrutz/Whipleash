@@ -28,7 +28,7 @@ const INTRO_BULLETS = [
   },
   {
     lead: 'Private on your device:',
-    body: 'Your audio stays on your device and is never uploaded. Compact audio tools download once on demand (about 25 to 165 MB for mobile solo, 44 to 550 MB for desktop solo or full mix, and around 600 MB extra for optional desktop High detail) and stay cached offline.',
+    body: 'Your audio stays on your device and is never uploaded. Compact audio tools download once on demand for your chosen instrument and stay cached offline.',
   },
 ] as const;
 
@@ -162,9 +162,9 @@ export function AudioToTabIntroModal({
               {cachedBytes > 0 && (
                 <div
                   data-testid="audio-to-tab-cached-models-row"
-                  className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-row items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
                 >
-                  <div className="text-xs text-ink-secondary tabular-nums">
+                  <div className="min-w-0 text-xs text-ink-secondary tabular-nums">
                     <span className="font-medium text-ink-primary">
                       Downloaded transcription tools
                     </span>
@@ -179,7 +179,7 @@ export function AudioToTabIntroModal({
                     data-testid="audio-to-tab-clear-models-btn"
                     disabled={clearing}
                     onClick={() => void handleClearModels()}
-                    className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px] fine-md:min-w-0"
                   >
                     {clearing ? 'Clearing…' : 'Clear'}
                   </button>
@@ -189,9 +189,9 @@ export function AudioToTabIntroModal({
               {draftsCount > 0 && (
                 <div
                   data-testid="audio-to-tab-recent-drafts-row"
-                  className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-row items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
                 >
-                  <div className="text-xs text-ink-secondary tabular-nums">
+                  <div className="min-w-0 text-xs text-ink-secondary tabular-nums">
                     <span className="font-medium text-ink-primary">Recent drafts</span>{' '}
                     <span data-testid="audio-to-tab-recent-drafts-count">
                       ({draftsCount} {draftsCount === 1 ? 'draft' : 'drafts'})
@@ -201,11 +201,12 @@ export function AudioToTabIntroModal({
                   <button
                     type="button"
                     data-testid="audio-to-tab-clear-drafts-btn"
+                    aria-label="Clear recent drafts"
                     disabled={clearingDrafts}
                     onClick={() => void handleClearDrafts()}
-                    className="inline-flex min-h-[44px] shrink-0 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px]"
+                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[32px] fine-md:min-w-0"
                   >
-                    {clearingDrafts ? 'Clearing…' : 'Clear recent drafts'}
+                    {clearingDrafts ? 'Clearing…' : 'Clear'}
                   </button>
                 </div>
               )}

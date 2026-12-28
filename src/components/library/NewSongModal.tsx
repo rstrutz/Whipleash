@@ -953,7 +953,7 @@ function NewSongModalContent({ initialMode }: { initialMode: NewSongModalMode })
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={handleSearchInputKeyDown}
                 placeholder="Search by song or artist"
-                className="min-h-[44px] w-full rounded-md border border-border-subtle bg-canvas py-2 pl-9 pr-3 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base fine-md:min-h-[36px]"
+                className="min-h-[44px] w-full rounded-md border border-border-subtle bg-canvas py-2 pl-9 pr-3 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base fine-md:min-h-[36px] [&::-webkit-search-cancel-button]:appearance-none"
               />
             </div>
 
@@ -988,7 +988,8 @@ function NewSongModalContent({ initialMode }: { initialMode: NewSongModalMode })
                       }`}
                     >
                       <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-2 text-ink-muted">
-                        {cand.artworkUrl ? (
+                        <Music2 className="h-4 w-4" aria-hidden="true" />
+                        {cand.artworkUrl && (
                           <img
                             src={cand.artworkUrl}
                             alt=""
@@ -996,10 +997,11 @@ function NewSongModalContent({ initialMode }: { initialMode: NewSongModalMode })
                             height={40}
                             loading="lazy"
                             decoding="async"
-                            className="h-full w-full object-cover"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                            className="absolute inset-0 h-full w-full object-cover"
                           />
-                        ) : (
-                          <Music2 className="h-4 w-4" aria-hidden="true" />
                         )}
                         <span
                           aria-hidden="true"
@@ -1055,31 +1057,33 @@ function NewSongModalContent({ initialMode }: { initialMode: NewSongModalMode })
               </button>
             </div>
 
-            <div className="flex items-start gap-3">
-              <div
-                data-testid="template-confirm-cover"
-                className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface-2 text-ink-muted"
-              >
-                {selectedCandidate.artworkUrl ? (
-                  <img
-                    src={selectedCandidate.artworkUrl}
-                    alt=""
-                    width={48}
-                    height={48}
-                    decoding="async"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
+            <div className="space-y-2.5">
+              <div className="flex items-end gap-3">
+                <div
+                  data-testid="template-confirm-cover"
+                  className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface-2 text-ink-muted"
+                >
                   <Music2 className="h-5 w-5" aria-hidden="true" />
-                )}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/10 light:ring-black/10"
-                />
-              </div>
+                  {selectedCandidate.artworkUrl && (
+                    <img
+                      src={selectedCandidate.artworkUrl}
+                      alt=""
+                      width={48}
+                      height={48}
+                      decoding="async"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  )}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-white/10 light:ring-black/10"
+                  />
+                </div>
 
-              <div className="min-w-0 flex-1 space-y-2.5">
-                <div>
+                <div className="min-w-0 flex-1">
                   <label
                     htmlFor="template-song-title"
                     className="mb-1 block text-xs font-medium text-ink-primary"
@@ -1096,23 +1100,23 @@ function NewSongModalContent({ initialMode }: { initialMode: NewSongModalMode })
                     className="min-h-[44px] w-full rounded-md border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base fine-md:min-h-[36px]"
                   />
                 </div>
+              </div>
 
-                <div>
-                  <label
-                    htmlFor="template-song-artist"
-                    className="mb-1 block text-xs font-medium text-ink-secondary"
-                  >
-                    Artist
-                  </label>
-                  <input
-                    id="template-song-artist"
-                    type="text"
-                    value={confirmArtist}
-                    onChange={(e) => setConfirmArtist(e.target.value)}
-                    placeholder="Band or artist…"
-                    className="min-h-[44px] w-full rounded-md border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base fine-md:min-h-[36px]"
-                  />
-                </div>
+              <div>
+                <label
+                  htmlFor="template-song-artist"
+                  className="mb-1 block text-xs font-medium text-ink-secondary"
+                >
+                  Artist
+                </label>
+                <input
+                  id="template-song-artist"
+                  type="text"
+                  value={confirmArtist}
+                  onChange={(e) => setConfirmArtist(e.target.value)}
+                  placeholder="Band or artist…"
+                  className="min-h-[44px] w-full rounded-md border border-border-subtle bg-canvas px-3 py-1.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base fine-md:min-h-[36px]"
+                />
               </div>
             </div>
 

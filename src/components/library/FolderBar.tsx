@@ -80,7 +80,7 @@ function folderPillClassName(
   dropHover = false,
 ): string {
   const base =
-    'inline-flex min-h-[44px] shrink-0 select-none items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px]';
+    'inline-flex min-h-[44px] shrink-0 select-none items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors fine-md:min-h-[32px]';
   const dragClass = dragging ? 'opacity-35' : '';
   if (dropHover) {
     return `${base} bg-accent-soft text-accent ring-2 ring-accent ${dragClass}`;
@@ -258,7 +258,7 @@ export function FolderBar({
         style={maskStyle}
         role="tablist"
         aria-label="Song folders"
-        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5 pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {/* Pinned First: All Songs */}
         <button
@@ -267,7 +267,7 @@ export function FolderBar({
           aria-selected={activeFolderId === 'all'}
           data-testid="folder-pill-all"
           onClick={() => onSelectFolder('all')}
-          className={`inline-flex min-h-[44px] shrink-0 select-none items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] ${
+          className={`inline-flex min-h-[44px] shrink-0 select-none items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors fine-md:min-h-[32px] ${
             activeFolderId === 'all'
               ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
               : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -359,7 +359,7 @@ export function FolderBar({
           onDragOver={handleFolderFileDragOver('unfiled')}
           onDragLeave={() => handleFolderFileDragLeave('unfiled')}
           onDrop={handleFolderFileDrop(null)}
-          className={`inline-flex min-h-[44px] shrink-0 select-none items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] ${
+          className={`inline-flex min-h-[44px] shrink-0 select-none items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors fine-md:min-h-[32px] ${
             dropHoverTarget === 'unfiled'
               ? 'bg-accent-soft text-accent ring-2 ring-accent'
               : activeFolderId === 'unfiled'
@@ -386,10 +386,10 @@ export function FolderBar({
             aria-label="New folder or import"
             title="New Folder or Import .whipleash"
             {...ariaProps}
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-dashed border-border-strong bg-canvas text-ink-secondary transition-colors hover:border-accent hover:bg-surface-2 hover:text-accent md:h-8 md:w-auto md:gap-1 md:px-2.5"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-dashed border-border-strong bg-canvas text-ink-secondary transition-colors hover:border-accent hover:bg-surface-2 hover:text-accent fine-md:h-8 fine-md:w-auto fine-md:gap-1 fine-md:px-2.5"
           >
             <Plus className="h-4 w-4" />
-            <span className="hidden text-xs font-medium md:inline">Folder</span>
+            <span className="hidden text-xs font-medium fine-md:inline">Folder</span>
           </button>
         )}
       />

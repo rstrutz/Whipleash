@@ -3,9 +3,11 @@ import { CheckCircle2, Loader2, RefreshCw, X } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useSync } from '../context/SyncContext';
 import { hasPendingWalFlushes, subscribePendingWal } from '../db/mutations';
+import { useIsWideDesktop } from '../hooks/useMediaQuery';
 
 export function PwaUpdateToast() {
   const { isSyncing } = useSync();
+  const isWideDesktop = useIsWideDesktop();
   const intervalRef = useRef<number | null>(null);
   const [hasPendingEdits, setHasPendingEdits] = useState<boolean>(() => hasPendingWalFlushes());
   const [reloadDeferred, setReloadDeferred] = useState(false);
@@ -71,8 +73,12 @@ export function PwaUpdateToast() {
 
   return (
     <div
-      className="pointer-events-none fixed right-4 z-40 flex flex-col items-end gap-2"
-      style={{ bottom: 'calc(4rem + env(safe-area-inset-bottom))' }}
+      className="pointer-events-none fixed left-4 right-4 z-40 flex flex-col items-start gap-2 sm:right-auto"
+      style={{
+        bottom: isWideDesktop
+          ? 'calc(1rem + env(safe-area-inset-bottom))'
+          : 'calc(4.5rem + env(safe-area-inset-bottom))',
+      }}
     >
       {offlineReady && !needRefresh && (
         <div
@@ -87,7 +93,7 @@ export function PwaUpdateToast() {
             type="button"
             onClick={() => setOfflineReady(false)}
             aria-label="Dismiss offline ready notification"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-7 fine-md:w-7"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -122,7 +128,7 @@ export function PwaUpdateToast() {
             <button
               type="button"
               onClick={handleReloadClick}
-              className="inline-flex min-h-[44px] items-center rounded-md bg-accent-bg px-3 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:px-2.5"
+              className="inline-flex min-h-[44px] items-center rounded-md bg-accent-bg px-3 py-1 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] fine-md:px-2.5"
             >
               Reload
             </button>
@@ -135,7 +141,7 @@ export function PwaUpdateToast() {
               setNeedRefresh(false);
             }}
             aria-label="Dismiss update notification"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:h-7 md:w-7"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-7 fine-md:w-7"
           >
             <X className="h-3.5 w-3.5" />
           </button>

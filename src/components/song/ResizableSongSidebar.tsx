@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, ListMusic, Plus } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ListMusic, Plus, X } from 'lucide-react';
 import { useAllTags, useFolders, useSongs } from '../../db/hooks';
 import type { Folder, Setlist, Song } from '../../db/schema';
 import { useLibraryFilter } from '../../context/LibraryFilterContext';
@@ -16,6 +16,8 @@ interface ResizableSongSidebarProps {
   activeItemId?: string | null;
   width: number;
   onResize: (width: number) => void;
+  variant?: 'docked' | 'overlay';
+  onClose?: () => void;
 }
 
 export function ResizableSongSidebar({
@@ -24,7 +26,10 @@ export function ResizableSongSidebar({
   activeItemId = null,
   width,
   onResize,
+  variant = 'docked',
+  onClose,
 }: ResizableSongSidebarProps) {
+  const isOverlay = variant === 'overlay';
   const navigate = useNavigate();
   const folders = useFolders();
   const songs = useSongs();
@@ -136,11 +141,29 @@ export function ResizableSongSidebar({
 
   return (
     <aside
-      aria-label="Docked song list"
-      data-testid="desktop-song-sidebar"
-      style={{ width: `${width}px` }}
-      className="no-print relative flex h-full shrink-0 flex-col border-r border-border-subtle bg-surface-1"
+      aria-label={isOverlay ? 'Song list drawer' : 'Docked song list'}
+      data-testid={isOverlay ? 'tablet-song-sidebar-drawer' : 'desktop-song-sidebar'}
+      style={isOverlay ? { width: 'min(320px, 85vw)' } : { width: `${width}px` }}
+      className={`no-print relative flex h-full shrink-0 flex-col border-r border-border-subtle bg-surface-1 ${
+        isOverlay ? 'shadow-2xl' : ''
+      }`}
     >
+      {isOverlay && onClose && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3 py-1.5">
+          <span className="text-xs font-semibold text-ink-primary">
+            {activeSetlist ? activeSetlist.name : 'Songs'}
+          </span>
+          <button
+            type="button"
+            data-testid="tablet-sidebar-close-btn"
+            onClick={onClose}
+            aria-label="Close song list"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-8 fine-md:w-8"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {activeSetlist ? (
         <>
           {/* Setlist Context Sidebar Header */}
@@ -211,11 +234,12 @@ export function ResizableSongSidebar({
                     type="button"
                     data-sidebar-item-id={item.id}
                     aria-current={isSelected ? 'page' : undefined}
-                    onClick={() =>
+                    onClick={() => {
+                      onClose?.();
                       navigate(
                         `/songs/${song.id}?fromSetlist=${encodeURIComponent(activeSetlist.id)}&item=${encodeURIComponent(item.id)}`,
-                      )
-                    }
+                      );
+                    }}
                     className={`relative flex min-h-[42px] w-full items-center justify-between gap-2 border-b border-border-subtle px-3 py-2 text-left transition-colors ${
                       isSelected
                         ? 'bg-surface-2 text-ink-primary before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-accent'
@@ -275,10 +299,13 @@ export function ResizableSongSidebar({
 
               <button
                 type="button"
-                onClick={() => openNewSongModal('blank')}
+                onClick={() => {
+                  onClose?.();
+                  openNewSongModal('blank');
+                }}
                 title="New Song"
                 aria-label="New Song"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-accent transition-colors hover:border-accent-border hover:bg-accent-soft"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-accent transition-colors hover:border-accent-border hover:bg-accent-soft fine-md:h-7 fine-md:w-7"
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
@@ -329,47 +356,50 @@ export function ResizableSongSidebar({
               </div>
             ) : (
               filteredSongs.map((song) => (
-                <SongRow
-                  key={song.id}
-                  song={song}
-                  folder={song.folderId ? folderMap.get(song.folderId) : undefined}
-                  isSelected={song.id === activeSongId}
-                  isTagSelected={isTagSelected}
-                  onToggleTag={toggleTag}
-                  compact
-                />
+                <div key={song.id} onClick={isOverlay ? onClose : undefined}>
+                  <SongRow
+                    song={song}
+                    folder={song.folderId ? folderMap.get(song.folderId) : undefined}
+                    isSelected={song.id === activeSongId}
+                    isTagSelected={isTagSelected}
+                    onToggleTag={toggleTag}
+                    compact
+                  />
+                </div>
               ))
             )}
           </div>
         </>
       )}
 
-      {/* Right-Edge Drag Resize Handle (220px–420px) */}
-      <div
-        role="separator"
-        tabIndex={0}
-        aria-label="Resize song list sidebar"
-        aria-orientation="vertical"
-        aria-valuemin={MIN_SIDEBAR_WIDTH}
-        aria-valuemax={MAX_SIDEBAR_WIDTH}
-        aria-valuenow={width}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onKeyDown={handleSeparatorKeyDown}
-        className={`group absolute inset-y-0 -right-1 z-20 w-2.5 cursor-col-resize touch-none focus:outline-none ${
-          isDragging ? 'bg-accent-soft' : ''
-        }`}
-      >
+      {/* Right-Edge Drag Resize Handle (220px–420px, docked desktop only) */}
+      {!isOverlay && (
         <div
-          className={`touch-resize-handle mx-auto h-full w-0.5 transition-colors ${
-            isDragging
-              ? 'bg-accent'
-              : 'bg-transparent group-hover:bg-accent group-focus-visible:bg-accent'
+          role="separator"
+          tabIndex={0}
+          aria-label="Resize song list sidebar"
+          aria-orientation="vertical"
+          aria-valuemin={MIN_SIDEBAR_WIDTH}
+          aria-valuemax={MAX_SIDEBAR_WIDTH}
+          aria-valuenow={width}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onKeyDown={handleSeparatorKeyDown}
+          className={`group absolute inset-y-0 -right-1 z-20 w-2.5 cursor-col-resize touch-none focus:outline-none ${
+            isDragging ? 'bg-accent-soft' : ''
           }`}
-        />
-      </div>
+        >
+          <div
+            className={`touch-resize-handle mx-auto h-full w-0.5 transition-colors ${
+              isDragging
+                ? 'bg-accent'
+                : 'bg-transparent group-hover:bg-accent group-focus-visible:bg-accent'
+            }`}
+          />
+        </div>
+      )}
     </aside>
   );
 }

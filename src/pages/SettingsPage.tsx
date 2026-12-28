@@ -62,7 +62,6 @@ import {
 import { usePwaInstallPrompt } from '../utils/pwaInstall';
 import {
   clearTranscriptionToolsStorage,
-  formatRoundedDownloadMb,
   getTranscriptionToolsStorageStats,
 } from '../transcribe/transcriptionStorage';
 import {
@@ -752,9 +751,15 @@ export function SettingsPage() {
     openImportFile(file, null);
   };
 
+  const itemizedStorageBytes =
+    (mediaStats?.cachedBytes ?? 0) +
+    (soundfontStatus.sizeBytes ?? 0) +
+    transcribeToolsBytes +
+    practiceStemsBytes;
+  const effectiveUsageBytes = Math.max(quota.usageBytes, itemizedStorageBytes);
   const quotaPct =
     quota.supported && quota.quotaBytes > 0
-      ? Math.min(100, Math.max(0.5, (quota.usageBytes / quota.quotaBytes) * 100))
+      ? Math.min(100, Math.max(0.5, (effectiveUsageBytes / quota.quotaBytes) * 100))
       : 0;
 
   const showDriveFileCallout =
@@ -839,7 +844,7 @@ export function SettingsPage() {
                     aria-checked={theme === 'dark'}
                     data-testid="settings-theme-dark"
                     onClick={() => setTheme('dark')}
-                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors fine-md:min-h-[32px] fine-md:px-2.5 ${
                       theme === 'dark'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -854,7 +859,7 @@ export function SettingsPage() {
                     aria-checked={theme === 'light'}
                     data-testid="settings-theme-light"
                     onClick={() => setTheme('light')}
-                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors fine-md:min-h-[32px] fine-md:px-2.5 ${
                       theme === 'light'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -900,7 +905,7 @@ export function SettingsPage() {
                     aria-checked={defaultRoute === 'home'}
                     data-testid="settings-default-route-home"
                     onClick={() => setDefaultRoute('home')}
-                    className={`inline-flex min-h-[44px] items-center rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center rounded-md px-3 py-1 text-xs font-medium transition-colors fine-md:min-h-[32px] fine-md:px-2.5 ${
                       defaultRoute === 'home'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -914,7 +919,7 @@ export function SettingsPage() {
                     aria-checked={defaultRoute === 'library'}
                     data-testid="settings-default-route-library"
                     onClick={() => setDefaultRoute('library')}
-                    className={`inline-flex min-h-[44px] items-center rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center rounded-md px-3 py-1 text-xs font-medium transition-colors fine-md:min-h-[32px] fine-md:px-2.5 ${
                       defaultRoute === 'library'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -945,7 +950,7 @@ export function SettingsPage() {
                     aria-checked={chordNotation === 'intl'}
                     data-testid="settings-notation-intl"
                     onClick={() => setChordNotation('intl')}
-                    className={`inline-flex min-h-[44px] items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition-colors fine-md:min-h-[32px] fine-md:px-2.5 ${
                       chordNotation === 'intl'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -959,7 +964,7 @@ export function SettingsPage() {
                     aria-checked={chordNotation === 'euro'}
                     data-testid="settings-notation-euro"
                     onClick={() => setChordNotation('euro')}
-                    className={`inline-flex min-h-[44px] items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`inline-flex min-h-[44px] items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition-colors fine-md:min-h-[32px] fine-md:px-2.5 ${
                       chordNotation === 'euro'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -988,7 +993,7 @@ export function SettingsPage() {
                   data-testid="settings-default-instrument"
                   value={defaultInstrument}
                   onChange={(e) => setDefaultInstrument(e.target.value as DefaultInstrument)}
-                  className="min-h-[44px] w-full shrink-0 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base sm:w-40 md:min-h-[32px]"
+                  className="min-h-[44px] w-full shrink-0 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-primary focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base sm:w-40 fine-md:min-h-[32px]"
                 >
                   {DEFAULT_INSTRUMENT_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -1088,7 +1093,7 @@ export function SettingsPage() {
                       type="button"
                       onClick={() => void handleConnectProvider('dropbox', false)}
                       disabled={!isOnline || connectingProvider !== null}
-                      className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                      className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[36px]"
                     >
                       {connectingProvider === 'dropbox' ? (
                         <>
@@ -1120,7 +1125,7 @@ export function SettingsPage() {
                       type="button"
                       onClick={() => void handleConnectProvider('google-drive', true)}
                       disabled={!isOnline || connectingProvider !== null}
-                      className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                      className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[36px]"
                     >
                       {connectingProvider === 'google-drive' ? (
                         <>
@@ -1153,7 +1158,7 @@ export function SettingsPage() {
                         type="button"
                         onClick={() => void handleConnectProvider('onedrive', false)}
                         disabled={!isOnline || connectingProvider !== null}
-                        className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                        className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[36px]"
                       >
                         {connectingProvider === 'onedrive' ? (
                           <>
@@ -1210,7 +1215,7 @@ export function SettingsPage() {
                         type="button"
                         onClick={() => void handleReconnectActive()}
                         disabled={!isOnline || connectingProvider !== null}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[36px]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[36px]"
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${connectingProvider ? 'animate-spin' : ''}`}
@@ -1222,7 +1227,7 @@ export function SettingsPage() {
                         type="button"
                         onClick={() => void syncNow('manual')}
                         disabled={!isOnline || isSyncing}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[36px]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-accent-bg px-3.5 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-50 fine-md:min-h-[36px]"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                         <span>{isSyncing ? 'Syncing…' : 'Sync Now'}</span>
@@ -1234,7 +1239,7 @@ export function SettingsPage() {
                         type="button"
                         onClick={() => void handleReconnectActive()}
                         disabled={!isOnline || connectingProvider !== null}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-45 md:min-h-[36px]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-45 fine-md:min-h-[36px]"
                       >
                         <span>Refresh Session</span>
                       </button>
@@ -1247,7 +1252,7 @@ export function SettingsPage() {
                         setSwitchError(null);
                         setSwitchModalOpen(true);
                       }}
-                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger md:min-h-[36px]"
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger fine-md:min-h-[36px]"
                     >
                       <span>Disconnect / Switch Account</span>
                     </button>
@@ -1346,9 +1351,7 @@ export function SettingsPage() {
               </div>
 
               <span
-                className={`text-xs font-medium ${
-                  persistentStorage === 'granted' ? 'text-success' : 'text-ink-muted'
-                }`}
+                className="text-xs font-medium text-ink-secondary"
               >
                 {persistentStorage === 'granted'
                   ? 'Protected'
@@ -1378,7 +1381,7 @@ export function SettingsPage() {
                     role="radio"
                     aria-checked={mediaCacheMode === 'auto'}
                     onClick={() => void handleMediaCacheModeChange('auto')}
-                    className={`min-h-[44px] rounded-md px-3 py-1 text-xs font-medium tabular-nums transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`min-h-[44px] rounded-md px-3 py-1 text-xs font-medium tabular-nums transition-colors fine-md:min-h-[32px] fine-md:px-2.5 ${
                       mediaCacheMode === 'auto'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -1391,7 +1394,7 @@ export function SettingsPage() {
                     role="radio"
                     aria-checked={mediaCacheMode === 'on-demand'}
                     onClick={() => void handleMediaCacheModeChange('on-demand')}
-                    className={`min-h-[44px] rounded-md px-3 py-1 text-xs font-medium transition-colors md:min-h-[32px] md:px-2.5 ${
+                    className={`min-h-[44px] rounded-md px-3 py-1 text-xs font-medium transition-colors fine-md:min-h-[32px] fine-md:px-2.5 ${
                       mediaCacheMode === 'on-demand'
                         ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
                         : 'text-ink-secondary hover:text-ink-primary'
@@ -1406,9 +1409,12 @@ export function SettingsPage() {
               <div className="space-y-2 px-4 py-3.5 sm:px-5">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-ink-primary">Used Storage</span>
-                  <span className="font-mono text-ink-secondary tabular-nums">
+                  <span
+                    data-testid="settings-used-storage"
+                    className="font-mono text-ink-secondary tabular-nums"
+                  >
                     {quota.supported
-                      ? `${formatMegabytes(quota.usageBytes)} / ${formatMegabytes(quota.quotaBytes)}`
+                      ? `${formatMegabytes(effectiveUsageBytes)} / ${formatMegabytes(quota.quotaBytes)}`
                       : 'Unavailable in this browser'}
                   </span>
                 </div>
@@ -1440,7 +1446,7 @@ export function SettingsPage() {
                       type="button"
                       onClick={() => void syncNow('manual')}
                       disabled={!isOnline || !isConnected || isSyncing}
-                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-65 md:min-h-[32px]"
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-65 fine-md:min-h-[32px]"
                     >
                       <span>Download Pending Media</span>
                     </button>
@@ -1450,7 +1456,7 @@ export function SettingsPage() {
                     type="button"
                     onClick={() => void handleCleanupUnused()}
                     disabled={cleaningUp}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[32px]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 fine-md:min-h-[32px]"
                   >
                     {cleaningUp && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     <span>Clean Up Unused Media</span>
@@ -1460,7 +1466,7 @@ export function SettingsPage() {
                     type="button"
                     data-testid="settings-bin-btn"
                     onClick={openBin}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[32px]"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
                   >
                     <span>Open Bin</span>
                     {binCount > 0 && (
@@ -1474,7 +1480,7 @@ export function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => void requestPersistentStorage()}
-                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[32px]"
+                      className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
                     >
                       <span>Protect Offline Storage</span>
                     </button>
@@ -1508,7 +1514,7 @@ export function SettingsPage() {
                       <span
                         data-testid="settings-soundfont-status"
                         className={`text-[11px] font-medium tabular-nums ${
-                          soundfontStatus.cached ? 'text-success' : 'text-ink-muted'
+                          soundfontStatus.cached ? 'text-ink-secondary' : 'text-ink-muted'
                         }`}
                       >
                         {soundfontStatus.cached
@@ -1528,7 +1534,7 @@ export function SettingsPage() {
                         data-testid="settings-soundfont-download-btn"
                         disabled={!isOnline || soundfontBusy !== null}
                         onClick={() => void handleDownloadSoundfont()}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[32px]"
                       >
                         {soundfontBusy === 'download' ? (
                           <>
@@ -1545,7 +1551,7 @@ export function SettingsPage() {
                         data-testid="settings-soundfont-clear-btn"
                         disabled={soundfontBusy !== null}
                         onClick={() => void handleClearSoundfont()}
-                        className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 md:min-h-[32px]"
+                        className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 fine-md:min-h-[32px]"
                       >
                         <span>Clear</span>
                       </button>
@@ -1576,7 +1582,7 @@ export function SettingsPage() {
                       <span className="font-medium text-ink-primary">Transcription tools</span>
                       {' · '}
                       <span data-testid="settings-transcription-tools-size">
-                        {formatRoundedDownloadMb(transcribeToolsBytes)} MB
+                        {formatFileSize(transcribeToolsBytes)}
                       </span>
                     </div>
 
@@ -1585,7 +1591,7 @@ export function SettingsPage() {
                       data-testid="settings-transcription-tools-clear-btn"
                       disabled={clearingTranscribeTools}
                       onClick={() => void handleClearTranscribeTools()}
-                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 fine-md:min-h-[32px] fine-md:min-w-0"
+                      className="inline-flex min-h-[44px] min-w-[44px] self-start shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 sm:self-auto fine-md:min-h-[32px] fine-md:min-w-0"
                     >
                       <span>{clearingTranscribeTools ? 'Clearing…' : 'Clear'}</span>
                     </button>
@@ -1604,7 +1610,7 @@ export function SettingsPage() {
                       <span className="font-medium text-ink-primary">Practice stems</span>
                       {' · '}
                       <span data-testid="settings-practice-stems-size">
-                        {formatRoundedDownloadMb(practiceStemsBytes)} MB
+                        {formatFileSize(practiceStemsBytes)}
                       </span>
                     </div>
 
@@ -1613,7 +1619,7 @@ export function SettingsPage() {
                       data-testid="settings-practice-stems-clear-btn"
                       disabled={clearingPracticeStems}
                       onClick={() => void handleClearPracticeStems()}
-                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 fine-md:min-h-[32px] fine-md:min-w-0"
+                      className="inline-flex min-h-[44px] min-w-[44px] self-start shrink-0 select-none items-center justify-center rounded-md bg-surface-2 px-3 py-1 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-45 sm:self-auto fine-md:min-h-[32px] fine-md:min-w-0"
                     >
                       <span>{clearingPracticeStems ? 'Clearing…' : 'Clear'}</span>
                     </button>
@@ -1647,7 +1653,7 @@ export function SettingsPage() {
                         data-testid="settings-install-app-btn"
                         disabled={installingPwa}
                         onClick={() => void handleInstallApp()}
-                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[32px]"
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-md bg-surface-2 px-3 py-1.5 text-xs font-semibold text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 fine-md:min-h-[32px]"
                       >
                         <span>{installingPwa ? 'Installing…' : 'Install App'}</span>
                       </button>
@@ -1683,7 +1689,7 @@ export function SettingsPage() {
                         data-testid="settings-clear-demo-btn"
                         disabled={demoBusy !== null}
                         onClick={() => void handleClearDemoClick()}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 md:min-h-[32px]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover hover:text-danger disabled:opacity-50 fine-md:min-h-[32px]"
                       >
                         {demoBusy === 'clear' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                         <span>Clear Sample Songs</span>
@@ -1696,7 +1702,7 @@ export function SettingsPage() {
                         data-testid="settings-restore-demo-btn"
                         disabled={demoBusy !== null}
                         onClick={() => void handleRestoreDemoClick()}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[32px]"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-strong transition-colors hover:bg-surface-hover disabled:opacity-50 fine-md:min-h-[32px]"
                       >
                         {demoBusy === 'restore' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                         <span>Restore Sample Songs</span>
@@ -1721,7 +1727,7 @@ export function SettingsPage() {
                       <button
                         type="button"
                         onClick={() => setConfirmSyncedDemoClear(false)}
-                        className="min-h-[44px] rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary md:min-h-[32px]"
+                        className="min-h-[44px] rounded-md bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-secondary fine-md:min-h-[32px]"
                       >
                         Cancel
                       </button>
@@ -1729,7 +1735,7 @@ export function SettingsPage() {
                         type="button"
                         data-testid="settings-confirm-clear-demo-btn"
                         onClick={() => void executeClearDemoContent()}
-                        className="min-h-[44px] rounded-md bg-danger-bg px-2.5 py-1 text-xs font-semibold text-danger-fg hover:bg-danger-bg-hover md:min-h-[32px]"
+                        className="min-h-[44px] rounded-md bg-danger-bg px-2.5 py-1 text-xs font-semibold text-danger-fg hover:bg-danger-bg-hover fine-md:min-h-[32px]"
                       >
                         Confirm Clear
                       </button>
@@ -1831,7 +1837,7 @@ export function SettingsPage() {
                   data-testid="export-full-backup-btn"
                   onClick={() => handleExportZip(false)}
                   disabled={exportingZip}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3.5 py-2 text-xs font-semibold text-ink-primary ring-1 ring-border-strong/70 transition-colors hover:bg-surface-hover disabled:opacity-50 fine-md:min-h-[36px]"
                 >
                   {exportingZip ? (
                     <>
@@ -1849,7 +1855,7 @@ export function SettingsPage() {
                     data-testid="export-no-audio-backup-btn"
                     onClick={() => handleExportZip(true)}
                     disabled={exportingZip}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 md:min-h-[36px]"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 fine-md:min-h-[36px]"
                   >
                     <span>Export Without Large Audio</span>
                   </button>
@@ -1859,7 +1865,7 @@ export function SettingsPage() {
                   type="button"
                   data-testid="restore-backup-btn"
                   onClick={() => restoreInputRef.current?.click()}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[36px]"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover fine-md:min-h-[36px]"
                 >
                   <span>Restore Backup (.zip)</span>
                 </button>
@@ -1868,7 +1874,7 @@ export function SettingsPage() {
                   type="button"
                   data-testid="settings-import-share-btn"
                   onClick={() => importShareInputRef.current?.click()}
-                  className={`inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover md:min-h-[36px] ${
+                  className={`inline-flex min-h-[44px] items-center justify-center rounded-md bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover fine-md:min-h-[36px] ${
                     !(backupPreflight && backupPreflight.audioMediaCount > 0) ? 'sm:col-span-2' : ''
                   }`}
                 >
@@ -1942,7 +1948,7 @@ export function SettingsPage() {
                               data-testid="settings-rescan-folder-btn"
                               disabled={localFolderBusy}
                               onClick={() => void handleSettingsRescanLocalFolder()}
-                              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md bg-surface-2 px-3 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50"
+                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 fine-md:min-h-[32px]"
                             >
                               {localFolderBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                               <span>Scan for new files</span>
@@ -1951,7 +1957,7 @@ export function SettingsPage() {
                               type="button"
                               disabled={localFolderBusy}
                               onClick={() => void handleSettingsPickLocalFolder()}
-                              className="inline-flex min-h-[32px] items-center rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary"
+                              className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-ink-primary fine-md:min-h-[32px]"
                             >
                               Change
                             </button>
@@ -1959,7 +1965,7 @@ export function SettingsPage() {
                               type="button"
                               disabled={localFolderBusy}
                               onClick={() => void handleSettingsUnlinkLocalFolder()}
-                              className="inline-flex min-h-[32px] items-center rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-danger"
+                              className="inline-flex min-h-[44px] items-center rounded-md bg-surface-2 px-2.5 text-xs font-medium text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-hover hover:text-danger fine-md:min-h-[32px]"
                             >
                               Unlink
                             </button>
@@ -1970,7 +1976,7 @@ export function SettingsPage() {
                             data-testid="settings-link-folder-btn"
                             disabled={localFolderBusy}
                             onClick={() => void handleSettingsPickLocalFolder()}
-                            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md bg-surface-2 px-3 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50"
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover disabled:opacity-50 fine-md:min-h-[32px]"
                           >
                             {localFolderBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                             <span>Scan a local folder</span>
@@ -2061,7 +2067,7 @@ export function SettingsPage() {
                 type="button"
                 onClick={closeSwitchModal}
                 disabled={switchingAccount !== null}
-                className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:min-h-[32px]"
+                className="min-h-[44px] rounded-md px-3 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 fine-md:min-h-[32px]"
               >
                 Cancel
               </button>
@@ -2083,7 +2089,7 @@ export function SettingsPage() {
                 data-testid="switch-option-keep-btn"
                 onClick={() => void handleSwitchKeepLocal()}
                 disabled={switchingAccount !== null}
-                className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-50 md:min-h-[36px]"
+                className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:opacity-50 fine-md:min-h-[36px]"
               >
                 {switchingAccount === 'keep' ? (
                   <>
@@ -2122,7 +2128,7 @@ export function SettingsPage() {
                 data-testid="switch-option-clear-btn"
                 onClick={() => void handleSwitchClearLocal()}
                 disabled={switchingAccount !== null}
-                className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-danger-bg px-3 py-1.5 text-xs font-semibold text-danger-fg transition-colors hover:bg-danger-bg-hover disabled:opacity-50 md:min-h-[36px]"
+                className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-danger-bg px-3 py-1.5 text-xs font-semibold text-danger-fg transition-colors hover:bg-danger-bg-hover disabled:opacity-50 fine-md:min-h-[36px]"
               >
                 {switchingAccount === 'clear' ? (
                   <>

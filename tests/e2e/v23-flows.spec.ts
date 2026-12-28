@@ -574,14 +574,19 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
       }
     });
 
-    // Intro Modal displays updated 8-instrument copy & verified Engine V4 ranges with zero Dexie opens
+    // Cold boot lands directly on Stage 1 with zero blocking modal; ? modal displays plain-language copy
     const introModal = page.getByTestId('audio-to-tab-intro-modal');
+    await expect(introModal).toHaveCount(0);
+    await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible();
+    expect(await getMainThreadIdbCalls(page)).toEqual([]);
+
+    await page.getByTestId('audio-to-tab-help-btn').click();
     await expect(introModal).toBeVisible();
     await expect(introModal).toContainText(
       'Works with 6- or 7-string guitar, 4- or 5-string bass, ukulele, piano, drums, and vocals.',
     );
     await expect(introModal).toContainText(
-      'about 25 to 165 MB for mobile solo, 44 to 550 MB for desktop solo or full mix, and around 600 MB extra for optional desktop High detail',
+      'Your audio stays on your device and is never uploaded.',
     );
     expect(await getMainThreadIdbCalls(page)).toEqual([]);
 

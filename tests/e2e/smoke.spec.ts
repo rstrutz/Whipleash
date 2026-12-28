@@ -215,15 +215,11 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
 
     await page.goto('/');
 
-    // 1. Intro box visible by default above Recent Songs, dismisses, persists across reload, and reopens
+    // 1. Intro box is collapsed by default on cold boot so Recent Songs / Folders render immediately above the fold
     const introPanel = page.getByTestId('home-intro-panel');
-    await expect(introPanel).toBeVisible();
-    await expect(introPanel).toContainText('About Whipleash');
-    await expect(introPanel).toContainText('long-term organizational frustration');
-    await expect(introPanel.locator('a[href="mailto:support@whipleash.app"]')).toBeVisible();
-    await expect(
-      introPanel.locator('a[href="https://github.com/rstrutz/Whipleash"]'),
-    ).toBeVisible();
+    await expect(introPanel).toHaveCount(0);
+    await expect(page.getByTestId('home-recent-list')).toBeVisible();
+    await expect(page.getByTestId('home-reopen-intro-btn')).toBeVisible();
 
     // Update log is collapsed by default at the bottom
     const updateToggle = page.getByTestId('home-update-log-toggle');
@@ -232,7 +228,20 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     await expect(page.getByTestId('home-update-log-body')).toHaveCount(0);
     await assertNoHorizontalOverflow(page);
 
-    // Dismiss intro -> persists across reload -> About Whipleash button appears
+    // Open intro via About Whipleash button -> verify content & persistence -> Hide persists across reload
+    await page.getByTestId('home-reopen-intro-btn').click();
+    await expect(introPanel).toBeVisible();
+    await expect(introPanel).toContainText('About Whipleash');
+    await expect(introPanel).toContainText('your own cloud storage');
+    await expect(introPanel.locator('a[href="mailto:support@whipleash.app"]')).toBeVisible();
+    await expect(
+      introPanel.locator('a[href="https://github.com/rstrutz/Whipleash"]'),
+    ).toBeVisible();
+    const reopenedFlag = await page.evaluate(() =>
+      localStorage.getItem('whipleash:homeIntroDismissed'),
+    );
+    expect(reopenedFlag).toBe('0');
+
     await page.getByTestId('home-intro-hide-btn').click();
     await expect(introPanel).toHaveCount(0);
     const dismissedFlag = await page.evaluate(() =>
@@ -244,14 +253,6 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     await page.reload();
     await expect(page.getByTestId('home-intro-panel')).toHaveCount(0);
     await expect(page.getByTestId('home-reopen-intro-btn')).toBeVisible();
-
-    // Reopen intro via About Whipleash button
-    await page.getByTestId('home-reopen-intro-btn').click();
-    await expect(page.getByTestId('home-intro-panel')).toBeVisible();
-    const reopenedFlag = await page.evaluate(() =>
-      localStorage.getItem('whipleash:homeIntroDismissed'),
-    );
-    expect(reopenedFlag).toBeNull();
 
     // Expand update log -> parsed CHANGELOG.md releases render without dev jargon
     await expect(updateToggle).toContainText('v2.4.0');
@@ -411,6 +412,9 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     await expect(page.locator('[data-stage-mode="false"]')).toBeVisible();
 
     // 2. Pop-Out Auto-Scroll rail: inherits persisted per-song 3.0x -> double-click resets to 1.0x -> step to 1.2x & verify continuity across Dock -> Re-Pop-Out
+    if (isMobileViewport) {
+      await page.getByTestId('block-more-btn-sample-block-ws-lyrics').click();
+    }
     await page.getByTestId('block-popout-btn-sample-block-ws-lyrics').click();
     await expect(page.getByTestId('popout-single-autoscroll-rail')).toBeVisible();
     await expect(page.getByTestId('popout-single-autoscroll-pace')).toContainText('Fit 4:06');
@@ -424,6 +428,9 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
 
     // Dock and re-open -> multiplier 1.2x preserved in song-scoped BlockReaderState
     await page.getByTestId('popout-dock-btn').click();
+    if (isMobileViewport) {
+      await page.getByTestId('block-more-btn-sample-block-ws-lyrics').click();
+    }
     await page.getByTestId('block-popout-btn-sample-block-ws-lyrics').click();
     await expect(page.getByTestId('popout-single-autoscroll-speed')).toContainText('1.2x');
 

@@ -96,7 +96,7 @@ export function AudioBlock({
   onReaderStateChange,
 }: AudioBlockProps) {
   const { snapshot, controls } = useSongAudioChannel(block.id);
-  const { recordDeletedLoopUndo } = useSongAudioPool();
+  const { recordDeletedLoopUndo, reportStemPopoverOpen } = useSongAudioPool();
   const { stageModeActive } = useOverlay();
   const isDesktop = useIsDesktop();
 
@@ -148,6 +148,15 @@ export function AudioBlock({
       setStemPopoverOpen(false);
     }
   }, [readOnly, mobileExcluded]);
+
+  // Notify SongPage while Mix stems popover is open so strictly <= 1 solid amber CTA stays on screen
+  useEffect(() => {
+    const activeOpen = stemPopoverOpen && showMixStemsTrigger;
+    reportStemPopoverOpen(block.id, activeOpen);
+    return () => {
+      reportStemPopoverOpen(block.id, false);
+    };
+  }, [block.id, stemPopoverOpen, showMixStemsTrigger, reportStemPopoverOpen]);
 
   useEffect(() => {
     if (!speedMenuOpen) return;
@@ -626,7 +635,7 @@ export function AudioBlock({
                       }}
                       className={`inline-flex h-11 shrink-0 select-none items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50 fine-md:h-9 ${
                         customActive || stemPopoverOpen || isSplitting
-                          ? 'border-border-strong bg-surface-1 text-accent hover:bg-surface-2'
+                          ? 'border-accent-border bg-accent-soft text-accent hover:opacity-90'
                           : 'border-border-subtle bg-surface-2 text-ink-primary hover:bg-surface-hover'
                       }`}
                     >

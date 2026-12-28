@@ -163,6 +163,7 @@ describe('AudioBlock Mix stems trigger & 3-state popover', () => {
       subscribe: () => () => {},
       getControls: () => controls,
       disposeChannel: () => {},
+      reportStemPopoverOpen: () => {},
       pendingLoopUndo: null,
       recordDeletedLoopUndo: () => {},
       undoDeletedLoop: async () => {},

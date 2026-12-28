@@ -44,7 +44,7 @@ export function SongActionMenu({
   includeShareInDesktopMenu = false,
   desktopTriggerTestId,
   mobileTriggerTestId,
-  desktopTriggerClassName = 'touch-reveal inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-ink-primary group-hover:opacity-100 focus-visible:opacity-100',
+  desktopTriggerClassName = 'touch-reveal inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-ink-primary group-hover:opacity-100 focus-visible:opacity-100 fine-md:h-8 fine-md:w-8',
   mobileTriggerClassName = 'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary',
   onShareSong,
   onSetCover,

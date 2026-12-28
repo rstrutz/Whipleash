@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Scale } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 
 export function TermsPage() {
   return (
@@ -16,24 +16,19 @@ export function TermsPage() {
         <header className="space-y-4 border-b border-border-subtle pb-6">
           <Link
             to="/"
-            className="inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to Whipleash</span>
           </Link>
 
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-surface-1 text-accent">
-              <Scale className="h-5 w-5" />
-            </span>
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight text-ink-primary">
-                Terms of Use
-              </h1>
-              <p className="text-xs text-ink-secondary">
-                Whipleash · Open-Source Software (GNU AGPLv3)
-              </p>
-            </div>
+          <div className="space-y-1">
+            <h1 className="text-xl font-semibold tracking-tight text-ink-primary">
+              Terms of Use
+            </h1>
+            <p className="text-xs text-ink-secondary">
+              Whipleash · Open-Source Software (GNU AGPLv3) · Last updated: December 2026
+            </p>
           </div>
         </header>
 
@@ -124,11 +119,17 @@ export function TermsPage() {
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-5 text-xs text-ink-secondary">
           <span>Whipleash · GNU AGPLv3</span>
-          <div className="flex items-center gap-4">
-            <Link to="/privacy" className="text-accent hover:opacity-80">
+          <div className="flex items-center gap-3">
+            <Link
+              to="/privacy"
+              className="inline-flex min-h-[44px] items-center px-1 text-accent hover:opacity-80 fine-md:min-h-[32px]"
+            >
               Privacy Policy
             </Link>
-            <Link to="/" className="text-ink-primary hover:text-accent">
+            <Link
+              to="/"
+              className="inline-flex min-h-[44px] items-center px-1 text-ink-primary hover:text-accent fine-md:min-h-[32px]"
+            >
               Return to App
             </Link>
           </div>

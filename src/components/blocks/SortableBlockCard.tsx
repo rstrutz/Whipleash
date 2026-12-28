@@ -279,6 +279,28 @@ export function SortableBlockCard({
   const showMobileInstrumentMenuItem = !isDesktop && canEditInstruments;
   const showResetHeightItem = isDesktop && !isPoppedOut && resizable && customHeight !== undefined;
   const cardMoreItems: DropdownMenuItem[] = [];
+  if (!isDesktop && !isPoppedOut) {
+    cardMoreItems.push({
+      id: 'mobile-popout',
+      label: 'Full Screen',
+      icon: <Maximize2 className="h-3.5 w-3.5 text-ink-secondary" />,
+      onSelect: () => onPopOut(block.id),
+      testId: `block-popout-btn-${block.id}`,
+    });
+  }
+  if (!isDesktop) {
+    cardMoreItems.push({
+      id: 'mobile-toggle-collapse',
+      label: collapsed ? 'Expand element' : 'Collapse element',
+      icon: collapsed ? (
+        <ChevronRight className="h-3.5 w-3.5 text-ink-secondary" />
+      ) : (
+        <ChevronDown className="h-3.5 w-3.5 text-ink-secondary" />
+      ),
+      onSelect: () => onToggleCollapse(block.id),
+      testId: `block-collapse-btn-${block.id}`,
+    });
+  }
   if (showMobileInstrumentMenuItem) {
     cardMoreItems.push({
       id: 'assign-instruments',
@@ -303,10 +325,14 @@ export function SortableBlockCard({
     label: 'Delete element',
     icon: <Trash2 className="h-3.5 w-3.5" />,
     danger: true,
-    separatorBefore: showMobileInstrumentMenuItem || showResetHeightItem,
+    separatorBefore: !isDesktop || showMobileInstrumentMenuItem || showResetHeightItem,
     onSelect: () => onDelete(block.id),
     testId: `block-delete-btn-${block.id}`,
   });
+
+  const effectiveDisplayTitle = (isUnknown || readOnly ? block.title || defaultLabel : titleDraft || defaultLabel).trim();
+  const hideRedundantTypePill =
+    !isUnknown && effectiveDisplayTitle.toLowerCase() === label.trim().toLowerCase();
 
   const cardStyle = {
     transform: CSS.Translate.toString(transform),
@@ -332,8 +358,8 @@ export function SortableBlockCard({
             : 'border-border-subtle shadow-sm'
       }`}
     >
-      {/* Single Merged Card Header (zero stacked/double toolbars) */}
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-b border-border-subtle px-2 py-1.5 sm:px-2.5 print:border-b print:border-black/40 print:px-0">
+      {/* Single Merged Card Header (zero stacked/double toolbars, strict 1-row separation) */}
+      <div className="flex min-w-0 flex-nowrap items-center gap-1.5 border-b border-border-subtle px-2 py-1.5 sm:px-2.5 print:border-b print:border-black/40 print:px-0">
         {!readOnly && (
           <button
             type="button"
@@ -346,23 +372,25 @@ export function SortableBlockCard({
               userSelect: 'none',
               WebkitUserSelect: 'none',
             }}
-            className="no-print grip-handle flex h-11 w-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary active:cursor-grabbing active:text-accent md:h-8 md:w-8"
+            className="no-print grip-handle flex h-11 w-11 shrink-0 cursor-grab items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary active:cursor-grabbing active:text-accent fine-md:h-8 fine-md:w-8"
           >
             <GripVertical className="h-4 w-4" />
           </button>
         )}
 
-        <span
-          title={label}
-          className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ${badgeClass}`}
-        >
-          <Icon className="h-3 w-3" />
-          <span className="hidden sm:inline">{label}</span>
-        </span>
+        {!hideRedundantTypePill && (
+          <span
+            title={label}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ${badgeClass}`}
+          >
+            <Icon className="h-3 w-3" />
+            <span className="hidden sm:inline">{label}</span>
+          </span>
+        )}
 
-        <div className="flex min-w-[80px] flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <div className="flex min-w-0 flex-1 flex-col justify-center overflow-hidden sm:flex-row sm:items-center sm:gap-x-1.5">
           {isUnknown || readOnly ? (
-            <span className="min-w-0 truncate px-1.5 py-0.5 text-sm font-semibold text-ink-primary">
+            <span className="min-w-0 truncate px-1 text-sm font-semibold leading-snug text-ink-primary">
               {block.title || defaultLabel}
             </span>
           ) : (
@@ -381,7 +409,7 @@ export function SortableBlockCard({
               }}
               placeholder={defaultLabel}
               aria-label="Element title"
-              className="min-w-[80px] flex-1 truncate rounded-md bg-transparent px-1.5 py-0.5 text-sm font-medium text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base"
+              className="min-h-[44px] min-w-0 w-full flex-1 truncate rounded-md bg-transparent px-1.5 py-0.5 text-sm font-medium text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent max-md:text-base fine-md:min-h-[28px]"
             />
           )}
 
@@ -391,9 +419,10 @@ export function SortableBlockCard({
               <span
                 data-testid={`block-instruments-label-${block.id}`}
                 title={instrumentLabelText}
-                className="inline-flex min-w-0 max-w-[180px] shrink-0 items-center truncate px-1 text-[11px] font-medium text-ink-secondary sm:max-w-[240px] print:text-black"
+                className="min-w-0 truncate px-1 text-[11px] font-medium leading-tight text-ink-secondary sm:max-w-[240px] sm:shrink-0 print:text-black"
               >
-                · {instrumentLabelText}
+                <span className="hidden sm:inline">· </span>
+                {instrumentLabelText}
               </span>
             ) : isDesktop ? (
               <DesktopInstrumentPopover
@@ -423,18 +452,18 @@ export function SortableBlockCard({
                 data-testid={`block-instruments-label-${block.id}`}
                 onClick={() => setInstrumentSheetOpen(true)}
                 title={`Instruments: ${instrumentLabelText}`}
-                className="no-print inline-flex min-h-[44px] min-w-[44px] max-w-full shrink-0 select-none items-center justify-center rounded-md px-2 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="no-print inline-flex min-h-[24px] max-w-full shrink-0 select-none items-center rounded-md px-1 text-left text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <span className="max-w-[180px] truncate">{instrumentLabelText}</span>
+                <span className="truncate">{instrumentLabelText}</span>
               </button>
             )
           )}
         </div>
 
-        {/* Merged Right Controls: Portaled Element Controls + Desktop Instrument Trigger + Split + Pop-Out + Desktop Fullscreen + Collapse + ... */}
-        <div className="no-print ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
+        {/* Merged Right Controls: Portaled Element Controls + Desktop Actions + Mobile Overflow */}
+        <div className="no-print ml-auto flex shrink-0 flex-nowrap items-center justify-end gap-1">
           {!collapsed && (!isPoppedOut || isLiveScorePreview) && (
-            <div ref={setHeaderSlotEl} className="flex min-w-0 max-w-full flex-wrap items-center gap-1" />
+            <div ref={setHeaderSlotEl} className="flex shrink-0 flex-nowrap items-center gap-1" />
           )}
 
           {isDesktop && canEditInstruments && blockInstruments.length === 0 && (
@@ -506,16 +535,29 @@ export function SortableBlockCard({
             </button>
           )}
 
-          {!isPoppedOut && (
+          {isDesktop && !isPoppedOut && (
             <button
               type="button"
               data-testid={`block-popout-btn-${block.id}`}
               onClick={() => onPopOut(block.id)}
-              title={isDesktop ? 'Pop out to Side Reader (P)' : 'Open Full Screen'}
-              aria-label={isDesktop ? `Pop out ${block.title || defaultLabel}` : `Open ${block.title || defaultLabel} full screen`}
+              title="Pop out to Side Reader (P)"
+              aria-label={`Pop out ${block.title || defaultLabel}`}
               className="inline-flex min-h-[44px] select-none items-center rounded-md px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[28px]"
             >
-              <span>{isDesktop ? 'Pop Out' : 'Full Screen'}</span>
+              <span>Pop Out</span>
+            </button>
+          )}
+
+          {!isDesktop && readOnly && !isPoppedOut && (
+            <button
+              type="button"
+              data-testid={`block-popout-btn-${block.id}`}
+              onClick={() => onPopOut(block.id)}
+              title="Open Full Screen"
+              aria-label={`Open ${block.title || defaultLabel} full screen`}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+            >
+              <Maximize2 className="h-4 w-4" />
             </button>
           )}
 
@@ -532,20 +574,22 @@ export function SortableBlockCard({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => onToggleCollapse(block.id)}
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? 'Expand element' : 'Collapse element'}
-            title={collapsed ? 'Expand element' : 'Collapse element'}
-            className="flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-7 fine-md:w-7"
-          >
-            {collapsed ? (
-              <ChevronRight className="h-4 w-4" />
-            ) : (
-              <ChevronDown className="h-4 w-4" />
-            )}
-          </button>
+          {isDesktop && (
+            <button
+              type="button"
+              onClick={() => onToggleCollapse(block.id)}
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? 'Expand element' : 'Collapse element'}
+              title={collapsed ? 'Expand element' : 'Collapse element'}
+              className="flex h-11 w-11 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-7 fine-md:w-7"
+            >
+              {collapsed ? (
+                <ChevronRight className="h-4 w-4" />
+              ) : (
+                <ChevronDown className="h-4 w-4" />
+              )}
+            </button>
+          )}
 
           {!readOnly && (
             <DropdownMenu
@@ -562,7 +606,7 @@ export function SortableBlockCard({
                   aria-label={`More actions for ${block.title || defaultLabel}`}
                   title="Element options"
                   {...ariaProps}
-                  className="flex h-11 w-11 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-7 fine-md:w-7"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-7 fine-md:w-7"
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </button>

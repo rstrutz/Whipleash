@@ -269,16 +269,19 @@ export function reconcilePopOutBlocks(
 }
 
 /**
- * Collapses Wide-Desktop-only (`>= 1024px`) same-block Dual Split cleanly when the
- * viewport narrows below `1024px` (preserving Pane A as Side Reader on `768–1023px`
- * or Fullscreen on `< 768px`). Standard two-block Dual Split stays intact at `>= 768px`.
+ * Collapses side-by-side Dual Split cleanly when the viewport narrows below `1024px`:
+ * - `768–1023px` (tablet) or `< 1024px` landscape: collapses Pane B back to Side Reader / single-pane.
+ * - Mobile Portrait (`< 768px` & portrait, `isVerticalSplit = true`): preserves vertical Top/Bottom
+ *   two-block Dual Split while still collapsing Wide-Desktop-only same-block Dual Split.
  */
 export function reconcilePopOutViewport(
   prev: PopOutState,
   isDesktop: boolean,
   isWideDesktop = isDesktop,
+  isVerticalSplit = false,
 ): PopOutState {
-  if (!isWideDesktop && isSameBlockDualSplit(prev)) {
+  if (prev.mode !== 'dual') return prev;
+  if (!isWideDesktop && (isSameBlockDualSplit(prev) || !isVerticalSplit)) {
     return closeDualPaneB(prev, isDesktop);
   }
   return prev;

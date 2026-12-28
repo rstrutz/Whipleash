@@ -81,7 +81,7 @@ export function SongTransposeControls({
             disabled={semitones <= -11}
             onClick={() => stepSemitones(-1)}
             aria-label="Transpose down 1 semitone"
-            className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[32px] md:min-w-[32px]"
+            className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 fine-md:min-h-[32px] fine-md:min-w-[32px]"
           >
             <Minus className="h-4 w-4" />
           </button>
@@ -91,7 +91,7 @@ export function SongTransposeControls({
             data-testid="transpose-zero-btn"
             onClick={() => setSemitones(0)}
             title="Reset transpose to 0"
-            className="flex min-h-[44px] flex-1 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas px-3 text-sm font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-2 md:min-h-[32px] md:text-xs"
+            className="flex min-h-[44px] flex-1 select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas px-3 text-sm font-semibold text-ink-primary tabular-nums transition-colors hover:bg-surface-2 fine-md:min-h-[32px] fine-md:text-xs"
           >
             {semitones === 0
               ? 'Original'
@@ -104,7 +104,7 @@ export function SongTransposeControls({
             disabled={semitones >= 11}
             onClick={() => stepSemitones(1)}
             aria-label="Transpose up 1 semitone"
-            className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 md:min-h-[32px] md:min-w-[32px]"
+            className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-lg border border-border-subtle bg-canvas text-ink-primary transition-colors hover:bg-surface-2 disabled:opacity-40 fine-md:min-h-[32px] fine-md:min-w-[32px]"
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -152,7 +152,7 @@ export function SongTransposeControls({
             data-testid="capo-helper-0"
             aria-pressed={capoFret === 0}
             onClick={() => setCapoFret(0)}
-            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors md:min-h-[28px] md:min-w-[36px] md:px-2 ${
+            className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors fine-md:min-h-[28px] fine-md:min-w-[36px] fine-md:px-2 ${
               capoFret === 0
                 ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                 : 'bg-canvas text-ink-secondary ring-1 ring-border-subtle hover:bg-surface-2 hover:text-ink-primary'
@@ -250,7 +250,7 @@ export function SongTransposeControls({
                   if (ok) onBaked?.();
                 });
               }}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 md:min-h-[32px]"
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-bg px-3 py-1.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[32px]"
             >
               <Check className="h-3.5 w-3.5" />
               <span>
@@ -268,7 +268,7 @@ export function SongTransposeControls({
               type="button"
               data-testid="transpose-reset-btn"
               onClick={handleResetPreview}
-              className={`inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[32px] ${
+              className={`inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[32px] ${
                 readOnly ? 'flex-1' : ''
               }`}
             >
@@ -334,8 +334,8 @@ export function SongTransposeTrigger({
         onClick={() => setOpen((v) => !v)}
         className={`inline-flex items-center gap-1.5 rounded-md font-medium transition-colors ${
           compact
-            ? 'min-h-[44px] px-2.5 py-1 text-xs md:min-h-[30px]'
-            : 'min-h-[44px] px-2.5 py-1 text-xs md:min-h-[28px]'
+            ? 'min-h-[44px] px-2.5 py-1 text-xs fine-md:min-h-[30px]'
+            : 'min-h-[44px] px-2.5 py-1 text-xs fine-md:min-h-[28px]'
         } ${
           hasActiveShift || open
             ? 'bg-accent-soft text-accent ring-1 ring-accent-border'

@@ -59,26 +59,25 @@ test.describe('Whipleash v2.2.0 Audio to Tab Flows', () => {
     await instrumentMainThreadIndexedDb(page);
     await page.goto('/audio-to-tab');
 
-    // First visit opens Intro Modal with zero WelcomeModal and zero main-thread indexedDB.open
+    // Cold boot lands straight on clean Stage 1 dropzone (zero blocking modal, zero Dexie opens)
     const introModal = page.getByTestId('audio-to-tab-intro-modal');
-    await expect(introModal).toBeVisible();
+    await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible();
+    await expect(introModal).toHaveCount(0);
     await expect(page.getByTestId('welcome-modal')).toHaveCount(0);
     expect(await getMainThreadIdbCalls(page)).toEqual([]);
     expect(modelRequests).toEqual([]);
     expect(soundfontRequests).toEqual([]);
     await assertNoHorizontalOverflow(page);
 
-    // Esc Layer 1 dismisses Intro Modal and persists whipleash:audioToTabIntroSeen
+    // ? header button opens Intro Modal; Esc Layer 1 dismisses it cleanly
+    await page.getByTestId('audio-to-tab-help-btn').click();
+    await expect(introModal).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(introModal).toHaveCount(0);
-    const introSeen = await page.evaluate(() =>
-      localStorage.getItem('whipleash:audioToTabIntroSeen'),
-    );
-    expect(introSeen).toBe('1');
     await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
-    // Reload never re-opens Intro Modal and still never opens Dexie
+    // Reload stays on clean Stage 1 dropzone with zero Dexie opens
     await page.reload();
     await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible();
     await expect(introModal).toHaveCount(0);

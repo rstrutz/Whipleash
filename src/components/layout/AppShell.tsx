@@ -239,14 +239,14 @@ export function AppShell({ children }: AppShellProps) {
             paddingRight: 'env(safe-area-inset-right)',
           }}
         >
-          <div className="flex h-14 items-center justify-between gap-2 px-3 lg:gap-3 lg:px-4">
+          <div className="flex min-h-[56px] items-center justify-between gap-2 px-3 py-1 fine-md:h-14 fine-md:min-h-0 fine-md:py-0 lg:gap-3 lg:px-4">
             {/* Left: Brand Logo+LED + Wordmark + Primary Nav */}
             <div className="flex min-w-0 items-center gap-2 lg:gap-4">
               <div className="flex shrink-0 items-center gap-1">
                 <WhipleashLogo showStatusLed />
                 <Link
                   to={homeHref}
-                  className="whitespace-nowrap rounded-md px-1.5 py-1 text-sm font-semibold tracking-tight text-ink-primary transition-colors hover:text-accent"
+                  className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-md px-1.5 py-1 text-sm font-semibold tracking-tight text-ink-primary transition-colors hover:text-accent fine-md:min-h-0"
                 >
                   Whipleash
                 </Link>
@@ -256,7 +256,7 @@ export function AppShell({ children }: AppShellProps) {
                 <Link
                   to={homeHref}
                   aria-current={isHomeRoute ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-medium transition-colors lg:px-2.5 ${
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium transition-colors fine-md:min-h-0 fine-md:py-1.5 lg:px-2.5 ${
                     isHomeRoute
                       ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong/70'
                       : 'text-ink-secondary hover:bg-surface-2/70 hover:text-ink-primary'
@@ -269,7 +269,7 @@ export function AppShell({ children }: AppShellProps) {
                 <Link
                   to="/library"
                   aria-current={isLibraryActive ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-medium transition-colors lg:px-2.5 ${
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium transition-colors fine-md:min-h-0 fine-md:py-1.5 lg:px-2.5 ${
                     isLibraryActive
                       ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong/70'
                       : 'text-ink-secondary hover:bg-surface-2/70 hover:text-ink-primary'
@@ -284,7 +284,7 @@ export function AppShell({ children }: AppShellProps) {
                 <Link
                   to="/setlists"
                   aria-current={isSetlistsActive ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-medium transition-colors lg:px-2.5 ${
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium transition-colors fine-md:min-h-0 fine-md:py-1.5 lg:px-2.5 ${
                     isSetlistsActive
                       ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong/70'
                       : 'text-ink-secondary hover:bg-surface-2/70 hover:text-ink-primary'
@@ -306,13 +306,13 @@ export function AppShell({ children }: AppShellProps) {
                 onClick={openQuickSearch}
                 title={`Quick Search (${quickSearchLabel})`}
                 aria-label="Open Quick Search"
-                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-subtle bg-canvas px-2 text-xs text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary lg:gap-2 lg:px-2.5"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border-subtle bg-canvas px-2 text-xs text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary fine-md:h-9 fine-md:min-h-0 fine-md:min-w-0 lg:gap-2 lg:px-2.5"
               >
                 <Search className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden xl:inline">Search</span>
                 <kbd
                   data-testid="quick-search-kbd"
-                  className="rounded-md border border-border-subtle bg-surface-1 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary"
+                  className="hidden rounded-md border border-border-subtle bg-surface-1 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary lg:inline"
                 >
                   {quickSearchLabel}
                 </kbd>
@@ -332,7 +332,7 @@ export function AppShell({ children }: AppShellProps) {
                     aria-label="Practice tools"
                     title="Practice Tools (Tuner, Metronome & Audio to Tab)"
                     {...ariaProps}
-                    className={`inline-flex h-9 select-none items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 text-xs font-medium transition-colors lg:px-2.5 ${
+                    className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2 text-xs font-medium transition-colors fine-md:h-9 fine-md:min-h-0 fine-md:min-w-0 lg:px-2.5 ${
                       standaloneMetronomePlaying || open
                         ? 'border-accent-border bg-accent-soft text-accent'
                         : 'border-border-subtle bg-surface-2 text-ink-primary hover:border-border-strong hover:bg-surface-hover'
@@ -367,7 +367,7 @@ export function AppShell({ children }: AppShellProps) {
                     aria-label="Create or import"
                     title="New Song, New Folder, or Import .whipleash"
                     {...ariaProps}
-                    className={`inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                    className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition-colors fine-md:h-9 fine-md:min-h-0 fine-md:min-w-0 ${
                       isPrimaryCreateRoute
                         ? 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
                         : 'border border-border-subtle bg-surface-2 text-ink-primary hover:border-border-strong hover:bg-surface-hover'
@@ -387,7 +387,7 @@ export function AppShell({ children }: AppShellProps) {
                 aria-label={
                   theme === 'dark' ? 'Switch to Outdoor Light theme' : 'Switch to Dark Studio theme'
                 }
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-ink-primary fine-md:h-9 fine-md:w-9"
               >
                 {theme === 'dark' ? (
                   <Sun className="h-4 w-4 text-accent" />
@@ -402,7 +402,7 @@ export function AppShell({ children }: AppShellProps) {
                 onClick={openShortcuts}
                 title="Guide & Shortcuts (?)"
                 aria-label="Guide & Shortcuts"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-accent"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:border-border-strong hover:text-accent fine-md:h-9 fine-md:w-9"
               >
                 <HelpCircle className="h-4 w-4" />
               </button>
@@ -413,7 +413,7 @@ export function AppShell({ children }: AppShellProps) {
                 title="Settings & Sync"
                 aria-label="Settings & Sync"
                 aria-current={isSettingsActive ? 'page' : undefined}
-                className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+                className={`inline-flex h-11 w-11 items-center justify-center rounded-lg border transition-colors fine-md:h-9 fine-md:w-9 ${
                   isSettingsActive
                     ? 'border-accent-border bg-accent-soft text-accent'
                     : 'border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary'
@@ -502,14 +502,14 @@ export function AppShell({ children }: AppShellProps) {
       <main className="print-shell-root relative flex min-h-0 flex-1 overflow-hidden">
         {children}
 
-        {/* Desktop Bottom-Right Bin Pill (Home & Library only) */}
+        {/* Desktop Bottom-Right Bin Pill (Home & Library only, docked left on 768-1023px clear of Folders rack) */}
         {showDesktopBinPill && (
           <button
             type="button"
             data-testid="desktop-bin-pill"
             onClick={openBin}
             title="Open Bin (deleted songs & folders)"
-            className="fixed bottom-4 right-4 z-30 inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-1 px-3 py-1.5 text-xs font-medium text-ink-secondary shadow-lg transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-ink-primary"
+            className="fixed bottom-4 left-4 z-30 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-subtle bg-surface-1 px-3.5 py-1.5 text-xs font-medium text-ink-secondary shadow-lg transition-colors hover:border-border-strong hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[32px] fine-md:px-3 lg:left-auto lg:right-4"
           >
             <Trash2 className="h-3.5 w-3.5" />
             <span>Bin</span>
@@ -547,7 +547,7 @@ export function AppShell({ children }: AppShellProps) {
                 dismissSingleIntakeUndo(true);
                 navigate(`/songs/${targetId}`);
               }}
-              className="min-h-[36px] shrink-0 select-none rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[28px]"
+              className="min-h-[44px] shrink-0 select-none rounded-md border border-border-subtle bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[28px]"
             >
               Open
             </button>
@@ -555,7 +555,7 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               data-testid="single-intake-undo-btn"
               onClick={() => void handleUndoSingleIntake()}
-              className="min-h-[36px] shrink-0 select-none rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:bg-accent-soft/80 md:min-h-[28px]"
+              className="min-h-[44px] shrink-0 select-none rounded-md bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent ring-1 ring-accent-border transition-colors hover:bg-accent-soft/80 fine-md:min-h-[28px]"
             >
               Undo
             </button>
@@ -563,7 +563,7 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               onClick={() => dismissSingleIntakeUndo(true)}
               aria-label="Dismiss notification"
-              className="shrink-0 rounded-md p-1 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-surface-2 hover:text-ink-primary fine-md:h-6 fine-md:w-6"
             >
               <X className="h-3.5 w-3.5" />
             </button>

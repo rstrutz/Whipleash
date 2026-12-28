@@ -131,11 +131,16 @@ test.describe('Phase 2.4-3 Engine V4 Foundation: Cold Boot Isolation & Unified S
     await instrumentMainThreadIndexedDb(page);
     await page.goto('/audio-to-tab');
 
-    // Cold boot: crossOriginIsolated === true, 0 indexedDB.open(), Intro modal visible, row auto-hidden at 0 MB
+    // Cold boot: crossOriginIsolated === true, 0 indexedDB.open(), lands straight on Stage 1 (no blocking modal)
     expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(true);
     expect(await getMainThreadIdbCalls(page)).toEqual([]);
 
     const introModal = page.getByTestId('audio-to-tab-intro-modal');
+    await expect(introModal).toHaveCount(0);
+    await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible();
+
+    // Open ? modal -> cached models row is auto-hidden at 0 MB
+    await page.getByTestId('audio-to-tab-help-btn').click();
     await expect(introModal).toBeVisible();
     await expect(introModal.getByTestId('audio-to-tab-cached-models-row')).toHaveCount(0);
     await introModal.getByTestId('audio-to-tab-intro-got-it').click();
@@ -226,7 +231,7 @@ test.describe('Phase 2.4-3 Engine V4 Foundation: Cold Boot Isolation & Unified S
     await expect(row).toBeVisible();
     await expect(row).toContainText('Transcription tools');
     await expect(page.getByTestId('settings-transcription-tools-size')).toHaveText(
-      seededOpfs ? '14 MB' : '6 MB',
+      seededOpfs ? '13.4 MB' : '5.72 MB',
     );
 
     const clearBtn = page.getByTestId('settings-transcription-tools-clear-btn');

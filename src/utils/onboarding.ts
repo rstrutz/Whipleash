@@ -26,22 +26,18 @@ export function markWelcomeGuideSeen(): void {
 }
 
 export function isHomeIntroDismissed(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined') return true;
   try {
-    return window.localStorage.getItem(HOME_INTRO_DISMISSED_KEY) === '1';
+    return window.localStorage.getItem(HOME_INTRO_DISMISSED_KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
 export function setHomeIntroDismissed(dismissed: boolean): void {
   if (typeof window === 'undefined') return;
   try {
-    if (dismissed) {
-      window.localStorage.setItem(HOME_INTRO_DISMISSED_KEY, '1');
-    } else {
-      window.localStorage.removeItem(HOME_INTRO_DISMISSED_KEY);
-    }
+    window.localStorage.setItem(HOME_INTRO_DISMISSED_KEY, dismissed ? '1' : '0');
   } catch {
     // Ignore restricted storage environments
   }

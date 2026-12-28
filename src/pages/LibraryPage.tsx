@@ -397,9 +397,9 @@ export function LibraryPage() {
                   onClick={() => setShareTarget({ kind: 'folder', folderId: activeFolderObj.id })}
                   title={`Share folder “${activeFolderObj.name}”`}
                   aria-label={`Share folder ${activeFolderObj.name}`}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent md:min-h-[32px] md:min-w-0"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-accent fine-md:min-h-[32px] fine-md:min-w-0"
                 >
-                  <Share2 className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                  <Share2 className="h-4 w-4 fine-md:h-3.5 fine-md:w-3.5" />
                   <span className="hidden sm:inline">Share</span>
                 </button>
 
@@ -414,7 +414,7 @@ export function LibraryPage() {
                       onClick={toggle}
                       aria-label={`More options for ${activeFolderObj.name}`}
                       {...ariaProps}
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px] md:min-w-[32px]"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[32px] fine-md:min-w-[32px]"
                     >
                       <MoreHorizontal className="h-4 w-4" />
                     </button>
@@ -455,7 +455,7 @@ export function LibraryPage() {
                     onClick={toggle}
                     aria-label="Sort songs"
                     {...ariaProps}
-                    className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-1 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 sm:flex-none md:min-h-[36px]"
+                    className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-1 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-2 sm:flex-none fine-md:min-h-[36px]"
                   >
                     <span className="inline-flex min-w-0 items-center gap-1.5">
                       <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
@@ -475,7 +475,7 @@ export function LibraryPage() {
                 aria-expanded={filterDrawerOpen}
                 aria-label={activeFilterCount > 0 ? `Filter songs (${activeFilterCount} active)` : 'Filter songs'}
                 onClick={() => setFilterDrawerOpen((v) => !v)}
-                className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors md:min-h-[36px] md:min-w-0 ${
+                className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors fine-md:min-h-[36px] fine-md:min-w-0 ${
                   filterDrawerOpen || activeFilterCount > 0
                     ? 'border-accent-border bg-accent-soft text-accent'
                     : 'border-border-subtle bg-canvas text-ink-secondary hover:bg-surface-2 hover:text-ink-primary'
@@ -500,7 +500,7 @@ export function LibraryPage() {
                 role="group"
                 aria-label="Library view"
                 data-testid="library-view-toggle"
-                className="inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-border-subtle bg-canvas p-0 md:p-0.5"
+                className="inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-border-subtle bg-canvas p-0 fine-md:p-0.5"
               >
                 <button
                   type="button"
@@ -509,13 +509,13 @@ export function LibraryPage() {
                   aria-label="List view"
                   title="List view"
                   onClick={() => setViewMode('list')}
-                  className={`inline-flex h-11 w-11 select-none items-center justify-center border-r border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent md:h-[30px] md:w-8 md:rounded-md md:border-r-0 ${
+                  className={`inline-flex h-11 w-11 select-none items-center justify-center border-r border-border-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent fine-md:h-[30px] fine-md:w-8 fine-md:rounded-md fine-md:border-r-0 ${
                     viewMode === 'list'
-                      ? 'bg-surface-2 text-ink-primary md:ring-1 md:ring-inset md:ring-border-strong'
+                      ? 'bg-surface-2 text-ink-primary fine-md:ring-1 fine-md:ring-inset fine-md:ring-border-strong'
                       : 'text-ink-secondary hover:bg-surface-2/60 hover:text-ink-primary'
                   }`}
                 >
-                  <LayoutList className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                  <LayoutList className="h-4 w-4 fine-md:h-3.5 fine-md:w-3.5" />
                 </button>
                 <button
                   type="button"
@@ -524,17 +524,17 @@ export function LibraryPage() {
                   aria-label="Grid view"
                   title="Grid view"
                   onClick={() => setViewMode('grid')}
-                  className={`inline-flex h-11 w-11 select-none items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent md:h-[30px] md:w-8 md:rounded-md ${
+                  className={`inline-flex h-11 w-11 select-none items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent fine-md:h-[30px] fine-md:w-8 fine-md:rounded-md ${
                     viewMode === 'grid'
-                      ? 'bg-surface-2 text-ink-primary md:ring-1 md:ring-inset md:ring-border-strong'
+                      ? 'bg-surface-2 text-ink-primary fine-md:ring-1 fine-md:ring-inset fine-md:ring-border-strong'
                       : 'text-ink-secondary hover:bg-surface-2/60 hover:text-ink-primary'
                   }`}
                 >
-                  <LayoutGrid className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                  <LayoutGrid className="h-4 w-4 fine-md:h-3.5 fine-md:w-3.5" />
                 </button>
               </div>
 
-              {/* Library Song List + Dropdown: New Song · Import .whipleash */}
+              {/* Library Song List + Dropdown (hidden on < sm where mobile top bar + FolderBar already provide +) */}
               <DropdownMenu
                 align="right"
                 menuLabel="Add song or import"
@@ -548,10 +548,10 @@ export function LibraryPage() {
                     onClick={toggle}
                     aria-label="New song or import"
                     {...ariaProps}
-                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-2 md:min-h-[36px] md:min-w-0"
+                    className="hidden min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-2 sm:inline-flex fine-md:min-h-[36px] fine-md:min-w-0"
                   >
-                    <Plus className="h-4 w-4 stroke-[2.5] md:h-3.5 md:w-3.5" />
-                    <span className="hidden sm:inline">Add</span>
+                    <Plus className="h-4 w-4 stroke-[2.5] fine-md:h-3.5 fine-md:w-3.5" />
+                    <span>Add</span>
                   </button>
                 )}
               />
@@ -568,7 +568,7 @@ export function LibraryPage() {
                 <button
                   type="button"
                   onClick={() => setStatusFilter('all')}
-                  className={`inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 py-1 text-xs font-medium ring-1 md:min-h-[28px] md:px-2.5 md:py-0.5 md:text-[11px] ${STATUS_STYLE[statusFilter].badgeClass}`}
+                  className={`inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 py-1 text-xs font-medium ring-1 fine-md:min-h-[28px] fine-md:px-2.5 fine-md:py-0.5 fine-md:text-[11px] ${STATUS_STYLE[statusFilter].badgeClass}`}
                 >
                   <span>Status: {STATUS_STYLE[statusFilter].label}</span>
                   <X className="h-3 w-3" />
@@ -579,7 +579,7 @@ export function LibraryPage() {
                   key={tag.toLowerCase()}
                   type="button"
                   onClick={() => toggleTag(tag)}
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent ring-1 ring-accent-border md:min-h-[28px] md:px-2.5 md:py-0.5 md:text-[11px]"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent ring-1 ring-accent-border fine-md:min-h-[28px] fine-md:px-2.5 fine-md:py-0.5 fine-md:text-[11px]"
                 >
                   <span>#{tag}</span>
                   <X className="h-3 w-3" />
@@ -588,7 +588,7 @@ export function LibraryPage() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="inline-flex min-h-[44px] items-center px-2 text-xs font-medium text-ink-secondary underline underline-offset-2 hover:text-ink-primary md:min-h-[28px] md:px-1 md:text-[11px]"
+                className="inline-flex min-h-[44px] items-center px-2 text-xs font-medium text-ink-secondary underline underline-offset-2 hover:text-ink-primary fine-md:min-h-[28px] fine-md:px-1 fine-md:text-[11px]"
               >
                 Clear all
               </button>
@@ -610,7 +610,7 @@ export function LibraryPage() {
                   type="button"
                   aria-pressed={statusFilter === 'all'}
                   onClick={() => setStatusFilter('all')}
-                  className={`min-h-[44px] min-w-[44px] rounded-full px-3 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[30px] md:min-w-0 md:px-2.5 md:py-0.5 md:text-[11px] ${
+                  className={`min-h-[44px] min-w-[44px] rounded-full px-3 py-1 text-xs font-medium ring-1 transition-colors fine-md:min-h-[30px] fine-md:min-w-0 fine-md:px-2.5 fine-md:py-0.5 fine-md:text-[11px] ${
                     statusFilter === 'all'
                       ? 'bg-accent-soft text-accent ring-accent-border'
                       : 'bg-surface-2 text-ink-secondary ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
@@ -627,7 +627,7 @@ export function LibraryPage() {
                       data-testid={`status-filter-${opt.value}`}
                       aria-pressed={active}
                       onClick={() => setStatusFilter(active ? 'all' : opt.value)}
-                      className={`min-h-[44px] rounded-full px-3 py-1 text-xs font-medium ring-1 transition-colors md:min-h-[30px] md:px-2.5 md:py-0.5 md:text-[11px] ${
+                      className={`min-h-[44px] rounded-full px-3 py-1 text-xs font-medium ring-1 transition-colors fine-md:min-h-[30px] fine-md:px-2.5 fine-md:py-0.5 fine-md:text-[11px] ${
                         active
                           ? STATUS_STYLE[opt.value].activeFilterClass
                           : 'bg-surface-2 text-ink-secondary ring-border-subtle hover:bg-surface-hover hover:text-ink-primary'
@@ -664,7 +664,7 @@ export function LibraryPage() {
       <div
         className="min-h-0 flex-1 overflow-y-auto px-0 md:px-6"
         style={{
-          paddingBottom: 'calc(2.5rem + env(safe-area-inset-bottom))',
+          paddingBottom: 'calc(4.5rem + env(safe-area-inset-bottom))',
           paddingLeft: isDesktop ? 'max(1.5rem, env(safe-area-inset-left))' : 'env(safe-area-inset-left)',
           paddingRight: isDesktop ? 'max(1.5rem, env(safe-area-inset-right))' : 'env(safe-area-inset-right)',
         }}
@@ -688,7 +688,7 @@ export function LibraryPage() {
                   <button
                     type="button"
                     onClick={clearFilters}
-                    className="mt-4 min-h-[44px] rounded-md border border-border-strong bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover md:min-h-[36px]"
+                    className="mt-4 min-h-[44px] rounded-md border border-border-strong bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:min-h-[36px]"
                   >
                     Clear filters
                   </button>
@@ -709,7 +709,7 @@ export function LibraryPage() {
                   <button
                     type="button"
                     onClick={() => openNewSongModal('blank')}
-                    className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-hover md:min-h-[36px]"
+                    className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-hover fine-md:min-h-[36px]"
                   >
                     <span>New Song</span>
                   </button>

@@ -74,7 +74,7 @@ export function formatShortDuration(seconds: number): string {
 /**
  * Formats selection span readout:
  * - Capped (Mobile/Safari): `30.0s / 3:00 max` (or `2:05.5 / 3:00 max` when >= 60s)
- * - Uncapped (Capable Desktop): `30.0s of 4:12` (or `2:05.5 of 4:12` when >= 60s)
+ * - Uncapped (Capable Desktop): `30.0s of 4:12.0` / `9.5s of 0:09.5` (matching Start/End precision)
  */
 export function formatSelectionSummary(
   selectionSec: number,
@@ -88,7 +88,7 @@ export function formatSelectionSummary(
   if (maxCapSec !== null && maxCapSec > 0) {
     return `${spanLabel} / ${formatShortDuration(maxCapSec)} max`;
   }
-  return `${spanLabel} of ${formatShortDuration(durationSec)}`;
+  return `${spanLabel} of ${formatTrimmerTime(durationSec)}`;
 }
 
 /**
