@@ -19,7 +19,6 @@ import {
   computeInitialSelection,
   detectDeviceTier,
   formatSelectionSummary,
-  formatShortDuration,
   formatTrimmerTime,
   parseTrimmerTimeInput,
   resetSelectionWindow,
@@ -630,7 +629,7 @@ export function AudioTrimmerRack({
               data-testid="audio-trimmer-duration"
               className="shrink-0 font-mono text-ink-secondary tabular-nums"
             >
-              {formatShortDuration(source.durationSec)}
+              {formatTrimmerTime(source.durationSec)}
             </span>
           </div>
 
@@ -800,7 +799,11 @@ export function AudioTrimmerRack({
 
           <div
             data-testid="trimmer-instrument-group"
-            className="flex items-center justify-between gap-3 sm:justify-start"
+            className={
+              isFullMixActive
+                ? 'flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-start sm:gap-3'
+                : 'flex items-center justify-between gap-3 sm:justify-start'
+            }
           >
             <span className="w-20 shrink-0 text-xs font-medium text-ink-secondary sm:w-auto">
               {isFullMixActive ? 'Instruments' : 'Instrument'}
@@ -810,7 +813,7 @@ export function AudioTrimmerRack({
                 role="group"
                 aria-label="Full mix instruments"
                 data-testid="trimmer-full-mix-stems"
-                className="inline-flex flex-1 flex-wrap items-center gap-0.5 rounded-lg border border-border-subtle bg-canvas p-0.5 sm:flex-none"
+                className="grid w-full grid-cols-3 gap-1.5 sm:inline-flex sm:w-auto sm:flex-none sm:flex-wrap sm:items-center sm:gap-0.5 sm:rounded-lg sm:border sm:border-border-subtle sm:bg-canvas sm:p-0.5"
               >
                 {ALL_FULL_MIX_STEMS.map((stemId) => {
                   const implemented = isFullMixStemImplemented(stemId);
@@ -840,7 +843,7 @@ export function AudioTrimmerRack({
                       className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45 fine-md:min-h-[30px] fine-md:min-w-0 ${
                         active
                           ? 'bg-surface-2 text-ink-primary ring-1 ring-border-strong'
-                          : 'text-ink-secondary hover:text-ink-primary'
+                          : 'border border-border-subtle bg-canvas text-ink-secondary hover:text-ink-primary sm:border-0 sm:bg-transparent'
                       }`}
                     >
                       {FULL_MIX_STEM_LABELS[stemId]}

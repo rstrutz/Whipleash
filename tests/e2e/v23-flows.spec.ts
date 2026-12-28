@@ -270,7 +270,7 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
     });
 
     await page.goto('/songs/sample-song-wayfaring-stranger');
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible({ timeout: 20_000 });
 
     // Upload the 6-bar Guitar Pro (.gp) score with collapsed 4-bar rest (Bars 2-5)
     await uploadScoreViaAddElement(
@@ -301,7 +301,7 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
       const svgBox = await targetSvg.boundingBox();
       if (!svgBox || svgBox.height < 20) continue;
       for (const yRatio of [0.55, 0.45, 0.65, 0.35]) {
-        for (const xRatio of [0.5, 0.42, 0.58, 0.35, 0.65]) {
+        for (const xRatio of [0.5, 0.42, 0.58, 0.35, 0.65, 0.76, 0.84, 0.9]) {
           await page.mouse.click(
             svgBox.x + svgBox.width * xRatio,
             svgBox.y + svgBox.height * yRatio,
@@ -341,7 +341,7 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
     });
 
     await page.goto('/songs/sample-song-wayfaring-stranger');
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible({ timeout: 20_000 });
 
     // Filter strip is strictly auto-hidden when 0 elements are tagged
     await expect(page.getByTestId('song-instrument-filter-bar')).toHaveCount(0);
@@ -384,11 +384,11 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
 
     // Filter to Vocals + Hide untagged
     await filterBar.getByTestId('song-instrument-filter-vocals').click();
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible();
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible();
     await expect(page.getByTestId('audio-player-sample-block-ws-audio')).toBeVisible();
 
     await filterBar.getByTestId('song-instrument-filter-hide-untagged').click();
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible();
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible();
     await expect(page.getByTestId('audio-player-sample-block-ws-audio')).toHaveCount(0);
 
     // Carryover persisted in localStorage -> applies automatically on another song
@@ -431,7 +431,7 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
     });
 
     await page.goto('/songs/sample-song-wayfaring-stranger');
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible({ timeout: 20_000 });
 
     // Upload 2-track score (Lead Guitar + Bass) via Add Element -> Score
     await uploadScoreViaAddElement(
@@ -574,14 +574,19 @@ test.describe('Whipleash v2.3.0 Cross-Browser Flows', () => {
       }
     });
 
-    // Intro Modal displays updated 8-instrument copy & verified Engine V4 ranges with zero Dexie opens
+    // Cold boot lands directly on Stage 1 with zero blocking modal; ? modal displays plain-language copy
     const introModal = page.getByTestId('audio-to-tab-intro-modal');
+    await expect(introModal).toHaveCount(0);
+    await expect(page.getByTestId('audio-to-tab-dropzone')).toBeVisible();
+    expect(await getMainThreadIdbCalls(page)).toEqual([]);
+
+    await page.getByTestId('audio-to-tab-help-btn').click();
     await expect(introModal).toBeVisible();
     await expect(introModal).toContainText(
       'Works with 6- or 7-string guitar, 4- or 5-string bass, ukulele, piano, drums, and vocals.',
     );
     await expect(introModal).toContainText(
-      'about 25 to 165 MB for mobile solo, 44 to 550 MB for desktop solo or full mix, and around 600 MB extra for optional desktop High detail',
+      'Your audio stays on your device and is never uploaded.',
     );
     expect(await getMainThreadIdbCalls(page)).toEqual([]);
 

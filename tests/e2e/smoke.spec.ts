@@ -55,7 +55,7 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     await expect(welcome.getByTestId('welcome-connect-sync-btn')).toBeVisible();
     await expect(welcome.getByTestId('welcome-explore-demo-btn')).toBeVisible();
 
-    // 2. Click [Open Sample Song] -> sets whipleash:guideSeen='1' and opens Wayfaring Stranger
+    // 2. Click [Open Sample Song] -> sets whipleash:guideSeen='1' and opens Cadillac
     await welcome.getByTestId('welcome-explore-demo-btn').click();
     await expect(welcome).toHaveCount(0);
     await expect(page).toHaveURL(/\/songs\/sample-song-wayfaring-stranger$/);
@@ -63,18 +63,18 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     const guideSeen = await page.evaluate(() => localStorage.getItem('whipleash:guideSeen'));
     expect(guideSeen).toBe('1');
 
-    // Verify Wayfaring Stranger elements: Lyrics, Chords, Audio + 2 Saved Loops, 1-page PDF, Notes
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible();
+    // Verify Cadillac elements: Lyrics, Chords, Audio + 2 Saved Loops, 1-page PDF, Notes
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible();
     await expect(page.getByTestId('audio-player-sample-block-ws-audio')).toBeVisible();
-    await expect(page.getByTestId('audio-loop-chip-sample-loop-ws-1')).toContainText('Verse Groove');
-    await expect(page.getByTestId('audio-loop-chip-sample-loop-ws-2')).toContainText('Turnaround');
+    await expect(page.getByTestId('audio-loop-chip-sample-loop-ws-1')).toContainText('Chorus Hook');
+    await expect(page.getByTestId('audio-loop-chip-sample-loop-ws-2')).toContainText('Guitar Turnaround');
     await expect(page.getByTestId('pdf-page-counter')).toContainText('1/1', { timeout: 15_000 });
     await assertNoHorizontalOverflow(page);
 
     // 3. Reloading never re-shows WelcomeModal
     await page.reload();
     await expect(page.getByTestId('welcome-modal')).toHaveCount(0);
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible();
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible();
 
     // 4. Open Cello Suite No. 1 (Prelude) -> verify alphaTab 8-bar Drop D SVG score + ASCII Tab + Chords
     await page.goto('/songs/sample-song-cello-suite-prelude');
@@ -92,7 +92,7 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
       page.getByText('Rehearsal Setlist').locator('visible=true').first(),
     ).toBeVisible();
     await expect(
-      page.getByText('Wayfaring Stranger').locator('visible=true').first(),
+      page.getByText('Cadillac').locator('visible=true').first(),
     ).toBeVisible();
     await expect(
       page.getByText('Cello Suite No. 1 (Prelude)').locator('visible=true').first(),
@@ -130,7 +130,7 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     await expect(page.getByText('5 files')).toBeVisible();
 
     const footer = page.getByTestId('settings-legal-footer');
-    await expect(footer).toContainText('Whipleash v2.4.0');
+    await expect(footer).toContainText('Whipleash v2.4.1');
     await expect(footer).toContainText('AGPL-3.0');
     await expect(footer).toContainText('Source');
     await expect(footer).toContainText('Third-Party Notices');
@@ -167,7 +167,7 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     // Library horizontal overflow check at 375px / 1440px
     await page.goto('/library');
     await expect(
-      page.getByText('Wayfaring Stranger').locator('visible=true').first(),
+      page.getByText('Cadillac').locator('visible=true').first(),
     ).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
@@ -189,7 +189,7 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     });
 
     await page.goto('/songs/sample-song-wayfaring-stranger');
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible();
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible();
 
     // Wait for both AudioBlock and lazy-loaded PdfViewerCore to render their offline fallback cards
     const offlineCards = page.getByTestId('demo-media-offline-card');
@@ -215,15 +215,11 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
 
     await page.goto('/');
 
-    // 1. Intro box visible by default above Recent Songs, dismisses, persists across reload, and reopens
+    // 1. Intro box is collapsed by default on cold boot so Recent Songs / Folders render immediately above the fold
     const introPanel = page.getByTestId('home-intro-panel');
-    await expect(introPanel).toBeVisible();
-    await expect(introPanel).toContainText('About Whipleash');
-    await expect(introPanel).toContainText('long-term organizational frustration');
-    await expect(introPanel.locator('a[href="mailto:support@whipleash.app"]')).toBeVisible();
-    await expect(
-      introPanel.locator('a[href="https://github.com/rstrutz/Whipleash"]'),
-    ).toBeVisible();
+    await expect(introPanel).toHaveCount(0);
+    await expect(page.getByTestId('home-recent-list')).toBeVisible();
+    await expect(page.getByTestId('home-reopen-intro-btn')).toBeVisible();
 
     // Update log is collapsed by default at the bottom
     const updateToggle = page.getByTestId('home-update-log-toggle');
@@ -232,7 +228,20 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     await expect(page.getByTestId('home-update-log-body')).toHaveCount(0);
     await assertNoHorizontalOverflow(page);
 
-    // Dismiss intro -> persists across reload -> About Whipleash button appears
+    // Open intro via About Whipleash button -> verify content & persistence -> Hide persists across reload
+    await page.getByTestId('home-reopen-intro-btn').click();
+    await expect(introPanel).toBeVisible();
+    await expect(introPanel).toContainText('About Whipleash');
+    await expect(introPanel).toContainText('your own cloud storage');
+    await expect(introPanel.locator('a[href="mailto:support@whipleash.app"]')).toBeVisible();
+    await expect(
+      introPanel.locator('a[href="https://github.com/rstrutz/Whipleash"]'),
+    ).toBeVisible();
+    const reopenedFlag = await page.evaluate(() =>
+      localStorage.getItem('whipleash:homeIntroDismissed'),
+    );
+    expect(reopenedFlag).toBe('0');
+
     await page.getByTestId('home-intro-hide-btn').click();
     await expect(introPanel).toHaveCount(0);
     const dismissedFlag = await page.evaluate(() =>
@@ -245,27 +254,19 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     await expect(page.getByTestId('home-intro-panel')).toHaveCount(0);
     await expect(page.getByTestId('home-reopen-intro-btn')).toBeVisible();
 
-    // Reopen intro via About Whipleash button
-    await page.getByTestId('home-reopen-intro-btn').click();
-    await expect(page.getByTestId('home-intro-panel')).toBeVisible();
-    const reopenedFlag = await page.evaluate(() =>
-      localStorage.getItem('whipleash:homeIntroDismissed'),
-    );
-    expect(reopenedFlag).toBeNull();
-
     // Expand update log -> parsed CHANGELOG.md releases render without dev jargon
-    await expect(updateToggle).toContainText('v2.4.0');
+    await expect(updateToggle).toContainText('v2.4.1');
     await updateToggle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await updateToggle.click();
     await expect(updateToggle).toHaveAttribute('aria-expanded', 'true');
     const updateBody = page.getByTestId('home-update-log-body');
     await expect(updateBody).toBeVisible();
+    await expect(updateBody).toContainText('v2.4.1');
+    await expect(updateBody).toContainText('Studio-Recorded Sample Pack');
     await expect(updateBody).toContainText('v2.4.0');
     await expect(updateBody).toContainText('Song Info Template Search');
     await expect(updateBody).toContainText('v2.3.0');
     await expect(updateBody).toContainText('8-Instrument Audio to Tab');
-    await expect(updateBody).toContainText('v2.2.0');
-    await expect(updateBody).toContainText('Audio to Tab');
     await expect(updateBody.getByRole('link', { name: 'View full changelog on GitHub' })).toBeVisible();
     const updateBodyText = await updateBody.innerText();
     expect(updateBodyText).not.toMatch(
@@ -344,7 +345,7 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
 
     // 1. Open Wayfaring Stranger -> Enter Stage Mode -> Auto-Scroll advance, multiplier, manual yield
     await page.goto('/songs/sample-song-wayfaring-stranger');
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible();
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible();
 
     if (isMobileViewport) {
       await page.getByTestId('mobile-stage-slot').click();
@@ -411,9 +412,12 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
     await expect(page.locator('[data-stage-mode="false"]')).toBeVisible();
 
     // 2. Pop-Out Auto-Scroll rail: inherits persisted per-song 3.0x -> double-click resets to 1.0x -> step to 1.2x & verify continuity across Dock -> Re-Pop-Out
+    if (isMobileViewport) {
+      await page.getByTestId('block-more-btn-sample-block-ws-lyrics').click();
+    }
     await page.getByTestId('block-popout-btn-sample-block-ws-lyrics').click();
     await expect(page.getByTestId('popout-single-autoscroll-rail')).toBeVisible();
-    await expect(page.getByTestId('popout-single-autoscroll-pace')).toContainText('Fit 3:45');
+    await expect(page.getByTestId('popout-single-autoscroll-pace')).toContainText('Fit 4:06');
     await expect(page.getByTestId('popout-single-autoscroll-speed')).toContainText('3.0x');
     await page.getByTestId('popout-single-autoscroll-speed').dblclick();
     await expect(page.getByTestId('popout-single-autoscroll-speed')).toContainText('1.0x');
@@ -424,6 +428,9 @@ test.describe('Whipleash V2.1.0 Smoke Suite', () => {
 
     // Dock and re-open -> multiplier 1.2x preserved in song-scoped BlockReaderState
     await page.getByTestId('popout-dock-btn').click();
+    if (isMobileViewport) {
+      await page.getByTestId('block-more-btn-sample-block-ws-lyrics').click();
+    }
     await page.getByTestId('block-popout-btn-sample-block-ws-lyrics').click();
     await expect(page.getByTestId('popout-single-autoscroll-speed')).toContainText('1.2x');
 

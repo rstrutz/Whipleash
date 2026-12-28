@@ -109,7 +109,7 @@ describe('Wide-Desktop Dual-Split Same-Tab Multi-Instrument View & Live Left Pre
     expect(getPopOutLeftPreviewReaderKey('blk-score')).toBe('blk-score::leftPreview');
   });
 
-  it('gates same-block Dual Split strictly to >= 1024px and preserves standard 2-block Dual Split at 768px', () => {
+  it('gates side-by-side Dual Split strictly to >= 1024px while preserving Mobile Portrait vertical split', () => {
     const side = openPopOutSide(INITIAL_POPOUT_STATE, 'blk-score', true);
 
     // Without allowSameBlock (e.g. 768-1023px where isWideDesktop=false), same-block split stays blocked
@@ -129,22 +129,29 @@ describe('Wide-Desktop Dual-Split Same-Tab Multi-Instrument View & Live Left Pre
     expect(isSameBlockDualSplit(sameDual)).toBe(true);
 
     // Resizing from >= 1024px down to 768px (isDesktop=true, isWideDesktop=false) collapses Pane B back to Side Reader
-    const narrowedToTablet = reconcilePopOutViewport(sameDual, true, false);
+    const narrowedToTablet = reconcilePopOutViewport(sameDual, true, false, false);
     expect(narrowedToTablet.mode).toBe('side');
     expect(narrowedToTablet.isFullscreen).toBe(false);
     expect(narrowedToTablet.primaryId).toBe('blk-score');
     expect(narrowedToTablet.secondaryId).toBeNull();
     expect(isSameBlockDualSplit(narrowedToTablet)).toBe(false);
 
-    // Resizing down to Mobile (< 768px) collapses Pane B back to Mobile Fullscreen
-    const narrowedToMobile = reconcilePopOutViewport(sameDual, false, false);
+    // Resizing down to Mobile (< 768px) collapses same-block Pane B back to Mobile Fullscreen
+    const narrowedToMobile = reconcilePopOutViewport(sameDual, false, false, true);
     expect(narrowedToMobile.mode).toBe('fullscreen');
     expect(narrowedToMobile.primaryId).toBe('blk-score');
     expect(narrowedToMobile.secondaryId).toBeNull();
 
-    // Standard 2-block Dual Split remains intact at 768px (isDesktop=true, isWideDesktop=false)
+    // Standard 2-block side-by-side Dual Split collapses cleanly at 768px (isWideDesktop=false, isVerticalSplit=false)
     const twoBlockDual = selectDualSecondary(side, 'blk-lyrics', true);
-    expect(reconcilePopOutViewport(twoBlockDual, true, false)).toEqual(twoBlockDual);
+    const narrowedTwoBlock = reconcilePopOutViewport(twoBlockDual, true, false, false);
+    expect(narrowedTwoBlock.mode).toBe('side');
+    expect(narrowedTwoBlock.primaryId).toBe('blk-score');
+    expect(narrowedTwoBlock.secondaryId).toBeNull();
+
+    // Mobile Portrait vertical Top/Bottom two-block split stays intact when isVerticalSplit=true
+    const mobileTwoBlock = selectDualSecondary(mobileFs, 'blk-lyrics', false);
+    expect(reconcilePopOutViewport(mobileTwoBlock, false, false, true)).toEqual(mobileTwoBlock);
   });
 
   it('isolates Pane A, live left preview, and Pane B reader state across Swap & Esc Layer 4 without touching defaultTrackIndex', () => {

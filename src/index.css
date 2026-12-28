@@ -423,6 +423,19 @@ html.theme-switching *::after {
   filter: invert(0.92) hue-rotate(180deg) contrast(0.95);
 }
 
+/* Isolate alphaTab's internal cursor layer (inline z-index: 1000) inside its own
+   stacking context so playback highlights, beat cursors, and loop selections always
+   paint strictly beneath Score Mix, track/practice popovers, dropdowns, and modals. */
+.alphatab-surface {
+  isolation: isolate;
+  position: relative;
+  z-index: 0;
+}
+
+.alphatab-surface .at-cursors {
+  z-index: 10 !important;
+}
+
 /* alphaTab playback cursors & selection highlight using semantic accent tokens */
 .alphatab-surface .at-cursor-bar {
   background: var(--accent-soft-bg);
@@ -474,13 +487,46 @@ html.theme-switching *::after {
     --accent-fg: #ffffff !important;
     --accent-soft-bg: #f4f4f5 !important;
     --accent-soft-border: #000000 !important;
+    --danger-text: #000000 !important;
+    --danger-bg: #000000 !important;
+    --danger-bg-hover: #000000 !important;
+    --danger-fg: #ffffff !important;
+    --danger-soft-bg: #f4f4f5 !important;
+    --danger-border: #000000 !important;
+    --success-text: #000000 !important;
+    --success-bg: #000000 !important;
+    --success-bg-hover: #000000 !important;
+    --success-fg: #ffffff !important;
+    --success-soft-bg: #f4f4f5 !important;
+    --success-border: #000000 !important;
     --folder-amber-text: #000000 !important;
+    --folder-amber-swatch: #000000 !important;
+    --folder-amber-soft: #f4f4f5 !important;
+    --folder-amber-border: #000000 !important;
     --folder-crimson-text: #000000 !important;
+    --folder-crimson-swatch: #000000 !important;
+    --folder-crimson-soft: #f4f4f5 !important;
+    --folder-crimson-border: #000000 !important;
     --folder-rose-text: #000000 !important;
+    --folder-rose-swatch: #000000 !important;
+    --folder-rose-soft: #f4f4f5 !important;
+    --folder-rose-border: #000000 !important;
     --folder-violet-text: #000000 !important;
+    --folder-violet-swatch: #000000 !important;
+    --folder-violet-soft: #f4f4f5 !important;
+    --folder-violet-border: #000000 !important;
     --folder-cobalt-text: #000000 !important;
+    --folder-cobalt-swatch: #000000 !important;
+    --folder-cobalt-soft: #f4f4f5 !important;
+    --folder-cobalt-border: #000000 !important;
     --folder-teal-text: #000000 !important;
+    --folder-teal-swatch: #000000 !important;
+    --folder-teal-soft: #f4f4f5 !important;
+    --folder-teal-border: #000000 !important;
     --folder-emerald-text: #000000 !important;
+    --folder-emerald-swatch: #000000 !important;
+    --folder-emerald-soft: #f4f4f5 !important;
+    --folder-emerald-border: #000000 !important;
     color-scheme: light !important;
   }
 

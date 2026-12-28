@@ -81,7 +81,10 @@ function GitHubIcon() {
 
 function RecentSongRow({ song }: { song: Song }) {
   const { url: coverUrl } = useMediaObjectUrl(song.coverMediaId);
-  const statusInfo = song.metadata.status ? STATUS_STYLE[song.metadata.status] : null;
+  const statusInfo =
+    song.metadata.status && song.metadata.status !== 'ready'
+      ? STATUS_STYLE[song.metadata.status]
+      : null;
 
   return (
     <Link
@@ -256,7 +259,7 @@ export function HomePage() {
                   type="button"
                   data-testid="home-intro-hide-btn"
                   onClick={handleDismissIntro}
-                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:min-w-0 md:px-2"
+                  className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] fine-md:min-w-0 fine-md:px-2"
                 >
                   Hide
                 </button>
@@ -299,8 +302,7 @@ export function HomePage() {
                   <p>
                     With this workflow, I build up a library of songs I can browse through and
                     filter with tags in no time. Everything is free, stays on your device, and can
-                    be synced to your other devices through your own Dropbox or Google Drive
-                    accounts.
+                    be synced to your other devices through your own cloud storage.
                   </p>
 
                   <p>
@@ -320,7 +322,7 @@ export function HomePage() {
                       <span>My email:</span>
                       <a
                         href="mailto:support@whipleash.app"
-                        className="inline-flex min-h-[44px] items-center font-medium text-ink-primary underline decoration-border-strong underline-offset-2 transition-colors hover:decoration-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-0"
+                        className="inline-flex min-h-[44px] items-center font-medium text-ink-primary underline decoration-border-strong underline-offset-2 transition-colors hover:decoration-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-0"
                       >
                         support@whipleash.app
                       </a>
@@ -332,7 +334,7 @@ export function HomePage() {
                         href={GITHUB_REPO_URL}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-[44px] items-center gap-1.5 font-medium text-ink-primary underline decoration-border-strong underline-offset-2 transition-colors hover:decoration-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-0"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 font-medium text-ink-primary underline decoration-border-strong underline-offset-2 transition-colors hover:decoration-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-0"
                       >
                         <GitHubIcon />
                         <span className="break-all">github.com/rstrutz/Whipleash</span>
@@ -359,7 +361,7 @@ export function HomePage() {
               </h1>
               <Link
                 to="/library"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px] md:px-2"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[32px] fine-md:px-2"
               >
                 <span>All Library</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -373,9 +375,6 @@ export function HomePage() {
                 </div>
               ) : recentList.length === 0 ? (
                 <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-                  <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-border-subtle bg-surface-2 text-accent">
-                    <Music2 className="h-5 w-5" />
-                  </span>
                   <p className="text-sm font-medium text-ink-primary">No songs yet</p>
                   <p className="mt-1 max-w-xs text-pretty text-xs text-ink-secondary">
                     Create your first song, drop charts or audio onto a folder, or import a
@@ -384,7 +383,7 @@ export function HomePage() {
                   <button
                     type="button"
                     onClick={() => openNewSongModal('blank')}
-                    className="mt-4 inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-hover md:min-h-[36px]"
+                    className="mt-4 inline-flex min-h-[44px] items-center rounded-md border border-border-subtle bg-surface-2 px-3.5 py-1.5 text-xs font-semibold text-ink-primary transition-colors hover:border-border-strong hover:bg-surface-hover fine-md:min-h-[36px]"
                   >
                     <span>New Song</span>
                   </button>
@@ -469,7 +468,7 @@ export function HomePage() {
                         onClick={() => setShareTarget({ kind: 'folder', folderId: folder.id })}
                         aria-label={`Share folder ${folder.name}`}
                         title={`Share ${folder.name}`}
-                        className="touch-reveal inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 md:h-9 md:w-9"
+                        className="touch-reveal inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 fine-md:h-9 fine-md:w-9"
                       >
                         <Share2 className="h-3.5 w-3.5" />
                       </button>
@@ -532,7 +531,7 @@ export function HomePage() {
                 </h2>
                 <Link
                   to="/setlists"
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary md:min-h-[32px] md:px-2"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-[32px] fine-md:px-2"
                 >
                   <span>Manage</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -573,7 +572,7 @@ export function HomePage() {
                           }
                           aria-label={`Share setlist ${setlist.name}`}
                           title={`Share ${setlist.name}`}
-                          className="touch-reveal inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 md:h-9 md:w-9"
+                          className="touch-reveal inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 fine-md:h-9 fine-md:w-9"
                         >
                           <Share2 className="h-3.5 w-3.5" />
                         </button>
@@ -599,7 +598,7 @@ export function HomePage() {
                 aria-expanded={updateLogOpen}
                 aria-controls="home-update-log-panel"
                 onClick={() => setUpdateLogOpen((prev) => !prev)}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-1.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-1.5 text-left text-xs font-medium text-ink-secondary transition-colors hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px]"
               >
                 {updateLogOpen ? (
                   <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
@@ -616,7 +615,7 @@ export function HomePage() {
                   type="button"
                   data-testid="home-reopen-intro-btn"
                   onClick={handleReopenIntro}
-                  className="inline-flex min-h-[44px] items-center rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px] md:px-2"
+                  className="inline-flex min-h-[44px] items-center rounded-md px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px] fine-md:px-2"
                 >
                   About Whipleash
                 </button>
@@ -679,7 +678,7 @@ export function HomePage() {
                       href={GITHUB_CHANGELOG_URL}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[44px] items-center text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-2 transition-colors hover:text-ink-primary hover:decoration-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:min-h-[32px]"
+                      className="inline-flex min-h-[44px] items-center text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-2 transition-colors hover:text-ink-primary hover:decoration-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-[32px]"
                     >
                       View full changelog on GitHub
                     </a>

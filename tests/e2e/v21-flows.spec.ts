@@ -21,7 +21,7 @@ test.describe('Whipleash V2.1.0 Feature Flows', () => {
 
     await page.goto('/library');
     await expect(
-      page.getByText('Wayfaring Stranger').locator('visible=true').first(),
+      page.getByText('Cadillac').locator('visible=true').first(),
     ).toBeVisible();
 
     // 1. Create two colored folders via FolderBar + menu
@@ -81,7 +81,7 @@ test.describe('Whipleash V2.1.0 Feature Flows', () => {
 
     await page.goto('/library');
     await expect(
-      page.getByText('Wayfaring Stranger').locator('visible=true').first(),
+      page.getByText('Cadillac').locator('visible=true').first(),
     ).toBeVisible();
 
     if (isMobileViewport) {
@@ -140,7 +140,7 @@ test.describe('Whipleash V2.1.0 Feature Flows', () => {
 
     await page.goto('/library');
     await expect(
-      page.getByText('Wayfaring Stranger').locator('visible=true').first(),
+      page.getByText('Cadillac').locator('visible=true').first(),
     ).toBeVisible();
 
     // 1. Open Chromatic Tuner (Mobile Tools sheet verifies sentence-case headers & clean Bin copy)
@@ -237,7 +237,7 @@ test.describe('Whipleash V2.1.0 Feature Flows', () => {
 
     await page.goto('/setlists/sample-setlist-rehearsal');
     await expect(
-      page.getByText('Wayfaring Stranger').locator('visible=true').first(),
+      page.getByText('Cadillac').locator('visible=true').first(),
     ).toBeVisible();
 
     // 1. Append E Std -> Drop D -> E Std under Encore divider (creates 2 switches inside Encore)
@@ -247,9 +247,9 @@ test.describe('Whipleash V2.1.0 Feature Flows', () => {
     } else {
       await page.getByTestId('setlist-add-songs-btn').click();
     }
-    await page.getByRole('button', { name: 'Add Wayfaring Stranger to setlist' }).click();
+    await page.getByRole('button', { name: 'Add Cadillac to setlist' }).click();
     await page.getByRole('button', { name: 'Add Cello Suite No. 1 (Prelude) to setlist' }).click();
-    await page.getByRole('button', { name: 'Add Wayfaring Stranger to setlist' }).click();
+    await page.getByRole('button', { name: 'Add Cadillac to setlist' }).click();
     await page.keyboard.press('Escape');
 
     // 2. Set gig start time (21:00) and verify wall-clock timeline window renders
@@ -332,7 +332,7 @@ test.describe('Whipleash V2.1.0 Feature Flows', () => {
     await expect(page.getByTestId('provider-card-dropbox')).toBeVisible();
     await expect(page.getByTestId('provider-card-google-drive')).toBeVisible();
     await expect(page.getByTestId('settings-inbox-auto-ingest-row')).toBeVisible();
-    await expect(page.getByTestId('settings-legal-footer')).toContainText('Whipleash v2.4.0');
+    await expect(page.getByTestId('settings-legal-footer')).toContainText('Whipleash v2.4.1');
 
     const disclosureBtn = page.getByTestId('self-hosted-storage-toggle');
     await expect(disclosureBtn).toHaveAttribute('aria-expanded', 'false');

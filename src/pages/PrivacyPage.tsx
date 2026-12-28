@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ShieldCheck } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 
 export function PrivacyPage() {
   return (
@@ -16,24 +16,19 @@ export function PrivacyPage() {
         <header className="space-y-4 border-b border-border-subtle pb-6">
           <Link
             to="/"
-            className="inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary ring-1 ring-border-subtle transition-colors hover:bg-surface-hover fine-md:min-h-[32px]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to Whipleash</span>
           </Link>
 
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-surface-1 text-accent">
-              <ShieldCheck className="h-5 w-5" />
-            </span>
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight text-ink-primary">
-                Privacy Policy
-              </h1>
-              <p className="text-xs text-ink-secondary">
-                Whipleash · Local-First Songbook &amp; Setlist Manager
-              </p>
-            </div>
+          <div className="space-y-1">
+            <h1 className="text-xl font-semibold tracking-tight text-ink-primary">
+              Privacy Policy
+            </h1>
+            <p className="text-xs text-ink-secondary">
+              Whipleash · Local-First Songbook &amp; Setlist Manager · Last updated: December 2026
+            </p>
           </div>
         </header>
 
@@ -55,48 +50,79 @@ export function PrivacyPage() {
               <code className="text-ink-primary">sessionStorage</code>). Your library never passes
               through any Whipleash-operated server.
             </p>
-            <p data-testid="privacy-audio-to-tab-disclosure">
-              On-device tools like <strong className="font-medium text-ink-primary">Audio to Tab</strong>{' '}
-              and the desktop <strong className="font-medium text-ink-primary">Mix stems</strong>{' '}
-              practice stem mixer download only the model files needed for your chosen instruments,
-              mode, and hardware tier on demand from{' '}
-              <code className="text-ink-primary">models.whipleash.app</code> (44 SHA-256-verified
-              lazy-loaded runtime assets in{' '}
-              <code className="text-ink-primary">manifest-v4.json</code>, totaling 2,058,432,787
-              bytes across all tiers; typical downloads are about 25 to 165 MB on mobile, 44 to 550
-              MB on desktop depending on solo vs. full-mix instruments, or ~600 MB extra when
-              opting into desktop High detail). Your audio (including live microphone recordings
-              made with <strong className="font-medium text-ink-primary">Record riff</strong>, Voice
-              Memos, and the Chromatic Tuner) is processed strictly on your device with zero
-              uploads. Downloaded runtime models stay cached offline in browser OPFS (
-              <code className="text-ink-primary">whipleash-transcribe-opfs-v4</code>) and Cache
-              Storage (<code className="text-ink-primary">whipleash-transcribe-v2</code>),
-              separated practice stems stay cached locally in OPFS (
-              <code className="text-ink-primary">whipleash-song-stems-v1</code>), and recent
-              transcription drafts (compact note drafts only, zero audio blobs) are stored in{' '}
-              <code className="text-ink-primary">whipleash-transcribe-drafts-v1</code> Cache
-              Storage. None of these local caches are synced to cloud storage or included in{' '}
-              <code className="text-ink-primary">.zip</code> /{' '}
-              <code className="text-ink-primary">.whipleash.zip</code> exports, and each can be
-              cleared anytime from <strong className="font-medium text-ink-primary">Settings → Device Storage</strong>{' '}
-              or the <code className="text-ink-primary">?</code> help dialog. Externally hosted
-              runtime weights include MIT-licensed models (such as{' '}
-              <code className="text-ink-primary">starrytong/SCNet</code> SCNet-XL, BS-RoFormer, and
-              HTDemucs), CC BY 4.0 symbolic piano weights (
-              <code className="text-ink-primary">cheriell/PM2S</code>), CC BY-NC 4.0 non-commercial
-              weights (LarsNet drum sub-stem models from{' '}
-              <code className="text-ink-primary">polimi-ispl/larsnet</code> and MuScriptor Small /
-              Medium from Kyutai &amp; Mirelo), and CC BY-NC-SA 4.0 non-commercial weights (
-              <code className="text-ink-primary">danmor/guitab</code>,{' '}
-              <code className="text-ink-primary">mazun/rekord</code>,{' '}
-              <code className="text-ink-primary">openvpi/GAME</code>,{' '}
-              <code className="text-ink-primary">MZehren/ADTOF</code>,{' '}
-              <code className="text-ink-primary">Yujia-Yan/Skipping-The-Frame-Level</code>, and{' '}
-              <code className="text-ink-primary">Sucial/Dereverb-Echo_Mel_Band_Roformer</code>).
-              Full attributions, licenses, and exact byte sizes for all 44 externally hosted runtime
-              assets are listed in{' '}
-              <code className="text-ink-primary">THIRD_PARTY_NOTICES.md</code>.
-            </p>
+            <div data-testid="privacy-audio-to-tab-disclosure" className="space-y-2.5 pt-1">
+              <p>
+                On-device audio tools like{' '}
+                <strong className="font-medium text-ink-primary">Audio to Tab</strong> and the
+                desktop <strong className="font-medium text-ink-primary">Mix stems</strong> practice
+                stem mixer run strictly in your browser with zero uploads:
+              </p>
+              <ul className="list-disc space-y-2 pl-5">
+                <li>
+                  <strong className="font-medium text-ink-primary">
+                    On-demand model downloads:
+                  </strong>{' '}
+                  Downloads only the model files needed for your chosen instruments, mode, and
+                  hardware tier from{' '}
+                  <code className="text-ink-primary">models.whipleash.app</code> (44
+                  SHA-256-verified lazy-loaded runtime assets in{' '}
+                  <code className="text-ink-primary">manifest-v4.json</code>, totaling
+                  2,058,432,787 bytes across all tiers; typical downloads are about 25 to 165 MB on
+                  mobile, 44 to 550 MB on desktop depending on solo vs. full-mix instruments, or
+                  ~600 MB extra when opting into desktop High detail).
+                </li>
+                <li>
+                  <strong className="font-medium text-ink-primary">Local audio processing:</strong>{' '}
+                  Your audio, including live microphone recordings made with{' '}
+                  <strong className="font-medium text-ink-primary">Record riff</strong>, Voice
+                  Memos, and the Chromatic Tuner, is processed strictly on your device with zero
+                  uploads.
+                </li>
+                <li>
+                  <strong className="font-medium text-ink-primary">
+                    Local caches &amp; cleanup:
+                  </strong>{' '}
+                  Downloaded runtime models stay cached offline in browser OPFS (
+                  <code className="text-ink-primary">whipleash-transcribe-opfs-v4</code>) and Cache
+                  Storage (<code className="text-ink-primary">whipleash-transcribe-v2</code>),
+                  separated practice stems stay cached locally in OPFS (
+                  <code className="text-ink-primary">whipleash-song-stems-v1</code>), and recent
+                  transcription drafts (compact note drafts only, zero audio blobs) are stored in{' '}
+                  <code className="text-ink-primary">whipleash-transcribe-drafts-v1</code> Cache
+                  Storage. None of these local caches are synced to cloud storage or included in{' '}
+                  <code className="text-ink-primary">.zip</code> /{' '}
+                  <code className="text-ink-primary">.whipleash.zip</code> exports, and each can be
+                  cleared anytime from{' '}
+                  <strong className="font-medium text-ink-primary">
+                    Settings → Device Storage
+                  </strong>{' '}
+                  or the <code className="text-ink-primary">?</code> help dialog.
+                </li>
+                <li>
+                  <strong className="font-medium text-ink-primary">
+                    Third-party model licenses:
+                  </strong>{' '}
+                  Externally hosted runtime weights include MIT-licensed models (such as{' '}
+                  <code className="text-ink-primary">starrytong/SCNet</code> SCNet-XL, BS-RoFormer,
+                  and HTDemucs), CC BY 4.0 symbolic piano weights (
+                  <code className="text-ink-primary">cheriell/PM2S</code>), CC BY-NC 4.0
+                  non-commercial weights (LarsNet drum sub-stem models from{' '}
+                  <code className="text-ink-primary">polimi-ispl/larsnet</code> and MuScriptor Small
+                  / Medium from Kyutai &amp; Mirelo), and CC BY-NC-SA 4.0 non-commercial weights (
+                  <code className="text-ink-primary">danmor/guitab</code>,{' '}
+                  <code className="text-ink-primary">mazun/rekord</code>,{' '}
+                  <code className="text-ink-primary">openvpi/GAME</code>,{' '}
+                  <code className="text-ink-primary">MZehren/ADTOF</code>,{' '}
+                  <code className="text-ink-primary">Yujia-Yan/Skipping-The-Frame-Level</code>, and{' '}
+                  <code className="text-ink-primary">
+                    Sucial/Dereverb-Echo_Mel_Band_Roformer
+                  </code>
+                  ). Full attributions, licenses, and exact byte sizes for all 44 externally hosted
+                  runtime assets are listed in{' '}
+                  <code className="text-ink-primary">THIRD_PARTY_NOTICES.md</code>.
+                </li>
+              </ul>
+            </div>
           </section>
 
           <section className="space-y-2">
@@ -143,7 +169,7 @@ export function PrivacyPage() {
                     href="https://developers.google.com/terms/api-services-user-data-policy"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-accent underline underline-offset-2 hover:opacity-80"
+                    className="inline-flex min-h-[44px] items-center text-accent underline underline-offset-2 hover:opacity-80 fine-md:inline fine-md:min-h-0"
                   >
                     Google API Services User Data Policy
                   </a>
@@ -215,7 +241,10 @@ export function PrivacyPage() {
               <li>
                 <strong className="font-medium text-ink-primary">Disconnect cloud sync:</strong>{' '}
                 Open{' '}
-                <Link to="/settings" className="text-accent underline underline-offset-2">
+                <Link
+                  to="/settings"
+                  className="inline-flex min-h-[44px] items-center text-accent underline underline-offset-2 fine-md:inline fine-md:min-h-0"
+                >
                   Settings
                 </Link>{' '}
                 and click <em>Disconnect</em> to revoke and clear active browser tokens or saved
@@ -240,11 +269,17 @@ export function PrivacyPage() {
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-5 text-xs text-ink-secondary">
           <span>Whipleash · Open-Source Local-First Songbook</span>
-          <div className="flex items-center gap-4">
-            <Link to="/terms" className="text-accent hover:opacity-80">
+          <div className="flex items-center gap-3">
+            <Link
+              to="/terms"
+              className="inline-flex min-h-[44px] items-center px-1 text-accent hover:opacity-80 fine-md:min-h-[32px]"
+            >
               Terms of Use
             </Link>
-            <Link to="/" className="text-ink-primary hover:text-accent">
+            <Link
+              to="/"
+              className="inline-flex min-h-[44px] items-center px-1 text-ink-primary hover:text-accent fine-md:min-h-[32px]"
+            >
               Return to App
             </Link>
           </div>

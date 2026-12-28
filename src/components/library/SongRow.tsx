@@ -105,7 +105,7 @@ export function SongRow({
           state={linkState}
           aria-current={isSelected ? 'page' : undefined}
           className={`flex min-w-0 items-center gap-3 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-            compact ? '' : 'min-h-[52px] py-2.5 pl-4 pr-1 md:min-h-0 md:p-0'
+            compact ? '' : 'min-h-[52px] py-2.5 pl-4 pr-1 fine-md:min-h-0 fine-md:p-0'
           }`}
         >
           {showCoverColumn && !compact && <SongCoverSlot song={song} />}
@@ -148,34 +148,37 @@ export function SongRow({
                 )}
 
                 {statusInfo && !compact && (
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ${statusInfo.badgeClass}`}
-                  >
-                    {statusInfo.label}
-                  </span>
+                  song.metadata.status === 'ready' ? (
+                    <span className="text-[11px] font-medium text-ink-muted">
+                      {statusInfo.label}
+                    </span>
+                  ) : (
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1 ${statusInfo.badgeClass}`}
+                    >
+                      {statusInfo.label}
+                    </span>
+                  )
                 )}
 
-                {statusInfo && compact && (
+                {statusInfo && compact && song.metadata.status !== 'ready' && (
                   <span
                     title={statusInfo.label}
                     className={`h-2 w-2 rounded-full ${statusInfo.dotClass}`}
                   />
                 )}
 
-                {showFolderBadge && !compact && (
-                  <span className="hidden items-center gap-1 rounded-md bg-surface-1 px-1.5 py-0.5 text-[11px] text-ink-secondary ring-1 ring-border-subtle md:inline-flex">
-                    {folder ? (
-                      <>
-                        <FolderIconGlyph
-                          icon={folder.icon}
-                          color={folder.color}
-                          className={`h-3 w-3 ${folder.color ? '' : 'text-accent'}`}
-                        />
-                        <span className="max-w-[90px] truncate">{folder.name}</span>
-                      </>
-                    ) : (
-                      <span>Unfiled</span>
-                    )}
+                {showFolderBadge && !compact && folder && (
+                  <span className="hidden items-center gap-1 text-[11px] text-ink-secondary md:inline-flex">
+                    <span aria-hidden="true" className="text-ink-muted">
+                      ·
+                    </span>
+                    <FolderIconGlyph
+                      icon={folder.icon}
+                      color={folder.color}
+                      className={`h-3 w-3 shrink-0 ${folder.color ? '' : 'text-ink-muted'}`}
+                    />
+                    <span className="max-w-[110px] truncate">{folder.name}</span>
                   </span>
                 )}
               </div>
@@ -207,29 +210,35 @@ export function SongRow({
           </div>
         </Link>
 
-        {/* Desktop Sibling Interactive Tag Filter Buttons (outside <Link>) */}
+        {/* Desktop Sibling Interactive Tag Filter Row (flat dot-separated text, zero pill clouds) */}
         {!compact && isDesktop && song.tags.length > 0 && (
           <div
-            className={`mt-1.5 flex flex-wrap items-center gap-1 ${
-              showCoverColumn ? 'pl-12' : ''
+            className={`mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-secondary ${
+              showCoverColumn ? 'pl-13' : ''
             }`}
           >
-            {song.tags.map((tag) => {
+            {song.tags.map((tag, idx) => {
               const active = isTagSelected(tag);
               return (
-                <button
-                  key={tag.toLowerCase()}
-                  type="button"
-                  onClick={() => onToggleTag(tag)}
-                  aria-pressed={active}
-                  className={`rounded-md px-1.5 py-0.5 text-[11px] leading-none transition-colors ${
-                    active
-                      ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
-                      : 'bg-surface-2 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary'
-                  }`}
-                >
-                  #{tag}
-                </button>
+                <span key={tag.toLowerCase()} className="inline-flex items-center gap-1.5">
+                  {idx > 0 && (
+                    <span aria-hidden="true" className="text-ink-muted">
+                      ·
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onToggleTag(tag)}
+                    aria-pressed={active}
+                    className={`rounded px-0.5 py-0.5 text-[11px] leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                      active
+                        ? 'font-semibold text-accent underline underline-offset-2'
+                        : 'text-ink-secondary hover:text-ink-primary'
+                    }`}
+                  >
+                    #{tag}
+                  </button>
+                </span>
               );
             })}
           </div>
@@ -246,7 +255,7 @@ export function SongRow({
               onClick={() => onShareSong(song)}
               aria-label={`Share ${song.title}`}
               title="Share song"
-              className="touch-reveal inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted opacity-55 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100"
+              className="touch-reveal inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-muted opacity-55 transition-all hover:bg-surface-2 hover:text-accent group-hover:opacity-100 focus-visible:opacity-100 fine-md:h-8 fine-md:w-8"
             >
               <Share2 className="h-3.5 w-3.5" />
             </button>

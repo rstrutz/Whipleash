@@ -184,7 +184,7 @@ test.describe('Whipleash v2.4-1 Priority Bug Fix Regressions', () => {
     });
 
     await page.goto('/songs/sample-song-wayfaring-stranger');
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible({ timeout: 20_000 });
 
     const fixturePath = path.resolve(process.cwd(), 'tests/fixtures/multi-bar-rest-repro.gp');
     const gpBuffer = fs.readFileSync(fixturePath);
@@ -539,7 +539,7 @@ test.describe('Whipleash v2.4-1 Priority Bug Fix Regressions', () => {
     const gpBytes = new alphaTab.exporter.Gp7Exporter().export(score, new alphaTab.Settings());
 
     await page.goto('/songs/sample-song-wayfaring-stranger');
-    await expect(page.getByText('poor wayfaring stranger')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('baby in a Cadillac')).toBeVisible({ timeout: 20_000 });
     await uploadScoreViaAddElement(
       page,
       isMobileViewport,

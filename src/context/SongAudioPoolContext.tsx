@@ -262,6 +262,7 @@ interface SongAudioPoolContextValue {
   subscribe: (blockId: string, listener: () => void) => () => void;
   getControls: (blockId: string) => AudioChannelControls;
   disposeChannel: (blockId: string) => void;
+  reportStemPopoverOpen: (blockId: string, open: boolean) => void;
   pendingLoopUndo: PendingLoopUndoSnapshot | null;
   recordDeletedLoopUndo: (snapshot: PendingLoopUndoSnapshot) => void;
   undoDeletedLoop: () => Promise<void>;
@@ -1433,16 +1434,45 @@ export function SongAudioPoolProvider({
   song,
   itemId = null,
   songCoverUrl = null,
+  onStemPopoverOpenChange,
   children,
 }: {
   song: Song;
   itemId?: string | null;
   songCoverUrl?: string | null;
+  onStemPopoverOpenChange?: (open: boolean) => void;
   children: ReactNode;
 }) {
   const registryRef = useRef<Map<string, ChannelRegistryEntry>>(new Map());
+  const openStemPopoverIdsRef = useRef<Set<string>>(new Set());
+  const onStemPopoverOpenChangeRef = useRef(onStemPopoverOpenChange);
+  onStemPopoverOpenChangeRef.current = onStemPopoverOpenChange;
   const [activeMediaSessionBlockId, setActiveMediaSessionBlockId] = useState<string | null>(null);
   const [sessionTick, setSessionTick] = useState(0);
+
+  const reportStemPopoverOpen = useCallback((blockId: string, open: boolean) => {
+    const set = openStemPopoverIdsRef.current;
+    const prevHas = set.size > 0;
+    if (open) {
+      set.add(blockId);
+    } else {
+      set.delete(blockId);
+    }
+    const nextHas = set.size > 0;
+    if (prevHas !== nextHas) {
+      onStemPopoverOpenChangeRef.current?.(nextHas);
+    }
+  }, []);
+
+  useEffect(() => {
+    const set = openStemPopoverIdsRef.current;
+    return () => {
+      if (set.size > 0) {
+        set.clear();
+        onStemPopoverOpenChangeRef.current?.(false);
+      }
+    };
+  }, []);
 
   // Song-scoped 5-second Undo state for deleted SavedAudioLoop items (survives Inline <-> Pop-Out)
   const [pendingLoopUndo, setPendingLoopUndo] = useState<PendingLoopUndoSnapshot | null>(null);
@@ -1690,6 +1720,7 @@ export function SongAudioPoolProvider({
       subscribe,
       getControls,
       disposeChannel,
+      reportStemPopoverOpen,
       pendingLoopUndo,
       recordDeletedLoopUndo,
       undoDeletedLoop,
@@ -1700,6 +1731,7 @@ export function SongAudioPoolProvider({
       subscribe,
       getControls,
       disposeChannel,
+      reportStemPopoverOpen,
       pendingLoopUndo,
       recordDeletedLoopUndo,
       undoDeletedLoop,

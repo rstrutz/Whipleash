@@ -115,7 +115,7 @@ export function AutoScrollControls({
                 : 'Fits view (no scrolling needed)'
             }
             onClick={toggle}
-            className="inline-flex h-8 select-none items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:bg-canvas disabled:text-ink-muted disabled:opacity-50"
+            className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-2.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:bg-canvas disabled:text-ink-muted disabled:opacity-50 fine-md:h-8 fine-md:min-h-0 fine-md:min-w-0"
           >
             <Play className="ml-0.5 h-3.5 w-3.5 shrink-0 fill-current" />
             <span className="hidden lg:inline">Scroll</span>
@@ -136,7 +136,7 @@ export function AutoScrollControls({
         data-testid={`${testIdPrefix}-controls`}
         data-autoscroll-running="true"
         data-autoscroll-scrollable={String(canScroll)}
-        className="flex h-8 shrink-0 items-center rounded-md border border-border-subtle bg-canvas p-0.5"
+        className="flex min-h-[44px] shrink-0 items-center rounded-md border border-border-subtle bg-canvas p-0.5 fine-md:h-8 fine-md:min-h-0"
       >
         <button
           type="button"
@@ -145,7 +145,7 @@ export function AutoScrollControls({
           aria-label="Pause auto-scroll"
           title={`Pause auto-scroll (${paceLabel})`}
           onClick={toggle}
-          className="inline-flex h-7 select-none items-center justify-center gap-1 rounded bg-accent-soft px-2 text-[11px] font-semibold text-accent ring-1 ring-accent-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="inline-flex min-h-[40px] min-w-[40px] select-none items-center justify-center gap-1 rounded bg-accent-soft px-2 text-[11px] font-semibold text-accent ring-1 ring-accent-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-7 fine-md:min-h-0 fine-md:min-w-0"
         >
           <Pause className="h-3.5 w-3.5 shrink-0 fill-current" />
           <span className="hidden min-[1440px]:inline">Scrolling</span>
@@ -160,7 +160,7 @@ export function AutoScrollControls({
           aria-label="Decrease auto-scroll speed"
           title="Slower auto-scroll"
           onClick={decreaseMultiplier}
-          className="inline-flex h-7 w-7 select-none items-center justify-center rounded text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35"
+          className="inline-flex min-h-[40px] min-w-[40px] select-none items-center justify-center rounded text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35 fine-md:h-7 fine-md:w-7 fine-md:min-h-0 fine-md:min-w-0"
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
@@ -178,7 +178,7 @@ export function AutoScrollControls({
               : `${paceTitle}`
           }
           aria-label={`Auto-scroll speed ${multLabel}${isModified ? ', double-click to reset to 1.0x' : ''}`}
-          className={`inline-flex h-7 min-w-[46px] touch-manipulation select-none items-center justify-center rounded px-1 font-mono text-[11px] font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default ${
+          className={`inline-flex min-h-[40px] min-w-[46px] touch-manipulation select-none items-center justify-center rounded px-1 font-mono text-[11px] font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default fine-md:h-7 fine-md:min-h-0 ${
             isModified
               ? 'text-accent hover:bg-surface-2'
               : 'text-ink-secondary'
@@ -194,7 +194,7 @@ export function AutoScrollControls({
           aria-label="Increase auto-scroll speed"
           title="Faster auto-scroll"
           onClick={increaseMultiplier}
-          className="inline-flex h-7 w-7 select-none items-center justify-center rounded text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35"
+          className="inline-flex min-h-[40px] min-w-[40px] select-none items-center justify-center rounded text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35 fine-md:h-7 fine-md:w-7 fine-md:min-h-0 fine-md:min-w-0"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
@@ -312,7 +312,7 @@ export function AutoScrollControls({
           : undefined
       }
     >
-      <div className="flex h-11 items-center justify-between gap-1.5 px-2 md:h-9 md:px-2.5">
+      <div className="flex h-11 items-center justify-between gap-1.5 px-2 fine-md:h-9 fine-md:px-2.5">
         <div className="flex min-w-0 items-center gap-1">
           <button
             type="button"
@@ -334,7 +334,7 @@ export function AutoScrollControls({
                   : `Start auto-scroll (${paceTitle})`
             }
             onClick={toggle}
-            className={`inline-flex h-11 min-w-[44px] shrink-0 select-none items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40 md:h-7 md:min-w-0 md:px-2 md:text-[11px] ${
+            className={`inline-flex h-11 min-w-[44px] shrink-0 select-none items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40 fine-md:h-7 fine-md:min-w-0 fine-md:px-2 fine-md:text-[11px] ${
               isRunning
                 ? 'bg-accent-soft text-accent ring-1 ring-accent-border'
                 : 'border border-border-subtle bg-canvas text-ink-primary hover:bg-surface-2 disabled:hover:bg-canvas'
@@ -365,7 +365,7 @@ export function AutoScrollControls({
               aria-label="Decrease auto-scroll speed"
               title={canScroll ? 'Slower auto-scroll' : 'Fits view'}
               onClick={decreaseMultiplier}
-              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-l-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent md:h-7 md:w-7"
+              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-l-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent fine-md:h-7 fine-md:w-7"
             >
               <Minus className="h-3.5 w-3.5" />
             </button>
@@ -385,7 +385,7 @@ export function AutoScrollControls({
                     : paceTitle
               }
               aria-label={`Auto-scroll speed ${multLabel}${canScroll && isModified ? ', double-tap to reset to 1.0x' : ''}`}
-              className={`inline-flex h-11 min-w-[46px] touch-manipulation select-none items-center justify-center border-x border-border-subtle px-1.5 font-mono text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default md:h-7 md:min-w-[46px] md:text-[11px] ${
+              className={`inline-flex h-11 min-w-[46px] touch-manipulation select-none items-center justify-center border-x border-border-subtle px-1.5 font-mono text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default fine-md:h-7 fine-md:min-w-[46px] fine-md:text-[11px] ${
                 canScroll && isModified
                   ? 'text-accent hover:bg-surface-2'
                   : 'text-ink-secondary'
@@ -401,7 +401,7 @@ export function AutoScrollControls({
               aria-label="Increase auto-scroll speed"
               title={canScroll ? 'Faster auto-scroll' : 'Fits view'}
               onClick={increaseMultiplier}
-              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-r-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent md:h-7 md:w-7"
+              className="inline-flex h-11 w-11 select-none items-center justify-center rounded-r-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent fine-md:h-7 fine-md:w-7"
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
@@ -424,9 +424,9 @@ export function AutoScrollControls({
               onClick={onDismiss}
               aria-label="Hide auto-scroll bar"
               title="Hide auto-scroll bar"
-              className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:h-7 md:w-7"
+              className="inline-flex h-11 w-11 shrink-0 select-none items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:h-7 fine-md:w-7"
             >
-              <X className="h-4 w-4 md:h-3.5 md:w-3.5" />
+              <X className="h-4 w-4 fine-md:h-3.5 fine-md:w-3.5" />
             </button>
           )}
         </div>

@@ -87,12 +87,12 @@ describe('Public-Domain Sample Pack Seeding & Clear Sample Songs', () => {
       }
     }
 
-    // Verify Wayfaring Stranger (Band workflow): E Std, Em, 112 BPM, Lyrics (incl. B7), Chords, .m4a + 2 Saved Loops, PDF, Notes, cover
-    expect(wayfaring!.title).toBe('Wayfaring Stranger');
-    expect(wayfaring!.metadata.artist).toBe('Traditional');
+    // Verify Cadillac (Band workflow): E Std, F, 176 BPM, Lyrics (incl. B7/Bb7), Chords, .m4a + 2 Saved Loops, PDF, Notes, cover
+    expect(wayfaring!.title).toBe('Cadillac');
+    expect(wayfaring!.metadata.artist).toBe('Max Impact');
     expect(wayfaring!.metadata.tuning).toBe('E Std');
-    expect(wayfaring!.metadata.key).toBe('Em');
-    expect(wayfaring!.metadata.bpm).toBe(112);
+    expect(wayfaring!.metadata.key).toBe('F');
+    expect(wayfaring!.metadata.bpm).toBe(176);
     expect(wayfaring!.coverMediaId).toBe(DEMO_MEDIA_IDS.wayfaringCover);
     expect(wayfaring!.blocks.map((b) => b.type)).toEqual([
       'lyrics',
@@ -102,9 +102,9 @@ describe('Public-Domain Sample Pack Seeding & Clear Sample Songs', () => {
       'notes',
     ]);
     const audioBlock = wayfaring!.blocks.find(isAudioBlock);
-    expect(audioBlock?.fileName).toBe('wayfaring-stranger-loop.m4a');
+    expect(audioBlock?.fileName).toBe('cadillac-excerpt.m4a');
     expect(audioBlock?.loops).toHaveLength(2);
-    expect(audioBlock?.loops?.map((l) => l.label)).toEqual(['Verse Groove', 'Turnaround']);
+    expect(audioBlock?.loops?.map((l) => l.label)).toEqual(['Chorus Hook', 'Guitar Turnaround']);
 
     // Verify Cello Suite No. 1 (Prelude) (Solo workflow): Drop D, D, 88 BPM, .mxl Score, Tab, Chords, Notes, cover
     expect(bach!.title).toBe('Cello Suite No. 1 (Prelude)');

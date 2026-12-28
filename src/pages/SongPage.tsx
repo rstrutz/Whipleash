@@ -74,6 +74,7 @@ import { useLibraryFilter } from '../context/LibraryFilterContext';
 import { useMusicPrefs } from '../context/MusicPrefsContext';
 import {
   useOverlay,
+  useRegisterBlockingModal,
   useRegisterStageHudRestore,
   useRegisterStageModeExit,
 } from '../context/OverlayContext';
@@ -84,7 +85,7 @@ import { setSongLocalOnlyLocalState } from '../sync/localOnlySongs';
 import { isTypingTarget } from '../config/shortcuts';
 import { useAutoScroll } from '../hooks/useAutoScroll';
 import { useCollapsedBlocks } from '../hooks/useCollapsedBlocks';
-import { useIsDesktop, useIsWideDesktop } from '../hooks/useMediaQuery';
+import { useIsDesktop, useIsLandscape, useIsWideDesktop } from '../hooks/useMediaQuery';
 import { useMediaObjectUrl } from '../hooks/useMediaObjectUrl';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useShortcuts } from '../hooks/useShortcuts';
@@ -279,6 +280,7 @@ export function SongPage() {
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
   const isWideDesktop = useIsWideDesktop();
+  const isLandscape = useIsLandscape();
   const isOnline = useOnlineStatus();
   const { textScale, chordNotation, defaultInstrument } = useMusicPrefs();
   const { userSidebarOpen, toggleSidebar, sidebarWidth, setSidebarWidth } = useSidebarState();
@@ -400,6 +402,8 @@ export function SongPage() {
   // Universal Pop-Out state machine & Song-scoped reader continuity
   const [popOut, setPopOut] = useState<PopOutState>(INITIAL_POPOUT_STATE);
   const [autoCollapsedByPopOut, setAutoCollapsedByPopOut] = useState(false);
+  const [tabletSidebarOpen, setTabletSidebarOpen] = useState(false);
+  const [stemMixPopoverOpen, setStemMixPopoverOpen] = useState(false);
   const [splitRatio, setSplitRatio] = useState<number>(readPopOutSplitRatio);
   const [sideWidthRatio, setSideWidthRatio] = useState<number>(0.5);
   const [scoreTrackCountByBlockId, setScoreTrackCountByBlockId] = useState<Record<string, number>>(
@@ -442,6 +446,8 @@ export function SongPage() {
   useEffect(() => {
     setPopOut(INITIAL_POPOUT_STATE);
     setAutoCollapsedByPopOut(false);
+    setTabletSidebarOpen(false);
+    setStemMixPopoverOpen(false);
     setPageError(null);
     setNewlyAddedBlockId(null);
     setExplicitMetaSuggestion(null);
@@ -572,6 +578,7 @@ export function SongPage() {
     setSetTempoModalOpen(false);
     setMetronomeOptionsOpen(false);
     setLocalOnlyConfirmOpen(false);
+    setTabletSidebarOpen(false);
     setStageHudHidden(false);
     setStageModeActive(true);
   }, [flushTitle, setStageModeActive]);
@@ -675,18 +682,35 @@ export function SongPage() {
     );
   }, []);
 
-  // Collapse Wide-Desktop-only (`>= 1024px`) same-block Dual Split & live left preview on resize < 1024px
+  // Auto-close tablet overlay sidebar if viewport leaves 768-1023px
+  useEffect(() => {
+    if (!isDesktop || isWideDesktop) {
+      setTabletSidebarOpen(false);
+    }
+  }, [isDesktop, isWideDesktop]);
+
+  // Collapse side-by-side Dual Split & live left preview cleanly when viewport narrows below 1024px
+  const isVerticalPopOutSplit = !isDesktop && !isLandscape;
   useEffect(() => {
     if (!isWideDesktop) {
       clearEphemeralPaneBReaderStates();
       clearLeftPreviewReaderStates();
-      setPopOut((prev) => reconcilePopOutViewport(prev, isDesktop, false));
+      setPopOut((prev) =>
+        reconcilePopOutViewport(prev, isDesktop, false, isVerticalPopOutSplit),
+      );
     }
-  }, [isDesktop, isWideDesktop, clearEphemeralPaneBReaderStates, clearLeftPreviewReaderStates]);
+  }, [
+    isDesktop,
+    isWideDesktop,
+    isVerticalPopOutSplit,
+    clearEphemeralPaneBReaderStates,
+    clearLeftPreviewReaderStates,
+  ]);
 
   // Pop-Out state transitions
   const handlePopOutBlock = useCallback(
     (blockId: string) => {
+      setTabletSidebarOpen(false);
       lastInteractedBlockIdRef.current = blockId;
       lastInteractedSurfaceRef.current = 'popout-primary';
       clearLeftPreviewReaderStates();
@@ -796,11 +820,18 @@ export function SongPage() {
 
   const handleSelectSecondary = useCallback(
     (blockId: string) => {
+      if (!isWideDesktop && !isVerticalPopOutSplit) return;
       clearEphemeralPaneBReaderStates();
       clearLeftPreviewReaderStates();
       setPopOut((prev) => selectDualSecondary(prev, blockId, isDesktop));
     },
-    [isDesktop, clearEphemeralPaneBReaderStates, clearLeftPreviewReaderStates],
+    [
+      isDesktop,
+      isWideDesktop,
+      isVerticalPopOutSplit,
+      clearEphemeralPaneBReaderStates,
+      clearLeftPreviewReaderStates,
+    ],
   );
 
   const handleOpenDualSameScoreTrack = useCallback(
@@ -836,12 +867,11 @@ export function SongPage() {
 
   const handleSplitFromLeftCard = useCallback(
     (blockId: string) => {
-      if (!isDesktop || stageModeActive || popOut.mode !== 'side' || !popOut.primaryId) return;
+      if (!isWideDesktop || stageModeActive || popOut.mode !== 'side' || !popOut.primaryId) return;
       if (blockId !== popOut.primaryId) {
         handleSelectSecondary(blockId);
         return;
       }
-      if (!isWideDesktop) return;
       const targetBlock = song?.blocks.find((b) => b.id === blockId);
       if (!targetBlock || isUnknownSongBlock(targetBlock) || targetBlock.type !== 'score') return;
       const trackCount = scoreTrackCountByBlockId[blockId] ?? 0;
@@ -860,7 +890,6 @@ export function SongPage() {
       });
     },
     [
-      isDesktop,
       isWideDesktop,
       stageModeActive,
       popOut.mode,
@@ -937,12 +966,16 @@ export function SongPage() {
   );
 
   const handleSidebarToggleClick = useCallback(() => {
+    if (!isWideDesktop) {
+      setTabletSidebarOpen((prev) => !prev);
+      return;
+    }
     if (autoCollapsedByPopOut) {
       setAutoCollapsedByPopOut(false);
     } else {
       toggleSidebar();
     }
-  }, [autoCollapsedByPopOut, toggleSidebar]);
+  }, [isWideDesktop, autoCollapsedByPopOut, toggleSidebar]);
 
   const effectiveInstrumentFilter = useMemo(
     () => resolveEffectiveSongInstrumentFilter(song?.blocks ?? [], storedInstrumentFilter),
@@ -1734,8 +1767,17 @@ export function SongPage() {
     [song, focusTopAfterInsert, showGlobalNotice],
   );
   const allTagSuggestions = allTags.map((t) => t.label);
-  const showDesktopSidebar =
-    isDesktop && userSidebarOpen && !autoCollapsedByPopOut && !stageModeActive;
+  const showDockedSidebar =
+    isWideDesktop && userSidebarOpen && !autoCollapsedByPopOut && !stageModeActive;
+  const showTabletSidebarOverlay =
+    isDesktop && !isWideDesktop && tabletSidebarOpen && !stageModeActive;
+  const isSidebarVisible = showDockedSidebar || showTabletSidebarOverlay;
+
+  useRegisterBlockingModal(
+    'tablet-song-sidebar-drawer',
+    showTabletSidebarOverlay,
+    () => setTabletSidebarOpen(false),
+  );
 
   const poppedOutBlockIds = useMemo(() => {
     const set = new Set<string>();
@@ -2044,7 +2086,7 @@ export function SongPage() {
       data-stage-mode={String(stageModeActive)}
       className="print-flow-root flex h-full w-full overflow-hidden bg-canvas text-ink-primary"
     >
-      {showDesktopSidebar && id && (
+      {showDockedSidebar && id && (
         <ResizableSongSidebar
           activeSongId={id}
           activeSetlist={activeSetlist ?? null}
@@ -2052,6 +2094,28 @@ export function SongPage() {
           width={sidebarWidth}
           onResize={setSidebarWidth}
         />
+      )}
+
+      {showTabletSidebarOverlay && id && (
+        <div
+          data-testid="tablet-song-sidebar-backdrop"
+          className="no-print fixed inset-0 z-50 flex bg-scrim"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setTabletSidebarOpen(false);
+            }
+          }}
+        >
+          <ResizableSongSidebar
+            activeSongId={id}
+            activeSetlist={activeSetlist ?? null}
+            activeItemId={activeItemId}
+            width={sidebarWidth}
+            onResize={setSidebarWidth}
+            variant="overlay"
+            onClose={() => setTabletSidebarOpen(false)}
+          />
+        </div>
       )}
 
       <div
@@ -2085,6 +2149,7 @@ export function SongPage() {
             song={song}
             itemId={activeItemId}
             songCoverUrl={songCoverUrl}
+            onStemPopoverOpenChange={setStemMixPopoverOpen}
           >
             <SongTransposeProvider song={song} itemId={activeItemId}>
               {/* Hidden Element File Pickers (permissive score accept on mobile touch devices) */}
@@ -2158,19 +2223,20 @@ export function SongPage() {
                       type="button"
                       data-testid="desktop-sidebar-toggle-btn"
                       onClick={handleSidebarToggleClick}
+                      aria-expanded={isSidebarVisible}
                       title={
-                        showDesktopSidebar
+                        isSidebarVisible
                           ? 'Hide song list sidebar (B)'
                           : 'Show song list sidebar (B)'
                       }
                       aria-label={
-                        showDesktopSidebar
+                        isSidebarVisible
                           ? 'Hide song list sidebar'
                           : 'Show song list sidebar'
                       }
                       className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:h-8 fine-md:w-8"
                     >
-                      {showDesktopSidebar ? (
+                      {isSidebarVisible ? (
                         <PanelLeftClose className="h-4 w-4" />
                       ) : (
                         <PanelLeftOpen className="h-4 w-4" />
@@ -2180,11 +2246,12 @@ export function SongPage() {
                     <button
                       type="button"
                       onClick={navigateBack}
+                      aria-label={`Back to ${traversal?.backLabel ?? 'Library'}`}
                       title={`Back to ${traversal?.backLabel ?? 'Library'}`}
-                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-0"
+                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:min-h-0 fine-md:min-w-0"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
-                      <span>Back</span>
+                      <span className="hidden lg:inline">Back</span>
                     </button>
 
                     {songCoverUrl && (
@@ -2220,7 +2287,7 @@ export function SongPage() {
                         }
                       }}
                       aria-label="Song title"
-                      className="min-w-0 flex-1 truncate rounded-md bg-transparent px-1.5 py-1 text-sm font-semibold text-ink-primary transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="min-h-[44px] min-w-0 flex-1 truncate rounded-md bg-transparent px-1.5 py-1 text-sm font-semibold text-ink-primary transition-colors hover:bg-surface-2/60 focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent fine-md:min-h-[28px]"
                     />
                   </div>
 
@@ -2238,10 +2305,16 @@ export function SongPage() {
                           data-testid="desktop-add-element-btn"
                           onClick={toggle}
                           {...ariaProps}
-                          className="inline-flex h-11 items-center gap-1 rounded-md bg-accent-bg px-2.5 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover fine-md:h-8"
+                          className={`inline-flex h-11 items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-colors fine-md:h-8 ${
+                            stemMixPopoverOpen
+                              ? 'border border-border-subtle bg-surface-2 text-ink-primary hover:bg-surface-hover'
+                              : 'bg-accent-bg text-accent-fg hover:bg-accent-bg-hover'
+                          }`}
                         >
                           <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-                          <span>Add Element</span>
+                          <span>
+                            Add<span className="hidden lg:inline"> Element</span>
+                          </span>
                         </button>
                       )}
                     />
@@ -2304,7 +2377,7 @@ export function SongPage() {
                         {positionLabel && (
                           <span
                             data-testid="traversal-position"
-                            className="px-1 text-[11px] font-medium text-ink-secondary tabular-nums"
+                            className="hidden px-1 text-[11px] font-medium text-ink-secondary tabular-nums lg:inline"
                           >
                             {positionLabel}
                           </span>
@@ -2399,7 +2472,7 @@ export function SongPage() {
                         if (e.key === 'Enter') e.currentTarget.blur();
                       }}
                       aria-label="Song title"
-                      className="min-w-0 flex-1 truncate rounded-md bg-transparent px-1.5 py-1 text-base font-semibold text-ink-primary focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent"
+                      className="min-h-[44px] min-w-0 flex-1 truncate rounded-md bg-transparent px-1.5 py-1 text-base font-semibold text-ink-primary focus:bg-canvas focus:outline-none focus:ring-1 focus:ring-accent fine-md:min-h-[28px]"
                     />
 
                     <SongMetronomeSlot
@@ -2605,7 +2678,7 @@ export function SongPage() {
                     sideReaderOpen={sideReaderOpen}
                     getPopOutPaneLabel={getPopOutPaneLabel}
                     onPopOut={handlePopOutBlock}
-                    onSplitBlock={handleSplitFromLeftCard}
+                    onSplitBlock={isWideDesktop ? handleSplitFromLeftCard : undefined}
                     onOpenFullscreen={handleOpenFullscreenBlock}
                     onFocusPoppedOut={handleFocusPoppedOut}
                     onDockBlock={handleDockBlock}

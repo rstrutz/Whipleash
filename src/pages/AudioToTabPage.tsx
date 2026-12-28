@@ -81,7 +81,6 @@ import {
 } from '../transcribe/tunings';
 import {
   ACCEPTED_AUDIO_INPUT_ACCEPT,
-  hasSeenAudioToTabIntro,
   markAudioToTabIntroSeen,
   parseAudioToTabQuery,
   type SelectionWindow,
@@ -120,7 +119,7 @@ function AudioToTabWorkspace() {
   const query = useMemo(() => parseAudioToTabQuery(location.search), [location.search]);
   const isSongHandoff = Boolean(query.fromSongId && query.blockId);
 
-  const [introOpen, setIntroOpen] = useState<boolean>(() => !hasSeenAudioToTabIntro());
+  const [introOpen, setIntroOpen] = useState<boolean>(false);
   const [loadedSource, setLoadedSource] = useState<Stage3AudioSource | null>(null);
   const [songHeaderTitle, setSongHeaderTitle] = useState<string | null>(null);
   const [busyLabel, setBusyLabel] = useState<string | null>(() =>
@@ -1468,11 +1467,11 @@ function AudioToTabWorkspace() {
                       data-testid="audio-to-tab-choose-file-btn"
                       disabled={Boolean(busyLabel)}
                       onClick={handleOpenFilePicker}
-                      className="inline-flex min-h-[44px] select-none items-center justify-center gap-2 rounded-lg border border-border-strong bg-surface-2 px-4 py-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 fine-md:min-h-[36px]"
+                      className="inline-flex min-h-[44px] select-none items-center justify-center gap-2 rounded-lg bg-accent-bg px-4 py-2 text-xs font-semibold text-accent-fg transition-colors hover:bg-accent-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface-1 disabled:opacity-50 fine-md:min-h-[36px]"
                     >
                       {busyLabel && !busyLabel.includes('sample') ? (
                         <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           <span>{busyLabel}</span>
                         </>
                       ) : (

@@ -37,7 +37,6 @@ const G18_ARB_SPACING_REGEX = /\b(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap)
 const G19_RAW_PALETTE_REGEX =
   /\b(?:bg|text|border|ring|accent|fill|stroke|from|via|to|outline|divide)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/;
 const RAW_COLOR_ALLOWLIST = new Set([
-  'src/components/WhipleashLogo.tsx',
   'src/components/setlists/SetlistPrintSheet.tsx',
 ]);
 const STYLE_CONFIG_TS_FILES = new Set([

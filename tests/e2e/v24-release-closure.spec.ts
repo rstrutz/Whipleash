@@ -233,7 +233,7 @@ test.describe('Phase 2.4-7 Release Closure Regressions (F-02, F-03, F-04, F-08)'
     expect(pageErrors).toEqual([]);
   });
 
-  test('F-04: Outdoor Light Ready badge uses #065F46 with >= 6.0:1 WCAG contrast on /', async ({
+  test('F-04: Outdoor Light omits healthy Ready badge on / while --success-text keeps #065F46 >= 6.0:1 WCAG contrast on Ready filter chip', async ({
     page,
   }) => {
     const pageErrors: string[] = [];
@@ -247,12 +247,22 @@ test.describe('Phase 2.4-7 Release Closure Regressions (F-02, F-03, F-04, F-08)'
 
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.getByTestId('home-recent-list')).toBeVisible({ timeout: 20_000 });
+    // Exception-only status badges (Law #17): healthy Ready rows on Home stay unadorned
+    await expect(page.getByTestId('home-recent-list').getByText('Ready', { exact: true })).toHaveCount(0);
 
-    const readyBadge = page.getByTestId('home-recent-list').getByText('Ready', { exact: true }).first();
-    await expect(readyBadge).toBeVisible({ timeout: 20_000 });
+    // Verify Outdoor Light success token contrast (>= 6.0:1) on active Ready filter chip in Library
+    await page.goto('/library');
+    await page.getByTestId('library-filter-drawer-btn').click();
+    await page.getByTestId('status-filter-ready').click();
+    await page.getByTestId('library-filter-drawer-btn').click();
 
-    const badgeColors = await readyBadge.evaluate((el) => {
-      const style = window.getComputedStyle(el);
+    const readyChip = page.getByTestId('library-active-filter-chips').getByText('Status: Ready');
+    await expect(readyChip).toBeVisible({ timeout: 20_000 });
+
+    const badgeColors = await readyChip.evaluate((el) => {
+      const btn = el.closest('button') ?? el;
+      const style = window.getComputedStyle(btn);
       const surfaceBg = window.getComputedStyle(document.documentElement).getPropertyValue('--bg-surface-1').trim();
       return {
         color: style.color,

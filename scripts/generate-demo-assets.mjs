@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,7 @@ const MAX_TOTAL_BYTES = 250 * 1024; // 250 KB hard budget
 const MAX_COVER_BYTES = 15 * 1024; // <= 15 KB matte thumbnail target (strictly <= 30 KB Safari cap)
 const MAX_SAMPLE_RIFF_BYTES = 80 * 1024; // <= 80 KB solo guitar sample riff cap
 const FIXED_DATE = new Date('2026-01-15T12:00:00.000Z');
+const FETCH_AUDIO = process.argv.includes('--fetch-audio');
 
 const LEGACY_DEMO_FILES = [
   'midnight-static-loop.m4a',
@@ -19,6 +21,9 @@ const LEGACY_DEMO_FILES = [
   'midnight-static-cover.png',
   'amber-horizon-score.mxl',
   'amber-horizon-cover.png',
+  'wayfaring-stranger-loop.m4a',
+  'wayfaring-stranger-lead-sheet.pdf',
+  'wayfaring-stranger-cover.png',
 ];
 
 function resolveFfmpegPath() {
@@ -41,141 +46,75 @@ function resolveFfmpegPath() {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Wayfaring Stranger 4-Bar (8.571s @ 112 BPM) E-Minor Rehearsal Loop -> .m4a
-//    Verse Groove: 0.00s - 4.29s (Bar 1: Em, Bar 2: Am)
-//    Turnaround:   4.29s - 8.57s (Bar 3: C -> B7, Bar 4: Em)
+// 1. Real Studio Public-Domain Audio Excerpts (Wikimedia Commons, PD-USGov-Military-Air Force)
+//    Source MP3s are downloaded strictly to os.tmpdir(), verified by SHA-256,
+//    trimmed & encoded to compact AAC-LC .m4a, and deleted immediately in finally.
+//    Never commit raw multi-MB Wikimedia source files into Git or public/.
 // ---------------------------------------------------------------------------
 
-function buildWayfaringLoopWav() {
-  const sampleRate = 44100;
-  const bpm = 112;
-  const beatSec = 60 / bpm;
-  const totalBeats = 16; // 4 bars of 4/4 (~8.5714s)
-  const durationSec = totalBeats * beatSec;
-  const numSamples = Math.floor(sampleRate * durationSec);
-  const dataSize = numSamples * 2;
-  const buffer = Buffer.alloc(44 + dataSize);
+const WIKIMEDIA_AUDIO_EXCERPTS = [
+  {
+    outName: 'cadillac-excerpt.m4a',
+    sourceUrl:
+      'https://upload.wikimedia.org/wikipedia/commons/4/4b/Cadillac_-_Max_Impact_-_United_States_Air_Force_Band.mp3',
+    expectedSha256: '2c3fe74d6df084ca7d499374acd99c5ce3564fce0c29cab3e2977c0bc6123bde',
+    startSec: '35.38',
+    durationSec: '21.22',
+    audioFilter: 'loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.02,afade=t=out:st=21.02:d=0.20',
+    bitrate: '60k',
+    channels: '2',
+    metaTitle: 'Cadillac (Chorus & Guitar Turnaround)',
+    metaArtist: 'Max Impact (United States Air Force Band)',
+  },
+  {
+    outName: 'sample-guitar-riff.m4a',
+    sourceUrl:
+      'https://upload.wikimedia.org/wikipedia/commons/9/9b/Desert_Storm_Blues_-_Systems_Go_-_United_States_Air_Force_Band_of_Flight.mp3',
+    expectedSha256: '305fb52f9dccbcd8187e6de4a3834fed07839a964934eb87ded6d9d960a6eb31',
+    startSec: '0.55',
+    durationSec: '9.45',
+    audioFilter: 'loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.02,afade=t=out:st=9.30:d=0.15',
+    bitrate: '56k',
+    channels: '1',
+    metaTitle: 'Desert Storm Blues (Guitar Riff Excerpt)',
+    metaArtist: 'Systems Go (United States Air Force Band of Flight)',
+  },
+];
 
-  buffer.write('RIFF', 0);
-  buffer.writeUInt32LE(36 + dataSize, 4);
-  buffer.write('WAVE', 8);
-  buffer.write('fmt ', 12);
-  buffer.writeUInt32LE(16, 16);
-  buffer.writeUInt16LE(1, 20); // PCM
-  buffer.writeUInt16LE(1, 22); // Mono
-  buffer.writeUInt32LE(sampleRate, 24);
-  buffer.writeUInt32LE(sampleRate * 2, 28);
-  buffer.writeUInt16LE(2, 32);
-  buffer.writeUInt16LE(16, 34);
-  buffer.write('data', 36);
-  buffer.writeUInt32LE(dataSize, 40);
-
-  // 8 half-bar harmonic slots (2 beats each) in E minor:
-  // Bar 1: Em | Em   Bar 2: Am | Am   Bar 3: C | B7   Bar 4: Em | Em
-  const slots = [
-    { bass: 82.41, altBass: 123.47, chord: [164.81, 196.0, 246.94, 329.63] }, // Em (1-2)
-    { bass: 82.41, altBass: 123.47, chord: [164.81, 196.0, 246.94, 329.63] }, // Em (3-4)
-    { bass: 110.0, altBass: 82.41, chord: [164.81, 220.0, 261.63, 329.63] },  // Am (1-2)
-    { bass: 110.0, altBass: 82.41, chord: [164.81, 220.0, 261.63, 329.63] },  // Am (3-4)
-    { bass: 130.81, altBass: 98.0, chord: [164.81, 196.0, 261.63, 329.63] },  // C  (1-2)
-    { bass: 123.47, altBass: 92.5, chord: [185.0, 220.0, 246.94, 311.13] },   // B7 (3-4)
-    { bass: 82.41, altBass: 123.47, chord: [164.81, 196.0, 246.94, 329.63] }, // Em (1-2)
-    { bass: 82.41, altBass: 123.47, chord: [164.81, 196.0, 246.94, 329.63] }, // Em (3-4)
-  ];
-
-  const barSec = beatSec * 4;
-  const eighthSec = beatSec / 2;
-
-  for (let i = 0; i < numSamples; i += 1) {
-    const t = i / sampleRate;
-    const totalBeatPos = t / beatSec;
-    const slotIdx = Math.min(slots.length - 1, Math.floor(totalBeatPos / 2));
-    const slot = slots[slotIdx];
-
-    const barIdx = Math.min(3, Math.floor(t / barSec));
-    const barTime = t - barIdx * barSec;
-    const beatInBar = barTime / beatSec;
-    const beatNum = Math.floor(beatInBar);
-    const beatFrac = beatInBar - beatNum;
-    const eighthIdx = Math.floor(barTime / eighthSec);
-    const eighthFrac = (barTime - eighthIdx * eighthSec) / eighthSec;
-    const isTurnaround = barIdx >= 2;
-
-    // Warm acoustic guitar strum/arpeggio bed
-    const strumBeat = beatNum === 0 || beatNum === 2;
-    const chordEnv = strumBeat
-      ? Math.exp(-beatFrac * 3.1) * Math.min(1, beatFrac * 32)
-      : Math.exp(-beatFrac * 4.5) * Math.min(1, beatFrac * 24) * 0.55;
-    let guitarSum = 0;
-    for (let n = 0; n < slot.chord.length; n += 1) {
-      const f = slot.chord[n];
-      guitarSum +=
-        Math.sin(2 * Math.PI * f * t) * 0.68 +
-        Math.sin(2 * Math.PI * f * 2 * t) * 0.22 +
-        Math.sin(2 * Math.PI * f * 3 * t) * 0.1;
-    }
-    const guitar = (guitarSum / slot.chord.length) * (isTurnaround ? 0.34 : 0.29) * chordEnv;
-
-    // Gentle acoustic fingerpick eighth-note pulse
-    const pickFreq = slot.chord[eighthIdx % slot.chord.length];
-    const pickEnv = Math.exp(-eighthFrac * 6.0) * Math.min(1, eighthFrac * 28);
-    const pick =
-      (Math.sin(2 * Math.PI * pickFreq * t) * 0.75 +
-        Math.sin(2 * Math.PI * pickFreq * 2 * t) * 0.25) *
-      0.13 *
-      pickEnv;
-
-    // Warm upright/electric bass root on beat 1, fifth on beat 3
-    const bassFreq = beatNum === 2 ? slot.altBass : slot.bass;
-    const bassHit =
-      beatNum === 0 || beatNum === 2
-        ? Math.exp(-beatFrac * 3.2) * Math.min(1, beatFrac * 36)
-        : 0.08;
-    const bass =
-      (Math.sin(2 * Math.PI * bassFreq * t) * 0.8 +
-        Math.sin(2 * Math.PI * bassFreq * 2 * t) * 0.2) *
-      0.32 *
-      bassHit;
-
-    // Soft studio kick on 1 & 3
-    let kick = 0;
-    if ((beatNum === 0 || beatNum === 2) && beatFrac < 0.24) {
-      const kt = beatFrac * beatSec;
-      const kickFreq = 50 + 82 * Math.exp(-kt * 28);
-      kick = Math.sin(2 * Math.PI * kickFreq * kt) * Math.exp(-kt * 20) * 0.18;
-    }
-
-    // Subtle wood/rim click on beats 2 & 4
-    let rim = 0;
-    if ((beatNum === 1 || beatNum === 3) && beatFrac < 0.08) {
-      const rt = beatFrac * beatSec;
-      rim =
-        (Math.sin(2 * Math.PI * 820 * rt) * 0.6 + Math.sin(2 * Math.PI * 1420 * rt) * 0.4) *
-        Math.exp(-rt * 75) *
-        0.1;
-    }
-
-    const masterEnv =
-      Math.min(1, t / 0.02) * Math.min(1, Math.max(0, (durationSec - t) / 0.04));
-
-    const mixed = Math.tanh((guitar + pick + bass + kick + rim) * 1.1) * 0.86 * masterEnv;
-    buffer.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(mixed * 32767))), 44 + i * 2);
+async function ensureWikimediaAudioExcerpt(spec) {
+  const outPath = path.join(OUT_DIR, spec.outName);
+  if (fs.existsSync(outPath) && !FETCH_AUDIO) {
+    console.log(
+      `[generate:demo-assets] Keeping existing public/demo-assets/${spec.outName} (pass --fetch-audio to re-encode from Wikimedia Commons)`,
+    );
+    return;
   }
 
-  return buffer;
-}
-
-function generateWayfaringM4a(outPath) {
   const ffmpeg = resolveFfmpegPath();
   if (!ffmpeg) {
     throw new Error(
-      'ffmpeg is required to encode public/demo-assets/wayfaring-stranger-loop.m4a. Install ffmpeg or set FFMPEG_PATH.',
+      `ffmpeg is required to encode public/demo-assets/${spec.outName}. Install ffmpeg or set FFMPEG_PATH.`,
     );
   }
 
-  const tmpWav = path.join(os.tmpdir(), `whipleash-wayfaring-${process.pid}.wav`);
+  const tmpMp3 = path.join(os.tmpdir(), `whipleash-src-${spec.outName}-${process.pid}.mp3`);
   try {
-    fs.writeFileSync(tmpWav, buildWayfaringLoopWav());
+    console.log(`[generate:demo-assets] Fetching ${spec.sourceUrl}`);
+    const res = await fetch(spec.sourceUrl, {
+      headers: { 'User-Agent': 'WhipleashDemoAssetGenerator/2.4.1 (https://whipleash.app)' },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} fetching ${spec.sourceUrl}`);
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    const actualSha256 = crypto.createHash('sha256').update(buf).digest('hex');
+    if (actualSha256 !== spec.expectedSha256) {
+      throw new Error(
+        `SHA-256 mismatch for ${spec.outName}: expected ${spec.expectedSha256}, got ${actualSha256}`,
+      );
+    }
+    fs.writeFileSync(tmpMp3, buf);
+
     execFileSync(
       ffmpeg,
       [
@@ -183,216 +122,47 @@ function generateWayfaringM4a(outPath) {
         '-hide_banner',
         '-loglevel',
         'error',
+        '-ss',
+        spec.startSec,
+        '-t',
+        spec.durationSec,
         '-i',
-        tmpWav,
+        tmpMp3,
+        '-vn',
+        '-af',
+        spec.audioFilter,
         '-c:a',
         'aac',
         '-b:a',
-        '64k',
+        spec.bitrate,
         '-ar',
         '44100',
         '-ac',
-        '1',
+        spec.channels,
         '-movflags',
         '+faststart',
         '-fflags',
         '+bitexact',
         '-metadata',
-        'title=Wayfaring Stranger (Backing Loop)',
+        `title=${spec.metaTitle}`,
         '-metadata',
-        'artist=Traditional',
+        `artist=${spec.metaArtist}`,
         outPath,
       ],
       { stdio: 'inherit' },
     );
   } finally {
-    if (fs.existsSync(tmpWav)) {
-      fs.unlinkSync(tmpWav);
+    if (fs.existsSync(tmpMp3)) {
+      fs.unlinkSync(tmpMp3);
     }
   }
 }
 
 // ---------------------------------------------------------------------------
-// 1b. Clean Solo Plucked Guitar Sample Riff (4-Bar E-Minor Motif @ 108 BPM, ~8.89s)
-//     Deterministic Karplus-Strong plucked string synthesis -> .m4a (<= 80 KB)
+// 2. Clean 1-Page Vector PDF 1.4 Band Lead Sheet (Cadillac)
 // ---------------------------------------------------------------------------
 
-function midiToFreq(midi) {
-  return 440 * Math.pow(2, (midi - 69) / 12);
-}
-
-function buildSampleGuitarRiffWav() {
-  const sampleRate = 44100;
-  const bpm = 108;
-  const beatSec = 60 / bpm;
-  const durationSec = 16 * beatSec; // 4 bars of 4/4 (~8.89s)
-  const numSamples = Math.floor(sampleRate * durationSec);
-  const mix = new Float32Array(numSamples);
-
-  // Deterministic PRNG for realistic plucked string excitation (reproducible builds)
-  let seed = 0x51a7c3d1;
-  const nextRand = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return (seed / 0xffffffff) * 2 - 1;
-  };
-
-  // Clean E-standard solo guitar riff (MIDI notes: E2=40, G2=43, A2=45, B2=47, D3=50, E3=52, G3=55, A3=57, B3=59, D4=62, E4=64)
-  // Format: [beatStart, durBeats, midi, velocity]
-  const notes = [
-    // Bar 1: E minor low-position riff
-    [0.0, 0.9, 40, 0.95], // E2
-    [1.0, 0.48, 43, 0.82], // G2
-    [1.5, 0.48, 45, 0.85], // A2
-    [2.0, 0.95, 47, 0.9], // B2
-    [3.0, 0.48, 50, 0.82], // D3
-    [3.5, 0.48, 52, 0.88], // E3
-
-    // Bar 2: Ascending response
-    [4.0, 0.95, 55, 0.9], // G3
-    [5.0, 0.48, 52, 0.82], // E3
-    [5.5, 0.48, 50, 0.82], // D3
-    [6.0, 1.45, 52, 0.92], // E3 (held)
-    [7.5, 0.48, 47, 0.78], // B2
-
-    // Bar 3: A minor -> G turnaround arpeggio
-    [8.0, 0.9, 45, 0.95], // A2
-    [9.0, 0.48, 52, 0.84], // E3
-    [9.5, 0.48, 55, 0.86], // G3
-    [10.0, 0.9, 57, 0.9], // A3
-    [11.0, 0.48, 55, 0.82], // G3
-    [11.5, 0.48, 52, 0.84], // E3
-
-    // Bar 4: Descending resolution to E2/E3
-    [12.0, 0.48, 50, 0.86], // D3
-    [12.5, 0.48, 47, 0.84], // B2
-    [13.0, 0.48, 45, 0.82], // A2
-    [13.5, 0.48, 43, 0.82], // G2
-    [14.0, 1.9, 40, 0.96], // E2
-    [14.02, 1.88, 52, 0.62], // E3 octave ring
-  ];
-
-  // Synthesize each note with Karplus-Strong plucked string + subtle body warmth
-  for (const [beatStart, durBeats, midi, vel] of notes) {
-    const startIdx = Math.floor(beatStart * beatSec * sampleRate);
-    const lenSamples = Math.floor((durBeats * beatSec + 0.16) * sampleRate);
-    const freq = midiToFreq(midi);
-    const delayLen = Math.max(24, Math.round(sampleRate / freq));
-    const ring = new Float32Array(delayLen);
-
-    // Filtered noise + harmonic pluck burst
-    let prev = 0;
-    for (let k = 0; k < delayLen; k += 1) {
-      const n = nextRand() * 0.55 + Math.sin((2 * Math.PI * k) / delayLen) * 0.45;
-      prev = 0.5 * prev + 0.5 * n;
-      ring[k] = prev;
-    }
-
-    const damping = midi < 48 ? 0.9965 : 0.995;
-    let ptr = 0;
-
-    for (let s = 0; s < lenSamples; s += 1) {
-      const idx = startIdx + s;
-      if (idx >= numSamples) break;
-      const nextPtr = (ptr + 1) % delayLen;
-      const avg = 0.5 * (ring[ptr] + ring[nextPtr]) * damping;
-      ring[ptr] = avg;
-      ptr = nextPtr;
-
-      // Soft pick attack & clean release tail
-      const attack = s < 140 ? s / 140 : 1;
-      const remaining = lenSamples - s;
-      const release = remaining < 1800 ? remaining / 1800 : 1;
-      mix[idx] += avg * vel * 0.78 * attack * release;
-    }
-  }
-
-  // Normalize cleanly to -1.5 dBFS peak
-  let peak = 0;
-  for (let i = 0; i < numSamples; i += 1) {
-    const a = Math.abs(mix[i]);
-    if (a > peak) peak = a;
-  }
-  const scale = peak > 1e-4 ? 0.84 / peak : 1;
-
-  const dataSize = numSamples * 2;
-  const buffer = Buffer.alloc(44 + dataSize);
-  buffer.write('RIFF', 0);
-  buffer.writeUInt32LE(36 + dataSize, 4);
-  buffer.write('WAVE', 8);
-  buffer.write('fmt ', 12);
-  buffer.writeUInt32LE(16, 16);
-  buffer.writeUInt16LE(1, 20); // PCM
-  buffer.writeUInt16LE(1, 22); // Mono
-  buffer.writeUInt32LE(sampleRate, 24);
-  buffer.writeUInt32LE(sampleRate * 2, 28);
-  buffer.writeUInt16LE(2, 32);
-  buffer.writeUInt16LE(16, 34);
-  buffer.write('data', 36);
-  buffer.writeUInt32LE(dataSize, 40);
-
-  for (let i = 0; i < numSamples; i += 1) {
-    const t = i / sampleRate;
-    const masterEnv =
-      Math.min(1, t / 0.015) * Math.min(1, Math.max(0, (durationSec - t) / 0.04));
-    const sample = Math.tanh(mix[i] * scale) * masterEnv;
-    buffer.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(sample * 32767))), 44 + i * 2);
-  }
-
-  return buffer;
-}
-
-function generateSampleGuitarRiffM4a(outPath) {
-  const ffmpeg = resolveFfmpegPath();
-  if (!ffmpeg) {
-    throw new Error(
-      'ffmpeg is required to encode public/demo-assets/sample-guitar-riff.m4a. Install ffmpeg or set FFMPEG_PATH.',
-    );
-  }
-
-  const tmpWav = path.join(os.tmpdir(), `whipleash-sample-riff-${process.pid}.wav`);
-  try {
-    fs.writeFileSync(tmpWav, buildSampleGuitarRiffWav());
-    execFileSync(
-      ffmpeg,
-      [
-        '-y',
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-i',
-        tmpWav,
-        '-c:a',
-        'aac',
-        '-b:a',
-        '56k',
-        '-ar',
-        '44100',
-        '-ac',
-        '1',
-        '-movflags',
-        '+faststart',
-        '-fflags',
-        '+bitexact',
-        '-metadata',
-        'title=Sample Guitar Riff (E Minor)',
-        '-metadata',
-        'artist=Whipleash Sample',
-        outPath,
-      ],
-      { stdio: 'inherit' },
-    );
-  } finally {
-    if (fs.existsSync(tmpWav)) {
-      fs.unlinkSync(tmpWav);
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 2. Clean 1-Page Vector PDF 1.4 Band Lead Sheet (Wayfaring Stranger)
-// ---------------------------------------------------------------------------
-
-function buildWayfaringPdfBuffer() {
+function buildCadillacPdfBuffer() {
   const pageStream = [
     // Title block & top divider rule
     '0.12 0.12 0.15 RG',
@@ -403,72 +173,72 @@ function buildWayfaringPdfBuffer() {
     'BT',
     '/F2 20 Tf',
     '54 726 Td',
-    '(Wayfaring Stranger) Tj',
+    '(Cadillac) Tj',
     '/F1 11 Tf',
-    '372 2 Td',
-    '(Traditional) Tj',
+    '320 2 Td',
+    '(Max Impact \\(USAF Band\\)) Tj',
     'ET',
     'BT',
     '/F1 10 Tf',
     '54 697 Td',
-    '(Tuning: E Std   |   Key: Em   |   Tempo: 112 BPM   |   Time: 4/4   |   Start: E4 vocal) Tj',
+    '(Tuning: E Std   |   Key: F   |   Tempo: 176 BPM   |   Time: 4/4   |   Start: C4 vocal) Tj',
     'ET',
 
     // Form & Dynamics bar
     'BT',
     '/F2 11 Tf',
     '54 662 Td',
-    '(FORM:  Intro \\(4\\)  ->  Verse 1  ->  Chorus  ->  Verse 2  ->  Chorus  ->  Outro) Tj',
+    '(FORM:  Intro \\(8\\)  ->  Verse 1  ->  Chorus  ->  Guitar Turnaround  ->  Verse 2  ->  Chorus) Tj',
     'ET',
 
-    // Section 1: Intro & Verse
+    // Section 1: Verse 1
     'BT',
     '/F2 12 Tf',
     '54 630 Td',
-    '(INTRO & VERSE \\(Acoustic & vocal, bass enters bar 5\\)) Tj',
+    '(VERSE 1 \\(Tight rhythm section, keys & clean guitar stabs\\)) Tj',
     '/F3 11 Tf',
     '0 -22 Td',
-    '(| Em          | Am          | Em          | Em          |) Tj',
+    '(| F7          | F7          | Bb7         | F7          |) Tj',
     '0 -18 Td',
-    '(| Em          | Am          | C     B7    | Em          |) Tj',
+    '(| Eb7         | Bb7         | C7          | C7          |) Tj',
     '/F1 10 Tf',
     '0 -22 Td',
-    '(I am a poor wayfaring stranger, traveling through this world of woe,) Tj',
+    '(Well I lost my baby in a Cadillac, now I am searching everywhere trying hard to get my girl back.) Tj',
     '0 -15 Td',
-    '(Yet there is no sickness, toil, nor danger in that bright land to which I go.) Tj',
+    '(I do not remember if I left her or lost her, she meant the whole world, even held my identity.) Tj',
     'ET',
 
-    // Section 2: Chorus
+    // Section 2: Chorus (Matches Audio Excerpt 0:00 - 0:11.4)
     '0.75 0.75 0.78 RG',
     '0.5 w',
     '54 532 m 558 532 l S',
     'BT',
     '/F2 12 Tf',
     '54 508 Td',
-    '(CHORUS \\(Full band in on pickup, steady brush snare\\)) Tj',
+    '(CHORUS \\(Full band & brass hits, chromatic walkdown\\)) Tj',
     '/F3 11 Tf',
     '0 -22 Td',
-    '(| G           | D           | G           | B7          |) Tj',
+    '(| C7          | B7          | Bb7         | C7          |) Tj',
     '0 -18 Td',
-    '(| Em          | Am          | C     B7    | Em          |) Tj',
+    '(| Bb7         | C7          | F7          | F7 \\(hits\\)   |) Tj',
     '/F1 10 Tf',
     '0 -22 Td',
-    '(I am going there to see my father, I am going there no more to roam,) Tj',
+    '(S.O.S., wish I could take it back,) Tj',
     '0 -15 Td',
-    '(I am only going over Jordan, I am only going over home.) Tj',
+    '(That dark cold night in a Cadillac.) Tj',
     'ET',
 
-    // Section 3: Turnaround & Outro
+    // Section 3: Guitar Turnaround (Matches Audio Excerpt 0:11.4 - 0:21.2)
     '0.75 0.75 0.78 RG',
     '0.5 w',
     '54 410 m 558 410 l S',
     'BT',
     '/F2 12 Tf',
     '54 386 Td',
-    '(TURNAROUND & OUTRO \\(Half-time tag, hold final Em\\)) Tj',
+    '(GUITAR TURNAROUND \\(Lead guitar riff over driving band hits\\)) Tj',
     '/F3 11 Tf',
     '0 -22 Td',
-    '(| Em          | Am          | C     B7    | Em \\(hold\\)   |) Tj',
+    '(| F7          | Bb7         | F7          | C7 \\(pickup\\) |) Tj',
     'ET',
 
     // Band Cue Box
@@ -481,13 +251,13 @@ function buildWayfaringPdfBuffer() {
     '(BAND CUES) Tj',
     '/F1 10 Tf',
     '0 -18 Td',
-    '(- Count-in: 4 bars acoustic guitar on Em at 112 BPM; vocal enters beat 1 of bar 5.) Tj',
+    '(- Count-in: Crisp snare pickup at 176 BPM; lock bass and drums on the driving backbeat.) Tj',
     '0 -16 Td',
-    '(- Vocals: 2-part harmony on "see my father" and "no more to roam".) Tj',
+    '(- Chorus walkdown: Accent the C7 to B7 to Bb7 drop cleanly under the vocal hook.) Tj',
     '0 -16 Td',
-    '(- Turnaround: Lock drums and bass on the C to B7 push into Em.) Tj',
+    '(- Turnaround: Electric guitar takes the lead riff while keys and bass punch beats 1 and 3.) Tj',
     '0 -16 Td',
-    '(- Ending: Drop to half-time on the final two lines and ring out on Em.) Tj',
+    '(- Transition: Hard band stop on beat 4 of C7 before dropping back down for Verse 2.) Tj',
     'ET',
 
     // Clean 5-line blank staff at bottom for pencil rehearsal notes
@@ -507,7 +277,7 @@ function buildWayfaringPdfBuffer() {
     'BT',
     '/F1 9 Tf',
     '54 72 Td',
-    '(Wayfaring Stranger  |  Band Lead Sheet  |  Page 1 of 1) Tj',
+    '(Cadillac  |  Band Lead Sheet  |  Page 1 of 1) Tj',
     'ET',
   ].join('\n');
 
@@ -874,10 +644,10 @@ function buildCoverPng(width, height, pixelFn) {
 }
 
 /**
- * Matte Studio Rack cover for Wayfaring Stranger:
- * Flat charcoal surface, hairline frame, 4-bar chord grid lines, single matte amber marker.
+ * Matte Studio Rack cover for Cadillac:
+ * Flat charcoal surface, hairline frame, 4-bar chord grid lines, chromatic C7 -> B7 -> Bb7 -> F7 amber markers.
  */
-function buildWayfaringCover() {
+function buildCadillacCover() {
   return buildCoverPng(256, 256, (x, y) => {
     // Matte charcoal base (#16161B)
     let r = 22;
@@ -1018,17 +788,17 @@ async function main() {
     }
   }
 
-  const m4aPath = path.join(OUT_DIR, 'wayfaring-stranger-loop.m4a');
-  const sampleRiffPath = path.join(OUT_DIR, 'sample-guitar-riff.m4a');
-  const pdfPath = path.join(OUT_DIR, 'wayfaring-stranger-lead-sheet.pdf');
-  const wayfaringCoverPath = path.join(OUT_DIR, 'wayfaring-stranger-cover.png');
+  for (const spec of WIKIMEDIA_AUDIO_EXCERPTS) {
+    await ensureWikimediaAudioExcerpt(spec);
+  }
+
+  const pdfPath = path.join(OUT_DIR, 'cadillac-lead-sheet.pdf');
+  const cadillacCoverPath = path.join(OUT_DIR, 'cadillac-cover.png');
   const mxlPath = path.join(OUT_DIR, 'cello-suite-prelude.mxl');
   const bachCoverPath = path.join(OUT_DIR, 'cello-suite-prelude-cover.png');
 
-  generateWayfaringM4a(m4aPath);
-  generateSampleGuitarRiffM4a(sampleRiffPath);
-  fs.writeFileSync(pdfPath, buildWayfaringPdfBuffer());
-  fs.writeFileSync(wayfaringCoverPath, buildWayfaringCover());
+  fs.writeFileSync(pdfPath, buildCadillacPdfBuffer());
+  fs.writeFileSync(cadillacCoverPath, buildCadillacCover());
   fs.writeFileSync(mxlPath, await buildBachCelloSuiteMxlBuffer());
   fs.writeFileSync(bachCoverPath, buildBachCover());
 

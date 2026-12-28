@@ -588,9 +588,9 @@ export function UniversalPopOut({
   const resolvedAvailableBlocks = availableBlocks ?? song.blocks;
 
   // Mobile Portrait (< 768px & portrait) splits Vertically Top/Bottom for full 375px readability;
-  // Mobile Landscape & Desktop (>= 768px) split Horizontally Left/Right
+  // Side-by-side horizontal Dual Split is strictly gated to >= 1024px (isWideDesktop).
   const isVerticalSplit = !isDesktop && !isLandscape;
-  const canSplit = resolvedAvailableBlocks.length >= 2;
+  const canSplit = resolvedAvailableBlocks.length >= 2 && (isWideDesktop || isVerticalSplit);
 
   // Dual Split Divider Dragging
   const updateDualFromPointer = useCallback(

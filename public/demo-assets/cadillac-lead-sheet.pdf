@@ -18,7 +18,7 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Courier >>
 endobj
 7 0 obj
-<< /Length 2203 >>
+<< /Length 2277 >>
 stream
 0.12 0.12 0.15 RG
 1.2 w
@@ -28,35 +28,35 @@ stream
 BT
 /F2 20 Tf
 54 726 Td
-(Wayfaring Stranger) Tj
+(Cadillac) Tj
 /F1 11 Tf
-372 2 Td
-(Traditional) Tj
+320 2 Td
+(Max Impact \(USAF Band\)) Tj
 ET
 BT
 /F1 10 Tf
 54 697 Td
-(Tuning: E Std   |   Key: Em   |   Tempo: 112 BPM   |   Time: 4/4   |   Start: E4 vocal) Tj
+(Tuning: E Std   |   Key: F   |   Tempo: 176 BPM   |   Time: 4/4   |   Start: C4 vocal) Tj
 ET
 BT
 /F2 11 Tf
 54 662 Td
-(FORM:  Intro \(4\)  ->  Verse 1  ->  Chorus  ->  Verse 2  ->  Chorus  ->  Outro) Tj
+(FORM:  Intro \(8\)  ->  Verse 1  ->  Chorus  ->  Guitar Turnaround  ->  Verse 2  ->  Chorus) Tj
 ET
 BT
 /F2 12 Tf
 54 630 Td
-(INTRO & VERSE \(Acoustic & vocal, bass enters bar 5\)) Tj
+(VERSE 1 \(Tight rhythm section, keys & clean guitar stabs\)) Tj
 /F3 11 Tf
 0 -22 Td
-(| Em          | Am          | Em          | Em          |) Tj
+(| F7          | F7          | Bb7         | F7          |) Tj
 0 -18 Td
-(| Em          | Am          | C     B7    | Em          |) Tj
+(| Eb7         | Bb7         | C7          | C7          |) Tj
 /F1 10 Tf
 0 -22 Td
-(I am a poor wayfaring stranger, traveling through this world of woe,) Tj
+(Well I lost my baby in a Cadillac, now I am searching everywhere trying hard to get my girl back.) Tj
 0 -15 Td
-(Yet there is no sickness, toil, nor danger in that bright land to which I go.) Tj
+(I do not remember if I left her or lost her, she meant the whole world, even held my identity.) Tj
 ET
 0.75 0.75 0.78 RG
 0.5 w
@@ -64,17 +64,17 @@ ET
 BT
 /F2 12 Tf
 54 508 Td
-(CHORUS \(Full band in on pickup, steady brush snare\)) Tj
+(CHORUS \(Full band & brass hits, chromatic walkdown\)) Tj
 /F3 11 Tf
 0 -22 Td
-(| G           | D           | G           | B7          |) Tj
+(| C7          | B7          | Bb7         | C7          |) Tj
 0 -18 Td
-(| Em          | Am          | C     B7    | Em          |) Tj
+(| Bb7         | C7          | F7          | F7 \(hits\)   |) Tj
 /F1 10 Tf
 0 -22 Td
-(I am going there to see my father, I am going there no more to roam,) Tj
+(S.O.S., wish I could take it back,) Tj
 0 -15 Td
-(I am only going over Jordan, I am only going over home.) Tj
+(That dark cold night in a Cadillac.) Tj
 ET
 0.75 0.75 0.78 RG
 0.5 w
@@ -82,10 +82,10 @@ ET
 BT
 /F2 12 Tf
 54 386 Td
-(TURNAROUND & OUTRO \(Half-time tag, hold final Em\)) Tj
+(GUITAR TURNAROUND \(Lead guitar riff over driving band hits\)) Tj
 /F3 11 Tf
 0 -22 Td
-(| Em          | Am          | C     B7    | Em \(hold\)   |) Tj
+(| F7          | Bb7         | F7          | C7 \(pickup\) |) Tj
 ET
 0.12 0.12 0.15 RG
 0.75 w
@@ -96,13 +96,13 @@ BT
 (BAND CUES) Tj
 /F1 10 Tf
 0 -18 Td
-(- Count-in: 4 bars acoustic guitar on Em at 112 BPM; vocal enters beat 1 of bar 5.) Tj
+(- Count-in: Crisp snare pickup at 176 BPM; lock bass and drums on the driving backbeat.) Tj
 0 -16 Td
-(- Vocals: 2-part harmony on "see my father" and "no more to roam".) Tj
+(- Chorus walkdown: Accent the C7 to B7 to Bb7 drop cleanly under the vocal hook.) Tj
 0 -16 Td
-(- Turnaround: Lock drums and bass on the C to B7 push into Em.) Tj
+(- Turnaround: Electric guitar takes the lead riff while keys and bass punch beats 1 and 3.) Tj
 0 -16 Td
-(- Ending: Drop to half-time on the final two lines and ring out on Em.) Tj
+(- Transition: Hard band stop on beat 4 of C7 before dropping back down for Verse 2.) Tj
 ET
 0.55 0.55 0.60 RG
 0.6 w
@@ -118,7 +118,7 @@ ET
 BT
 /F1 9 Tf
 54 72 Td
-(Wayfaring Stranger  |  Band Lead Sheet  |  Page 1 of 1) Tj
+(Cadillac  |  Band Lead Sheet  |  Page 1 of 1) Tj
 ET
 endstream
 endobj
@@ -135,5 +135,5 @@ xref
 trailer
 << /Size 8 /Root 1 0 R >>
 startxref
-2729
+2803
 %%EOF

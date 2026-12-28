@@ -204,7 +204,7 @@ describe('Unified Auto-Hidden Storage Cleanup UI (Lock 3B-1)', () => {
     const row = container.querySelector('[data-testid="settings-transcription-tools-row"]');
     expect(row).not.toBeNull();
     expect(row?.textContent).toContain('Transcription tools');
-    expect(row?.textContent).toContain('64 MB');
+    expect(row?.textContent).toContain('61.0 MB');
     expect(row?.innerHTML).toContain('tabular-nums');
 
     const clearBtn = container.querySelector<HTMLButtonElement>(
@@ -297,7 +297,7 @@ describe('Unified Auto-Hidden Storage Cleanup UI (Lock 3B-1)', () => {
     const stemsRow = container.querySelector('[data-testid="settings-practice-stems-row"]');
     expect(stemsRow).not.toBeNull();
     expect(stemsRow?.textContent).toContain('Practice stems');
-    expect(stemsRow?.textContent).toContain('34 MB');
+    expect(stemsRow?.textContent).toContain('32.4 MB');
     expect(stemsRow?.innerHTML).toContain('tabular-nums');
 
     const clearStemsBtn = container.querySelector<HTMLButtonElement>(

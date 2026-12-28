@@ -17,9 +17,10 @@ export function useHorizontalScrollMask(
   const update = useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    const nextLeft = el.scrollLeft > 2;
-    const nextRight = maxScroll > 2 && el.scrollLeft < maxScroll - 2;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const scrollLeft = el.scrollLeft;
+    const nextLeft = scrollLeft > 0.5;
+    const nextRight = maxScroll > 0.5 && scrollLeft < maxScroll - 0.5;
     setEdges((prev) =>
       prev.left === nextLeft && prev.right === nextRight
         ? prev
@@ -31,10 +32,18 @@ export function useHorizontalScrollMask(
     const el = ref.current;
     if (!el) return;
     update();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => observer.disconnect();
+    const rafId = window.requestAnimationFrame(update);
+    el.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update, { passive: true });
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    observer?.observe(el);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      el.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      observer?.disconnect();
+    };
   }, [ref, update, depsKey]);
 
   let maskImage: string | undefined;

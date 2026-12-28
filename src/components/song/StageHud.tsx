@@ -186,7 +186,7 @@ export function StageHud({
           onClick={onShowHud}
           aria-label="Show Stage HUD (Esc)"
           title="Show Stage HUD (Esc)"
-          className="pointer-events-auto inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface-1 px-3 py-1.5 text-xs font-semibold text-ink-primary shadow-xl transition-colors hover:bg-surface-2 md:min-h-[32px] md:min-w-0"
+          className="pointer-events-auto inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface-1 px-3 py-1.5 text-xs font-semibold text-ink-primary shadow-xl transition-colors hover:bg-surface-2 fine-md:min-h-[32px] fine-md:min-w-0"
         >
           <Eye className="h-4 w-4 shrink-0 text-accent" />
           <span className="sm:hidden">HUD</span>
@@ -208,7 +208,7 @@ export function StageHud({
           paddingRight: 'env(safe-area-inset-right)',
         }}
       >
-        <div className="flex h-12 items-center justify-between gap-2 px-3">
+        <div className="flex min-h-[52px] items-center justify-between gap-2 px-3 py-1 fine-md:h-12 fine-md:min-h-0 fine-md:py-0">
           {/* Left: Exit + Title + Active Cue + Key/Tuning/Capo */}
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <button
@@ -217,7 +217,7 @@ export function StageHud({
               onClick={onExitStage}
               title="Exit Stage Mode (G or Esc)"
               aria-label="Exit Stage Mode"
-              className="inline-flex h-8 shrink-0 select-none items-center gap-1 rounded-md border border-border-strong bg-surface-2 px-2.5 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 select-none items-center justify-center gap-1 rounded-md border border-border-strong bg-surface-2 px-2.5 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-hover fine-md:h-8 fine-md:min-h-0 fine-md:min-w-0"
             >
               <LogOut className="h-3.5 w-3.5 text-accent" />
               <span>Exit</span>
@@ -298,7 +298,7 @@ export function StageHud({
                   : 'Pedal Mode: Song Next/Prev (click to switch to Page turn)'
               }
               aria-label={`Pedal mode: ${pedalMode === 'scroll' ? 'Page' : 'Song'}`}
-              className="inline-flex h-8 select-none items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover"
+              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-hover fine-md:h-8 fine-md:min-h-0 fine-md:min-w-0"
             >
               <Footprints className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
               <span className="hidden xl:inline">
@@ -319,7 +319,7 @@ export function StageHud({
               disabled={!wakeMeta.canRetry}
               title={wakeMeta.title}
               aria-label={wakeMeta.label}
-              className={`inline-flex h-8 w-8 select-none items-center justify-center gap-1 rounded-md border text-[11px] font-semibold transition-colors disabled:cursor-default xl:w-auto xl:px-2 ${
+              className={`inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center gap-1 rounded-md border text-[11px] font-semibold transition-colors disabled:cursor-default fine-md:h-8 fine-md:min-h-0 fine-md:min-w-0 fine-md:w-8 xl:w-auto xl:px-2 ${
                 wakeMeta.active
                   ? 'border-accent-border bg-accent-soft text-accent'
                   : wakeLock.status === 'unsupported'
@@ -341,7 +341,7 @@ export function StageHud({
               onClick={toggleTheme}
               title={theme === 'dark' ? 'Switch to Outdoor Light' : 'Switch to Dark Studio'}
               aria-label={theme === 'dark' ? 'Switch to Outdoor Light' : 'Switch to Dark Studio'}
-              className="inline-flex h-8 w-8 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
+              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary fine-md:h-8 fine-md:w-8 fine-md:min-h-0 fine-md:min-w-0"
             >
               {theme === 'dark' ? (
                 <Sun className="h-3.5 w-3.5 text-accent" />
@@ -356,7 +356,7 @@ export function StageHud({
               onClick={onHideHud}
               title="Hide Stage HUD (Esc to restore)"
               aria-label="Hide Stage HUD"
-              className="inline-flex h-8 w-8 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
+              className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md border border-border-subtle bg-surface-2 text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary fine-md:h-8 fine-md:w-8 fine-md:min-h-0 fine-md:min-w-0"
             >
               <EyeOff className="h-3.5 w-3.5" />
             </button>
@@ -378,7 +378,7 @@ export function StageHud({
                       : 'No previous song'
                   }
                   aria-label="Previous song"
-                  className="inline-flex h-7 w-7 select-none items-center justify-center rounded-md text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30 fine-md:h-7 fine-md:w-7 fine-md:min-h-0 fine-md:min-w-0"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
@@ -401,7 +401,7 @@ export function StageHud({
                       : 'No next song'
                   }
                   aria-label="Next song"
-                  className="inline-flex h-7 w-7 select-none items-center justify-center rounded-md text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
+                  className="inline-flex min-h-[44px] min-w-[44px] select-none items-center justify-center rounded-md text-ink-primary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30 fine-md:h-7 fine-md:w-7 fine-md:min-h-0 fine-md:min-w-0"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>

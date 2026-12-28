@@ -303,6 +303,8 @@ export function ScoreViewerCore({
   const pendingSpeedRef = useRef<number | null>(null);
   const resizeTimerRef = useRef<number | null>(null);
   const lastWidthRef = useRef<number>(0);
+  const userManualScaleRef = useRef<boolean>(false);
+  const autoFitKeyRef = useRef<string | null>(null);
   const restoredScrollRef = useRef(false);
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
@@ -685,6 +687,8 @@ export function ScoreViewerCore({
     lastMasterTimeMsRef.current = -1;
     pendingSeekTickRef.current = null;
     pendingSpeedRef.current = null;
+    userManualScaleRef.current = false;
+    autoFitKeyRef.current = null;
     restoredScrollRef.current = false;
 
     const mountEl = mountNodeRef.current;
@@ -727,7 +731,24 @@ export function ScoreViewerCore({
         settings.core.useWorkers = true;
         settings.core.fontDirectory = ALPHATAB_FONT_DIR;
         settings.core.includeNoteBounds = true;
+        const compactPhoneWidth =
+          (scrollContainerRef.current?.clientWidth ||
+            (typeof window !== 'undefined' ? window.innerWidth : 1024)) < 640;
         settings.display.scale = scaleRef.current;
+        if (compactPhoneWidth) {
+          settings.display.padding = [8, 8, 8, 8];
+          const compactFonts: Array<[AlphaTabTypes.NotationElement, number]> = [
+            [alphaTab.NotationElement.ScoreTitle, 15],
+            [alphaTab.NotationElement.ScoreSubTitle, 12],
+            [alphaTab.NotationElement.ScoreArtist, 12],
+          ];
+          for (const [el, px] of compactFonts) {
+            const existing = settings.display.resources.elementFonts.get(el);
+            if (existing) {
+              settings.display.resources.elementFonts.set(el, existing.withSize(px));
+            }
+          }
+        }
         settings.display.staveProfile = mapViewModeToStaveProfile(
           alphaTab,
           viewModeRef.current,
@@ -962,6 +983,36 @@ export function ScoreViewerCore({
               scrollContainerRef.current.scrollTop = savedScroll;
             }
           }
+          // Enforce fit-width engraving on compact phones (< 640px) so bars never clip off the right edge
+          const scrollEl = scrollContainerRef.current;
+          if (scrollEl && !userManualScaleRef.current) {
+            const containerW = scrollEl.clientWidth;
+            const availableW = Math.max(120, mountEl.clientWidth || containerW - 16);
+            if (containerW > 0 && containerW < 640) {
+              let renderedW = mountEl.scrollWidth;
+              const svgs = mountEl.querySelectorAll('svg');
+              for (const svg of svgs) {
+                const attrW = Number(svg.getAttribute('width') || 0);
+                const rectW = svg.getBoundingClientRect().width;
+                renderedW = Math.max(renderedW, attrW, rectW);
+              }
+              const fitKey = `${activeTrackIndexRef.current}:${viewModeRef.current}:${availableW}`;
+              if (renderedW > availableW + 2 && autoFitKeyRef.current !== fitKey) {
+                autoFitKeyRef.current = fitKey;
+                const currentScale = api.settings.display.scale || scaleRef.current;
+                const nextFitScale = Math.max(
+                  0.45,
+                  Math.floor(currentScale * (availableW / renderedW) * 0.96 * 100) / 100,
+                );
+                if (nextFitScale < currentScale - 0.01) {
+                  api.settings.display.scale = nextFitScale;
+                  api.updateSettings();
+                  api.render();
+                  return;
+                }
+              }
+            }
+          }
           if (isFollowerRole) {
             const snap = lockstepBridgeRef.current?.getSnapshot();
             if (snap) {
@@ -1150,8 +1201,17 @@ export function ScoreViewerCore({
       resizeTimerRef.current = window.setTimeout(() => {
         resizeTimerRef.current = null;
         lastWidthRef.current = nextWidth;
+        autoFitKeyRef.current = null;
         try {
-          apiRef.current?.render();
+          const api = apiRef.current;
+          if (api) {
+            api.settings.display.padding = nextWidth < 640 ? [8, 8, 8, 8] : [35, 35, 35, 35];
+            if (!userManualScaleRef.current) {
+              api.settings.display.scale = scaleRef.current;
+            }
+            api.updateSettings();
+            api.render();
+          }
         } catch {
           // Ignore transient resize render error
         }
@@ -1171,6 +1231,8 @@ export function ScoreViewerCore({
   // Apply zoom scale changes
   const handleScaleChange = useCallback(
     (nextScale: number) => {
+      userManualScaleRef.current = true;
+      autoFitKeyRef.current = null;
       const clamped = clampScoreScale(nextScale, isDesktop ? 1.0 : 0.85);
       setScale(clamped);
       if (!effectiveIsolatedPane) {
@@ -1189,6 +1251,7 @@ export function ScoreViewerCore({
   // Apply Tab | Tab+Std | Std view filter
   const handleViewModeChange = useCallback(
     (nextMode: ScoreViewMode) => {
+      autoFitKeyRef.current = null;
       setViewMode(nextMode);
       if (!effectiveIsolatedPane) {
         setScoreViewMode(nextMode);
@@ -1213,6 +1276,7 @@ export function ScoreViewerCore({
   // Switch active visible track
   const handleSelectTrack = useCallback(
     (trackIdx: number) => {
+      autoFitKeyRef.current = null;
       setActiveTrackIndex(trackIdx);
       setTrackMenuOpen(false);
       const api = apiRef.current;
@@ -1939,11 +2003,11 @@ export function ScoreViewerCore({
   );
 
   const headerControls = (
-    <div className="flex items-center gap-1">
+    <div className="flex shrink-0 items-center gap-1">
       {totalBars > 0 && (
         <span
           data-testid="score-bar-counter"
-          className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle"
+          className="shrink-0 whitespace-nowrap rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums ring-1 ring-border-subtle"
         >
           Bar {currentBar}/{totalBars}
         </span>
@@ -2557,7 +2621,7 @@ export function ScoreViewerCore({
         onScroll={(e) => {
           onReaderStateChangeRef.current?.({ scrollTop: e.currentTarget.scrollTop });
         }}
-        className={`alphatab-surface relative min-w-0 print:block print:h-auto print:max-h-none print:overflow-visible print:bg-white print:p-0 ${
+        className={`alphatab-surface relative isolate z-0 min-w-0 print:block print:h-auto print:max-h-none print:overflow-visible print:bg-white print:p-0 ${
           mode === 'inline'
             ? stageExpanded
               ? 'w-full overflow-x-auto overflow-y-visible rounded-b-lg bg-canvas p-2'

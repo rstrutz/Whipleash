@@ -51,9 +51,10 @@ describe('trimmerLogic: time formatting & forgiving parsing', () => {
 
   it('formats selection summary for capped vs uncapped tiers', () => {
     expect(formatSelectionSummary(30, 252, 180)).toBe('30.0s / 3:00 max');
-    expect(formatSelectionSummary(30, 252, null)).toBe('30.0s of 4:12');
+    expect(formatSelectionSummary(30, 252, null)).toBe('30.0s of 4:12.0');
+    expect(formatSelectionSummary(9.5, 9.5, null)).toBe('9.5s of 0:09.5');
     expect(formatSelectionSummary(125.5, 252, 180)).toBe('2:05.5 / 3:00 max');
-    expect(formatSelectionSummary(125.5, 252, null)).toBe('2:05.5 of 4:12');
+    expect(formatSelectionSummary(125.5, 252, null)).toBe('2:05.5 of 4:12.0');
   });
 });
 

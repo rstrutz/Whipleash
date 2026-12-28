@@ -65,9 +65,12 @@ export function SongGridCard({
   const footerFallbackParts: string[] = [];
   if (meta.tuning) footerFallbackParts.push(meta.tuning);
   if (meta.key) footerFallbackParts.push(`Key ${meta.key}`);
-  if (statusInfo && footerFallbackParts.length < 2) footerFallbackParts.push(statusInfo.label);
-  const footerLine2 =
-    meta.artist || footerFallbackParts.join(' · ') || (showFolderBadge ? folder?.name ?? 'Unfiled' : '');
+  if (statusInfo && song.metadata.status !== 'ready' && footerFallbackParts.length < 2) {
+    footerFallbackParts.push(statusInfo.label);
+  }
+  const folderShownOnPlate = !hasCover && showFolderBadge;
+  const folderFallback = showFolderBadge && !folderShownOnPlate ? (folder?.name ?? '') : '';
+  const footerLine2 = meta.artist || footerFallbackParts.join(' · ') || folderFallback;
 
   return (
     <article
@@ -78,7 +81,7 @@ export function SongGridCard({
       <Link
         to={`/songs/${song.id}`}
         state={linkState}
-        className="relative block aspect-square w-full overflow-hidden rounded-t-[11px] bg-inset focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+        className="relative block aspect-square w-full overflow-hidden rounded-t-[11px] bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
       >
         {hasCover && coverUrl ? (
           <>
@@ -97,11 +100,11 @@ export function SongGridCard({
           <div
             data-testid="song-grid-spec-plate"
             data-plate-kind={primarySpec ? 'spec' : 'monogram'}
-            className="flex h-full w-full flex-col justify-between bg-surface-2/45 p-3 text-left dark:bg-inset"
+            className="flex h-full w-full flex-col justify-between bg-surface-2 p-3 text-left dark:bg-inset"
           >
-            {/* Top-left subtle tinted folder glyph + optional status dot */}
+            {/* Top-left subtle tinted folder glyph + exception-only status dot */}
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-ink-muted">
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
                 {folder ? (
                   <FolderIconGlyph
                     icon={folder.icon}
@@ -116,7 +119,7 @@ export function SongGridCard({
                 )}
               </span>
 
-              {statusInfo && (
+              {statusInfo && song.metadata.status !== 'ready' && (
                 <span
                   title={statusInfo.label}
                   className={`h-2 w-2 shrink-0 rounded-full ${statusInfo.dotClass}`}
@@ -124,30 +127,17 @@ export function SongGridCard({
               )}
             </div>
 
-            {/* Center musical spec or centered matte monogram plate */}
-            {primarySpec ? (
-              <div className="my-auto min-w-0 py-1">
-                <p className="truncate text-xl font-semibold tracking-tight text-ink-primary tabular-nums">
-                  {primarySpec}
+            {/* Unified cover-less musical spec / monogram typography */}
+            <div className="my-auto min-w-0 py-1">
+              <p className="truncate text-xl font-semibold tracking-tight text-ink-primary tabular-nums">
+                {primarySpec ?? buildTitleMonogram(song.title)}
+              </p>
+              {secondarySpecLine && (
+                <p className="mt-0.5 truncate text-[11px] font-medium text-ink-secondary tabular-nums">
+                  {secondarySpecLine}
                 </p>
-                {secondarySpecLine && (
-                  <p className="mt-0.5 truncate text-[11px] font-medium text-ink-secondary tabular-nums">
-                    {secondarySpecLine}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="my-auto flex min-w-0 flex-col items-center justify-center py-1 text-center">
-                <p className="max-w-full truncate text-xl font-semibold tracking-tight text-ink-secondary">
-                  {buildTitleMonogram(song.title)}
-                </p>
-                {secondarySpecLine && (
-                  <p className="mt-1 max-w-full truncate text-[11px] font-medium text-ink-muted tabular-nums">
-                    {secondarySpecLine}
-                  </p>
-                )}
-              </div>
-            )}
+              )}
+            </div>
 
             {/* Quiet bottom baseline */}
             <div className="flex min-h-[16px] items-center justify-between gap-1 text-[11px] text-ink-muted tabular-nums">
@@ -162,7 +152,7 @@ export function SongGridCard({
         <Link
           to={`/songs/${song.id}`}
           state={linkState}
-          className="min-w-0 flex-1 rounded-md py-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="flex min-h-[44px] min-w-0 flex-1 flex-col justify-center rounded-md py-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent fine-md:min-h-0"
         >
           <p className="flex items-center gap-1 truncate text-sm font-medium leading-snug text-ink-primary group-hover:text-accent">
             <span className="min-w-0 truncate">{song.title}</span>
@@ -188,7 +178,7 @@ export function SongGridCard({
           includeShareInDesktopMenu
           desktopTriggerTestId={`song-grid-more-${song.id}`}
           mobileTriggerTestId={`song-grid-more-${song.id}`}
-          desktopTriggerClassName="touch-reveal inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-75 transition-all hover:bg-surface-2 hover:text-ink-primary group-hover:opacity-100 focus-visible:opacity-100"
+          desktopTriggerClassName="touch-reveal inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-75 transition-all hover:bg-surface-2 hover:text-ink-primary group-hover:opacity-100 focus-visible:opacity-100 fine-md:h-8 fine-md:w-8"
           mobileTriggerClassName="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
           onShareSong={onShareSong}
           onSetCover={onSetCover}

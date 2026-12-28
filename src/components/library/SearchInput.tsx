@@ -29,8 +29,8 @@ export function SearchInput({
         aria-label="Search songs by title, artist, or tags"
         className={`w-full rounded-lg border border-border-subtle bg-canvas text-ink-primary placeholder:text-ink-muted transition-colors focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 max-md:text-base [&::-webkit-search-cancel-button]:hidden ${
           compact
-            ? 'min-h-[36px] py-1.5 pl-8 pr-7 text-sm'
-            : 'min-h-[44px] py-2 pl-9 pr-9 text-sm md:min-h-[36px] md:py-1.5 md:pr-8'
+            ? 'min-h-[44px] py-1.5 pl-8 pr-8 text-sm fine-md:min-h-[36px] fine-md:pr-7'
+            : 'min-h-[44px] py-2 pl-9 pr-9 text-sm fine-md:min-h-[36px] fine-md:py-1.5 fine-md:pr-8'
         }`}
       />
       {value && (
@@ -38,7 +38,7 @@ export function SearchInput({
           type="button"
           onClick={() => onChange('')}
           aria-label="Clear search"
-          className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary md:right-2 md:h-6 md:w-6"
+          className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary fine-md:right-2 fine-md:h-6 fine-md:w-6"
         >
           <X className="h-3.5 w-3.5" />
         </button>
