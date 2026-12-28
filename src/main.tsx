@@ -1,8 +1,12 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { captureOAuthCallback } from './sync/oauthCallback';
+import { installVitePreloadErrorRecovery } from './utils/chunkRecovery';
 import './index.css';
 import App from './App';
+
+// Recover once from post-deploy stale chunk preload errors (guarded by online + 15s sessionStorage cooldown)
+installVitePreloadErrorRecovery();
 
 const STANDALONE_ZERO_DEXIE_PATHS = new Set(['/privacy', '/terms', '/audio-to-tab']);
 const currentPath =

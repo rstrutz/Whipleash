@@ -462,9 +462,13 @@ export async function writeCachedStems(
         }),
       );
     }
+    const metaBuf = metaBytes.buffer.slice(
+      metaBytes.byteOffset,
+      metaBytes.byteOffset + metaBytes.byteLength,
+    );
     await cache.put(
       toFallbackMetaUrl(mediaId),
-      new Response(metaBytes, {
+      new Response(metaBuf as ArrayBuffer, {
         status: 200,
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
@@ -511,7 +515,7 @@ export async function readCachedStems(
             blobs[id] =
               file.type === meta.mimeType
                 ? file
-                : new Blob([file], { type: meta.mimeType });
+                : new Blob([await file.arrayBuffer()], { type: meta.mimeType });
           } catch {
             complete = false;
             break;
@@ -547,20 +551,21 @@ export async function readCachedStems(
       for (const id of PRACTICE_STEM_IDS) {
         const res = await cache.match(toFallbackStemUrl(mediaId, id), { ignoreVary: true });
         if (!res || !res.ok) return null;
-        const rawBlob = await res.blob();
-        if (rawBlob.size <= 0) return null;
-        blobs[id] =
-          rawBlob.type === parsed.mimeType
-            ? rawBlob
-            : new Blob([rawBlob], { type: parsed.mimeType });
+        const rawBytes = await res.arrayBuffer();
+        if (rawBytes.byteLength <= 0) return null;
+        blobs[id] = new Blob([rawBytes], { type: parsed.mimeType });
       }
 
       const updatedMeta: StoredStemPackMeta = { ...parsed, lastAccessedAt: now };
       const encoded = new TextEncoder().encode(JSON.stringify(updatedMeta));
+      const encodedBuf = encoded.buffer.slice(
+        encoded.byteOffset,
+        encoded.byteOffset + encoded.byteLength,
+      );
       void cache
         .put(
           toFallbackMetaUrl(mediaId),
-          new Response(encoded, {
+          new Response(encodedBuf as ArrayBuffer, {
             status: 200,
             headers: {
               'Content-Type': 'application/json; charset=utf-8',

@@ -73,6 +73,31 @@ registerRoute(
   }),
 );
 
+// Reject SPA fallback `text/html` documents from ever entering or serving out of
+// non-navigation runtime caches (pdf.worker, alphaTab engine, soundfont, transcribe-models).
+// Prevents Cloudflare Pages `/* /index.html 200` from poisoning deleted hashed JS/worker URLs.
+const isHtmlContentType = (response: Response): boolean =>
+  /\btext\/html\b/i.test(response.headers.get('Content-Type') ?? '');
+
+const rejectHtmlResponsePlugin = {
+  async cacheWillUpdate({ response }: { response: Response }): Promise<Response | null> {
+    if (!response || isHtmlContentType(response)) {
+      return null;
+    }
+    return response;
+  },
+  async cachedResponseWillBeUsed({
+    cachedResponse,
+  }: {
+    cachedResponse?: Response;
+  }): Promise<Response | undefined> {
+    if (!cachedResponse || isHtmlContentType(cachedResponse)) {
+      return undefined;
+    }
+    return cachedResponse;
+  },
+};
+
 // Upgrade cached dedicated worker scripts with COEP: require-corp and strip Vary
 // so same-origin pthread `new Worker()` requests (no Origin) and module `import()`
 // requests (with Origin) always share the same offline Cache Storage entry.
@@ -138,6 +163,7 @@ registerRoute(
     cacheName: 'whipleash-pdf-worker-v1',
     matchOptions: { ignoreVary: true },
     plugins: [
+      rejectHtmlResponsePlugin,
       new ExpirationPlugin({
         maxEntries: 4,
         maxAgeSeconds: 60 * 60 * 24 * 365,
@@ -156,6 +182,7 @@ registerRoute(
     cacheName: 'whipleash-alphatab-engine-v1',
     matchOptions: { ignoreVary: true },
     plugins: [
+      rejectHtmlResponsePlugin,
       ensureWorkerCoepPlugin,
       new ExpirationPlugin({
         maxEntries: 16,
@@ -175,6 +202,7 @@ registerRoute(
     cacheName: 'whipleash-soundfont-v1',
     matchOptions: { ignoreVary: true },
     plugins: [
+      rejectHtmlResponsePlugin,
       new ExpirationPlugin({
         maxEntries: 2,
         maxAgeSeconds: 60 * 60 * 24 * 365,
@@ -195,6 +223,7 @@ registerRoute(
     cacheName: 'whipleash-transcribe-v2',
     matchOptions: { ignoreVary: true },
     plugins: [
+      rejectHtmlResponsePlugin,
       ensureWorkerCoepPlugin,
       new ExpirationPlugin({
         maxEntries: 64,

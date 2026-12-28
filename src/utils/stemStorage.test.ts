@@ -321,7 +321,14 @@ describe('whipleash-song-stems-v1 OPFS stem cache & fallback', () => {
     });
 
     const loaded = await readCachedStems('fb-1', fallbackEnv);
+    expect(loaded).not.toBeNull();
     expect(loaded?.blobs.guitar.size).toBe(1024);
+    expect(loaded?.blobs.guitar.type).toBe('audio/ogg; codecs=opus');
+    const guitarBytes = new Uint8Array(await loaded!.blobs.guitar.arrayBuffer());
+    const guitarIdx = PRACTICE_STEM_IDS.indexOf('guitar');
+    expect(guitarBytes.byteLength).toBe(1024);
+    expect(guitarBytes[0]).toBe((7 + guitarIdx) & 0xff);
+    expect(guitarBytes[1023]).toBe((7 + guitarIdx) & 0xff);
 
     expect(await clearAllCachedStems(fallbackEnv)).toBe(true);
     expect(await hasCachedStems('fb-1', fallbackEnv)).toBe(false);

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { AlertTriangle, Database, RefreshCw } from 'lucide-react';
 import { subscribeDbLifecycle, type DbLifecycleEvent } from './db';
@@ -19,6 +19,7 @@ import { buildIntakePlan } from './utils/intake/filenameGrouping';
 import { commitFolderIntake } from './utils/intake/batchCommit';
 import { markLocalFolderFingerprintsSeen } from './utils/intake/localFolderWatch';
 import { initPwaInstallListener } from './utils/pwaInstall';
+import { lazyWithChunkRecovery } from './utils/chunkRecovery';
 import { BinModal } from './components/BinModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ImportPreviewModal } from './components/ImportPreviewModal';
@@ -36,17 +37,17 @@ import { ChromaticTunerModal } from './components/tools/ChromaticTunerModal';
 import { StandaloneMetronomeModal } from './components/tools/StandaloneMetronomeModal';
 
 // Route-level code splitting so heavy views and dependencies never block initial paint
-const HomePage = lazy(() => import('./pages/HomePage'));
-const LibraryPage = lazy(() => import('./pages/LibraryPage'));
-const SongPage = lazy(() => import('./pages/SongPage'));
-const SetlistsPage = lazy(() => import('./pages/SetlistsPage'));
-const SetlistDetailPage = lazy(() => import('./pages/SetlistDetailPage'));
-const SettingsPage = lazy(() => import('./pages/SettingsPage'));
-const ClipPage = lazy(() => import('./pages/ClipPage'));
-const ShareTargetPage = lazy(() => import('./pages/ShareTargetPage'));
-const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
-const TermsPage = lazy(() => import('./pages/TermsPage'));
-const AudioToTabPage = lazy(() => import('./pages/AudioToTabPage'));
+const HomePage = lazyWithChunkRecovery(() => import('./pages/HomePage'));
+const LibraryPage = lazyWithChunkRecovery(() => import('./pages/LibraryPage'));
+const SongPage = lazyWithChunkRecovery(() => import('./pages/SongPage'));
+const SetlistsPage = lazyWithChunkRecovery(() => import('./pages/SetlistsPage'));
+const SetlistDetailPage = lazyWithChunkRecovery(() => import('./pages/SetlistDetailPage'));
+const SettingsPage = lazyWithChunkRecovery(() => import('./pages/SettingsPage'));
+const ClipPage = lazyWithChunkRecovery(() => import('./pages/ClipPage'));
+const ShareTargetPage = lazyWithChunkRecovery(() => import('./pages/ShareTargetPage'));
+const PrivacyPage = lazyWithChunkRecovery(() => import('./pages/PrivacyPage'));
+const TermsPage = lazyWithChunkRecovery(() => import('./pages/TermsPage'));
+const AudioToTabPage = lazyWithChunkRecovery(() => import('./pages/AudioToTabPage'));
 
 function PageFallback() {
   return (

@@ -184,6 +184,126 @@ const ALLOWED_COEP_HEADER_PATHS = new Set([
   '/alphatab/alphaTab.worker.mjs',
 ]);
 
+const REQUIRED_NO_CACHE_HEADER_PATHS = [
+  '/',
+  '/index.html',
+  '/sw.js',
+  '/home',
+  '/library',
+  '/setlists',
+  '/setlists/*',
+  '/songs/*',
+  '/song/*',
+  '/settings',
+  '/audio-to-tab',
+  '/audio-to-tab/',
+  '/privacy',
+  '/terms',
+  '/share-target',
+  '/clip',
+];
+
+const NO_CACHE_HEADER_REGEX = /^Cache-Control\s*:\s*no-cache,\s*no-store,\s*must-revalidate$/i;
+
+function verifyCloudflareHeadersFile(filePath, label, errors) {
+  if (!fs.existsSync(filePath)) {
+    errors.push(`Missing Cloudflare Pages ${label}.`);
+    return;
+  }
+
+  const headers = fs.readFileSync(filePath, 'utf8');
+  const sections = parseCloudflareHeadersSections(headers);
+  const headersByPath = new Map();
+  for (const sec of sections) {
+    const existing = headersByPath.get(sec.path) ?? [];
+    existing.push(...sec.headers);
+    headersByPath.set(sec.path, existing);
+  }
+
+  for (const routePath of REQUIRED_NO_CACHE_HEADER_PATHS) {
+    const routeHeaders = headersByPath.get(routePath) ?? [];
+    if (!routeHeaders.some((h) => NO_CACHE_HEADER_REGEX.test(h))) {
+      errors.push(
+        `${label} must set Cache-Control: no-cache, no-store, must-revalidate on "${routePath}".`,
+      );
+    }
+  }
+
+  const assetHeaders = headersByPath.get('/assets/*') ?? [];
+  const assetCacheControls = assetHeaders.filter((h) => /^Cache-Control\s*:/i.test(h));
+  if (
+    assetCacheControls.length !== 1 ||
+    !/\bimmutable\b/i.test(assetCacheControls[0])
+  ) {
+    errors.push(
+      `${label} must set exactly one immutable Cache-Control header on "/assets/*".`,
+    );
+  }
+
+  const wildcardHeaders = headersByPath.get('/*') ?? [];
+  if (wildcardHeaders.some((h) => /^Cache-Control\s*:/i.test(h))) {
+    errors.push(
+      `${label} must NOT set Cache-Control under "/*" (would duplicate or override /assets/* immutable caching).`,
+    );
+  }
+
+  // Strict per-route COOP/COEP verification: required on /audio-to-tab and /audio-to-tab/, forbidden on all other app routes
+  let audioToTabHasCoop = false;
+  let audioToTabHasCoep = false;
+  let audioToTabSlashHasCoop = false;
+  let audioToTabSlashHasCoep = false;
+  for (const sec of sections) {
+    for (const h of sec.headers) {
+      if (/^Cross-Origin-Opener-Policy\s*:\s*same-origin$/i.test(h)) {
+        if (sec.path === '/audio-to-tab') audioToTabHasCoop = true;
+        if (sec.path === '/audio-to-tab/') audioToTabSlashHasCoop = true;
+        if (!ALLOWED_COOP_HEADER_PATHS.has(sec.path)) {
+          errors.push(
+            `${label} must NOT set Cross-Origin-Opener-Policy: same-origin on "${sec.path}" (strictly /audio-to-tab only; breaks OAuth popups on core routes).`,
+          );
+        }
+      }
+      if (/^Cross-Origin-Embedder-Policy\s*:/i.test(h)) {
+        if (sec.path === '/audio-to-tab' && /require-corp/i.test(h)) {
+          audioToTabHasCoep = true;
+        }
+        if (sec.path === '/audio-to-tab/' && /require-corp/i.test(h)) {
+          audioToTabSlashHasCoep = true;
+        }
+        if (!ALLOWED_COEP_HEADER_PATHS.has(sec.path)) {
+          errors.push(
+            `${label} must NOT set Cross-Origin-Embedder-Policy on "${sec.path}" (breaks YouTube embeds and third-party resources on core routes).`,
+          );
+        }
+      }
+    }
+  }
+  if (!audioToTabHasCoop || !audioToTabHasCoep || !audioToTabSlashHasCoop || !audioToTabSlashHasCoep) {
+    errors.push(
+      `${label} must set both Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp on /audio-to-tab and /audio-to-tab/.`,
+    );
+  }
+
+  if (/Content-Security-Policy[^\n]*script-src/i.test(headers)) {
+    errors.push(`${label} must NOT include an unhashed script-src CSP header.`);
+  }
+
+  // Microphone must remain allowed for same-origin features (Record riff, Voice Memos, Tuner)
+  if (/Permissions-Policy:[^\n]*microphone=\(\)/i.test(headers)) {
+    errors.push(
+      `${label} must NOT block same-origin microphone access (microphone=()); use microphone=(self).`,
+    );
+  }
+  if (!/Permissions-Policy:[^\n]*microphone=\(self\)/i.test(headers)) {
+    errors.push(
+      `${label} must explicitly allow same-origin microphone access via Permissions-Policy: microphone=(self).`,
+    );
+  }
+  if (!/Permissions-Policy:[^\n]*camera=\(\)/i.test(headers)) {
+    errors.push(`${label} must keep camera=() blocked in Permissions-Policy.`);
+  }
+}
+
 function parseCloudflareHeadersSections(raw) {
   const sections = [];
   let current = null;
@@ -286,72 +406,8 @@ function verifyPublicAssetsAndEdgeConfig(errors) {
     }
   }
 
-  const headersPath = path.join(PUBLIC_DIR, '_headers');
-  if (!fs.existsSync(headersPath)) {
-    errors.push('Missing Cloudflare Pages public/_headers.');
-  } else {
-    const headers = fs.readFileSync(headersPath, 'utf8');
-    if (!/\/sw\.js[\s\S]*Cache-Control:\s*no-cache,\s*no-store,\s*must-revalidate/i.test(headers)) {
-      errors.push('public/_headers must set Cache-Control: no-cache, no-store, must-revalidate for /sw.js.');
-    }
-    if (!/\/index\.html[\s\S]*Cache-Control:\s*no-cache,\s*no-store,\s*must-revalidate/i.test(headers)) {
-      errors.push('public/_headers must set Cache-Control: no-cache, no-store, must-revalidate for /index.html.');
-    }
-    if (!/\/assets\/\*[\s\S]*immutable/i.test(headers)) {
-      errors.push('public/_headers must set immutable caching for /assets/*.');
-    }
-
-    // Strict per-route COOP/COEP verification: required on /audio-to-tab, forbidden on all other app routes
-    const sections = parseCloudflareHeadersSections(headers);
-    let audioToTabHasCoop = false;
-    let audioToTabHasCoep = false;
-    for (const sec of sections) {
-      for (const h of sec.headers) {
-        if (/^Cross-Origin-Opener-Policy\s*:\s*same-origin$/i.test(h)) {
-          if (sec.path === '/audio-to-tab') audioToTabHasCoop = true;
-          if (!ALLOWED_COOP_HEADER_PATHS.has(sec.path)) {
-            errors.push(
-              `public/_headers must NOT set Cross-Origin-Opener-Policy: same-origin on "${sec.path}" (strictly /audio-to-tab only; breaks OAuth popups on core routes).`,
-            );
-          }
-        }
-        if (/^Cross-Origin-Embedder-Policy\s*:/i.test(h)) {
-          if (sec.path === '/audio-to-tab' && /require-corp/i.test(h)) {
-            audioToTabHasCoep = true;
-          }
-          if (!ALLOWED_COEP_HEADER_PATHS.has(sec.path)) {
-            errors.push(
-              `public/_headers must NOT set Cross-Origin-Embedder-Policy on "${sec.path}" (breaks YouTube embeds and third-party resources on core routes).`,
-            );
-          }
-        }
-      }
-    }
-    if (!audioToTabHasCoop || !audioToTabHasCoep) {
-      errors.push(
-        'public/_headers must set both Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp on /audio-to-tab.',
-      );
-    }
-
-    if (/Content-Security-Policy[^\n]*script-src/i.test(headers)) {
-      errors.push('public/_headers must NOT include an unhashed script-src CSP header.');
-    }
-
-    // Microphone must remain allowed for same-origin features (Record riff, Voice Memos, Tuner)
-    if (/Permissions-Policy:[^\n]*microphone=\(\)/i.test(headers)) {
-      errors.push(
-        'public/_headers must NOT block same-origin microphone access (microphone=()); use microphone=(self).',
-      );
-    }
-    if (!/Permissions-Policy:[^\n]*microphone=\(self\)/i.test(headers)) {
-      errors.push(
-        'public/_headers must explicitly allow same-origin microphone access via Permissions-Policy: microphone=(self).',
-      );
-    }
-    if (!/Permissions-Policy:[^\n]*camera=\(\)/i.test(headers)) {
-      errors.push('public/_headers must keep camera=() blocked in Permissions-Policy.');
-    }
-  }
+  verifyCloudflareHeadersFile(path.join(PUBLIC_DIR, '_headers'), 'public/_headers', errors);
+  verifyCloudflareHeadersFile(path.join(DIST_DIR, '_headers'), 'dist/_headers', errors);
 
   // 6. Audio-to-Tab ORT JS glue & R2 weight hygiene (ZERO .onnx/.wasm in public/ or dist/, < 25 MiB Cloudflare Pages limit)
   const publicAllFiles = walkFiles(PUBLIC_DIR);

@@ -1,14 +1,52 @@
+/
+  Cache-Control: no-cache, no-store, must-revalidate
+
 /sw.js
   Cache-Control: no-cache, no-store, must-revalidate
 
 /index.html
   Cache-Control: no-cache, no-store, must-revalidate
 
+/home
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/library
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/setlists
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/setlists/*
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/songs/*
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/song/*
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/settings
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/privacy
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/terms
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/share-target
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/clip
+  Cache-Control: no-cache, no-store, must-revalidate
+
 /audio-to-tab
+  Cache-Control: no-cache, no-store, must-revalidate
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
 
 /audio-to-tab/
+  Cache-Control: no-cache, no-store, must-revalidate
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
 
